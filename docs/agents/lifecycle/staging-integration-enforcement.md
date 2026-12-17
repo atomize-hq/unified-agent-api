@@ -28,7 +28,7 @@ App pinning identifies the producer, not a trusted workflow definition; authoriz
 still review changes to workflows, validators and this artifact.
 
 The queue uses `ALLGREEN` and `MERGE`, one concurrent build and one PR per merge update, no minimum
-wait, and a 60-minute check timeout. Strict required status checks stay enabled. Group limits do
+wait, and a 180-minute check timeout. Strict required status checks stay enabled. Group limits do
 not justify assuming a group's parent layout or validating only one member. A host rejection of
 these settings requires a design correction, never a silent fallback to weaker policy.
 

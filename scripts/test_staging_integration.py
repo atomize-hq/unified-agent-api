@@ -10,6 +10,11 @@ import unittest
 import check_staging_integration as gate
 
 
+WORKFLOW = Path(gate.__file__).resolve().parents[1] / ".github/workflows/ci.yml"
+CELLS = [(features, partition) for features in ("default", "all") for partition in range(1, 7)]
+RUN_ID, RUN_ATTEMPT = "123", "2"
+
+
 class IntegrationTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -30,6 +35,7 @@ class IntegrationTests(unittest.TestCase):
             "cli_manifests/claude_code/latest_validated.txt": "2.1.29",
         }.items():
             self.write(path, value + "\n")
+        self.write(".github/workflows/ci.yml", WORKFLOW.read_text())
         self.initial = self.save("initial")
         self.git("checkout", "-qb", "feature")
         self.write("feature", "new feature\n")
@@ -152,10 +158,16 @@ class IntegrationTests(unittest.TestCase):
             }
         return result
 
+    def evaluate(self, candidate, needs, changed):
+        self.write_shard_artifacts()
+        return gate.evaluate(self.root, candidate, needs, changed,
+                             artifacts=self.runtime / "workspace-shards",
+                             run_id=RUN_ID, run_attempt=RUN_ATTEMPT)
+
     def test_all_required_jobs_must_succeed_and_optional_jobs_cannot_fail(self):
         candidate = self.context()
         needs = self.needs(candidate)
-        self.assertEqual(gate.evaluate(self.root, candidate, needs, "0"),
+        self.assertEqual(self.evaluate(candidate, needs, "0"),
                          {"publish-readiness": "VERSION unchanged in B->M"})
         for job in gate.JOBS:
             for result in ["failure", "cancelled", "", None, "neutral", "SUCCESS", "skipped"]:
@@ -164,7 +176,7 @@ class IntegrationTests(unittest.TestCase):
                 bad = copy.deepcopy(needs)
                 bad[job]["result"] = result
                 with self.subTest(job=job, result=result), self.assertRaises(ValueError):
-                    gate.evaluate(self.root, candidate, bad, "0")
+                    self.evaluate(candidate, bad, "0")
 
     def test_only_independently_justified_skips_are_accepted(self):
         self.write("cli_manifests/codex/min_supported.txt", "0.61.0\n")
@@ -174,12 +186,12 @@ class IntegrationTests(unittest.TestCase):
         needs = self.needs(candidate)
         for job in ["linux-min-supported", "linux-claude-latest-validated"]:
             needs[job]["result"] = "skipped"
-        self.assertEqual(set(gate.evaluate(self.root, candidate, needs, "0")),
+        self.assertEqual(set(self.evaluate(candidate, needs, "0")),
                          {"publish-readiness", "linux-min-supported", "linux-claude-latest-validated"})
         for job in list(needs):
             if needs[job]["result"] == "skipped":
                 needs[job]["result"] = "success"
-        self.assertEqual(gate.evaluate(self.root, candidate, needs, "0"), {})
+        self.assertEqual(self.evaluate(candidate, needs, "0"), {})
 
     def test_workspace_matrix_is_required_for_pr_and_queue_candidates(self):
         for candidate in [self.context(), self.context(self.group(), "merge_group")]:
@@ -190,10 +202,72 @@ class IntegrationTests(unittest.TestCase):
                 needs[job]["result"] = result
                 with self.subTest(event=candidate["event"], result=result):
                     with self.assertRaisesRegex(ValueError, job):
-                        gate.evaluate(self.root, candidate, needs, "0")
+                        self.evaluate(candidate, needs, "0")
             del needs[job]
             with self.assertRaisesRegex(ValueError, "exactly the declared 18 CI jobs"):
-                gate.evaluate(self.root, candidate, needs, "0")
+                self.evaluate(candidate, needs, "0")
+
+    def write_shard_artifacts(self, *, missing=(), altered=None, extra=()):
+        artifacts = self.runtime / "workspace-shards"
+        for features, partition in CELLS + list(extra):
+            if (features, partition) in missing:
+                continue
+            record = dict(schema="workspace-shard-v1", head_sha=self.candidate, run_id=RUN_ID,
+                          run_attempt=RUN_ATTEMPT, features=features, partition=partition,
+                          selected_count=3, executed_count=3, selected_test_ids_sha256="e" * 64)
+            if (features, partition) == ("default", 1):
+                record.update(altered or {})
+            directory = artifacts / f"workspace-shard-{features}-{partition}-{RUN_ID}-{RUN_ATTEMPT}"
+            directory.mkdir(parents=True, exist_ok=True)
+            (directory / "workspace-shard.json").write_text(json.dumps(record))
+
+    def test_successful_aggregate_requires_every_shard(self):
+        for missing in [(("default", 6),), (("default", 6), ("all", 6))]:
+            with self.subTest(missing=missing):
+                self.write_shard_artifacts(missing=missing)
+                result = self.cli("gate", needs=self.needs(self.context()))
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn("missing workspace shard", result.stderr)
+
+    def test_successful_aggregate_rejects_invalid_shard_evidence(self):
+        for altered, error in [
+            ({"executed_count": 2}, "executed_count"),
+            ({"selected_count": 0, "executed_count": 0}, "selected_count"),
+            ({"features": "all"}, "duplicate workspace shard"),
+            ({"partition": 7}, "unexpected workspace shard"),
+            ({"run_id": "124"}, "run_id"),
+            ({"run_attempt": "1"}, "run_attempt"),
+            ({"head_sha": self.head}, "head_sha"),
+            ({"selected_test_ids_sha256": "wrong"}, "digest"),
+        ]:
+            with self.subTest(altered=altered):
+                self.write_shard_artifacts(altered=altered)
+                result = self.cli("gate", needs=self.needs(self.context()))
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn(error, result.stderr)
+        self.write_shard_artifacts(extra=[("other", 1)])
+        result = self.cli("gate", needs=self.needs(self.context()))
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("unexpected workspace shard", result.stderr)
+
+    def test_gate_checks_declared_matrix_even_with_all_twelve_artifacts(self):
+        for matrix in [
+            '{"features": ["default", "all"], "partition": [1, 2, 3, 4, 5]}',
+            '{"features": ["default", "all"], "partition": [1, 2, 3, 4, 5, 6, 6]}',
+            '{"features": ["default", "all"], "partition": [1, 2, 3, 4, 5, 6], "exclude": []}',
+        ]:
+            with self.subTest(matrix=matrix):
+                path = ".github/workflows/ci.yml"
+                text = WORKFLOW.read_text()
+                start = text.index("      matrix:", text.index("\n  rust-workspace-shards:\n"))
+                end = text.index("    env:", start)
+                self.write(path, text[:start] + f"      matrix: {matrix}\n" + text[end:])
+                self.candidate = self.save("change the workflow matrix")
+                self.write_shard_artifacts()
+                candidate = self.context(self.group(), "merge_group")
+                result = self.cli("gate", self.group(), "merge_group", needs=self.needs(candidate))
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn("workflow matrix", result.stderr)
 
     def test_missing_or_unknown_inventory_and_results_are_refused(self):
         candidate = self.context()
@@ -202,7 +276,7 @@ class IntegrationTests(unittest.TestCase):
                     {key: value for key, value in needs.items() if key != "preflight"},
                     needs | {"preflight": {}}, needs | {"preflight": None}]:
             with self.subTest(bad=bad), self.assertRaises(ValueError):
-                gate.evaluate(self.root, candidate, bad, "0")
+                self.evaluate(candidate, bad, "0")
 
     def test_missing_stale_and_contradictory_outputs_are_refused_even_with_success(self):
         candidate = self.context()
@@ -213,15 +287,15 @@ class IntegrationTests(unittest.TestCase):
                     bad = copy.deepcopy(needs)
                     bad[job]["outputs"][key] = value
                     with self.subTest(job=job, key=key, value=value), self.assertRaises(ValueError):
-                        gate.evaluate(self.root, candidate, bad, "0")
+                        self.evaluate(candidate, bad, "0")
         bad = copy.deepcopy(needs)
         bad["repo-version-guards"]["outputs"]["tip"] = self.initial
         with self.assertRaises(ValueError):
-            gate.evaluate(self.root, candidate, bad, "0")
+            self.evaluate(candidate, bad, "0")
         needs["publish-readiness"]["result"] = "success"
         needs["repo-version-guards"]["outputs"]["version_changed"] = "1"
         with self.assertRaises(ValueError):
-            gate.evaluate(self.root, candidate, needs, "0")
+            self.evaluate(candidate, needs, "0")
 
     def test_malformed_candidate_pointers_are_refused_even_with_successful_jobs(self):
         for agent, name, bad in [("codex", "min_supported", ""),
@@ -235,7 +309,7 @@ class IntegrationTests(unittest.TestCase):
             candidate = self.context(self.group(), "merge_group")
             needs = self.needs(candidate)
             with self.subTest(agent=agent, name=name), self.assertRaises(ValueError):
-                gate.evaluate(self.root, candidate, needs, "0")
+                self.evaluate(candidate, needs, "0")
 
     def test_changed_version_requires_changelog_and_readiness_success(self):
         self.write("VERSION", "1.1.0\n")
@@ -251,9 +325,9 @@ class IntegrationTests(unittest.TestCase):
         needs = self.needs(candidate)
         needs["repo-version-guards"]["outputs"]["version_changed"] = changed
         with self.assertRaises(ValueError):
-            gate.evaluate(self.root, candidate, needs, changed)
+            self.evaluate(candidate, needs, changed)
         needs["publish-readiness"]["result"] = "success"
-        self.assertEqual(gate.evaluate(self.root, candidate, needs, changed), {})
+        self.assertEqual(self.evaluate(candidate, needs, changed), {})
 
     def test_identical_independent_bumps_use_integration_range_and_preserve_main(self):
         for branch in ["new-base", "new-head"]:
@@ -276,7 +350,7 @@ class IntegrationTests(unittest.TestCase):
             candidate = self.context(event, name)
             changed = gate.version_change(self.root, name, event, candidate)
             self.assertEqual(changed, "0")
-            self.assertIn("publish-readiness", gate.evaluate(self.root, candidate, self.needs(candidate), changed))
+            self.assertIn("publish-readiness", self.evaluate(candidate, self.needs(candidate), changed))
         event = copy.deepcopy(self.event)
         event["pull_request"]["base"]["ref"] = "main"
         candidate = self.context(event)
@@ -295,6 +369,7 @@ class IntegrationTests(unittest.TestCase):
             "GITHUB_SHA": self.candidate, "GITHUB_OUTPUT": str(self.runtime / "outputs"),
             "GITHUB_STEP_SUMMARY": str(self.runtime / "summary.md"),
             "GITHUB_REPOSITORY": "example/repo", "GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "2",
+            "RUNNER_TEMP": str(self.runtime),
             "CI_NEEDS": json.dumps(needs),
         }
         return subprocess.run([sys.executable, gate.__file__, mode], cwd=self.root,
@@ -307,6 +382,7 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(version.returncode, 0, version.stderr)
         outputs = dict(line.split("=", 1) for line in (self.runtime / "outputs").read_text().splitlines())
         self.assertEqual(outputs, {"candidate": self.candidate, "tip": self.base, "version_changed": "0"})
+        self.write_shard_artifacts()
         result = self.cli("gate", needs=needs)
         self.assertEqual(result.returncode, 0, result.stderr)
         report = json.loads(result.stdout)

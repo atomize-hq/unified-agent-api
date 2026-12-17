@@ -289,13 +289,13 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 12
-      matrix:
-        features: [default, all]
-        partition: [1, 2, 3, 4, 5, 6]
+      matrix: {"features": ["default", "all"], "partition": [1, 2, 3, 4, 5, 6]}
     env:
       CARGO_FEATURES: ${{ matrix.features == 'all' && '--all-features' || '' }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.100.1"
@@ -312,9 +312,11 @@ jobs:
           PARTITION: ${{ matrix.partition }}
         run: |
           set -euo pipefail
+          python3 scripts/ci_test_partition.py validate
           filterset="$(cargo nextest list --workspace --all-targets ${CARGO_FEATURES:+"$CARGO_FEATURES"} \
+            --config-file .config/nextest.toml --user-config-file none --target-dir target \
             --profile ci --ignore-default-filter --message-format json \
-            | python3 scripts/ci_test_partition.py "$PARTITION")"
+            | python3 scripts/ci_test_partition.py select "$PARTITION")"
           printf 'filterset=%s\n' "$filterset" >> "$GITHUB_OUTPUT"
       - name: Run workspace partition
         shell: bash
@@ -322,8 +324,23 @@ jobs:
           FILTERSET: ${{ steps.partition.outputs.filterset }}
         run: |
           set -euo pipefail
+          python3 scripts/ci_test_partition.py validate
+          rm -f target/nextest/ci/junit.xml
           cargo nextest run --workspace --all-targets ${CARGO_FEATURES:+"$CARGO_FEATURES"} \
+            --config-file .config/nextest.toml --user-config-file none --target-dir target \
             --profile ci --ignore-default-filter --no-tests=fail -E "$FILTERSET"
+      - name: Verify execution and record shard evidence
+        env:
+          FEATURES: ${{ matrix.features }}
+          PARTITION: ${{ matrix.partition }}
+        run: python3 scripts/ci_test_partition.py record "$FEATURES" "$PARTITION"
+      - name: Upload workspace shard evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: workspace-shard-${{ matrix.features }}-${{ matrix.partition }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/workspace-shard.json
+          if-no-files-found: error
+          retention-days: 7
 
   agent-api-all-features:
     name: Agent API tests (all features)
@@ -727,6 +744,16 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
+      - name: Download workspace shard evidence
+        if: >-
+          ${{ needs.rust-workspace-shards.result == 'success' &&
+              ((github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'staging') ||
+               (github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/staging')) }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: workspace-shard-*-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/workspace-shards
+          merge-multiple: false
       - name: Evaluate existing CI results
         shell: bash
         env:

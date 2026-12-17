@@ -280,21 +280,29 @@ workspace test inventory across all applicable targets in each of the default an
 configurations, including independently authenticated candidate-registry checks where applicable.
 Each configuration has five explicit disjoint partitions and a sixth partition containing every
 remaining runnable test. Each cell checks the complete assignment against its test inventory before
-running. Empty partitions, duplicate assignments and stale assignments fail validation. Both PR
-and merge-group workflows require the full matrix. CI Preflight uses the shared preflight recipes
-apart from the workspace test leg. Local `make preflight` retains that leg.
+running. Empty partitions, duplicate assignments and stale assignments fail validation. The CI
+runner profile is allowlisted and excludes harness-selection overrides. Each cell MUST verify
+that its current Nextest JUnit report contains exactly the selected test IDs, all passed, before
+uploading its run-bound evidence record. Both PR and merge-group workflows require the full
+matrix. CI Preflight uses the shared preflight recipes apart from the workspace test leg. Local
+`make preflight` retains that leg.
 
 The staging integration gate MUST evaluate exactly 18 logical job results. The additional
-`rust-workspace-shards` result MUST be successful, with all matrix cells required to pass and no
-candidate-justified skip for this job. Existing candidate-justified skips still apply to their
-original jobs. The complete canonical CI workflow remains the maintenance preflight evidence
-boundary.
+`rust-workspace-shards` result MUST be successful. The gate MUST verify that the declared matrix
+matches the governed cell inventory and require exactly one successful record for each of its 12
+cells from the checked-out candidate SHA and the current run and attempt. Each record binds its
+feature configuration, partition, selected test-ID digest, and matching nonzero selected and
+executed counts. Existing candidate-justified skips still apply to their original jobs. The
+complete canonical CI workflow remains the maintenance preflight evidence boundary.
 
 Phase C still requires every invocation that consumes evidence, including routed workspace test
 selections, to follow the applicable terminal authenticated producer through failure-preserving
 dependencies. The trusted `rust-tests` reporting branch MUST establish its independently approved
 execution environment before candidate-controlled execution. Candidate workspace execution and
 candidate-produced executable cache restoration are prohibited in the trusted emitter environment.
+The effective workspace test runner configuration is part of the reviewed canonical workflow
+closure. Binding that effective configuration into the approved IN1 policy source remains a
+Phase C requirement before relying on it for admission.
 This amendment introduces no new evidence profile, protected status context, enrollment,
 live-host authorization or phase C activation.
 
