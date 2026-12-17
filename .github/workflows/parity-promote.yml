@@ -77,7 +77,10 @@ jobs:
           # This job only reads committed union inputs. It never talks to this repository's
           # remote, so it has no use for a persisted credential.
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+          components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
 
       - name: Resolve the promotion plan from committed union inputs
@@ -150,7 +153,10 @@ jobs:
           # commands. A persisted credential would sit in .git/config, readable by that binary,
           # until post-job cleanup. The job never talks to this repository's remote.
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+          components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
 
       - name: Download the promotion plan
@@ -268,7 +274,10 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ needs.plan.outputs.validation_commit }}
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+          components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
 
       - name: Apply the guarded promotion proposal

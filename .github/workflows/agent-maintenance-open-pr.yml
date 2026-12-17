@@ -100,7 +100,10 @@ jobs:
       - name: Initialize transport scratch
         shell: bash
         run: echo "TRANSPORT_DIR=$RUNNER_TEMP/maintenance-transport" >> "$GITHUB_ENV"
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+          components: clippy, rustfmt
       # Destructive boundary 1 of 4: request regeneration. `prepare-agent-maintenance --write`
       # rewrites `request_recorded_at`, and `request.rs` digests the whole request file, so this
       # step alone invalidates a closeout bound to the previous generation — committed or not.
