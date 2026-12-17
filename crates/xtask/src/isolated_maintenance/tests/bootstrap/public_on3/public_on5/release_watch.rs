@@ -49,7 +49,4 @@ pub(super) fn assert_settlement(closed: &Value) {
     assert_eq!(closed["maintenance_settlement"], expected);
 }
 
-#[test]
-fn public_on5_release_watch_prepared_closed_real_in1_and_observation() {
-    connected_with(false, true, Some(public_on4::Phase::CloseoutReleaseWatch));
-}
+// This settlement path is covered by e7_chain::e7_connected_onboarding_release_watch_chain.

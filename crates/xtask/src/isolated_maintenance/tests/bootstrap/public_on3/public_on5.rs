@@ -196,10 +196,7 @@ pub(super) fn prove(
     }
 }
 
-#[test]
-fn public_on5_prepared_closed_real_in1_and_observation() {
-    connected_with(false, true, Some(public_on4::Phase::Closeout));
-}
+// The prepared-to-closed path is covered by e7_chain::e7_connected_onboarding_qualified_chain.
 
 #[test]
 fn public_on5_production_and_maintenance_refuse_without_writes() {
