@@ -178,7 +178,10 @@ jobs:
           test "$(git symbolic-ref -q HEAD)" = "$DELIVERY_REF"
           test "$(git rev-parse HEAD)" = "$(git rev-parse --verify "refs/remotes/origin/$BRANCH_NAME")"
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+          components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
 
       - name: Resolve acquisition plan from RULES.json
@@ -397,7 +400,10 @@ jobs:
           test "$(git symbolic-ref -q HEAD)" = "$DELIVERY_REF"
           test "$(git rev-parse HEAD)" = "$(git rev-parse --verify "refs/remotes/origin/$BRANCH_NAME")"
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+          components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
 
       - name: Download plan + pins
@@ -621,7 +627,10 @@ jobs:
       - name: Initialize transport scratch
         shell: bash
         run: echo "TRANSPORT_DIR=$RUNNER_TEMP/maintenance-transport" >> "$GITHUB_ENV"
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+          components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
 
       - name: Download plan + pins

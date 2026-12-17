@@ -88,7 +88,7 @@ fn only_committing_acquisition_checks_out_with_the_delivery_token() {
     let union = section_between(
         &yml,
         "\n  union:\n",
-        "      - uses: dtolnay/rust-toolchain@stable",
+        "      - uses: dtolnay/rust-toolchain@master",
         WORKFLOW,
     );
     assert!(

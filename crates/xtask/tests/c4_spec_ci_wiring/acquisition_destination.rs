@@ -180,7 +180,7 @@ fn every_checkout_checks_outputs_before_using_the_canonical_full_ref() {
         assert_text_order(
             job,
             "name: Verify acquisition checkout",
-            "uses: dtolnay/rust-toolchain@stable",
+            "uses: dtolnay/rust-toolchain@master",
             WORKFLOW,
         );
         assert!(job.contains(&format!("ref: ${{{{ inputs.commit && {source}.outputs.delivery_ref || (!inputs.commit && inputs.ref) }}}}")));
