@@ -268,6 +268,36 @@ child authority and substantive shared-check refusals. The complete real subproc
 and protected host proof remain phase C requirements. Results are recorded in the
 [slice 10 report](../agents/lifecycle/s10-readonly-gates-report.md).
 
+## Canonical CI producer and workspace-test separation
+
+`rust-tests` remains the sole designated depth-evidence producer. Its job and executor identities,
+finite evidence profiles, collection, upload and binding steps, applicable-attempt discovery and
+authentication requirements remain unchanged. The producer runs independently of workspace tests,
+Preflight and integration admission. It MUST neither invoke nor wait for its own admission.
+
+The independently scheduled `rust-workspace-shards` matrix MUST cover the complete governed
+workspace test inventory across all applicable targets in each of the default and all-features
+configurations, including independently authenticated candidate-registry checks where applicable.
+Each configuration has five explicit disjoint partitions and a sixth partition containing every
+remaining runnable test. Each cell checks the complete assignment against its test inventory before
+running. Empty partitions, duplicate assignments and stale assignments fail validation. Both PR
+and merge-group workflows require the full matrix. CI Preflight uses the shared preflight recipes
+apart from the workspace test leg. Local `make preflight` retains that leg.
+
+The staging integration gate MUST evaluate exactly 18 logical job results. The additional
+`rust-workspace-shards` result MUST be successful, with all matrix cells required to pass and no
+candidate-justified skip for this job. Existing candidate-justified skips still apply to their
+original jobs. The complete canonical CI workflow remains the maintenance preflight evidence
+boundary.
+
+Phase C still requires every invocation that consumes evidence, including routed workspace test
+selections, to follow the applicable terminal authenticated producer through failure-preserving
+dependencies. The trusted `rust-tests` reporting branch MUST establish its independently approved
+execution environment before candidate-controlled execution. Candidate workspace execution and
+candidate-produced executable cache restoration are prohibited in the trusted emitter environment.
+This amendment introduces no new evidence profile, protected status context, enrollment,
+live-host authorization or phase C activation.
+
 ## D2 isolated CI producer
 
 The initial live producer is deliberately limited to the isolated channel-validation source
@@ -275,8 +305,7 @@ contract under `crates/xtask/tests/fixtures/depth-ci/`. Its canonical version is
 `x86_64-unknown-linux-gnu`, agent `codex` and operation `controlled_channel`, obligation `V1`.
 It exercises `wrapper_events::ValidatedChannelString::new`; it is not a Codex CLI grammar,
 production enrollment or verification of other obligations. The existing `rust-tests` job runs
-the normal full workspace tests and the dedicated collector/cases; no new CI job or required
-status check is introduced. The producer's child build uses pinned Rust 1.89.0; project source
+the dedicated collector and cases. The producer's child build uses pinned Rust 1.89.0. Project source
 continues to meet the workspace MSRV. Unknown harness/configuration/native linkage refuses proof.
 
 The collector emits one immutable `witness.json` in an Actions artifact named
@@ -414,8 +443,8 @@ contracts, as one fixed complete scope. That scope must match built, independent
 current inputs; changed bytes, modes or requirement inventory invalidate the evidence. Channel V1
 keeps its existing input boundary. Its witness
 is uploaded as `depth-codex-core-v1-<run_id>-<attempt>` by the existing `rust-tests` job, with separate
-successful collection/upload/binding steps and exact authenticated artifact correspondence. No
-new job, required status check or service is added. Unavailable collection stays unavailable.
+successful collection/upload/binding steps and exact authenticated artifact correspondence.
+CORE uses the shared producer and existing status checks. Unavailable collection stays unavailable.
 
 The existing canonical-repository/protected-staging trust anchor, exhaustive applicable run and
 attempt discovery, immutable artifact checks, independent mapping adoption and currentness rules
@@ -1002,8 +1031,7 @@ independent adoption. Partial adoption cannot qualify the profile.
 **Producer.** IR-P3 producer terminality applies: authenticated evidence may be evaluated once the
 existing `rust-tests` producer job is terminal and its collection, upload and binding steps and
 immutable artifacts are authenticated. Every applicable attempt counts, and the complete pre-MERGE
-workflow gate still governs. Collection reuses the existing `rust-tests` job. No new job, required
-status check or service is added.
+workflow gate still governs. Collection reuses the existing `rust-tests` job and status checks.
 
 **Native context.** Under MP-P2, NE-P1/P2 and NC-P1/P2 are Codex qualification rules and are not part
 of this profile. The fixture CLI reads no instruction file, configuration, cache or credential. X2
@@ -1151,7 +1179,7 @@ Missing, unfinished or aborted producers, failed evidence steps, revoked adoptio
 or dependencies and incomplete/changing populations cannot qualify. Failed attempts remain
 observable. Terminal authenticated `rust-tests` producer evidence may qualify while the enclosing
 workflow runs; whole-workflow completion and the terminal gate still precede MERGE. Collection
-uses the existing `rust-tests` job, with no new command, job or live profile. The producer MUST
+uses the existing `rust-tests` job, command and profile. The producer MUST
 neither invoke nor wait for its own packet admission; CP-P5's consumer ordering remains unchanged.
 This can qualify only the synthetic wrapper promise, never a runtime adapter or real agent.
 

@@ -254,9 +254,13 @@ Canonical lifecycle record:
    reads. Format, lint and build remain subprocesses before delivery; other local checks use
    hermetic subprocesses or authenticated shared checking functions as appropriate.
 
-   After delivery, the unchanged subprocess commands MUST resolve their own installed route over
+   After delivery, independent subprocess checks MUST resolve their own installed route over
    a clean committed candidate whose HEAD the host already holds: the pushed candidate in CI and
-   the actual integration candidate at IN1, before the protected reference advances. A successful
+   the actual integration candidate at IN1, before the protected reference advances. The
+   [canonical CI layout](support-depth-evidence-v1.md#canonical-ci-producer-and-workspace-test-separation)
+   runs the workspace test leg in both feature configurations through `rust-workspace-shards`
+   and the other preflight leaves through `make preflight-ci`. The fixed local ON4 command still
+   runs `make preflight` with its workspace test leg. A successful
    local ON4 return promises that local preparation succeeded and a branch candidate was
    delivered. Independent committed-candidate checks, current IN1 admission and the existing
    terminal integration gate MUST all pass for the actual integration candidate before protected

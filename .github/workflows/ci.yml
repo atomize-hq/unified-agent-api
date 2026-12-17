@@ -163,11 +163,11 @@ jobs:
           toolchain: "1.100.1"
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
-      - name: make preflight
+      - name: make preflight-ci
         shell: bash
         run: |
           set -euo pipefail
-          make preflight
+          make preflight-ci
 
   rust-tests:
     name: Rust tests (workspace)
@@ -179,11 +179,6 @@ jobs:
           toolchain: "1.100.1"
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
-      - name: cargo test --workspace
-        shell: bash
-        run: |
-          set -euo pipefail
-          cargo test --workspace --all-targets
 
       # Isolated source-contract evidence; this never enrolls a production version.
       - name: Install isolated depth toolchain
@@ -287,6 +282,48 @@ jobs:
           }
           print("DEPTH_ARTIFACT_BINDING=" + json.dumps(binding, separators=(",", ":")))
           PY
+
+  rust-workspace-shards:
+    name: Rust workspace tests (${{ matrix.features }}, ${{ matrix.partition }}/6)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        features: [default, all]
+        partition: [1, 2, 3, 4, 5, 6]
+    env:
+      CARGO_FEATURES: ${{ matrix.features == 'all' && '--all-features' || '' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: workspace-shards-${{ matrix.features }}
+      - name: Install pinned nextest
+        run: cargo install cargo-nextest --locked --version 0.9.154
+      - name: Check partition integrity
+        id: partition
+        shell: bash
+        env:
+          PARTITION: ${{ matrix.partition }}
+        run: |
+          set -euo pipefail
+          filterset="$(cargo nextest list --workspace --all-targets ${CARGO_FEATURES:+"$CARGO_FEATURES"} \
+            --profile ci --ignore-default-filter --message-format json \
+            | python3 scripts/ci_test_partition.py "$PARTITION")"
+          printf 'filterset=%s\n' "$filterset" >> "$GITHUB_OUTPUT"
+      - name: Run workspace partition
+        shell: bash
+        env:
+          FILTERSET: ${{ steps.partition.outputs.filterset }}
+        run: |
+          set -euo pipefail
+          cargo nextest run --workspace --all-targets ${CARGO_FEATURES:+"$CARGO_FEATURES"} \
+            --profile ci --ignore-default-filter --no-tests=fail -E "$FILTERSET"
 
   agent-api-all-features:
     name: Agent API tests (all features)
@@ -672,6 +709,7 @@ jobs:
       - publish-readiness
       - preflight
       - rust-tests
+      - rust-workspace-shards
       - agent-api-all-features
       - loc-check
       - agent-api-backend-type-leak-guard

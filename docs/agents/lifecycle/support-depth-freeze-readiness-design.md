@@ -80,13 +80,14 @@ progression do not demand the candidate's own successful host admission
 selects authenticated verdicts for current maintenance acceptance entries, with a reporting
 fallback otherwise (`depth_acceptance/publication.rs:283-349`). The producer builds a finite
 fixture executable and collects cases (`depth_ci/collector.rs:302-322,414-468,512-517`), without
-calling packet admission. `depth_ci/profile.rs:360-432` pins that invocation boundary. Existing
-`.github/workflows/ci.yml:153-177,334-390` still lacks producer dependencies for preflight and validators, while
-`.github/workflows/ci.yml:623-659` supplies the terminal 17-job gate. The slice must keep structural freeze authorization
+calling packet admission. `depth_ci/profile.rs` pins that invocation boundary. The canonical
+workflow still lacks the phase C producer dependencies for preflight, routed workspace-test
+selections and validators. The terminal gate evaluates 18 logical job results and requires the
+complete workspace matrix to pass. The slice must keep structural freeze authorization
 independent of a waived execution receipt and keep execution classification independent of its
 own admission success. Readiness authentication must not be added to a verdict that IN1 needs
 to authorize that same readiness transition. CP-P5 still owns failure-preserving consumer
-ordering after terminal `rust-tests`, including the recursive workspace-test leg, followed by
+ordering after terminal `rust-tests`, including routed workspace-test selections, followed by
 whole-workflow completion and the terminal gate before conditional MERGE.
 
 ### 4. Actual host checkout binding
@@ -424,13 +425,13 @@ process and exclusively use trusted code through publication, with no concurrent
 processes. Separate processes, directories, later steps, approved workflow bytes, provenance and
 signatures alone cannot provide this boundary against a same-user attacker.
 
-Phase C must prove this separation in the real workflow layout. Today `ci.yml`'s `rust-tests`
-executes `cargo test --workspace --all-targets` before collection and restores a Rust cache.
-That order cannot establish reporting-emitter isolation. Preserve required tests through a reviewed
-workflow arrangement. If the existing job convention cannot provide separation, phase C needs a
-reviewed workflow-layout amendment before activation. A clean downstream IN1 cannot recover
-runtime truth from a contaminated reporting emitter. CP-P5's read-only credential reference serves
-host reads. This mechanism adds no private signing key or paid service.
+Phase C must prove this separation in the real workflow layout. The
+[canonical CI amendment](../../specs/support-depth-evidence-v1.md#canonical-ci-producer-and-workspace-test-separation)
+moves workspace tests to `rust-workspace-shards`. Ordinary `rust-tests` collection still checks
+out candidate source and restores a Rust cache. Phase C requires a separately reviewed source and
+runtime boundary for the trusted reporting branch, including exclusion of candidate-produced
+executable caches. Downstream IN1 relies on a trustworthy reporting emitter. CP-P5's read-only
+credential reference serves host reads. This mechanism adds no private signing key or paid service.
 
 ### 4. Canonical MA2 generation binding
 

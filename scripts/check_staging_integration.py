@@ -12,6 +12,7 @@ import sys
 
 
 JOBS = frozenset("""pr-purpose repo-version-guards publish-readiness preflight rust-tests
+rust-workspace-shards
 agent-api-all-features loc-check agent-api-backend-type-leak-guard capability-matrix
 codex-validate-artifacts claude-validate-artifacts opencode-validate-artifacts
 versions claude-versions linux-latest-validated linux-min-supported
@@ -118,7 +119,7 @@ def pointer(root, candidate, agent, name, allow_none=False):
 
 def evaluate(root, candidate, needs, changed):
     require(isinstance(needs, dict) and set(needs) == JOBS,
-            "dependency inventory must contain exactly the declared 17 CI jobs")
+            f"dependency inventory must contain exactly the declared {len(JOBS)} CI jobs")
     require(changed in ("0", "1"), "unknown version-change predicate")
     for job in sorted(JOBS):
         require(isinstance(needs[job], dict), f"missing result for {job}")

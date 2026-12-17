@@ -949,8 +949,10 @@ Host configuration was read without mutation on 2026-10-24 America/Indianapolis
 `25609013`, desired SHA-256 `7dc816f61e8cd940def0922db09021b6a7da54b79266dc1e2cac757690de9d3d`.
 The active staging rules have no bypass actors or overlapping legacy protection, require a PR,
 MERGE-only native queue, strict status checks bound to GitHub Actions app `15368`, the terminal
-`Staging integration gate` and five direct checks. The terminal gate evaluates the existing
-17 jobs; legitimate skips are justified from candidate inputs. This is a time-bounded
+`Staging integration gate` and five direct checks. At that readback the terminal gate evaluated
+17 jobs with candidate-justified skips. The current
+[canonical CI layout](support-depth-evidence-v1.md#canonical-ci-producer-and-workspace-test-separation)
+governs the gate inventory. This is a time-bounded
 configuration observation, not a fresh credential-specific host-proof run. The versioned desired
 [ruleset](../agents/lifecycle/staging-integration-ruleset.json) and
 [runbook](../agents/lifecycle/staging-integration-enforcement.md) remain authoritative for comparison.

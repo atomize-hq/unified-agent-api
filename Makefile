@@ -207,8 +207,8 @@ unsafe-report: ensure-security-tools
 	@PATH="$(CARGO_TOOLS_BIN):$$PATH" cargo geiger -p xtask 2>&1 | tee "$(LOG_DIR)/geiger_xtask_$(RUN_TS).log" || true
 	@echo "Geiger logs: $(LOG_DIR)/geiger_*_$(RUN_TS).log"
 
-.PHONY: flightcheck
-flightcheck:
+.PHONY: flightcheck flightcheck-ci
+flightcheck flightcheck-ci:
 	@echo "##flightcheck -- must run from repo root"
 	@echo "##flightcheck -- must pass for *integ tasks to be considered green"
 	$(MAKE) fmt-check
@@ -216,7 +216,7 @@ flightcheck:
 	$(MAKE) clippy
 	cargo clean
 	$(MAKE) check
-	$(MAKE) test
+	$(if $(filter flightcheck,$@),$(MAKE) test)
 	$(MAKE) support-matrix-check
 	$(MAKE) capability-matrix-guard
 	$(MAKE) publish-guards
@@ -240,11 +240,12 @@ publish-guards:
 	python3 scripts/validate_publish_versions.py
 	python3 scripts/check_publish_readiness.py
 
-.PHONY: preflight hygiene
+.PHONY: preflight preflight-ci hygiene
 hygiene:
 	./scripts/check_repo_hygiene.sh
 
 preflight: hygiene flightcheck
+preflight-ci: hygiene flightcheck-ci
 
 .PHONY: adr-check
 adr-check:

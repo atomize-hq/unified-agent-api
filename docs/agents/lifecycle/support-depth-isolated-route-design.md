@@ -105,9 +105,11 @@ requires a new plan; it is never silently resealed or retried against a differen
 At IN1, resolve the context afresh from the independently authenticated repository and exact
 queue candidate/base, before requested-root narrowing. A local context or earlier check grants
 no final permission. Reuse the current all-root comparison, generation, qualification and owning
-closeout/promotion checks; retain App15368 status bindings and the terminal gate. Reuse the existing
-job graph; this design mandates no new CI job, required check, queue substitute, persistent lease,
-approval ledger or transaction engine. The ordering work below remains to be reviewed and proved.
+closeout/promotion checks. Retain App15368 status bindings, the native queue and the terminal gate.
+Use the [canonical job graph](../../specs/support-depth-evidence-v1.md#canonical-ci-producer-and-workspace-test-separation)
+for the isolated deployment, with no additional CI job, required check, queue substitute,
+persistent lease, approval ledger or transaction engine. The ordering work below remains to be
+reviewed and proved.
 
 The trusted validator/controller comes from independently approved protected source, not an
 executor-modified candidate. Bootstrap the isolated protected baseline before the first depth
@@ -148,13 +150,14 @@ producers remain unverified; missing/unavailable logs, incomplete artifacts or f
 upload/binding never verify. Terminal failed-case witnesses and contradictions remain in evaluation,
 including faithful witnesses from a job that failed elsewhere. Do not exclude the current run,
 filter to the latest green attempt or invent an adoption fallback. Every mapping in the complete approved flow set still needs
-independent adoption. Before MERGE, the whole workflow must finish through its existing 17-job
-result policy (including candidate-justified skips), direct required checks and terminal gate.
+independent adoption. Before MERGE, the whole workflow must finish through its 18-job result
+policy, direct required checks and terminal gate. Existing candidate-justified skips still apply.
+The complete `rust-workspace-shards` matrix must succeed.
 
 Implementation must trace every evidence invocation, including public checks, support publication,
-`make preflight`/support-matrix and all-root IN1. Schedule actual consumers after the terminal
-producer and bound artifacts; the producer must neither invoke nor depend on its own packet
-admission. Review minimal explicit `needs` edges in the existing workflow, preserving failure
+CI preflight, support-matrix, routed workspace test selections and all-root IN1. Schedule actual
+consumers after the terminal producer and bound artifacts. The producer must neither invoke nor
+depend on its own packet admission. Review minimal explicit `needs` edges in the existing workflow, preserving failure
 observation rather than silently skipping consumers after a failed producer. A job condition alone
 does not create conditional `needs`. Review actual scope and latency: serializing consumers behind
 `rust-tests` can delay ordinary CI too. Do not claim no latency impact or add a new framework to

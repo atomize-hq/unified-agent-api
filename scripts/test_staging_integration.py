@@ -181,6 +181,20 @@ class IntegrationTests(unittest.TestCase):
                 needs[job]["result"] = "success"
         self.assertEqual(gate.evaluate(self.root, candidate, needs, "0"), {})
 
+    def test_workspace_matrix_is_required_for_pr_and_queue_candidates(self):
+        for candidate in [self.context(), self.context(self.group(), "merge_group")]:
+            needs = self.needs(candidate)
+            job = "rust-workspace-shards"
+            self.assertIn(job, needs)
+            for result in ["failure", "cancelled", "skipped"]:
+                needs[job]["result"] = result
+                with self.subTest(event=candidate["event"], result=result):
+                    with self.assertRaisesRegex(ValueError, job):
+                        gate.evaluate(self.root, candidate, needs, "0")
+            del needs[job]
+            with self.assertRaisesRegex(ValueError, "exactly the declared 18 CI jobs"):
+                gate.evaluate(self.root, candidate, needs, "0")
+
     def test_missing_or_unknown_inventory_and_results_are_refused(self):
         candidate = self.context()
         needs = self.needs(candidate)
