@@ -76,6 +76,8 @@ mod builder;
 mod bundled_binary;
 mod cli;
 mod client_core;
+mod process_custody;
+pub use process_custody::{ExecProcessCustody, ExecSettlementError};
 mod commands;
 mod defaults;
 mod error;
@@ -270,7 +272,7 @@ impl CodexClient {
     /// the builder (see [`CodexClientBuilder::capability_cache_policy`]).
     /// Failures are logged and return conservative defaults so callers can gate optional flags.
     pub async fn probe_capabilities(&self) -> CodexCapabilities {
-        self.probe_capabilities_internal(self.capability_cache_policy, &[], None)
+        self.probe_capabilities_internal(self.capability_cache_policy, &[], None, None)
             .await
     }
 
@@ -293,7 +295,7 @@ impl CodexClient {
             .map(|(key, value)| (key.clone(), value.clone()))
             .collect();
 
-        self.probe_capabilities_internal(CapabilityCachePolicy::Bypass, &env_overrides, None)
+        self.probe_capabilities_internal(CapabilityCachePolicy::Bypass, &env_overrides, None, None)
             .await
     }
 
@@ -302,7 +304,7 @@ impl CodexClient {
         &self,
         cache_policy: CapabilityCachePolicy,
     ) -> CodexCapabilities {
-        self.probe_capabilities_internal(cache_policy, &[], None)
+        self.probe_capabilities_internal(cache_policy, &[], None, None)
             .await
     }
 
@@ -310,30 +312,55 @@ impl CodexClient {
         &self,
         current_dir: &Path,
     ) -> CodexCapabilities {
-        self.probe_capabilities_internal(self.capability_cache_policy, &[], Some(current_dir))
+        self.probe_capabilities_internal(self.capability_cache_policy, &[], Some(current_dir), None)
             .await
     }
 
-    pub(crate) async fn probe_capabilities_with_env_overrides_for_current_dir(
+    /// Probes under custody retained before startup. Probe fallback does not hide settlement
+    /// failures: callers must check `custody.settle()` at the enclosing terminal boundary.
+    pub async fn probe_capabilities_with_env_overrides_custody(
         &self,
-        env_overrides: &BTreeMap<String, String>,
-        current_dir: &Path,
+        env: &BTreeMap<String, String>,
+        custody: &ExecProcessCustody,
     ) -> CodexCapabilities {
-        if env_overrides.is_empty() {
-            return self.probe_capabilities_for_current_dir(current_dir).await;
-        }
+        let env: Vec<_> = env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        let policy = if env.is_empty() {
+            self.capability_cache_policy
+        } else {
+            CapabilityCachePolicy::Bypass
+        };
+        self.probe_capabilities_internal(policy, &env, None, Some(custody))
+            .await
+    }
 
-        let env_overrides: Vec<(String, String)> = env_overrides
-            .iter()
-            .map(|(key, value)| (key.clone(), value.clone()))
-            .collect();
-
+    pub(crate) async fn probe_capabilities_for_current_dir_with_custody(
+        &self,
+        current_dir: &Path,
+        custody: Option<&ExecProcessCustody>,
+    ) -> CodexCapabilities {
         self.probe_capabilities_internal(
-            CapabilityCachePolicy::Bypass,
-            &env_overrides,
+            self.capability_cache_policy,
+            &[],
             Some(current_dir),
+            custody,
         )
         .await
+    }
+
+    pub(crate) async fn probe_capabilities_with_env_overrides_for_current_dir_with_custody(
+        &self,
+        env: &BTreeMap<String, String>,
+        current_dir: &Path,
+        custody: Option<&ExecProcessCustody>,
+    ) -> CodexCapabilities {
+        let env: Vec<_> = env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        let policy = if env.is_empty() {
+            self.capability_cache_policy
+        } else {
+            CapabilityCachePolicy::Bypass
+        };
+        self.probe_capabilities_internal(policy, &env, Some(current_dir), custody)
+            .await
     }
 
     async fn probe_capabilities_internal(
@@ -341,6 +368,7 @@ impl CodexClient {
         cache_policy: CapabilityCachePolicy,
         env_overrides: &[(String, String)],
         current_dir: Option<&Path>,
+        custody: Option<&ExecProcessCustody>,
     ) -> CodexCapabilities {
         let cache_key = capability_cache_key_for_current_dir_with_env(
             self.command_env.binary_path(),
@@ -394,6 +422,7 @@ impl CodexClient {
                 fingerprint.clone(),
                 env_overrides,
                 current_dir,
+                custody,
             )
             .await;
 
@@ -413,6 +442,7 @@ impl CodexClient {
         fingerprint: Option<BinaryFingerprint>,
         env_overrides: &[(String, String)],
         current_dir: Option<&Path>,
+        custody: Option<&ExecProcessCustody>,
     ) -> CodexCapabilities {
         let mut plan = CapabilityProbePlan::default();
         let mut features = CodexFeatureFlags::default();
@@ -420,11 +450,7 @@ impl CodexClient {
 
         plan.steps.push(CapabilityProbeStep::VersionFlag);
         match self
-            .run_basic_command_with_env_overrides_and_current_dir(
-                ["--version"],
-                env_overrides,
-                current_dir,
-            )
+            .run_basic_command_with_custody(["--version"], env_overrides, current_dir, custody)
             .await
         {
             Ok(output) => {
@@ -451,10 +477,11 @@ impl CodexClient {
 
         plan.steps.push(CapabilityProbeStep::FeaturesListJson);
         match self
-            .run_basic_command_with_env_overrides_and_current_dir(
+            .run_basic_command_with_custody(
                 ["features", "list", "--json"],
                 env_overrides,
                 current_dir,
+                custody,
             )
             .await
         {
@@ -489,10 +516,11 @@ impl CodexClient {
         if !parsed_features {
             plan.steps.push(CapabilityProbeStep::FeaturesListText);
             match self
-                .run_basic_command_with_env_overrides_and_current_dir(
+                .run_basic_command_with_custody(
                     ["features", "list"],
                     env_overrides,
                     current_dir,
+                    custody,
                 )
                 .await
             {
@@ -522,11 +550,7 @@ impl CodexClient {
         if version::should_run_help_fallback(&features) {
             plan.steps.push(CapabilityProbeStep::HelpFallback);
             match self
-                .run_basic_command_with_env_overrides_and_current_dir(
-                    ["--help"],
-                    env_overrides,
-                    current_dir,
-                )
+                .run_basic_command_with_custody(["--help"], env_overrides, current_dir, custody)
                 .await
             {
                 Ok(output) => {

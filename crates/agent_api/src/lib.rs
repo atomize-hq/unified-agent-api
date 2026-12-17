@@ -12,6 +12,9 @@ use std::time::Duration;
 use futures_core::Stream;
 
 mod agent_kind;
+mod cancel_settlement;
+use cancel_settlement::AgentWrapperCancelInner;
+pub use cancel_settlement::{DynAgentWrapperDisposalRequested, DynAgentWrapperSettlement};
 mod runtime_support;
 
 use crate::mcp::{
@@ -146,11 +149,6 @@ impl std::fmt::Debug for AgentWrapperRunHandle {
     }
 }
 
-struct AgentWrapperCancelInner {
-    called: AtomicBool,
-    cancel: Box<dyn Fn() + Send + Sync + 'static>,
-}
-
 #[derive(Clone)]
 pub struct AgentWrapperCancelHandle {
     inner: Arc<AgentWrapperCancelInner>,
@@ -170,6 +168,8 @@ impl AgentWrapperCancelHandle {
             inner: Arc::new(AgentWrapperCancelInner {
                 called: AtomicBool::new(false),
                 cancel: Box::new(cancel),
+                settlement: None,
+                disposal: None,
             }),
         }
     }

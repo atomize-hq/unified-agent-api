@@ -118,6 +118,15 @@ pub(crate) trait BackendHarnessAdapter: Send + Sync + 'static {
     /// Backend error type used at spawn/stream/completion boundaries.
     type BackendError: Send + Sync + 'static;
 
+    /// Acquires actual SDK attempt custody before startup is constructed or polled.
+    /// The default supplies no acknowledgment; unrelated backend ownership is unchanged.
+    fn attempt_custody(
+        &self,
+        _req: &NormalizedRequest<Self::Policy>,
+    ) -> Option<super::BackendAttemptCustody> {
+        None
+    }
+
     /// Spawns the backend run using only the normalized request.
     ///
     /// The returned stream MUST be drained to completion by the harness pump (BH-C04).

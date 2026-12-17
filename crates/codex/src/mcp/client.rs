@@ -71,10 +71,17 @@ impl CodexMcpServer {
             capabilities,
         };
 
-        transport
+        if let Err(error) = transport
             .initialize(params, transport.startup_timeout())
             .await
-            .map_err(|err| McpError::Handshake(err.to_string()))?;
+        {
+            let cleanup = transport.terminate_and_settle().await;
+            let message = match cleanup {
+                Ok(()) => error.to_string(),
+                Err(cleanup) => format!("{error}; startup cleanup: {cleanup}"),
+            };
+            return Err(McpError::Handshake(message));
+        }
 
         Ok(Self {
             transport: Arc::new(transport),
@@ -163,21 +170,74 @@ impl CodexAppServer {
         client: ClientInfo,
         capabilities: Value,
     ) -> Result<Self, McpError> {
+        Self::with_capabilities_and_custody(
+            config,
+            client,
+            capabilities,
+            super::McpProcessCustody::new(),
+        )
+        .await
+    }
+
+    /// Launch with custody created before startup, including initialize failure/cancellation.
+    /// The caller retains `custody` and requests termination before observing settlement.
+    ///
+    /// ```no_run
+    /// # async fn example(config: codex::mcp::StdioServerConfig, client: codex::mcp::ClientInfo) -> Result<(), Box<dyn std::error::Error>> {
+    /// let custody = codex::mcp::McpProcessCustody::new();
+    /// let server = codex::mcp::CodexAppServer::with_capabilities_and_custody(
+    ///     config, client, serde_json::json!({}), custody.clone(),
+    /// ).await;
+    /// custody.request_termination();
+    /// custody.settle().await?;
+    /// drop(server);
+    /// # Ok(()) }
+    /// ```
+    pub async fn with_capabilities_and_custody(
+        config: StdioServerConfig,
+        client: ClientInfo,
+        capabilities: Value,
+        custody: super::McpProcessCustody,
+    ) -> Result<Self, McpError> {
         let capabilities = match capabilities {
             Value::Null => Value::Object(Default::default()),
             other => other,
         };
-        let transport = JsonRpcTransport::spawn_app(config).await?;
+        let transport = JsonRpcTransport::spawn_app(config, custody).await?;
         let params = InitializeParams {
             client,
             protocol_version: "2024-11-05".to_string(),
             capabilities,
         };
 
-        transport
+        let initialize_started = std::time::Instant::now();
+        if let Err(error) = transport
             .initialize(params, transport.startup_timeout())
             .await
-            .map_err(|err| McpError::Handshake(err.to_string()))?;
+        {
+            let category = match &error {
+                McpError::Spawn { .. } => "spawn",
+                McpError::Handshake(_) => "handshake",
+                McpError::Transport(_) => "transport",
+                McpError::Rpc { .. } => "rpc",
+                McpError::Server(_) => "server",
+                McpError::Cancelled => "cancelled",
+                McpError::Timeout(_) => "timeout",
+                McpError::Serialization(_) => "serialization",
+                McpError::ChannelClosed => "channel_closed",
+            };
+            let initialize_elapsed_us = initialize_started.elapsed().as_micros() as u64;
+            let cleanup = transport.terminate_and_settle().await;
+            tracing::debug!(target: "codex::mcp::safe_lifecycle", category,
+                timeout_ms = transport.startup_timeout().as_millis() as u64,
+                initialize_elapsed_us, cleanup_checked = cleanup.is_ok(),
+                "app-server initialize failed and cleanup settled");
+            let message = match cleanup {
+                Ok(()) => error.to_string(),
+                Err(cleanup) => format!("{error}; startup cleanup: {cleanup}"),
+            };
+            return Err(McpError::Handshake(message));
+        }
 
         Ok(Self {
             transport: Arc::new(transport),

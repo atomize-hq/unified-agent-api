@@ -134,6 +134,21 @@ impl CodexClient {
         S: AsRef<OsStr>,
         I: IntoIterator<Item = S>,
     {
+        self.run_basic_command_with_custody(args, env_overrides, current_dir, None)
+            .await
+    }
+
+    pub(crate) async fn run_basic_command_with_custody<S, I>(
+        &self,
+        args: I,
+        env_overrides: &[(String, String)],
+        current_dir: Option<&Path>,
+        custody: Option<&crate::ExecProcessCustody>,
+    ) -> Result<CommandOutput, CodexError>
+    where
+        S: AsRef<OsStr>,
+        I: IntoIterator<Item = S>,
+    {
         let binary_path = resolve_binary_path(
             self.command_env.binary_path(),
             current_dir,
@@ -154,47 +169,54 @@ impl CodexClient {
             command.env(key, value);
         }
 
-        let mut child = spawn_with_retry(&mut command, &binary_path)?;
-
-        let stdout = child.stdout.take().ok_or(CodexError::StdoutUnavailable)?;
-        let stderr = child.stderr.take().ok_or(CodexError::StderrUnavailable)?;
-
-        let stdout_task = tokio::spawn(tee_stream(stdout, ConsoleTarget::Stdout, false));
-        let stderr_task = tokio::spawn(tee_stream(stderr, ConsoleTarget::Stderr, false));
-
-        let wait_task = async move {
-            let status = child
-                .wait()
-                .await
-                .map_err(|source| CodexError::Wait { source })?;
-            let stdout_bytes = stdout_task
-                .await
-                .map_err(CodexError::Join)?
-                .map_err(CodexError::CaptureIo)?;
-            let stderr_bytes = stderr_task
-                .await
-                .map_err(CodexError::Join)?
-                .map_err(CodexError::CaptureIo)?;
-            Ok::<_, CodexError>((status, stdout_bytes, stderr_bytes))
-        };
-
-        let (status, stdout_bytes, stderr_bytes) = if self.timeout.is_zero() {
-            wait_task.await?
-        } else {
-            match time::timeout(self.timeout, wait_task).await {
-                Ok(result) => result?,
-                Err(_) => {
-                    return Err(CodexError::Timeout {
-                        timeout: self.timeout,
-                    });
-                }
-            }
-        };
-
+        let custody = custody.cloned().unwrap_or_default();
+        let (child, owner) = custody.spawn_admitted(&mut command, &binary_path).await?;
+        let timeout = self.timeout;
+        let (ready_tx, _ready_rx) = tokio::sync::oneshot::channel();
+        let task = tokio::spawn(crate::process_custody::drive_child(
+            child,
+            owner,
+            None,
+            true,
+            (!timeout.is_zero()).then_some(timeout),
+            true,
+            false,
+            ready_tx,
+            |stdout| async move { tee_stream(stdout, ConsoleTarget::Stdout, false).await },
+        ));
+        let mut cancelled_on_drop = custody.cancel_on_drop();
+        // Dropping this await detaches only the observer; the task retains Child and all joins.
+        let output = task.await.map_err(CodexError::Join)?;
+        cancelled_on_drop.disarm();
+        let status = output
+            .status
+            .map_err(|source| CodexError::Wait { source })?;
+        if output.settlement_failed {
+            return Err(CodexError::CaptureIo(std::io::Error::other(
+                "probe process settlement failed",
+            )));
+        }
+        if output.timed_out {
+            return Err(CodexError::Timeout { timeout });
+        }
+        output.stdin.map_err(CodexError::StdinWrite)?;
+        let stdout = output
+            .stdout
+            .map_err(CodexError::CaptureIo)?
+            .ok_or_else(|| {
+                CodexError::CaptureIo(std::io::Error::new(
+                    std::io::ErrorKind::Interrupted,
+                    "probe stdout disposed",
+                ))
+            })?;
+        let stderr = output
+            .stderr
+            .map_err(CodexError::CaptureIo)?
+            .unwrap_or_default();
         Ok(CommandOutput {
             status,
-            stdout: stdout_bytes,
-            stderr: stderr_bytes,
+            stdout,
+            stderr,
         })
     }
 }

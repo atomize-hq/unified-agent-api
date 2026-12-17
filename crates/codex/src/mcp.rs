@@ -26,7 +26,9 @@ mod runtime;
 pub use runtime::*;
 mod app;
 pub use app::*;
+mod custody;
 mod jsonrpc;
+pub use custody::{McpProcessCustody, McpSettlementError};
 
 mod client;
 pub use client::*;

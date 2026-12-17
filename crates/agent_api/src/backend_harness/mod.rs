@@ -11,6 +11,8 @@ pub(crate) const DEFAULT_EVENT_CHANNEL_CAPACITY: usize = 32;
 mod contract;
 mod normalize;
 mod runtime;
+mod settlement;
+pub(crate) use settlement::BackendAttemptCustody;
 
 #[cfg(test)]
 mod test_support;

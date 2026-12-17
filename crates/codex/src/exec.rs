@@ -31,6 +31,7 @@ mod streaming;
 #[derive(Clone)]
 pub struct ExecTerminationHandle {
     inner: Arc<ExecTerminationInner>,
+    custody: Option<crate::ExecProcessCustody>,
 }
 
 #[derive(Debug)]
@@ -42,6 +43,7 @@ struct ExecTerminationInner {
 impl ExecTerminationHandle {
     fn new() -> Self {
         Self {
+            custody: None,
             inner: Arc::new(ExecTerminationInner {
                 requested: AtomicBool::new(false),
                 notify: Notify::new(),
@@ -49,7 +51,17 @@ impl ExecTerminationHandle {
         }
     }
 
+    pub(crate) fn with_custody(custody: crate::ExecProcessCustody) -> Self {
+        Self {
+            custody: Some(custody),
+            ..Self::new()
+        }
+    }
+
     pub fn request_termination(&self) {
+        if let Some(custody) = &self.custody {
+            custody.request_termination();
+        }
         if !self.inner.requested.swap(true, Ordering::SeqCst) {
             self.inner.notify.notify_waiters();
         }
@@ -57,19 +69,6 @@ impl ExecTerminationHandle {
 
     fn is_requested(&self) -> bool {
         self.inner.requested.load(Ordering::SeqCst)
-    }
-
-    async fn requested(&self) {
-        if self.is_requested() {
-            return;
-        }
-
-        let notified = self.inner.notify.notified();
-        if self.is_requested() {
-            return;
-        }
-
-        notified.await;
     }
 }
 
@@ -179,6 +178,37 @@ impl CodexClient {
             &env_overrides,
         )
         .await
+    }
+
+    /// Starts exec using custody retained before this future is polled.
+    /// Await `custody.settle()` after cancellation, startup error or completion before publishing
+    /// an enclosing terminal result. A termination request alone does not acknowledge cleanup.
+    pub async fn stream_exec_with_env_overrides_custody(
+        &self,
+        request: ExecStreamRequest,
+        env: &BTreeMap<String, String>,
+        custody: &crate::ExecProcessCustody,
+    ) -> Result<ExecStreamControl, ExecStreamError> {
+        let env: Vec<_> = env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        streaming::stream_exec_with_custody(
+            self,
+            request,
+            CliOverridesPatch::default(),
+            &env,
+            custody,
+        )
+        .await
+    }
+
+    /// Starts resume under the same checked custody contract as exec.
+    pub async fn stream_resume_with_env_overrides_custody(
+        &self,
+        request: ResumeRequest,
+        env: &BTreeMap<String, String>,
+        custody: &crate::ExecProcessCustody,
+    ) -> Result<ExecStreamControl, ExecStreamError> {
+        let env: Vec<_> = env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        streaming::stream_resume_with_custody(self, request, &env, custody).await
     }
 
     /// Streams JSONL events with per-request CLI overrides.

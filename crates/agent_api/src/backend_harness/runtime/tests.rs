@@ -28,3 +28,5 @@ mod pump_backend_events_with_cancel;
 mod spawn_error_disposition;
 mod startup_cancellation_precedence;
 mod support;
+
+mod settlement_custody;
