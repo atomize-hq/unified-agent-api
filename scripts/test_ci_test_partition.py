@@ -1,6 +1,9 @@
 import copy
 import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -74,9 +77,14 @@ class TestRunnerConfiguration(unittest.TestCase):
         for key, value in [
             ("test-groups", {"limited": {"max-threads": 1}}),
             ("script", {"setup": {"wrapper": {"command": "wrapper"}}}),
+            ("scripts", {
+                "setup": {"fixture": {"command": "fixture"}},
+                "wrapper": {"wrapper": {"command": "wrapper", "target-runner": "within-wrapper"}},
+            }),
+            ("target-runner", "wrapper"),
             ("store", {"dir": "different-target"}),
         ]:
-            with self.subTest(key=key), self.assertRaises(ValueError):
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                 partition.validate_runner(self.config | {key: value}, {})
         for name in ("default", "other"):
             config = copy.deepcopy(self.config)
@@ -90,6 +98,7 @@ class TestRunnerConfiguration(unittest.TestCase):
             ("default-filter", "none()"),
             ("overrides", [{"filter": "all()", "run-extra-args": ["--skip", ""]}]),
             ("scripts", [{"filter": "all()", "setup": "wrapper"}]),
+            ("scripts", [{"filter": "all()", "run-wrapper": "wrapper"}]),
             ("retries", 1),
             ("retries", False),
             ("junit", {"path": "other.xml"}),
@@ -108,6 +117,69 @@ class TestRunnerConfiguration(unittest.TestCase):
         ]:
             with self.subTest(key=key), self.assertRaises(ValueError):
                 partition.validate_runner(self.config, {key: value})
+
+
+class TestCargoRunnerConfiguration(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name)
+        self.workspace = self.directory / "workspace"
+        self.workspace.mkdir()
+        self.cargo_home = self.directory / "cargo-home"
+
+    def write(self, path, contents):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(contents, encoding="utf-8")
+
+    def validate(self):
+        return subprocess.run(
+            [sys.executable, partition.__file__, "validate"], cwd=self.workspace,
+            env=os.environ | {"CARGO_HOME": str(self.cargo_home)},
+            capture_output=True, text=True,
+        )
+
+    def test_rejects_runners_in_both_cargo_config_formats(self):
+        for filename in ("config.toml", "config"):
+            path = self.workspace / ".cargo" / filename
+            for target, runner in [
+                ("x86_64-unknown-linux-gnu", '"wrapper"'),
+                ("'cfg(unix)'", '["wrapper", "--arg"]'),
+            ]:
+                with self.subTest(filename=filename, target=target):
+                    self.write(path, f"[target.{target}]\nrunner = {runner}\n")
+                    result = self.validate()
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertIn("unsupported Cargo target runner", result.stderr)
+                    self.assertIn(str(path), result.stderr)
+            path.unlink()
+
+    def test_rejects_inherited_cargo_runners(self):
+        for directory in (self.directory / ".cargo", self.cargo_home):
+            with self.subTest(directory=directory):
+                path = directory / "config.toml"
+                self.write(path, 'target.aarch64-unknown-linux-gnu.runner = "wrapper"\n')
+                result = self.validate()
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(str(path), result.stderr)
+                path.unlink()
+
+    def test_allows_benign_settings_and_uses_cargo_filename_precedence(self):
+        cargo = self.workspace / ".cargo"
+        self.write(cargo / "config.toml", """
+            [build]
+            target-dir = "target"
+            [target.'cfg(unix)']
+            rustflags = ["-C", "debuginfo=1"]
+            [env]
+            CI_FIXTURE = "runner"
+        """)
+        result = self.validate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.write(cargo / "config.toml", 'target."cfg(unix)".runner = "wrapper"\n')
+        self.write(cargo / "config", '[target."cfg(unix)"]\nlinker = "cc"\n')
+        result = self.validate()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 class TestJUnitInventory(unittest.TestCase):

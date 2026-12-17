@@ -184,7 +184,10 @@ def check_workspace_shards(artifacts, head_sha, run_id, run_attempt):
                 f"{directory.name}: malformed workspace shard selection digest")
         seen.add(cell)
     require(seen == WORKSPACE_CELLS,
-            f"missing workspace shard cells: {sorted(WORKSPACE_CELLS - seen)}")
+            f"missing workspace shard cells for run attempt {run_attempt}: "
+            f"{sorted(WORKSPACE_CELLS - seen)}. Shard evidence is bound to the run attempt. "
+            '"Re-run all jobs" is required to regenerate evidence for every shard. '
+            '"Re-run failed jobs" can reuse shard results from an earlier attempt.')
 
 
 def evaluate(root, candidate, needs, changed, *, artifacts, run_id, run_attempt):

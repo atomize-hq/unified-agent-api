@@ -229,6 +229,22 @@ class IntegrationTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn("missing workspace shard", result.stderr)
 
+    def test_partial_rerun_requires_rerunning_all_jobs(self):
+        # GitHub can report success for the earlier shards without downloading their evidence.
+        needs = self.needs(self.context())
+        result = self.cli("gate", needs=needs)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["verdict"], "failure")
+        for diagnostic in (
+            "missing workspace shard cells",
+            "Shard evidence is bound to the run attempt",
+            '"Re-run all jobs" is required',
+            '"Re-run failed jobs" can reuse shard results',
+        ):
+            self.assertIn(diagnostic, result.stderr)
+            self.assertIn(diagnostic, report["error"])
+
     def test_successful_aggregate_rejects_invalid_shard_evidence(self):
         for altered, error in [
             ({"executed_count": 2}, "executed_count"),

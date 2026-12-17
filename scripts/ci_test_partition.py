@@ -41,6 +41,28 @@ def validate_runner(config, environ):
         raise ValueError(f"unsupported runner environment: {', '.join(overrides)}")
 
 
+def validate_cargo_runners(root, environ):
+    config_dirs = [directory / ".cargo" for directory in (root, *root.parents)]
+    cargo_home = environ.get("CARGO_HOME")
+    config_dirs.append(root / cargo_home if cargo_home else Path.home() / ".cargo")
+    for directory in config_dirs:
+        # Cargo and nextest prefer the extensionless file when both names exist.
+        for filename in ("config", "config.toml"):
+            path = directory / filename
+            try:
+                with path.open("rb") as file:
+                    config = tomllib.load(file)
+            except FileNotFoundError:
+                continue
+            targets = config.get("target", {})
+            if not isinstance(targets, dict):
+                raise ValueError(f"{path}: Cargo target settings must be a table")
+            for target, settings in targets.items():
+                if isinstance(settings, dict) and "runner" in settings:
+                    raise ValueError(f"{path}: unsupported Cargo target runner in target.{target}")
+            break
+
+
 def partition_selection(partition, assignments, inventory):
     if not isinstance(assignments, list) or len(assignments) != COMPLEMENT - 1:
         raise ValueError("expected five ordered lists of explicit test assignments")
@@ -120,6 +142,7 @@ def main():
     try:
         if args.command == "validate":
             validate_runner(tomllib.loads((CONFIG / "nextest.toml").read_text(encoding="utf-8")), os.environ)
+            validate_cargo_runners(Path.cwd(), os.environ)
             return
         runtime = Path(os.environ["RUNNER_TEMP"])
         selection_path = runtime / "workspace-shard-selection.json"
