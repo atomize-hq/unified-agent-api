@@ -381,11 +381,13 @@ mod onboarding_tests {
             .split("\n  rust-tests:\n")
             .nth(1)
             .unwrap()
-            .split("\n  agent-api-all-features:")
+            .split("\n  rust-workspace-shards:")
             .next()
             .unwrap();
         assert!(!producer.contains("needs:"));
-        assert!(producer.contains("cargo test --workspace --all-targets"));
+        assert!(producer.contains("name: Rust tests (workspace)"));
+        assert!(!producer.contains("cargo test --workspace"));
+        assert!(!producer.contains("cargo nextest"));
         assert!(producer.contains("run: cargo run -p xtask -- depth-synthetic-collect"));
         assert!(producer.contains("if: ${{ always() }}"));
         for forbidden in [
@@ -426,7 +428,7 @@ mod onboarding_tests {
         }
         // Workspace unit-test consumers use fresh repositories and scoped fake hosts. They
         // never resolve this CI run's packet. Phase C must still execute the real needs graph,
-        // failure-preserving consumers and terminal pre-MERGE gate, including this test leg.
+        // failure-preserving consumers and terminal pre-MERGE gate, including the shards.
         let transport = include_str!("../depth_evidence/verdict/github/transport.rs");
         assert!(transport
             .contains("None => Err(\"no fake isolated host is installed for this test\".into())"));

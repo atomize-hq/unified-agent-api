@@ -12,11 +12,16 @@ import sys
 
 
 JOBS = frozenset("""pr-purpose repo-version-guards publish-readiness preflight rust-tests
+rust-workspace-shards
 agent-api-all-features loc-check agent-api-backend-type-leak-guard capability-matrix
 codex-validate-artifacts claude-validate-artifacts opencode-validate-artifacts
 versions claude-versions linux-latest-validated linux-min-supported
 linux-claude-latest-validated
 """.split())
+WORKSPACE_CELLS = frozenset((features, partition)
+                            for features in ("default", "all") for partition in range(1, 7))
+SHARD_FIELDS = frozenset("""schema head_sha run_id run_attempt features partition
+selected_count executed_count selected_test_ids_sha256""".split())
 
 
 def require(condition, message):
@@ -116,9 +121,78 @@ def pointer(root, candidate, agent, name, allow_none=False):
     return value
 
 
-def evaluate(root, candidate, needs, changed):
+def unique_json_object(pairs):
+    result = dict(pairs)
+    require(len(result) == len(pairs), "duplicate JSON key")
+    return result
+
+
+def check_workflow_matrix(root):
+    # Parse the shard job's strategy with its matrix in YAML's JSON-compatible flow syntax.
+    # Require the complete strategy so include/exclude or another matrix declaration fails.
+    workflow = (root / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    jobs = re.split(r"(?m)^jobs:$", workflow)
+    require(len(jobs) == 2, "cannot locate jobs for the workflow matrix")
+    shards = [job for job in re.split(r"(?m)^  (?=\S)", jobs[1])
+              if job.startswith("rust-workspace-shards:\n")]
+    require(len(shards) == 1, "expected one workspace shard job in the workflow matrix")
+    sections = re.split(r"(?m)^    strategy:\n", shards[0])
+    require(len(sections) == 2, "expected one strategy for the workflow matrix")
+    strategy = re.split(r"(?m)^    \S", sections[1], maxsplit=1)[0]
+    declaration = re.fullmatch(
+        r"      fail-fast: false\n      max-parallel: 12\n      matrix: (\{[^\n]+\})\n",
+        strategy.rstrip("\n") + "\n",
+    )
+    require(declaration is not None, "workflow matrix must declare the governed shard strategy")
+    matrix = json.loads(declaration[1], object_pairs_hook=unique_json_object)
+    require(set(matrix) == {"features", "partition"}, "unexpected workflow matrix axes or modifiers")
+    features, partitions = matrix["features"], matrix["partition"]
+    require(isinstance(features, list) and all(isinstance(value, str) for value in features)
+            and isinstance(partitions, list) and all(type(value) is int for value in partitions)
+            and len(features) * len(partitions) == len(WORKSPACE_CELLS)
+            and {(feature, partition) for feature in features for partition in partitions} == WORKSPACE_CELLS,
+            "workflow matrix does not declare exactly the expected workspace shard cells")
+
+
+def check_workspace_shards(artifacts, head_sha, run_id, run_attempt):
+    require(all(re.fullmatch(r"[1-9][0-9]*", value) for value in (run_id, run_attempt)),
+            "missing or malformed workflow run identity")
+    seen = set()
+    directories = sorted(artifacts.iterdir()) if artifacts.is_dir() else []
+    for directory in directories:
+        record = directory / "workspace-shard.json"
+        require(directory.is_dir() and not directory.is_symlink()
+                and list(directory.iterdir()) == [record] and record.is_file() and not record.is_symlink(),
+                f"invalid workspace shard artifact: {directory.name}")
+        data = json.loads(record.read_text(encoding="utf-8"), object_pairs_hook=unique_json_object)
+        require(isinstance(data, dict) and set(data) == SHARD_FIELDS, f"invalid workspace shard record: {directory.name}")
+        for key, expected in (("schema", "workspace-shard-v1"), ("head_sha", head_sha),
+                              ("run_id", run_id), ("run_attempt", run_attempt)):
+            require(data[key] == expected, f"{directory.name}: workspace shard {key} mismatch")
+        features, partition = cell = data["features"], data["partition"]
+        require(isinstance(features, str) and type(partition) is int and cell in WORKSPACE_CELLS,
+                f"unexpected workspace shard cell: {cell!r}")
+        require(cell not in seen, f"duplicate workspace shard cell: {cell!r}")
+        require(directory.name == f"workspace-shard-{features}-{partition}-{run_id}-{run_attempt}",
+                f"workspace shard artifact name does not match its record: {directory.name}")
+        count, executed = data["selected_count"], data["executed_count"]
+        require(type(count) is int and count > 0, f"{directory.name}: invalid selected_count")
+        require(type(executed) is int and executed == count,
+                f"{directory.name}: executed_count must equal selected_count")
+        digest = data["selected_test_ids_sha256"]
+        require(isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest),
+                f"{directory.name}: malformed workspace shard selection digest")
+        seen.add(cell)
+    require(seen == WORKSPACE_CELLS,
+            f"missing workspace shard cells for run attempt {run_attempt}: "
+            f"{sorted(WORKSPACE_CELLS - seen)}. Shard evidence is bound to the run attempt. "
+            '"Re-run all jobs" is required to regenerate evidence for every shard. '
+            '"Re-run failed jobs" can reuse shard results from an earlier attempt.')
+
+
+def evaluate(root, candidate, needs, changed, *, artifacts, run_id, run_attempt):
     require(isinstance(needs, dict) and set(needs) == JOBS,
-            "dependency inventory must contain exactly the declared 17 CI jobs")
+            f"dependency inventory must contain exactly the declared {len(JOBS)} CI jobs")
     require(changed in ("0", "1"), "unknown version-change predicate")
     for job in sorted(JOBS):
         require(isinstance(needs[job], dict), f"missing result for {job}")
@@ -154,6 +228,8 @@ def evaluate(root, candidate, needs, changed):
         if needs[job]["result"] == "skipped":
             require(job in allowed_skips, f"unexpected skipped job: {job}")
             skipped[job] = allowed_skips[job]
+    check_workflow_matrix(root)
+    check_workspace_shards(artifacts, candidate["candidate"], run_id, run_attempt)
     return skipped
 
 
@@ -198,9 +274,13 @@ def main():
                                for job, data in needs.items()} if isinstance(needs, dict) else None,
     }
     try:
-        report["skip_reasons"] = evaluate(root, candidate, needs, changed)
+        report["skip_reasons"] = evaluate(
+            root, candidate, needs, changed,
+            artifacts=Path(os.environ["RUNNER_TEMP"]) / "workspace-shards",
+            run_id=report["run_id"], run_attempt=report["run_attempt"],
+        )
         report["verdict"] = "success"
-    except ValueError as error:
+    except (OSError, ValueError) as error:
         report.update(verdict="failure", error=str(error))
         raise
     finally:

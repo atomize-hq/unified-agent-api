@@ -285,7 +285,7 @@ class RulesetTests(unittest.TestCase):
             "Validate OpenCode committed artifacts"})
         self.assertEqual([c["integration_id"] for c in contexts], [15368] * 6)
         self.assertEqual(rules["merge_queue"], {
-            "check_response_timeout_minutes": 60, "grouping_strategy": "ALLGREEN",
+            "check_response_timeout_minutes": 180, "grouping_strategy": "ALLGREEN",
             "max_entries_to_build": 1, "max_entries_to_merge": 1, "merge_method": "MERGE",
             "min_entries_to_merge": 1, "min_entries_to_merge_wait_minutes": 0})
 

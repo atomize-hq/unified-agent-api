@@ -36,7 +36,7 @@ fn inventory_recognizes_every_valid_job_identifier() {
         );
         let (actual, declared) = inventory(&added);
         assert!(actual.contains(id), "unrecognized valid job ID {id}");
-        assert_eq!(actual.len(), 18);
+        assert_eq!(actual.len(), 19);
         assert_ne!(declared.into_iter().collect::<BTreeSet<_>>(), actual);
 
         let declared_too = added.replacen(
@@ -56,7 +56,8 @@ fn terminal_gate_covers_all_existing_jobs_without_duplicate_test_runs() {
     let yml = read_repo_file(".github/workflows/ci.yml");
     let (actual, declared) = inventory(&yml);
     let block = yml.split_once("\n  staging-integration-gate:\n").unwrap().1;
-    assert_eq!(actual.len(), 17);
+    assert_eq!(actual.len(), 18);
+    assert!(actual.contains("rust-workspace-shards"));
     assert_eq!(declared.len(), actual.len());
     assert_eq!(declared.into_iter().collect::<BTreeSet<_>>(), actual);
     let output = Command::new("python3")
@@ -78,6 +79,8 @@ fn terminal_gate_covers_all_existing_jobs_without_duplicate_test_runs() {
         "github.event.pull_request.base.ref == 'staging'",
         "github.event.merge_group.base_ref == 'refs/heads/staging'",
         "'Staging integration gate' || 'CI summary (non-staging)'",
+        "pattern: workspace-shard-*-${{ github.run_id }}-${{ github.run_attempt }}",
+        "merge-multiple: false",
         "python3 scripts/check_staging_integration.py gate",
     ] {
         assert!(block.contains(required), "gate missing {required}");
@@ -90,6 +93,89 @@ fn terminal_gate_covers_all_existing_jobs_without_duplicate_test_runs() {
         !yml.contains("python3 -m unittest discover"),
         "preflight owns the Python suite, even when readiness skips"
     );
+}
+
+#[test]
+fn workspace_test_shards_validate_run_and_upload_evidence() {
+    let yml = read_repo_file(".github/workflows/ci.yml");
+    let shards = section_between(
+        &yml,
+        "\n  rust-workspace-shards:\n",
+        "\n  agent-api-all-features:\n",
+        "ci.yml",
+    );
+    for required in [
+        "runs-on: ubuntu-latest",
+        "CARGO_FEATURES: ${{ matrix.features == 'all' && '--all-features' || '' }}",
+        "uses: actions/checkout@v5",
+        "uses: dtolnay/rust-toolchain@master",
+        "toolchain: \"1.100.1\"",
+        "components: clippy, rustfmt",
+        "uses: Swatinem/rust-cache@v2",
+        "key: workspace-shards-${{ matrix.features }}",
+        "cargo install cargo-nextest --locked --version 0.9.154",
+        "PARTITION: ${{ matrix.partition }}",
+        "FILTERSET: ${{ steps.partition.outputs.filterset }}",
+    ] {
+        assert!(
+            shards.contains(required),
+            "workspace matrix missing {required}"
+        );
+    }
+    assert!(!shards.contains("if:") && !shards.contains("needs:"));
+    let integrity = section_between(
+        shards,
+        "- name: Check partition integrity\n",
+        "- name: Run workspace partition\n",
+        "ci.yml",
+    );
+    assert!(integrity.contains("id: partition"));
+    assert!(integrity.contains("set -euo pipefail"));
+    assert!(integrity.contains("python3 scripts/ci_test_partition.py validate"));
+    assert!(integrity.contains(
+        "cargo nextest list --workspace --all-targets ${CARGO_FEATURES:+\"$CARGO_FEATURES\"}"
+    ));
+    assert!(integrity.contains("--profile ci --ignore-default-filter --message-format json"));
+    assert!(integrity.contains("| python3 scripts/ci_test_partition.py select \"$PARTITION\""));
+    assert!(shards.contains(
+        "cargo nextest run --workspace --all-targets ${CARGO_FEATURES:+\"$CARGO_FEATURES\"}"
+    ));
+    assert!(
+        shards.contains("--profile ci --ignore-default-filter --no-tests=fail -E \"$FILTERSET\"")
+    );
+    assert!(!shards.contains("--retries"));
+    assert_eq!(
+        shards
+            .matches("--config-file .config/nextest.toml --user-config-file none")
+            .count(),
+        2
+    );
+    let run = shards.find("cargo nextest run").unwrap();
+    let record = shards
+        .find("python3 scripts/ci_test_partition.py record")
+        .unwrap();
+    let upload = shards
+        .find("actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02")
+        .unwrap();
+    assert!(run < record && record < upload);
+
+    let config: toml_edit::DocumentMut = read_repo_file(".config/nextest.toml").parse().unwrap();
+    let profile = &config["profile"]["ci"];
+    assert_eq!(profile["fail-fast"].as_bool(), Some(false));
+    assert_eq!(profile["retries"].as_integer(), Some(0));
+    assert_eq!(profile["junit"]["path"].as_str(), Some("junit.xml"));
+    assert!(
+        profile["slow-timeout"].as_str().is_some(),
+        "slow tests are reported without termination"
+    );
+
+    let preflight = section_between(&yml, "\n  preflight:\n", "\n  rust-tests:\n", "ci.yml");
+    assert!(preflight
+        .lines()
+        .any(|line| line.trim() == "make preflight-ci"));
+    assert!(!preflight
+        .lines()
+        .any(|line| line.trim() == "make preflight"));
 }
 
 #[test]

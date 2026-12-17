@@ -1,0 +1,7 @@
+[profile.ci]
+fail-fast = false
+retries = 0
+slow-timeout = "60s"
+
+[profile.ci.junit]
+path = "junit.xml"
