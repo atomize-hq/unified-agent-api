@@ -3,6 +3,7 @@ use std::io::Write;
 use std::process::Stdio;
 
 mod batch;
+mod blob_reader;
 mod immutable;
 mod races;
 
