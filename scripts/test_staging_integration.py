@@ -11,7 +11,8 @@ import check_staging_integration as gate
 
 
 WORKFLOW = Path(gate.__file__).resolve().parents[1] / ".github/workflows/ci.yml"
-CELLS = [(features, partition) for features in ("default", "all") for partition in range(1, 7)]
+CELLS = [(features, partition) for features in ("default", "all") for partition in range(1, gate.PARTITIONS + 1)]
+PARTITIONS = list(range(1, gate.PARTITIONS + 1))
 RUN_ID, RUN_ATTEMPT = "123", "2"
 
 
@@ -222,7 +223,7 @@ class IntegrationTests(unittest.TestCase):
             (directory / "workspace-shard.json").write_text(json.dumps(record))
 
     def test_successful_aggregate_requires_every_shard(self):
-        for missing in [(("default", 6),), (("default", 6), ("all", 6))]:
+        for missing in [(("default", gate.PARTITIONS),), (("default", gate.PARTITIONS), ("all", gate.PARTITIONS))]:
             with self.subTest(missing=missing):
                 self.write_shard_artifacts(missing=missing)
                 result = self.cli("gate", needs=self.needs(self.context()))
@@ -250,7 +251,7 @@ class IntegrationTests(unittest.TestCase):
             ({"executed_count": 2}, "executed_count"),
             ({"selected_count": 0, "executed_count": 0}, "selected_count"),
             ({"features": "all"}, "duplicate workspace shard"),
-            ({"partition": 7}, "unexpected workspace shard"),
+            ({"partition": gate.PARTITIONS + 1}, "unexpected workspace shard"),
             ({"run_id": "124"}, "run_id"),
             ({"run_attempt": "1"}, "run_attempt"),
             ({"head_sha": self.head}, "head_sha"),
@@ -266,11 +267,11 @@ class IntegrationTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertIn("unexpected workspace shard", result.stderr)
 
-    def test_gate_checks_declared_matrix_even_with_all_twelve_artifacts(self):
+    def test_gate_checks_declared_matrix_even_with_every_shard_artifact(self):
         for matrix in [
-            '{"features": ["default", "all"], "partition": [1, 2, 3, 4, 5]}',
-            '{"features": ["default", "all"], "partition": [1, 2, 3, 4, 5, 6, 6]}',
-            '{"features": ["default", "all"], "partition": [1, 2, 3, 4, 5, 6], "exclude": []}',
+            f'{{"features": ["default", "all"], "partition": {PARTITIONS[:-1]}}}',
+            f'{{"features": ["default", "all"], "partition": {PARTITIONS + PARTITIONS[-1:]}}}',
+            f'{{"features": ["default", "all"], "partition": {PARTITIONS}, "exclude": []}}',
         ]:
             with self.subTest(matrix=matrix):
                 path = ".github/workflows/ci.yml"

@@ -18,7 +18,7 @@ except ModuleNotFoundError:  # Match the repository's Python 3.10 fallback.
 
 CONFIG = Path(__file__).resolve().parents[1] / ".config"
 JUNIT = Path("target/nextest/ci/junit.xml")
-COMPLEMENT = 6
+COMPLEMENT = 10
 # Keep the explicit entries literal nextest equality matchers.
 NAME = re.compile(r"[A-Za-z0-9_:./-]+")
 
@@ -65,7 +65,7 @@ def validate_cargo_runners(root, environ):
 
 def partition_selection(partition, assignments, inventory):
     if not isinstance(assignments, list) or len(assignments) != COMPLEMENT - 1:
-        raise ValueError("expected five ordered lists of explicit test assignments")
+        raise ValueError(f"expected {COMPLEMENT - 1} ordered lists of explicit test assignments")
 
     runnable = {
         (binary, name)

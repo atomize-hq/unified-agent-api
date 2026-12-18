@@ -27,11 +27,11 @@ Each is pinned to GitHub Actions App **15368**. This is an App ID, not an instal
 App pinning identifies the producer, not a trusted workflow definition; authorized maintainers
 still review changes to workflows, validators and this artifact.
 
-The staging integration gate requires all 12 workspace shard records from the current workflow
+The staging integration gate requires all 20 workspace shard records from the current workflow
 run attempt. GitHub's **Re-run failed jobs** can reuse successful shard jobs from an earlier
 attempt. For example, rerunning a failed Preflight can leave the gate with no shard records for
 the new attempt. If the gate reports missing shard records, select **Re-run all jobs** to
-regenerate all 12 records in one attempt. [GitHub rerun behavior](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+regenerate all 20 records in one attempt. [GitHub rerun behavior](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
 
 The queue uses `ALLGREEN` and `MERGE`, one concurrent build and one PR per merge update, no minimum
 wait, and a 180-minute check timeout. Strict required status checks stay enabled. Group limits do

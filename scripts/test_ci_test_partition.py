@@ -12,18 +12,21 @@ from xml.etree import ElementTree
 import ci_test_partition as partition
 
 
+LAST = partition.COMPLEMENT - 1
+
+
 class TestPartitionFilter(unittest.TestCase):
     def setUp(self):
         matches = {"filter-match": {"status": "matches"}}
-        self.assignments = [[["library", f"tests::case_{index}"]] for index in range(5)]
+        self.assignments = [[["library", f"tests::case_{index}"]] for index in range(LAST)]
         self.inventory = {"rust-suites": {
-            "library": {"testcases": {f"tests::case_{index}": matches for index in range(5)}},
+            "library": {"testcases": {f"tests::case_{index}": matches for index in range(LAST)}},
             "library::integration": {"testcases": {"tests::case_0": matches}},
         }}
 
     def test_exact_binary_and_name_selection_with_complement(self):
         filters = []
-        for number in range(1, 6):
+        for number in range(1, partition.COMPLEMENT):
             with self.subTest(number=number):
                 filterset, selected = partition.partition_selection(
                     number, self.assignments, self.inventory,
@@ -32,18 +35,18 @@ class TestPartitionFilter(unittest.TestCase):
                 self.assertEqual(filterset, f"(binary_id(=library) & test(={name}))")
                 self.assertEqual(selected, {("library", name)})
                 filters.append(filterset)
-        filterset, selected = partition.partition_selection(6, self.assignments, self.inventory)
+        filterset, selected = partition.partition_selection(partition.COMPLEMENT, self.assignments, self.inventory)
         self.assertEqual(filterset, f"not ({' | '.join(filters)})")
         self.assertEqual(selected, {("library::integration", "tests::case_0")})
 
     def test_missing_or_ignored_assignment_fails_even_in_another_cell(self):
         tests = self.inventory["rust-suites"]["library"]["testcases"]
-        tests["tests::case_4"] = {"filter-match": {"status": "mismatch", "reason": "ignored"}}
+        tests[f"tests::case_{LAST - 1}"] = {"filter-match": {"status": "mismatch", "reason": "ignored"}}
         with self.assertRaisesRegex(ValueError, "assigned test missing or not runnable"):
             partition.partition_selection(1, self.assignments, self.inventory)
-        del tests["tests::case_4"]
+        del tests[f"tests::case_{LAST - 1}"]
         with self.assertRaisesRegex(ValueError, "assigned test missing or not runnable"):
-            partition.partition_selection(6, self.assignments, self.inventory)
+            partition.partition_selection(partition.COMPLEMENT, self.assignments, self.inventory)
 
     def test_duplicate_assignments_fail_within_and_across_partitions(self):
         for number in (0, 1):
@@ -51,13 +54,13 @@ class TestPartitionFilter(unittest.TestCase):
                 pair = self.assignments[0][0]
                 self.assignments[number].append(pair)
                 with self.assertRaisesRegex(ValueError, "test assigned twice"):
-                    partition.partition_selection(6, self.assignments, self.inventory)
+                    partition.partition_selection(partition.COMPLEMENT, self.assignments, self.inventory)
                 self.assignments[number].pop()
 
     def test_empty_explicit_partition_and_empty_complement_fail(self):
         del self.inventory["rust-suites"]["library::integration"]
-        with self.assertRaisesRegex(ValueError, "partition 6 has no runnable tests"):
-            partition.partition_selection(6, self.assignments, self.inventory)
+        with self.assertRaisesRegex(ValueError, f"partition {partition.COMPLEMENT} has no runnable tests"):
+            partition.partition_selection(partition.COMPLEMENT, self.assignments, self.inventory)
         self.assignments[0].clear()
         with self.assertRaisesRegex(ValueError, "partition 1 has no runnable tests"):
             partition.partition_selection(1, self.assignments, self.inventory)
@@ -239,7 +242,7 @@ class TestJUnitInventory(unittest.TestCase):
                 "GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "2",
             }
             with (patch.object(partition, "JUNIT", junit), patch.dict(partition.os.environ, env),
-                  patch.object(partition.sys, "argv", ["ci_test_partition.py", "record", "all", "6"])):
+                  patch.object(partition.sys, "argv", ["ci_test_partition.py", "record", "all", str(partition.COMPLEMENT)])):
                 for names, error in [
                     (["first"], "JUnit passed 1 tests, expected 2"),
                     (["first", "different"], "JUnit test identities differ"),
@@ -259,4 +262,4 @@ class TestJUnitInventory(unittest.TestCase):
                             partition.main()
                             record = json.loads(record_path.read_text())
                             self.assertEqual((record["selected_count"], record["executed_count"]), (2, 2))
-                            self.assertEqual((record["features"], record["partition"]), ("all", 6))
+                            self.assertEqual((record["features"], record["partition"]), ("all", partition.COMPLEMENT))

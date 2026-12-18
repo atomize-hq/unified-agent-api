@@ -278,7 +278,7 @@ Preflight and integration admission. It MUST neither invoke nor wait for its own
 The independently scheduled `rust-workspace-shards` matrix MUST cover the complete governed
 workspace test inventory across all applicable targets in each of the default and all-features
 configurations, including independently authenticated candidate-registry checks where applicable.
-Each configuration has five explicit disjoint partitions and a sixth partition containing every
+Each configuration has nine explicit disjoint partitions and a tenth partition containing every
 remaining runnable test. Each cell checks the complete assignment against its test inventory before
 running. Empty partitions, duplicate assignments and stale assignments fail validation. The CI
 runner profile is allowlisted and excludes harness-selection overrides. Each cell MUST verify
@@ -289,7 +289,7 @@ matrix. CI Preflight uses the shared preflight recipes apart from the workspace 
 
 The staging integration gate MUST evaluate exactly 18 logical job results. The additional
 `rust-workspace-shards` result MUST be successful. The gate MUST verify that the declared matrix
-matches the governed cell inventory and require exactly one successful record for each of its 12
+matches the governed cell inventory and require exactly one successful record for each of its 20
 cells from the checked-out candidate SHA and the current run and attempt. Each record binds its
 feature configuration, partition, selected test-ID digest, and matching nonzero selected and
 executed counts. Existing candidate-justified skips still apply to their original jobs. The
