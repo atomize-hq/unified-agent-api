@@ -18,8 +18,9 @@ codex-validate-artifacts claude-validate-artifacts opencode-validate-artifacts
 versions claude-versions linux-latest-validated linux-min-supported
 linux-claude-latest-validated
 """.split())
+PARTITIONS = 10
 WORKSPACE_CELLS = frozenset((features, partition)
-                            for features in ("default", "all") for partition in range(1, 7))
+                            for features in ("default", "all") for partition in range(1, PARTITIONS + 1))
 SHARD_FIELDS = frozenset("""schema head_sha run_id run_attempt features partition
 selected_count executed_count selected_test_ids_sha256""".split())
 
@@ -140,7 +141,7 @@ def check_workflow_matrix(root):
     require(len(sections) == 2, "expected one strategy for the workflow matrix")
     strategy = re.split(r"(?m)^    \S", sections[1], maxsplit=1)[0]
     declaration = re.fullmatch(
-        r"      fail-fast: false\n      max-parallel: 12\n      matrix: (\{[^\n]+\})\n",
+        rf"      fail-fast: false\n      max-parallel: {len(WORKSPACE_CELLS)}\n      matrix: (\{{[^\n]+\}})\n",
         strategy.rstrip("\n") + "\n",
     )
     require(declaration is not None, "workflow matrix must declare the governed shard strategy")
