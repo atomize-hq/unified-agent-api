@@ -8,28 +8,120 @@ This changelog tracks the root `VERSION` file and uses bare semantic versions (`
 
 ### Breaking
 
-Changes since 0.3.7 that are incompatible with it. Release decision (to be
-rewritten as release notes during 0.4.0 preparation): the next crates.io
-publication is **0.4.0**, and no 0.3.x version may be published from
-`staging`. See [the release decision](docs/crates-io-release.md#next-release-040).
-The consolidated 0.4.0 compatibility review completes this list.
+Changes since the published `0.3.7` crates (commit `416c0949`) that are
+incompatible with them. Release decision (to be rewritten as release notes
+during 0.4.0 preparation): the next crates.io publication is **0.4.0**, and no
+0.3.x version may be published from `staging`. See
+[the release decision](docs/crates-io-release.md#next-release-040). The
+consolidated 0.4.0 compatibility review completes this list and settles the
+[open API decisions](docs/crates-io-release.md#open-decisions-before-release),
+which may change some entries.
 
-- `unified-agent-api-codex`: `NonTuiCommand` has nine new variants: `Agents`,
-  `AppServerDaemonUpdate`, `Exec`, `ExecFork`, `ExecServerForward`,
-  `ExecServerHelp`, `McpLogin`, `MigrateRollouts` and `Queue`. Exhaustive
-  `match` expressions must handle them.
-- `unified-agent-api-codex`: `CliOverrides` and `CliOverridesPatch` have three
-  new public fields: `approve_for_me`, `no_daemon` and `worktree`. Struct
-  literals must set them or use `..Default::default()`.
-- `unified-agent-api`: Codex runs with `agent_api.exec.non_interactive=false`
-  now use one owned native app-server process for initial and resumed runs,
-  and receive app-server defaults instead of exec's implicit `Never` approval
-  policy. See the migration note in the
+`main` also reports `0.3.7` but is hundreds of commits ahead of the published
+crates. These notes compare against the published archives. Users of an
+intermediate Git revision can see further differences. For example, the whole
+`NonTuiCommand` enum is new relative to the published crates, but the nine
+variants added on `staging` since `main` break exhaustive matches for users of
+a `main` Git revision.
+
+#### `unified-agent-api-codex`
+
+- `CodexError` has three new variants: `InvalidNonTuiPassthrough`,
+  `NonTuiServerRequiresSpawn` and `NonTuiCommandIsNotServer`. Exhaustive
+  `match` expressions fail with `E0004` until they handle them. Their messages
+  can include command tokens, so do not echo them unfiltered.
+- `ThreadEvent` has a new variant, `ModelMetadataFallback`. Exhaustive matches
+  fail with `E0004`. Treat it as an advisory status: it never settles a turn.
+- Codex's model-metadata fallback notice, when it is the first nonblank record
+  after a successfully parsed thread-open event, now parses as
+  `ThreadEvent::ModelMetadataFallback`. It used to fail with a missing-turn
+  normalization error. A repeat of the notice without turn context still fails.
+- `ModelMetadataFallback` serializes as `{"type":"model_metadata_fallback"}`,
+  which deliberately does not deserialize as `ThreadEvent`. Do not persist it as
+  a native event, and never accept a raw marker as evidence of one. Keep the
+  original JSONL under appropriate data controls (it can contain private MCP
+  bodies), or store a separate application status record.
+- Native flat MCP tool-call completions now parse as typed items with arguments
+  and results; they used to fail for missing content. These bodies can hold
+  private data, so keep them out of general events and logs.
+- `Display` text for `ExecStreamError` parse and normalize errors no longer
+  includes the raw line; it reports the category and byte count. Match the
+  structured error category instead of the text. Error fields can still hold
+  private data, and `RolloutJsonlError` still includes the raw line in its
+  `Display` text.
+- `CliOverrides` and `CliOverridesPatch` each have three new public fields:
+  `approve_for_me`, `no_daemon` and `worktree`. Complete struct literals fail
+  with `E0063`. Both types implement `Default`, as they did in 0.3.7, so use
+  `..Default::default()` or set the fields to `FlagState::Inherit`. Patterns
+  that destructure them need `..`.
+- App-server transport: the JSON-RPC reader stops at malformed JSON and rejects
+  app-server frames over 1 MiB, and raw app-server stdio is no longer mirrored.
+- `CodexAppServer` shutdown closes stdin and waits for the process to exit,
+  forcing cleanup after a two-second grace period.
+- Ordinary MCP server shutdown still sends the shutdown request and queues the
+  exit notification, but then requests termination and waits for checked
+  settlement; termination can stop the writer before the exit notification is
+  delivered. It used to return as soon as the exit notification was queued, so
+  shutdown can now take longer and report cleanup errors.
+- `check_execpolicy()` passes `--rules` instead of `--policy`, following Codex
+  0.156.1; binaries that accept only `--policy` fail. Its output parsing also
+  changed: a flat `decision` with `matchedRules` now yields that decision, and
+  an empty `matchedRules` alone yields no match. Legacy nested output still
+  parses.
+
+#### `unified-agent-api`
+
+- Codex app-server errors in universal runs: retrying errors are reported as
+  redacted status events, and other errors as redacted error events. A
+  non-retrying error for the active turn now ends the run with a failed
+  completion; 0.3.7 forwarded it and kept waiting for the turn. Direct
+  `CodexAppServer` users still receive the original messages and parameters.
+- `CodexBackend` no longer implements `UnwindSafe` or `RefUnwindSafe`, because
+  it stores an interaction callback even when none is registered. Bounds that
+  require them fail with `E0277`. Under review: see the open decisions.
+- `AgentWrapperRunHandle`, `AgentWrapperRunControl` and
+  `DynAgentWrapperEventStream` gained a defaulted type parameter. Code that
+  builds an untyped empty stream, such as `Box::pin(futures::stream::empty())`,
+  can fail with `E0282`. Annotate it as `DynAgentWrapperEventStream` or use
+  `empty::<AgentWrapperEvent>()`; both forms work on 0.3.7 too. Under review:
+  see the open decisions.
+- Codex runs with `agent_api.exec.non_interactive=false` now use one owned
+  native app-server process for initial and resumed runs (outside the external
+  sandbox route); fork already used the app-server. An omitted approval policy
+  inherits app-server defaults instead of exec's implicit `Never`, and a failed
+  native operation does not fall back to exec. To keep the old exec route, set
+  `non_interactive=true`; it accepts no explicit policy other than `never`. To
+  stay interactive with a specific approval policy, set a supported one
+  explicitly (`never`, `on-request`, `untrusted` or the granular object;
+  historical `on-failure` returns an unsupported-policy error on Codex
+  0.156.1), and register an interaction handler if client interaction is
+  expected. See the
   [streaming exec contract](docs/specs/codex-streaming-exec-contract.md).
-- `unified-agent-api-codex`: `check_execpolicy()` passes `--rules` instead of
-  `--policy`, following Codex 0.156.1. Codex binaries that accept only
-  `--policy` fail.
-- All crates: the workspace `tokio` requirement rose from `1.38` to `1.51.6`.
+
+#### `unified-agent-api-claude-code`
+
+- Direct `ClaudeClient::print_stream_json` and `print_stream_json_control`
+  callers must keep the `completion` future alive while consuming `events`.
+  Dropping only `completion` now terminates the child process, which can end
+  the event stream before the final result. In 0.3.7 the stream ran to the
+  end. Await `completion` after draining `events`. The universal
+  `unified-agent-api` handle has separate semantics and is not affected. This
+  was reproduced for `print_stream_json`; `print_stream_json_control` shares
+  the same completion guard. Under review: see the open decisions.
+
+#### `unified-agent-api-wrapper-events`
+
+- Codex event mapping and parser diagnostics changed with the parser changes
+  above. Error summaries, `ClassifiedParserError::full_details()` and the
+  opt-in `ErrorDetailSink` report a category and byte count instead of the
+  original parse diagnostic and raw line.
+
+#### All crates
+
+- The `tokio` requirement rose from `1.38` to `1.51.6` wherever `tokio` is
+  enabled. Re-resolve older lockfiles and check exact pins.
+- Codex support metadata moved from `0.125.0` to `0.156.1` for all four
+  published targets.
 
 ## [0.3.7] - 2026-06-17
 

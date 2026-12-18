@@ -18,6 +18,7 @@ pub use xtask::manifest_union;
 pub use xtask::manifest_validate;
 pub use xtask::manifest_version_metadata;
 mod opencode_snapshot;
+mod release_constraint;
 mod version_bump;
 mod wrapper_coverage_shared;
 

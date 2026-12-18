@@ -37,6 +37,7 @@ fn runs_page(commit: &str, conclusion: &str) -> String {
             "status": "completed",
             "conclusion": conclusion,
             "path": ".github/workflows/ci.yml",
+            "event": "workflow_dispatch",
         }]
     })
     .to_string()

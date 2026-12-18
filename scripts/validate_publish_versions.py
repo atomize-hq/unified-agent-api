@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 from publish_planner import is_crates_io_publishable
+import release_constraint
 
 
 def load_root_version(root: Path) -> str:
@@ -50,6 +51,12 @@ def main() -> int:
 
     errors: list[str] = []
     expected_dep_req = f"={root_version}"
+    try:
+        refused = release_constraint.violation(root, root_version)
+    except ValueError as exc:
+        refused = str(exc)
+    if refused:
+        errors.append(refused)
 
     for package in sorted(publishable_packages, key=lambda item: item["name"]):
         if package["version"] != root_version:

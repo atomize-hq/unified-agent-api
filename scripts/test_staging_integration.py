@@ -76,7 +76,8 @@ class IntegrationTests(unittest.TestCase):
 
     def test_pr_binds_exact_two_parents_and_expected_checkout(self):
         result = self.context()
-        self.assertTrue(result["integration"])
+        self.assertTrue(result["staging_candidate"])
+        self.assertEqual(result["profile"], gate.PR_ADMISSION)
         self.assertEqual((result["candidate"], result["tip"], result["head"]),
                          (self.candidate, self.base, self.head))
         for path, value in [("base", self.initial), ("head", self.initial)]:
@@ -95,7 +96,8 @@ class IntegrationTests(unittest.TestCase):
             self.git("checkout", "-q", candidate)
             result = self.context(self.group(base, candidate), "merge_group", candidate)
             self.assertEqual(result["tip"], base)
-            self.assertTrue(result["integration"])
+            self.assertTrue(result["staging_candidate"])
+            self.assertEqual(result["profile"], gate.STAGING_INTEGRATION)
             self.assertEqual(self.git("rev-parse", "FETCH_HEAD"), base)
 
     def test_queue_refuses_wrong_ref_action_objects_and_checkout(self):
@@ -127,7 +129,8 @@ class IntegrationTests(unittest.TestCase):
         event["pull_request"]["base"]["ref"] = "main"
         for name, payload in [("pull_request", event), ("push", {}), ("workflow_dispatch", {})]:
             result = self.context(payload, name)
-            self.assertFalse(result["integration"])
+            self.assertFalse(result["staging_candidate"])
+            self.assertEqual(result["profile"], "")
             self.assertEqual(result["tip"], "")
         with self.assertRaises(ValueError):
             self.context({})  # Missing metadata is not a non-staging PR.
@@ -149,6 +152,8 @@ class IntegrationTests(unittest.TestCase):
             key: candidate[key] for key in ("candidate", "tip")
         } | {"version_changed": "0"}
         result["publish-readiness"]["result"] = "skipped"
+        if candidate["profile"] == gate.PR_ADMISSION:
+            result["rust-workspace-shards"]["result"] = "skipped"
         for job, agent, names in [
             ("versions", "codex", ("latest_validated", "min_supported")),
             ("claude-versions", "claude_code", ("latest_validated",)),
@@ -166,18 +171,23 @@ class IntegrationTests(unittest.TestCase):
                              run_id=RUN_ID, run_attempt=RUN_ATTEMPT)
 
     def test_all_required_jobs_must_succeed_and_optional_jobs_cannot_fail(self):
-        candidate = self.context()
-        needs = self.needs(candidate)
-        self.assertEqual(self.evaluate(candidate, needs, "0"),
-                         {"publish-readiness": "VERSION unchanged in B->M"})
-        for job in gate.JOBS:
-            for result in ["failure", "cancelled", "", None, "neutral", "SUCCESS", "skipped"]:
-                if job == "publish-readiness" and result == "skipped":
-                    continue
-                bad = copy.deepcopy(needs)
-                bad[job]["result"] = result
-                with self.subTest(job=job, result=result), self.assertRaises(ValueError):
-                    self.evaluate(candidate, bad, "0")
+        for candidate, expected in [
+            (self.context(), {"publish-readiness": "VERSION unchanged in B->M",
+                              "rust-workspace-shards": gate.ADMISSION_SKIP}),
+            (self.context(self.group(), "merge_group"),
+             {"publish-readiness": "VERSION unchanged in B->M"}),
+        ]:
+            needs = self.needs(candidate)
+            self.assertEqual(self.evaluate(candidate, needs, "0"), expected)
+            for job in gate.JOBS:
+                for result in ["failure", "cancelled", "", None, "neutral", "SUCCESS", "skipped"]:
+                    if result == "skipped" and job in expected:
+                        continue
+                    bad = copy.deepcopy(needs)
+                    bad[job]["result"] = result
+                    with self.subTest(event=candidate["event"], job=job, result=result), \
+                         self.assertRaises(ValueError):
+                        self.evaluate(candidate, bad, "0")
 
     def test_only_independently_justified_skips_are_accepted(self):
         self.write("cli_manifests/codex/min_supported.txt", "0.61.0\n")
@@ -194,12 +204,15 @@ class IntegrationTests(unittest.TestCase):
                 needs[job]["result"] = "success"
         self.assertEqual(self.evaluate(candidate, needs, "0"), {})
 
-    def test_workspace_matrix_is_required_for_pr_and_queue_candidates(self):
-        for candidate in [self.context(), self.context(self.group(), "merge_group")]:
+    def test_workspace_matrix_is_required_for_queue_and_skipped_for_pr_admission(self):
+        job = "rust-workspace-shards"
+        for candidate, refused in [
+            (self.context(), ["success", "failure", "cancelled"]),
+            (self.context(self.group(), "merge_group"), ["failure", "cancelled", "skipped"]),
+        ]:
             needs = self.needs(candidate)
-            job = "rust-workspace-shards"
             self.assertIn(job, needs)
-            for result in ["failure", "cancelled", "skipped"]:
+            for result in refused:
                 needs[job]["result"] = result
                 with self.subTest(event=candidate["event"], result=result):
                     with self.assertRaisesRegex(ValueError, job):
@@ -207,6 +220,50 @@ class IntegrationTests(unittest.TestCase):
             del needs[job]
             with self.assertRaisesRegex(ValueError, "exactly the declared 18 CI jobs"):
                 self.evaluate(candidate, needs, "0")
+
+    def test_pr_admission_never_requires_or_credits_shard_evidence(self):
+        # No shard records: admission still passes and is not integration evidence.
+        result = self.cli("gate", needs=self.needs(self.context()))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual((report["verdict"], report["verdict_scope"], report["integration_evidence"]),
+                         ("success", gate.PR_ADMISSION, False))
+        self.assertEqual(report["skip_reasons"]["rust-workspace-shards"], gate.ADMISSION_SKIP)
+        # A full PR execution, complete records included, is not accepted in place of the queue run.
+        self.write_shard_artifacts()
+        needs = self.needs(self.context())
+        needs["rust-workspace-shards"]["result"] = "success"
+        result = self.cli("gate", needs=needs)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("must be skipped under the PR admission profile", result.stderr)
+        self.assertFalse(json.loads(result.stdout)["integration_evidence"])
+
+    def test_pr_admission_keeps_matrix_declaration_and_other_skip_rules(self):
+        needs = self.needs(self.context())
+        needs["linux-min-supported"]["result"] = "skipped"  # min differs from latest here
+        with self.assertRaisesRegex(ValueError, "unexpected skipped job: linux-min-supported"):
+            self.evaluate(self.context(), needs, "0")
+        text = WORKFLOW.read_text()
+        start = text.index("      matrix:", text.index("\n  rust-workspace-shards:\n"))
+        end = text.index("    env:", start)
+        self.write(".github/workflows/ci.yml", text[:start]
+                   + f'      matrix: {{"features": ["default"], "partition": {PARTITIONS}}}\n' + text[end:])
+        self.git("checkout", "-q", "feature")
+        self.head = self.save("shrink the matrix")
+        self.git("checkout", "-q", "staging")
+        self.base = self.event["pull_request"]["base"]["sha"] = self.git("rev-parse", "HEAD")
+        self.git("merge", "-q", "--no-ff", "feature", "-m", "candidate with a shrunken matrix")
+        self.candidate = self.git("rev-parse", "HEAD")
+        self.event["pull_request"]["head"]["sha"] = self.head
+        candidate = self.context()
+        with self.assertRaisesRegex(ValueError, "workflow matrix"):
+            self.evaluate(candidate, self.needs(candidate), "0")
+
+    def test_unknown_or_forged_profiles_are_refused(self):
+        for change in [{"profile": ""}, {"profile": "light"}, {"staging_candidate": False}]:
+            candidate = self.context() | change
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "profile"):
+                self.evaluate(candidate, self.needs(self.context()), "0")
 
     def write_shard_artifacts(self, *, missing=(), altered=None, extra=()):
         artifacts = self.runtime / "workspace-shards"
@@ -222,21 +279,25 @@ class IntegrationTests(unittest.TestCase):
             directory.mkdir(parents=True, exist_ok=True)
             (directory / "workspace-shard.json").write_text(json.dumps(record))
 
+    def queue_gate(self):
+        candidate = self.context(self.group(), "merge_group")
+        return self.cli("gate", self.group(), "merge_group", needs=self.needs(candidate))
+
     def test_successful_aggregate_requires_every_shard(self):
         for missing in [(("default", gate.PARTITIONS),), (("default", gate.PARTITIONS), ("all", gate.PARTITIONS))]:
             with self.subTest(missing=missing):
                 self.write_shard_artifacts(missing=missing)
-                result = self.cli("gate", needs=self.needs(self.context()))
+                result = self.queue_gate()
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn("missing workspace shard", result.stderr)
 
     def test_partial_rerun_requires_rerunning_all_jobs(self):
         # GitHub can report success for the earlier shards without downloading their evidence.
-        needs = self.needs(self.context())
-        result = self.cli("gate", needs=needs)
+        result = self.queue_gate()
         self.assertNotEqual(result.returncode, 0, result.stdout)
         report = json.loads(result.stdout)
         self.assertEqual(report["verdict"], "failure")
+        self.assertFalse(report["integration_evidence"])
         for diagnostic in (
             "missing workspace shard cells",
             "Shard evidence is bound to the run attempt",
@@ -259,11 +320,11 @@ class IntegrationTests(unittest.TestCase):
         ]:
             with self.subTest(altered=altered):
                 self.write_shard_artifacts(altered=altered)
-                result = self.cli("gate", needs=self.needs(self.context()))
+                result = self.queue_gate()
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn(error, result.stderr)
         self.write_shard_artifacts(extra=[("other", 1)])
-        result = self.cli("gate", needs=self.needs(self.context()))
+        result = self.queue_gate()
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertIn("unexpected workspace shard", result.stderr)
 
@@ -405,6 +466,8 @@ class IntegrationTests(unittest.TestCase):
         report = json.loads(result.stdout)
         self.assertEqual((report["verdict"], report["candidate"], report["tip"]),
                          ("success", self.candidate, self.base))
+        self.assertEqual((report["verdict_scope"], report["integration_evidence"]),
+                         (gate.PR_ADMISSION, False))
         self.assertEqual((report["repository"], report["run_id"], report["run_attempt"]),
                          ("example/repo", "123", "2"))
         self.assertEqual(report["tree"], self.git("rev-parse", "HEAD^{tree}"))
@@ -416,6 +479,11 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout)["verdict"], "failure")
         self.assertIn("preflight", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
+        result = self.queue_gate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual((report["verdict"], report["verdict_scope"], report["integration_evidence"]),
+                         ("success", gate.STAGING_INTEGRATION, True))
         result = self.cli("tip", self.group(), "merge_group")
         self.assertEqual((result.returncode, result.stdout.strip()), (0, self.base), result.stderr)
         result = self.cli("gate", {}, "workflow_dispatch", needs=None)

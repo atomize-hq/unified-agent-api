@@ -18,6 +18,7 @@ fn run(id: u64, attempt: u64, status: &str, conclusion: Option<&str>) -> serde_j
         "id": id,
         "path": CI_PATH,
         "head_sha": COMMIT,
+        "event": "workflow_dispatch",
         "status": status,
         "conclusion": conclusion,
         "run_attempt": attempt,
@@ -78,7 +79,9 @@ fn no_associated_run_refuses_and_names_the_merge_commit_case() {
         "an unobserved commit",
     );
     assert!(
-        message.contains("no .github/workflows/ci.yml run is associated"),
+        message.contains(
+            "no full-profile (dispatched or pushed) .github/workflows/ci.yml run is associated"
+        ),
         "{message}"
     );
     assert!(message.contains("merge commit"), "{message}");
@@ -376,6 +379,10 @@ fn a_merge_commit_is_refused_by_parent_count_with_the_reason_named() {
 /// | claude_code 2.1.267 | #211 | `552f3928` | run 35838332532 attempt 1 | `success` |
 /// | opencode 1.18.31 | #223 | `86df54af` | run 35838395186 attempt 1 | `success` |
 ///
+/// Both runs are `pull_request` runs from before the PR admission profile. Under the current
+/// policy those refuse with the dispatch command; the same responses with a dispatched event
+/// still resolve, which proves the real envelope parses.
+///
 /// Read-only: no stand-down marker is needed to resolve evidence, only to write a closeout.
 #[test]
 fn the_policy_resolves_two_live_packet_heads_from_their_frozen_responses() {
@@ -393,7 +400,21 @@ fn the_policy_resolves_two_live_packet_heads_from_their_frozen_responses() {
     ];
 
     for (head, body, expected_run) in cases {
-        let resolved = resolve_preflight_with_fetcher(head, |_url| Ok(body.to_string()))
+        let message = expect_refusal(
+            resolve_preflight_with_fetcher(head, |_url| Ok(body.to_string())),
+            "a pull-request run on a packet head",
+        );
+        assert!(message.contains("PR admission profile"), "{message}");
+        assert!(
+            message.contains(
+                "gh workflow run ci.yml --repo atomize-hq/unified-agent-api --ref automation/"
+            ),
+            "{message}"
+        );
+        let mut dispatched: serde_json::Value = serde_json::from_str(body).unwrap();
+        dispatched["workflow_runs"][0]["event"] = json!("workflow_dispatch");
+        let body = dispatched.to_string();
+        let resolved = resolve_preflight_with_fetcher(head, |_url| Ok(body.clone()))
             .unwrap_or_else(|err| panic!("{head} must resolve: {err}"));
         assert!(resolved.passed, "{head}");
         assert_eq!(resolved.commit, head);
@@ -401,6 +422,57 @@ fn the_policy_resolves_two_live_packet_heads_from_their_frozen_responses() {
         assert_eq!(resolved.runs[0].run_id, expected_run, "{head}");
         assert_eq!(resolved.runs[0].run_attempt, 1, "{head}");
         assert_eq!(resolved.runs[0].conclusion, "success", "{head}");
+    }
+}
+
+/// PR runs are admission-profile runs: never candidates, so neither their success nor their
+/// failure decides the verdict, and an unknown or missing event is not a full run either.
+#[test]
+fn only_full_profile_runs_are_preflight_candidates() {
+    let mut pr = run(1, 1, "completed", Some("success"));
+    pr["event"] = json!("pull_request");
+    pr["head_branch"] = json!("automation/demo");
+    let message = expect_refusal(
+        resolve_preflight_with_fetcher(COMMIT, single_page(vec![pr.clone()])),
+        "only a pull-request run",
+    );
+    assert!(message.contains("gh workflow run ci.yml"), "{message}");
+    assert!(message.contains("--ref automation/demo"), "{message}");
+
+    let mut failed_pr = pr.clone();
+    failed_pr["conclusion"] = json!("failure");
+    let mut pending_pr = pr.clone();
+    pending_pr["id"] = json!(3);
+    pending_pr["status"] = json!("in_progress");
+    let resolved = resolve_preflight_with_fetcher(
+        COMMIT,
+        single_page(vec![
+            failed_pr,
+            pending_pr,
+            run(2, 1, "completed", Some("success")),
+        ]),
+    )
+    .expect("a dispatched full run resolves despite PR runs");
+    assert!(resolved.passed);
+    assert_eq!(resolved.runs.len(), 1);
+    assert_eq!(resolved.runs[0].run_id, 2);
+
+    let mut pushed = run(4, 1, "completed", Some("success"));
+    pushed["event"] = json!("push");
+    assert!(
+        resolve_preflight_with_fetcher(COMMIT, single_page(vec![pushed]))
+            .unwrap()
+            .passed
+    );
+
+    for event in [json!(null), json!("merge_group"), json!("schedule")] {
+        let mut other = run(5, 1, "completed", Some("success"));
+        other["event"] = event.clone();
+        let message = expect_refusal(
+            resolve_preflight_with_fetcher(COMMIT, single_page(vec![other])),
+            "a run that is not a full-profile event",
+        );
+        assert!(message.contains("no full-profile"), "{event}: {message}");
     }
 }
 
@@ -417,7 +489,9 @@ fn a_frozen_response_does_not_resolve_for_a_commit_it_does_not_describe() {
         "a response for another commit",
     );
     assert!(
-        message.contains("no .github/workflows/ci.yml run is associated"),
+        message.contains(
+            "no full-profile (dispatched or pushed) .github/workflows/ci.yml run is associated"
+        ),
         "{message}"
     );
 }

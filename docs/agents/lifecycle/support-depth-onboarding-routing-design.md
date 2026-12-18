@@ -196,7 +196,8 @@ Whole-workflow completion remains **before MERGE**, outside evidence consumers (
 CP-P5). The final `staging-integration-gate` waits for exactly 18 logical job results and calls
 `scripts/check_staging_integration.py gate`. The evaluator checks results and candidate-justified
 skips without waiting for its workflow's completion. `rust-workspace-shards` must succeed under
-the full default and all-features matrix. The protected host must wait for workflow completion,
+the full default and all-features matrix in every staging merge group; PRs into staging skip it
+under the PR admission profile. The protected host must wait for workflow completion,
 direct required checks and that terminal gate before the conditional update (`contract:735-779`). Post-push
 `depth-tip.yml:8-10`, `:27-38` only detects transitions. Maintenance closeout separately resolves
 completed matching workflow runs (`xtask/agent_maintenance/closeout/evidence.rs:109-209`), but
