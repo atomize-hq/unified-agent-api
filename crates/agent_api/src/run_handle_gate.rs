@@ -20,17 +20,17 @@ use futures_core::Stream;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::{
-    AgentWrapperCompletion, AgentWrapperError, AgentWrapperEvent, AgentWrapperRunHandle,
-    DynAgentWrapperCompletion, DynAgentWrapperEventStream,
+    AgentWrapperCompletion, AgentWrapperError, AgentWrapperRunHandle, DynAgentWrapperCompletion,
+    DynAgentWrapperEventStream,
 };
 
-pub(crate) fn build_gated_run_handle(
-    rx: mpsc::Receiver<AgentWrapperEvent>,
+pub(crate) fn build_gated_run_handle<E: Send + 'static>(
+    rx: mpsc::Receiver<E>,
     completion_rx: oneshot::Receiver<Result<AgentWrapperCompletion, AgentWrapperError>>,
-) -> AgentWrapperRunHandle {
+) -> AgentWrapperRunHandle<E> {
     let (events_done_tx, events_done_rx) = oneshot::channel::<()>();
 
-    let events: DynAgentWrapperEventStream = Box::pin(FinalityEventStream {
+    let events: DynAgentWrapperEventStream<E> = Box::pin(FinalityEventStream {
         rx,
         events_done_tx: Some(events_done_tx),
     });
@@ -49,12 +49,12 @@ pub(crate) fn build_gated_run_handle(
     AgentWrapperRunHandle { events, completion }
 }
 
-struct FinalityEventStream {
-    rx: mpsc::Receiver<AgentWrapperEvent>,
+struct FinalityEventStream<E> {
+    rx: mpsc::Receiver<E>,
     events_done_tx: Option<oneshot::Sender<()>>,
 }
 
-impl FinalityEventStream {
+impl<E> FinalityEventStream<E> {
     fn signal_done(&mut self) {
         if let Some(tx) = self.events_done_tx.take() {
             let _ = tx.send(());
@@ -62,8 +62,8 @@ impl FinalityEventStream {
     }
 }
 
-impl Stream for FinalityEventStream {
-    type Item = AgentWrapperEvent;
+impl<E> Stream for FinalityEventStream<E> {
+    type Item = E;
 
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let poll = Pin::new(&mut self.rx).poll_recv(cx);
@@ -74,7 +74,7 @@ impl Stream for FinalityEventStream {
     }
 }
 
-impl Drop for FinalityEventStream {
+impl<E> Drop for FinalityEventStream<E> {
     fn drop(&mut self) {
         self.signal_done();
     }

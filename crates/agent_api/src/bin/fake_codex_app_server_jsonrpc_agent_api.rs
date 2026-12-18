@@ -215,6 +215,7 @@ fn main() -> io::Result<()> {
                 }
             }
             "thread/fork" => {
+                assert_eq!(params["persistExtendedHistory"], true);
                 let thread_id = params
                     .get("threadId")
                     .and_then(Value::as_str)

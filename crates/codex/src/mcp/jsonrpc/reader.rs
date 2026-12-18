@@ -39,14 +39,60 @@ pub(super) async fn reader_task(
     notification_hook: NotificationHook,
     mirror_stdio: bool,
     writer: mpsc::UnboundedSender<WriteMessage>,
-) {
+    stop: tokio::sync::watch::Receiver<bool>,
+) -> std::io::Result<()> {
+    // Forced disposal can interrupt a backpressured delivery. Wake pending
+    // callers even when the transport itself is still retained by the caller.
+    let result = super::run_pipe(
+        stop,
+        read_frames(
+            stdout,
+            pending.clone(),
+            notification_hook.clone(),
+            mirror_stdio,
+            writer,
+        ),
+    )
+    .await;
+    match &notification_hook {
+        NotificationHook::App {
+            sinks,
+            interactions,
+        } => {
+            if let Some(delivery) = interactions {
+                delivery.state.fail("app-server disconnected");
+            }
+            sinks.lock().await.clear();
+        }
+        NotificationHook::Codex { sinks } => sinks.lock().await.clear(),
+    }
+    let mut guard = pending.lock().await;
+    for (_, tx) in guard.drain() {
+        let _ = tx.send(Err(McpError::ChannelClosed));
+    }
+    result
+}
+
+async fn read_frames(
+    stdout: ChildStdout,
+    pending: PendingRequests,
+    notification_hook: NotificationHook,
+    mirror_stdio: bool,
+    writer: mpsc::UnboundedSender<WriteMessage>,
+) -> std::io::Result<()> {
+    let mut result = Ok(());
     let is_app = matches!(notification_hook, NotificationHook::App { .. });
     let mut reader = BufReader::new(stdout);
     loop {
         let line = match next_line(&mut reader, is_app).await {
             Ok(Some(line)) => line,
             Ok(None) => break,
-            Err(_) => {
+            Err(error) => {
+                // A rejected app frame is a protocol error delivered on the
+                // interaction stream. Only actual I/O failures fail custody.
+                if !is_app || error.kind() != std::io::ErrorKind::InvalidData {
+                    result = Err(error);
+                }
                 fail_interactions(&notification_hook, "invalid or oversized app-server frame");
                 break;
             }
@@ -221,22 +267,7 @@ pub(super) async fn reader_task(
         }
     }
 
-    match &notification_hook {
-        NotificationHook::App {
-            sinks,
-            interactions,
-        } => {
-            if let Some(delivery) = interactions {
-                delivery.state.fail("app-server disconnected");
-            }
-            sinks.lock().await.clear();
-        }
-        NotificationHook::Codex { .. } => {}
-    }
-    let mut guard = pending.lock().await;
-    for (_, tx) in guard.drain() {
-        let _ = tx.send(Err(McpError::ChannelClosed));
-    }
+    result
 }
 
 fn fail_interactions(hook: &NotificationHook, message: &str) {

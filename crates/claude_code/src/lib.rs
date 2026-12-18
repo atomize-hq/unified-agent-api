@@ -23,6 +23,10 @@ mod commands;
 mod error;
 mod home;
 mod process;
+mod process_custody;
+pub use process_custody::{
+    ClaudeProcessCustody, ClaudeSettlementError, ProcessTerminationObservation,
+};
 mod stream_json;
 pub mod wrapper_coverage_manifest;
 
@@ -69,6 +73,7 @@ pub type DynClaudeStreamJsonCompletion =
 #[derive(Clone)]
 pub struct ClaudeTerminationHandle {
     inner: Arc<ClaudeTerminationInner>,
+    custody: Option<ClaudeProcessCustody>,
 }
 
 #[derive(Debug)]
@@ -80,6 +85,7 @@ struct ClaudeTerminationInner {
 impl ClaudeTerminationHandle {
     fn new() -> Self {
         Self {
+            custody: None,
             inner: Arc::new(ClaudeTerminationInner {
                 requested: AtomicBool::new(false),
                 notify: Notify::new(),
@@ -87,7 +93,17 @@ impl ClaudeTerminationHandle {
         }
     }
 
+    pub(crate) fn with_custody(custody: ClaudeProcessCustody) -> Self {
+        Self {
+            custody: Some(custody),
+            ..Self::new()
+        }
+    }
+
     pub fn request_termination(&self) {
+        if let Some(custody) = &self.custody {
+            custody.request_termination();
+        }
         if !self.inner.requested.swap(true, Ordering::SeqCst) {
             self.inner.notify.notify_waiters();
         }
@@ -95,19 +111,6 @@ impl ClaudeTerminationHandle {
 
     fn is_requested(&self) -> bool {
         self.inner.requested.load(Ordering::SeqCst)
-    }
-
-    async fn requested(&self) {
-        if self.is_requested() {
-            return;
-        }
-
-        let notified = self.inner.notify.notified();
-        if self.is_requested() {
-            return;
-        }
-
-        notified.await;
     }
 }
 

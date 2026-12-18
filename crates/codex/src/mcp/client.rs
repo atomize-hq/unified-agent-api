@@ -163,9 +163,40 @@ impl CodexAppServer {
         client: ClientInfo,
         capabilities: Value,
     ) -> Result<Self, McpError> {
-        let server = Self::spawn_uninitialized(config).await?;
+        Self::with_capabilities_and_custody(
+            config,
+            client,
+            capabilities,
+            super::McpProcessCustody::new(),
+        )
+        .await
+    }
+
+    /// Launch with custody created before startup, including initialize failure/cancellation.
+    /// The caller retains `custody` and requests termination before observing settlement.
+    ///
+    /// ```no_run
+    /// # async fn example(config: codex::mcp::StdioServerConfig, client: codex::mcp::ClientInfo) -> Result<(), Box<dyn std::error::Error>> {
+    /// let custody = codex::mcp::McpProcessCustody::new();
+    /// let server = codex::mcp::CodexAppServer::with_capabilities_and_custody(
+    ///     config, client, serde_json::json!({}), custody.clone(),
+    /// ).await;
+    /// custody.request_termination();
+    /// custody.settle().await?;
+    /// drop(server);
+    /// # Ok(()) }
+    /// ```
+    pub async fn with_capabilities_and_custody(
+        config: StdioServerConfig,
+        client: ClientInfo,
+        capabilities: Value,
+        custody: super::McpProcessCustody,
+    ) -> Result<Self, McpError> {
+        let server = Self {
+            transport: Arc::new(JsonRpcTransport::spawn_app(config, custody).await?),
+        };
         if let Err(err) = server.initialize(client, capabilities).await {
-            let _ = server.shutdown_and_wait().await;
+            server.transport.terminate_and_settle().await?;
             return Err(err);
         }
         Ok(server)
@@ -176,7 +207,7 @@ impl CodexAppServer {
     /// while retaining the process handle for shutdown and reaping.
     pub async fn spawn_uninitialized(config: StdioServerConfig) -> Result<Self, McpError> {
         Ok(Self {
-            transport: Arc::new(JsonRpcTransport::spawn_app(config).await?),
+            transport: Arc::new(JsonRpcTransport::spawn_app(config, Default::default()).await?),
         })
     }
 
@@ -194,8 +225,18 @@ impl CodexAppServer {
         config: StdioServerConfig,
         overrides: std::collections::BTreeMap<String, Value>,
     ) -> Result<(Self, super::AppServerMessageStream), McpError> {
+        Self::spawn_with_interactions_and_custody(config, overrides, Default::default()).await
+    }
+
+    /// Start an uninitialized interactive server with caller-observable process custody.
+    /// Retain the custody handle to check cleanup even if startup is cancelled.
+    pub async fn spawn_with_interactions_and_custody(
+        config: StdioServerConfig,
+        overrides: std::collections::BTreeMap<String, Value>,
+        custody: super::McpProcessCustody,
+    ) -> Result<(Self, super::AppServerMessageStream), McpError> {
         let (transport, stream) =
-            JsonRpcTransport::spawn_app_with_interactions(config, overrides).await?;
+            JsonRpcTransport::spawn_app_with_interactions(config, overrides, custody).await?;
         Ok((
             Self {
                 transport: Arc::new(transport),

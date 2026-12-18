@@ -7,10 +7,14 @@ use futures_util::StreamExt;
 use tokio::sync::{mpsc, oneshot, Notify};
 
 use super::normalize_request;
+use super::settlement::{
+    settle_attempt, BackendAttemptCustody, SettlementObservation, SettlementPublisher,
+};
 use super::{
     BackendDefaults, BackendHarnessAdapter, BackendHarnessErrorPhase, BackendSpawn,
     DynBackendCompletionFuture, DynBackendEventStream, NormalizedRequest,
 };
+
 use crate::{
     AgentWrapperCancelHandle, AgentWrapperCompletion, AgentWrapperError, AgentWrapperEvent,
     AgentWrapperEventKind, AgentWrapperRunControl, AgentWrapperRunHandle, AgentWrapperRunRequest,
@@ -105,12 +109,32 @@ async fn surface_spawn_failure(
     let _ = completion_tx.send(Err(AgentWrapperError::Backend { message }));
 }
 
-async fn surface_control_startup_failure(
+/// The default path never retains native content. An opt-in backend can pair
+/// a private observation with the same bounded delivery, including cancellation.
+pub(crate) trait ControlEvent<A: BackendHarnessAdapter>:
+    From<AgentWrapperEvent> + Send + 'static
+{
+    type Observation: Send;
+    fn observe(adapter: &A, event: &A::BackendEvent) -> Option<Self::Observation>;
+    fn pair(event: AgentWrapperEvent, observation: Option<Self::Observation>) -> Self;
+}
+
+impl<A: BackendHarnessAdapter> ControlEvent<A> for AgentWrapperEvent {
+    type Observation = ();
+    fn observe(_: &A, _: &A::BackendEvent) -> Option<()> {
+        None
+    }
+    fn pair(event: AgentWrapperEvent, _: Option<()>) -> Self {
+        event
+    }
+}
+
+async fn surface_control_startup_failure<E: From<AgentWrapperEvent> + Send>(
     agent_kind: crate::AgentWrapperKind,
     message: String,
     cancel_signal: HarnessCancelSignal,
     request_termination: Option<RequestTerminationHook>,
-    tx: mpsc::Sender<AgentWrapperEvent>,
+    tx: mpsc::Sender<E>,
     completion_tx: oneshot::Sender<Result<AgentWrapperCompletion, AgentWrapperError>>,
 ) {
     if cancel_signal.is_cancelled() {
@@ -131,7 +155,7 @@ async fn surface_control_startup_failure(
                 let _ = completion_tx.send(Err(cancelled_completion_error()));
                 return;
             }
-            send_outcome = tx.send(bounded) => {
+            send_outcome = tx.send(bounded.into()) => {
                 if send_outcome.is_err() {
                     break;
                 }
@@ -150,66 +174,54 @@ async fn surface_control_startup_failure(
     let _ = completion_tx.send(Err(AgentWrapperError::Backend { message }));
 }
 
-async fn drive_control_backend_startup<A: BackendHarnessAdapter>(
+#[allow(clippy::too_many_arguments)]
+async fn drive_control_backend_startup<A: BackendHarnessAdapter, E: ControlEvent<A>>(
     adapter: Arc<A>,
     normalized: NormalizedRequest<A::Policy>,
     agent_kind: crate::AgentWrapperKind,
     cancel_signal: HarnessCancelSignal,
     request_termination: Option<RequestTerminationHook>,
-    tx: mpsc::Sender<AgentWrapperEvent>,
+    custody: Option<BackendAttemptCustody>,
+    publisher: Option<SettlementPublisher>,
+    tx: mpsc::Sender<E>,
     completion_tx: oneshot::Sender<Result<AgentWrapperCompletion, AgentWrapperError>>,
 ) {
-    let spawn = adapter.spawn(normalized);
-    tokio::pin!(spawn);
-
+    // Own the actual startup future in an Option so cancellation drops it before awaiting custody.
+    // Dropping Pin<&mut Future> would only drop a reference and leave startup admission live.
+    let mut spawn = Some(adapter.spawn(normalized));
     tokio::select! {
         biased;
         _ = cancel_signal.cancelled() => {
+            drop(spawn.take());
             request_termination_best_effort(request_termination.as_ref());
-            // Dropping the in-flight startup future aborts startup probes/commands, which use
-            // kill-on-drop wrapper clients.
-            drop(tx);
+            if let Some(custody) = &custody { (custody.request_termination)(); }
+            drop(tx); // Stream closes promptly; terminal completion still waits for custody.
+            if let Some(publisher) = &publisher { publisher.request_disposal(); }
+            let settlement = settle_attempt(custody.as_ref()).await;
+            if let Some(publisher) = publisher { finish_attempt_settlement(publisher, &settlement, custody.as_ref()); }
             let _ = completion_tx.send(Err(cancelled_completion_error()));
         }
-        spawn_outcome = &mut spawn => {
+        spawn_outcome = async { spawn.as_mut().expect("startup future present").await } => {
+            drop(spawn.take());
             let spawned = match spawn_outcome {
                 Ok(spawned) => spawned,
                 Err(err) => {
-                    let message = adapter.redact_error(BackendHarnessErrorPhase::Spawn, &err);
-                    surface_control_startup_failure(
-                        agent_kind,
-                        message,
-                        cancel_signal,
-                        request_termination,
-                        tx,
-                        completion_tx,
-                    )
-                    .await;
+                    if let Some(publisher) = &publisher { publisher.request_disposal(); }
+                    let settlement = settle_attempt(custody.as_ref()).await;
+                    let message = if settlement.is_err() { "backend process settlement failed".to_string() }
+                        else { adapter.redact_error(BackendHarnessErrorPhase::Spawn, &err) };
+                    if let Some(publisher) = publisher { finish_attempt_settlement(publisher, &settlement, custody.as_ref()); }
+                    surface_control_startup_failure(agent_kind, message, cancel_signal,
+                        request_termination, tx, completion_tx).await;
                     return;
                 }
             };
-
-            let BackendSpawn {
-                events,
-                completion,
-                events_observability,
-            } = spawned;
-
-            tokio::spawn(send_completion_with_cancel(
-                adapter.clone(),
-                completion,
-                cancel_signal.clone(),
-                request_termination,
-                completion_tx,
+            let BackendSpawn { events, completion, events_observability } = spawned;
+            tokio::spawn(send_completion_with_custody(
+                adapter.clone(), completion, cancel_signal.clone(), request_termination,
+                custody, publisher, completion_tx,
             ));
-
-            tokio::spawn(pump_backend_events_with_cancel(
-                adapter,
-                events,
-                tx,
-                cancel_signal,
-                events_observability,
-            ));
+            tokio::spawn(pump_backend_events_with_cancel(adapter, events, tx, cancel_signal, events_observability));
         }
     }
 }
@@ -299,10 +311,10 @@ async fn pump_backend_events<A: BackendHarnessAdapter>(
 }
 
 #[allow(dead_code)]
-async fn pump_backend_events_with_cancel<A: BackendHarnessAdapter>(
+async fn pump_backend_events_with_cancel<A: BackendHarnessAdapter, E: ControlEvent<A>>(
     adapter: Arc<A>,
     mut events: DynBackendEventStream<A::BackendEvent, A::BackendError>,
-    tx: mpsc::Sender<AgentWrapperEvent>,
+    tx: mpsc::Sender<E>,
     cancel: HarnessCancelSignal,
     events_observability: Option<super::EventObservabilitySignal>,
 ) {
@@ -334,6 +346,7 @@ async fn pump_backend_events_with_cancel<A: BackendHarnessAdapter>(
                     continue;
                 }
 
+                let mut observation = outcome.as_ref().ok().and_then(|ev| E::observe(&adapter, ev));
                 let mapped: Vec<AgentWrapperEvent> = match outcome {
                     Ok(ev) => adapter.map_event(ev),
                     Err(err) => vec![pump_error_event(
@@ -360,7 +373,7 @@ async fn pump_backend_events_with_cancel<A: BackendHarnessAdapter>(
                                 drop(tx.take());
                                 break 'mapped;
                             }
-                            send_outcome = sender.send(bounded) => {
+                            send_outcome = sender.send(E::pair(bounded, observation.take())) => {
                                 if send_outcome.is_err() {
                                     forward = false;
                                     if let Some(signal) = events_observability.as_ref() {
@@ -384,58 +397,125 @@ async fn pump_backend_events_with_cancel<A: BackendHarnessAdapter>(
 #[allow(dead_code)]
 async fn send_completion_with_cancel<A: BackendHarnessAdapter>(
     adapter: Arc<A>,
-    mut completion: DynBackendCompletionFuture<A::BackendCompletion, A::BackendError>,
+    completion: DynBackendCompletionFuture<A::BackendCompletion, A::BackendError>,
     cancel: HarnessCancelSignal,
     request_termination: Option<RequestTerminationHook>,
     completion_tx: oneshot::Sender<Result<AgentWrapperCompletion, AgentWrapperError>>,
 ) {
-    // CA-C02 completion sender semantics:
-    // - Cancellation selects the pinned `"cancelled"` error if cancellation is requested before
-    //   backend completion is ready; cancellation wins ties.
-    // - Completion timing MUST still be gated by backend process exit; cancellation changes value
-    //   selection, not timing.
-    tokio::select! {
+    send_completion_with_custody(
+        adapter,
+        completion,
+        cancel,
+        request_termination,
+        None,
+        None,
+        completion_tx,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn send_completion_with_custody<A: BackendHarnessAdapter>(
+    adapter: Arc<A>,
+    mut completion: DynBackendCompletionFuture<A::BackendCompletion, A::BackendError>,
+    cancel: HarnessCancelSignal,
+    request_termination: Option<RequestTerminationHook>,
+    custody: Option<BackendAttemptCustody>,
+    publisher: Option<SettlementPublisher>,
+    completion_tx: oneshot::Sender<Result<AgentWrapperCompletion, AgentWrapperError>>,
+) {
+    let (cancelled, completion_outcome) = tokio::select! {
         biased;
         _ = cancel.cancelled() => {
+            if let Some(publisher) = &publisher { publisher.request_disposal(); }
             request_termination_best_effort(request_termination.as_ref());
-
-            // Still await backend completion (process exit), then override the completion value.
-            let _ = completion.await;
-            let _ = completion_tx.send(Err(cancelled_completion_error()));
+            if let Some(custody) = &custody { (custody.request_termination)(); }
+            (true, completion.await)
         }
-        completion_outcome = &mut completion => {
-            let completion_outcome: Result<AgentWrapperCompletion, AgentWrapperError> =
-                match completion_outcome {
-                    Ok(typed) => adapter.map_completion(typed),
-                    Err(err) => Err(AgentWrapperError::Backend {
-                        message: adapter.redact_error(BackendHarnessErrorPhase::Completion, &err),
-                    }),
-                }
-                .map(crate::bounds::enforce_completion_bounds);
-
-            let _ = completion_tx.send(completion_outcome);
+        outcome = &mut completion => (false, outcome),
+    };
+    if let Some(publisher) = &publisher {
+        publisher.request_disposal();
+    }
+    let settlement = settle_attempt(custody.as_ref()).await;
+    if let Some(publisher) = publisher {
+        finish_attempt_settlement(publisher, &settlement, custody.as_ref());
+    }
+    // Cancellation still selects its exact normative value; separate acknowledgment retains
+    // cleanup failure. A successful non-cancel completion cannot hide that failure.
+    let outcome = if cancelled || cancel.is_cancelled() {
+        Err(cancelled_completion_error())
+    } else if let Err(error) = settlement {
+        Err(error)
+    } else {
+        match completion_outcome {
+            Ok(typed) => adapter.map_completion(typed),
+            Err(err) => Err(AgentWrapperError::Backend {
+                message: adapter.redact_error(BackendHarnessErrorPhase::Completion, &err),
+            }),
         }
+        .map(crate::bounds::enforce_completion_bounds)
+    };
+    let _ = completion_tx.send(outcome);
+}
+
+fn finish_attempt_settlement(
+    publisher: SettlementPublisher,
+    result: &Result<(), AgentWrapperError>,
+    custody: Option<&BackendAttemptCustody>,
+) {
+    let closed_before_any_spawn = custody
+        .and_then(|custody| custody.observe_closed_before_any_spawn.as_ref())
+        .map(|observe| observe());
+    match custody.and_then(|custody| custody.observe_processes.as_ref()) {
+        Some(observe) => publisher.finish_with_process_observations(
+            result,
+            Some(observe()),
+            closed_before_any_spawn,
+        ),
+        None => publisher.finish(result),
     }
 }
 
 #[allow(dead_code)]
-pub(crate) async fn run_harnessed_backend_control<A: BackendHarnessAdapter>(
+pub(crate) async fn run_harnessed_backend_control<A: BackendHarnessAdapter, E: ControlEvent<A>>(
     adapter: Arc<A>,
     defaults: BackendDefaults,
     request: AgentWrapperRunRequest,
     request_termination: Option<Arc<dyn Fn() + Send + Sync + 'static>>,
-) -> Result<AgentWrapperRunControl, AgentWrapperError> {
+) -> Result<AgentWrapperRunControl<E>, AgentWrapperError> {
     let normalized = normalize_request(adapter.as_ref(), &defaults, request)?;
+    let custody = adapter.attempt_custody(&normalized);
+    let supports_process_observation = custody
+        .as_ref()
+        .is_some_and(|custody| custody.observe_processes.is_some());
+    let observation = custody.as_ref().map(|_| SettlementObservation::default());
+    let publisher = observation.as_ref().map(SettlementObservation::publisher);
     let agent_kind = normalized.agent_kind.clone();
-    let (tx, rx) = mpsc::channel::<AgentWrapperEvent>(super::DEFAULT_EVENT_CHANNEL_CAPACITY);
+    let (tx, rx) = mpsc::channel::<E>(super::DEFAULT_EVENT_CHANNEL_CAPACITY);
     let (completion_tx, completion_rx) =
         oneshot::channel::<Result<AgentWrapperCompletion, AgentWrapperError>>();
 
     let cancel_signal = HarnessCancelSignal::new();
-    let cancel = AgentWrapperCancelHandle::new({
-        let cancel_signal = cancel_signal.clone();
-        move || cancel_signal.cancel()
-    });
+    let signal_cancel = {
+        let signal = cancel_signal.clone();
+        let observation = observation.clone();
+        move || {
+            if let Some(observation) = &observation {
+                observation.request_disposal();
+            }
+            signal.cancel();
+        }
+    };
+    let cancel = match observation {
+        Some(observation) => AgentWrapperCancelHandle::new_with_settlement_and_process_observation(
+            signal_cancel,
+            observation.factory(),
+            observation.disposal_factory(),
+            supports_process_observation.then(|| observation.process_factory()),
+        ),
+        None => AgentWrapperCancelHandle::new(signal_cancel),
+    };
 
     tokio::spawn(drive_control_backend_startup(
         adapter,
@@ -443,6 +523,8 @@ pub(crate) async fn run_harnessed_backend_control<A: BackendHarnessAdapter>(
         agent_kind,
         cancel_signal,
         request_termination,
+        custody,
+        publisher,
         tx,
         completion_tx,
     ));

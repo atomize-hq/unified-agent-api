@@ -205,3 +205,74 @@ pub(crate) fn apply_env(command: &mut Command, env: &BTreeMap<String, String>) {
         command.env(k, v);
     }
 }
+
+/// Only the selected help-preflight path uses this additional retained owner.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn run_command_with_custody(
+    mut command: Command,
+    binary: &Path,
+    input: Option<Vec<u8>>,
+    timeout: Option<Duration>,
+    mirror_stdout: bool,
+    mirror_stderr: bool,
+    custody: &crate::ClaudeProcessCustody,
+) -> Result<CommandOutput, ClaudeCodeError> {
+    command.stdin(if input.is_some() {
+        std::process::Stdio::piped()
+    } else {
+        std::process::Stdio::null()
+    });
+    command
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    let (child, owner) = custody.spawn_admitted(&mut command, binary).await?;
+    let (ready_tx, _ready_rx) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn(crate::process_custody::drive_child(
+        child,
+        owner,
+        input,
+        false,
+        timeout,
+        crate::process_custody::StderrMode::Capture {
+            mirror: mirror_stderr,
+        },
+        ready_tx,
+        move |stdout| async move { tee_stream(stdout, ConsoleTarget::Stdout, mirror_stdout).await },
+    ));
+    let mut cancelled_on_drop = custody.cancel_on_drop();
+    let output = task
+        .await
+        .map_err(|error| ClaudeCodeError::Join(error.to_string()))?;
+    cancelled_on_drop.disarm();
+    let status = output.status.map_err(ClaudeCodeError::Wait)?;
+    if output.settlement_failed {
+        return Err(ClaudeCodeError::Join(
+            "help process settlement failed".to_string(),
+        ));
+    }
+    if output.timed_out {
+        return Err(ClaudeCodeError::Timeout {
+            timeout: timeout.unwrap_or_default(),
+        });
+    }
+    output.stdin.map_err(ClaudeCodeError::StdinWrite)?;
+    let stdout = output
+        .stdout
+        .map_err(ClaudeCodeError::StdoutRead)?
+        .ok_or_else(|| {
+            ClaudeCodeError::StdoutRead(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "help stdout disposed",
+            ))
+        })?;
+    let stderr = output
+        .stderr
+        .map_err(ClaudeCodeError::StderrRead)?
+        .unwrap_or_default();
+    Ok(CommandOutput {
+        status,
+        stdout,
+        stderr,
+    })
+}

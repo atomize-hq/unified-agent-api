@@ -109,6 +109,10 @@ fn codex_mcp_supported_on_target() -> bool {
 }
 
 mod backend;
+mod mcp_observation;
+pub use mcp_observation::{
+    run_control_with_mcp_observations, CodexMcpCompletion, CodexObservedEvent,
+};
 mod exec;
 mod fork;
 mod harness;

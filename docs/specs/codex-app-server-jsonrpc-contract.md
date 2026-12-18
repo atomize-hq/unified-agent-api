@@ -121,10 +121,15 @@ Request params (see generated `ThreadForkParams`):
   - `cwd: string|null` — when set, the forked thread’s cwd (and subsequent turns) is set to this path
   - `approvalPolicy: "untrusted"|"on-request"|"never"|null`
   - `sandbox: "read-only"|"workspace-write"|"danger-full-access"|null`
-  - `persistExtendedHistory: boolean` (default false)
+  - `persistExtendedHistory: boolean` (native default false). The agent API requests
+    extended history for the forked child.
 
 Response shape (see generated `ThreadForkResponse`):
-- The forked thread id MUST be read from: `result.thread.id` (nonblank string).
+- The forked thread id MUST be read from `result.thread.id`. Before sending
+  `turn/start`, the agent API requires a nonblank id different from the source
+  and within the 1024-byte session-handle bound. Reject an invalid child without
+  sending the prompt. An oversized id produces only a safe length warning and
+  the terminal error, with no session handle.
 - The wrapper's historical typed `on-failure` value is absent from the pinned protocol schema.
   Passing it to the server fails safely as an RPC error; it MUST NOT be replaced with another policy.
 
@@ -345,7 +350,9 @@ The pinned app-server exposes neither a `shutdown` request nor an `exit` notific
 protocol. The client MUST drain queued writes and close stdin. It MUST await the real child exit;
 after a two-second grace period it MUST kill and reap the child. Completion MUST NOT claim success
 for a failed or forcibly killed process. Initialization and later setup errors also retain owned
-process cleanup. The ordinary MCP shutdown implementation is unchanged.
+process cleanup. Fork initialization allows up to 60 seconds within the configured
+whole-run deadline. Ordinary MCP retains its shutdown and exit messages.
+Checked settlement includes the child wait and all three stdio owners.
 
 ## Opt-in native client interactions
 

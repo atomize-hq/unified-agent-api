@@ -23,6 +23,7 @@ use super::super::{
 
 #[derive(Clone, Debug)]
 pub(super) struct ForkFlowRequest {
+    pub(super) custody: codex::mcp::McpProcessCustody,
     pub(super) selector: Option<SessionSelectorV1>,
     pub(super) is_fork: bool,
     pub(super) model_id: Option<String>,
@@ -178,3 +179,20 @@ pub(super) async fn spawn_fork_v1_flow(
         events_observability: None,
     })
 }
+
+fn with_cleanup_error(
+    original: CodexBackendError,
+    cleanup: Result<(), codex::mcp::McpError>,
+) -> CodexBackendError {
+    match cleanup {
+        Ok(()) => original,
+        Err(cleanup) => CodexBackendError::AppServerCleanup {
+            original: Box::new(original),
+            cleanup,
+        },
+    }
+}
+
+#[cfg(test)]
+#[cfg(unix)]
+mod custody_tests;

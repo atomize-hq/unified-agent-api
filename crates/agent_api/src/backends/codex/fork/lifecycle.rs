@@ -41,13 +41,18 @@ pub(super) async fn run(
         .map_err(|_| {
             CodexBackendError::AppServer(McpError::Server("native setup failed".into()))
         })?;
+        if req.is_fork {
+            // Allow checked home admission and launcher queueing. The outer
+            // deadline still includes initialization and remains authoritative.
+            config.startup_timeout = Duration::from_secs(60);
+        }
         config.current_dir = Some(cwd.clone());
         config.env.extend(
             req.env
                 .iter()
                 .map(|(k, v)| (OsString::from(k), OsString::from(v))),
         );
-        CodexAppServer::spawn_uninitialized_with_interactions_and_config(
+        CodexAppServer::spawn_with_interactions_and_custody(
             config,
             [(
                 "sandbox_mode".into(),
@@ -62,6 +67,7 @@ pub(super) async fn run(
             )]
             .into_iter()
             .collect(),
+            req.custody.clone(),
         )
         .await
         .map_err(CodexBackendError::AppServer)
@@ -137,6 +143,7 @@ pub(super) async fn run(
             } else {
                 std::collections::BTreeMap::new()
             };
+            let fork_parent = if req.is_fork { source.clone() } else { None };
             let call = if req.is_fork {
                 server
                     .thread_fork_v2(codex::mcp::ThreadForkParamsV2 {
@@ -146,7 +153,7 @@ pub(super) async fn run(
                         approval_policy: approval.clone(),
                         sandbox: Some(map_sandbox_mode(&sandbox).into()),
                         config: settings,
-                        persist_extended_history: None,
+                        persist_extended_history: Some(true),
                         runtime_workspace_roots: roots,
                     })
                     .await
@@ -197,7 +204,18 @@ pub(super) async fn run(
                     CodexBackendError::AppServer(McpError::Server("invalid thread identity".into()))
                 })?
                 .to_string();
+            if fork_parent.as_ref() == Some(&selected) {
+                return Err(CodexBackendError::AppServer(McpError::Server(
+                    "thread/fork did not return a distinct child".into(),
+                )));
+            }
+            // Record the safe length warning, never the oversized identifier.
             install_thread_id(&req.handle_state, &selected);
+            if req.is_fork && selected.len() > super::super::SESSION_HANDLE_ID_BOUND_BYTES {
+                return Err(CodexBackendError::AppServer(McpError::Server(
+                    "thread/fork returned an oversized child identity".into(),
+                )));
+            }
             thread_id = Some(selected.clone());
             let _ = scope_tx.send(super::broker::Scope::Thread(selected.clone()));
             let call = server
@@ -264,13 +282,13 @@ pub(super) async fn run(
     }
     // Even cancellation during initialize/list/fork reaches explicit EOF + wait.
     // This retained process owner outlives the cancelled RPC future.
-    let status = server
-        .shutdown_and_wait()
-        .await
-        .map_err(CodexBackendError::AppServer);
+    let status = server.shutdown_and_wait().await;
     output.flush().await;
-    let final_text = outcome?;
-    let status = status?;
+    let final_text = match outcome {
+        Ok(text) => text,
+        Err(error) => return Err(super::with_cleanup_error(error, status.map(|_| ()))),
+    };
+    let status = status.map_err(CodexBackendError::AppServer)?;
     if !status.success() {
         return Err(CodexBackendError::AppServer(McpError::Server(
             "app-server exit failed".into(),

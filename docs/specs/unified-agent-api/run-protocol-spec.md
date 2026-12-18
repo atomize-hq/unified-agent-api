@@ -117,6 +117,23 @@ provides an explicit cancellation signal that is orthogonal to drop semantics.
     - if the consumer drops `events`, the `"cancelled"` completion MUST NOT resolve until the underlying
       backend process has exited.
 
+### Optional process observations
+
+Codex and Claude Code control handles expose separate, retained observations.
+Polling them never requests cancellation or starts a process.
+
+- `disposal_requested()` signals when an enclosing route can begin disposal.
+  This signal alone establishes neither process exit nor successful cleanup.
+- `settlement()` reports checked child waits and stdio cleanup. A failed
+  settlement remains observable even when cancellation wins the completion race.
+- `process_settlement()` returns the acknowledgment and copied process ids,
+  primary wait statuses and any recovery wait statuses. An empty list alone
+  does not establish that no spawn was attempted. Only the separate positive
+  `closed_before_any_spawn` observation establishes that admission closed first.
+
+An absent observation means the backend supplied no such evidence. These
+observations do not establish descendant cleanup, delivery or authority.
+
 ## Capability validation timing
 
 Rules (v1, normative):
