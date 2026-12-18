@@ -1,30 +1,28 @@
 //! Enforces `release-constraint.json`, shared with `scripts/release_constraint.py`.
 //!
 //! A version passes when it equals the published version or its `MAJOR.MINOR.PATCH` core is
-//! at least the minimum next version. Without the file there is no constraint.
+//! at least the minimum next version. Without the file there is no constraint; a malformed
+//! file (unknown, missing or duplicate keys, invalid semver) refuses every version.
 use std::{fs, path::Path};
 
 use semver::Version;
-use serde_json::Value;
+use serde::Deserialize;
 
 pub const FILE: &str = "release-constraint.json";
 const SCHEMA: &str = "release-constraint-v1";
-const KEYS: [&str; 4] = [
-    "minimum_next_version",
-    "published_version",
-    "reason",
-    "schema",
-];
+
+// Derived struct deserialization rejects duplicate and missing fields.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Constraint {
+    schema: String,
+    published_version: String,
+    minimum_next_version: String,
+    reason: String,
+}
 
 fn core(version: &Version) -> (u64, u64, u64) {
     (version.major, version.minor, version.patch)
-}
-
-fn field<'a>(object: &'a serde_json::Map<String, Value>, key: &str) -> Result<&'a str, String> {
-    object
-        .get(key)
-        .and_then(Value::as_str)
-        .ok_or_else(|| format!("{FILE} {key} must be a string"))
 }
 
 fn parse(text: &str, key: &str) -> Result<Version, String> {
@@ -39,25 +37,16 @@ pub fn check(root: &Path, version: &Version) -> Result<(), String> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(err) => return Err(format!("read {}: {err}", path.display())),
     };
-    let value: Value =
+    let constraint: Constraint =
         serde_json::from_str(&text).map_err(|err| format!("parse {}: {err}", path.display()))?;
-    let object = value
-        .as_object()
-        .filter(|object| {
-            object.len() == KEYS.len() && KEYS.iter().all(|key| object.contains_key(*key))
-        })
-        .ok_or_else(|| format!("{FILE} must be an object with exactly {KEYS:?}"))?;
-    if field(object, "schema")? != SCHEMA {
+    if constraint.schema != SCHEMA {
         return Err(format!("{FILE} schema must be {SCHEMA}"));
     }
-    if field(object, "reason")?.trim().is_empty() {
+    if constraint.reason.trim().is_empty() {
         return Err(format!("{FILE} reason must be nonempty"));
     }
-    let published = parse(field(object, "published_version")?, "published_version")?;
-    let minimum = parse(
-        field(object, "minimum_next_version")?,
-        "minimum_next_version",
-    )?;
+    let published = parse(&constraint.published_version, "published_version")?;
+    let minimum = parse(&constraint.minimum_next_version, "minimum_next_version")?;
     if core(&published) >= core(&minimum) {
         return Err(format!(
             "{FILE} minimum_next_version must exceed published_version"
@@ -69,6 +58,50 @@ pub fn check(root: &Path, version: &Version) -> Result<(), String> {
     Err(format!(
         "release version {version} is not allowed by {FILE}: the next publication after \
          {published} must be at least {minimum} ({})",
-        field(object, "reason")?
+        constraint.reason
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CONSTRAINT: &str = r#"{"schema": "release-constraint-v1", "published_version": "0.3.7",
+        "minimum_next_version": "0.4.0", "reason": "breaking changes"}"#;
+
+    fn root(contents: &str) -> tempfile::TempDir {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join(FILE), contents).unwrap();
+        root
+    }
+
+    fn allowed(root: &Path, version: &str) -> bool {
+        check(root, &Version::parse(version).unwrap()).is_ok()
+    }
+
+    #[test]
+    fn published_and_minimum_versions_pass_and_others_are_refused() {
+        let root = root(CONSTRAINT);
+        for version in ["0.3.7", "0.4.0", "0.4.0-rc.1", "0.4.1", "1.0.0"] {
+            assert!(allowed(root.path(), version), "{version}");
+        }
+        for version in ["0.3.8", "0.3.6", "0.2.0", "0.3.7-rc.1", "0.3.7+build"] {
+            assert!(!allowed(root.path(), version), "{version}");
+        }
+        assert!(allowed(tempfile::tempdir().unwrap().path(), "0.3.8"));
+    }
+
+    #[test]
+    fn malformed_and_duplicate_keyed_constraints_refuse_every_version() {
+        for contents in [
+            r#"{"schema": "release-constraint-v1", "published_version": "0.3.7",
+                "published_version": "0.4.0", "minimum_next_version": "0.4.0", "reason": "x"}"#,
+            r#"{"schema": "release-constraint-v1", "published_version": "0.3.7",
+                "minimum_next_version": "0.4.0-01", "reason": "x"}"#,
+            r#"{"schema": "release-constraint-v1", "published_version": "0.3.7",
+                "minimum_next_version": "0.4.0+build.", "reason": "x"}"#,
+        ] {
+            assert!(!allowed(root(contents).path(), "1.0.0"), "{contents}");
+        }
+    }
 }

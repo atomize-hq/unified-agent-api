@@ -102,11 +102,11 @@ published manually from a maintainer machine:
 2. Run `python3 scripts/validate_publish_versions.py`.
 3. Run `python3 scripts/check_publish_readiness.py` to verify SPDX license
    metadata and packaged license files.
-4. Authenticate locally with `cargo login`.
-5. Preview the computed order with:
+4. Preview the computed order with:
    - `python3 scripts/publish_crates.py --plan --root . --release-version <VERSION>`
-6. Publish crates in that order:
-   - use a normal crates.io token for every crate publish
+5. Publish through the same executor, with a normal crates.io token in
+   `CRATES_IO_TOKEN`:
+   - `CRATES_IO_TOKEN=<token> python3 scripts/publish_crates.py --execute --root . --release-version <VERSION>`
 
 Rotate `CRATES_IO_TOKEN` after a bootstrap publish or on the normal secret
 rotation schedule.
@@ -129,7 +129,7 @@ core is at least `minimum_next_version`, so `0.4.0-rc.1` is allowed under a
   file.
 - `python3 scripts/validate_publish_versions.py` refuses the root `VERSION`.
   It runs in PR and merge-queue CI, `make preflight`, the publish workflow's
-  validation job and step 2 of the manual fallback, so an incompatible bump
+  validation job and steps 1–2 of the manual fallback, so an incompatible bump
   fails on its PR.
 - `python3 scripts/publish_crates.py` refuses `--plan` and `--execute` before
   any registry access. The publish workflow and the manual fallback both
@@ -138,10 +138,10 @@ core is at least `minimum_next_version`, so `0.4.0-rc.1` is allowed under a
 A direct `cargo publish` from a maintainer machine bypasses these checks.
 Always publish through `scripts/publish_crates.py`.
 
-The file is valid only with exactly these keys, schema
-`release-constraint-v1`, semver values and `minimum_next_version` above
-`published_version`; a malformed file refuses every release. Without the file
-there is no constraint.
+The file is valid only with exactly these keys (no duplicates), schema
+`release-constraint-v1`, Semantic Versioning 2.0.0 values and
+`minimum_next_version` above `published_version`; a malformed file refuses
+every release. Without the file there is no constraint.
 
 ### Retiring or renewing the constraint
 

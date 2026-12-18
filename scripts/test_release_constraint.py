@@ -59,6 +59,12 @@ class ReleaseConstraintTests(unittest.TestCase):
             {**CONSTRAINT, "published_version": "0.3"},
             {**CONSTRAINT, "minimum_next_version": "v0.4.0"},
             {**CONSTRAINT, "published_version": "0.4.0"},
+            {**CONSTRAINT, "minimum_next_version": "0.4.0-01"},
+            {**CONSTRAINT, "minimum_next_version": "0.4.0-rc..1"},
+            {**CONSTRAINT, "minimum_next_version": "0.4.0+build."},
+            {**CONSTRAINT, "minimum_next_version": f"{2**64}.0.0"},
+            '{"schema": "release-constraint-v1", "published_version": "0.3.7", '
+            '"published_version": "0.4.0", "minimum_next_version": "0.4.0", "reason": "x"}',
         ]
         for value in cases:
             with self.subTest(value=value):
@@ -66,12 +72,14 @@ class ReleaseConstraintTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     release_constraint.violation(self.root, "0.4.0")
         self.write(CONSTRAINT)
-        with self.assertRaises(ValueError):
-            release_constraint.violation(self.root, "0.4")
+        for version in ["0.4", "0.4.0-01", "0.4.0-rc..1", "0.4.0+build.", "v0.4.0"]:
+            with self.subTest(version=version), self.assertRaises(ValueError):
+                release_constraint.violation(self.root, version)
 
-    def test_committed_constraint_is_valid_and_allows_the_current_version(self):
+    def test_committed_constraint_if_any_is_valid_and_allows_the_current_version(self):
+        # Retiring the constraint removes the file; the repository then has no constraint.
         version = (REPO / "VERSION").read_text(encoding="utf-8").strip()
-        self.assertIsNotNone(release_constraint.load(REPO))
+        release_constraint.load(REPO)
         self.assertIsNone(release_constraint.violation(REPO, version))
 
 
