@@ -87,6 +87,11 @@ fn terminal_gate_covers_all_existing_jobs_without_duplicate_test_runs() {
     }
     assert!(!yml.contains("continue-on-error"));
     assert!(yml.contains("  merge_group:\n    types: [checks_requested]\n    branches: [staging]"));
+    // `edited` re-evaluates a PR retargeted between staging and main, so the profile follows the
+    // current base.
+    assert!(yml.contains(
+        "    types: [opened, synchronize, reopened, edited, labeled, unlabeled]\n  merge_group:"
+    ));
     assert!(read_repo_file("Makefile")
         .contains("python3 -m unittest discover -s scripts -p 'test_*.py'"));
     assert!(
@@ -122,7 +127,13 @@ fn workspace_test_shards_validate_run_and_upload_evidence() {
             "workspace matrix missing {required}"
         );
     }
-    assert!(!shards.contains("if:") && !shards.contains("needs:"));
+    // The single approved condition: PRs into staging run the admission profile. Every merge
+    // group, promotion PR, push and dispatch runs the matrix. It still has no dependencies.
+    assert_eq!(shards.matches("if:").count(), 1);
+    assert!(shards.contains(
+        "\n    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'staging') }}\n"
+    ));
+    assert!(!shards.contains("needs:"));
     let integrity = section_between(
         shards,
         "- name: Check partition integrity\n",

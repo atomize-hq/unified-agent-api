@@ -15,6 +15,12 @@
 //!   [`PREFLIGHT_WORKFLOW_PATH`]. The query filters server-side; both fields are re-checked here,
 //!   because a filter that silently stops filtering is indistinguishable from one that matched.
 //!   Every page is read.
+//! - **Full profile only.** Only [`FULL_PROFILE_EVENTS`] runs are candidates. A PR into `staging`
+//!   runs the PR admission profile, which skips the workspace matrix and is never maintenance
+//!   preflight evidence (`docs/specs/support-depth-evidence-v1.md`, evidence eligibility). Merge
+//!   groups test a different commit. So a packet head needs a dispatched or pushed run of the
+//!   complete workflow; PR runs on it are ignored, and a head with only PR runs refuses with the
+//!   dispatch command.
 //! - **Terminality.** A matching run that is not `completed` refuses. Evidence that is still moving
 //!   is not evidence, and waiting for it is the caller's decision, not this module's.
 //! - **Agreement, not ranking.** All matching runs must agree. They are never sorted by recency and
@@ -47,6 +53,9 @@ const EVIDENCE_REPO: &str = "atomize-hq/unified-agent-api";
 
 /// The workflow whose conclusion `preflight_passed` records.
 const PREFLIGHT_WORKFLOW_PATH: &str = ".github/workflows/ci.yml";
+
+/// Events whose `ci.yml` run executes the complete workflow on the exact head commit.
+const FULL_PROFILE_EVENTS: [&str; 2] = ["workflow_dispatch", "push"];
 
 /// GitHub's maximum; a short page is the last page.
 const PAGE_SIZE: usize = 100;
@@ -95,6 +104,8 @@ struct RawRun {
     id: u64,
     path: Option<String>,
     head_sha: Option<String>,
+    event: Option<String>,
+    head_branch: Option<String>,
     status: Option<String>,
     conclusion: Option<String>,
     /// Absent on older runs, which predate re-run attempts and therefore are attempt 1.
@@ -142,6 +153,8 @@ where
 
     // Keyed by run id so re-run attempts of one run collapse, while distinct runs stay distinct.
     let mut candidates: BTreeMap<u64, EvidenceRun> = BTreeMap::new();
+    // Ignored admission-profile runs, kept only to name the branch in the refusal.
+    let mut ignored_branches: Vec<String> = Vec::new();
     let mut page = 1usize;
     loop {
         let url = format!(
@@ -161,6 +174,13 @@ where
                 continue;
             }
             if run.path.as_deref() != Some(PREFLIGHT_WORKFLOW_PATH) {
+                continue;
+            }
+            let event = run.event.as_deref().unwrap_or("");
+            if !FULL_PROFILE_EVENTS.contains(&event) {
+                if event == "pull_request" {
+                    ignored_branches.push(run.head_branch.unwrap_or_default());
+                }
                 continue;
             }
             let status = run.status.as_deref().unwrap_or("");
@@ -196,9 +216,25 @@ where
         page += 1;
     }
 
+    if candidates.is_empty() && !ignored_branches.is_empty() {
+        // Only PR admission runs exist; name the dispatch that produces full-profile evidence.
+        ignored_branches.sort();
+        ignored_branches.dedup();
+        let branch = match ignored_branches.as_slice() {
+            [branch] if !branch.is_empty() => branch.as_str(),
+            _ => "<packet branch>",
+        };
+        return Err(MaintenanceCloseoutError::Validation(format!(
+            "closeout evidence for `{commit}` has only pull-request runs. PRs into staging run the \
+             PR admission profile, which skips the workspace test matrix and is not maintenance \
+             preflight evidence. Run the complete workflow on the packet head, then resolve again \
+             once it has finished: `gh workflow run ci.yml --repo {repository} --ref {branch}`"
+        )));
+    }
+
     if candidates.is_empty() {
         return Err(MaintenanceCloseoutError::Validation(format!(
-            "no {PREFLIGHT_WORKFLOW_PATH} run is associated with `{commit}` in {repository}. \
+            "no full-profile (dispatched or pushed) {PREFLIGHT_WORKFLOW_PATH} run is associated with `{commit}` in {repository}. \
              Check runs attach to the packet-branch head, so this is what a merge commit, a \
              force-pushed-away head, or a commit CI never observed all look like."
         )));
@@ -276,8 +312,8 @@ pub fn reject_merge_commit(
     if parents > 1 {
         return Err(MaintenanceCloseoutError::Validation(format!(
             "`{commit}` is a merge commit ({parents} parents), so no {PREFLIGHT_WORKFLOW_PATH} \
-             run is associated with it: the workflow triggers on `pull_request`, and its check \
-             runs attach to the packet-branch head. Record the packet-branch head instead."
+             run is associated with it: its runs attach to the packet-branch head. Record the \
+             packet-branch head instead, with a dispatched run of the complete workflow on it."
         )));
     }
     Ok(())

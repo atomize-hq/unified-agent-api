@@ -283,17 +283,64 @@ remaining runnable test. Each cell checks the complete assignment against its te
 running. Empty partitions, duplicate assignments and stale assignments fail validation. The CI
 runner profile is allowlisted and excludes harness-selection overrides. Each cell MUST verify
 that its current Nextest JUnit report contains exactly the selected test IDs, all passed, before
-uploading its run-bound evidence record. Both PR and merge-group workflows require the full
-matrix. CI Preflight uses the shared preflight recipes apart from the workspace test leg. Local
-`make preflight` retains that leg.
+uploading its run-bound evidence record. CI Preflight uses the shared preflight recipes apart
+from the workspace test leg. Local `make preflight` retains that leg.
 
-The staging integration gate MUST evaluate exactly 18 logical job results. The additional
-`rust-workspace-shards` result MUST be successful. The gate MUST verify that the declared matrix
-matches the governed cell inventory and require exactly one successful record for each of its 20
-cells from the checked-out candidate SHA and the current run and attempt. Each record binds its
-feature configuration, partition, selected test-ID digest, and matching nonzero selected and
-executed counts. Existing candidate-justified skips still apply to their original jobs. The
-complete canonical CI workflow remains the maintenance preflight evidence boundary.
+### Canonical CI execution profiles
+
+The canonical CI workflow defines a PR admission profile and a full workspace profile. Only a
+`pull_request` event whose validated base branch is `staging` MAY use the PR admission profile.
+Every `staging` merge-group candidate MUST run the full workspace profile. Promotion PRs, push
+workflows and manual dispatches keep running the full workspace matrix.
+
+Under both `staging` profiles, the staging integration gate MUST validate the exact event candidate,
+the applicable base, the candidate-derived predicates and the declared workspace matrix. It MUST
+evaluate exactly 18 logical job results, and existing candidate-justified skips still apply to
+their original jobs.
+
+The PR admission profile keeps the `rust-workspace-shards` logical dependency. Its result MUST be
+skipped, and that skip is permitted only under the validated PR admission predicate. No workspace
+shard evidence is required or credited for it. A successful, failed or cancelled matrix result on
+an admission candidate fails the gate.
+
+The full staging integration profile MUST require a successful `rust-workspace-shards` result. It
+MUST require exactly one successful record for each of the 20 governed cells, bound to the
+checked-out candidate SHA, workflow run ID and run attempt. Each record binds its feature
+configuration, partition, selected test-ID digest, and matching nonzero selected and executed
+counts.
+
+### Evidence eligibility
+
+A successful staging PR verdict makes the PR eligible for merge-queue admission only. It MUST NOT
+establish staging integration evidence or complete maintenance preflight evidence. It MUST NOT
+authorize an update to the protected `staging` branch outside the merge queue. A full workspace
+execution on a PR MUST NOT substitute for the full merge-group execution.
+
+Staging integration evidence requires a successful full-profile `merge_group` execution for the
+authenticated `staging` candidate. Evidence for another candidate, event, run or attempt MUST NOT
+substitute. A successful merge-group execution validates its checked candidate. A claim that the
+candidate was then integrated MUST also establish the protected-branch transition. The gate's
+reported `verdict_scope` and `integration_evidence` fields are diagnostics, not authority. The
+complete canonical CI workflow on the merge-group candidate remains the maintenance preflight
+evidence boundary.
+
+### Depth-evidence separation
+
+The execution profiles leave `rust-tests` as the sole designated depth-evidence producer. Its
+approved identities, evidence profiles, collection, upload, binding, applicable-attempt discovery,
+terminality and authentication requirements are unchanged. A PR admission run can still produce
+depth witnesses under those producer rules, but its admission verdict never establishes complete
+integration coverage. The profiles create no new depth-evidence profile, enrollment, trusted
+reporting authority or phase C activation.
+
+When phase C is authorized, its trusted reporting branch MUST independently establish the
+repository and approved workflow identity, the triggering event and `staging` base ref, the
+merge-group head SHA, base SHA and candidate tree, and the workflow run ID and attempt. It MUST
+also establish the approved evaluator and runner configuration, successful full-profile
+validation with the exact shard inventory, and applicable producer terminality through
+failure-preserving dependencies. A check name, step summary or candidate-generated field is
+insufficient. Workspace shard records are retained for 7 days and depth witnesses for 30 days, so
+historical shard verification must account for the shorter retention.
 
 Phase C still requires every invocation that consumes evidence, including routed workspace test
 selections, to follow the applicable terminal authenticated producer through failure-preserving

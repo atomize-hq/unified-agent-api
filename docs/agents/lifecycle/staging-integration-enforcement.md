@@ -27,8 +27,17 @@ Each is pinned to GitHub Actions App **15368**. This is an App ID, not an instal
 App pinning identifies the producer, not a trusted workflow definition; authorized maintainers
 still review changes to workflows, validators and this artifact.
 
-The staging integration gate requires all 20 workspace shard records from the current workflow
-run attempt. GitHub's **Re-run failed jobs** can reuse successful shard jobs from an earlier
+PRs into staging run the PR admission profile: every job except the 20-cell workspace matrix,
+which is skipped. The gate then reports a PR admission verdict under the same required check
+name. That verdict only admits the PR to the merge queue; it is never staging integration
+evidence. Every merge group runs the full matrix, and only its verdict reports
+`integration_evidence: true`. Promotion PRs into main, pushes and manual dispatches run the full
+matrix. See the [CI execution profiles](../../specs/support-depth-evidence-v1.md#canonical-ci-execution-profiles).
+A workspace test failure therefore first appears in the merge queue, where it removes the PR from
+the queue. Run the local gates before enqueueing a risky change.
+
+For merge groups, the staging integration gate requires all 20 workspace shard records from the
+current workflow run attempt. GitHub's **Re-run failed jobs** can reuse successful shard jobs from an earlier
 attempt. For example, rerunning a failed Preflight can leave the gate with no shard records for
 the new attempt. If the gate reports missing shard records, select **Re-run all jobs** to
 regenerate all 20 records in one attempt. [GitHub rerun behavior](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
