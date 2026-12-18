@@ -37,8 +37,8 @@ impl Binding {
         let metadata = fs::metadata(&dotgit).map_err(|e| e.to_string())?;
         let gitdir = if metadata.is_dir() {
             dotgit
-        } else if metadata.is_file() && metadata.len() <= 1 << 20 {
-            let contents = fs::read_to_string(&dotgit).map_err(|e| e.to_string())?;
+        } else if metadata.is_file() {
+            let contents = read_bounded(&dotgit)?.ok_or("missing Git gitfile")?;
             // Git requires this exact prefix and strips only trailing CR/LF. Relative
             // gitfile paths are rooted at the file's parent, including through symlinks.
             let path = contents
@@ -51,14 +51,13 @@ impl Binding {
             return Err("unsupported Git gitfile".into());
         };
         let gitdir = fs::canonicalize(gitdir).map_err(|e| e.to_string())?;
-        let common = match fs::read_to_string(gitdir.join("commondir")) {
-            Ok(contents) if !contents.is_empty() && !contents.contains('\0') => {
+        let common = match read_bounded(&gitdir.join("commondir"))? {
+            Some(contents) if !contents.is_empty() && !contents.contains('\0') => {
                 fs::canonicalize(gitdir.join(contents.trim_end_matches(['\r', '\n'])))
                     .map_err(|e| e.to_string())?
             }
-            Ok(_) => return Err("invalid Git commondir".into()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => gitdir.clone(),
-            Err(e) => return Err(e.to_string()),
+            Some(_) => return Err("invalid Git commondir".into()),
+            None => gitdir.clone(),
         };
         let objects = fs::canonicalize(common.join("objects")).map_err(|e| e.to_string())?;
         Ok(Self {
@@ -104,6 +103,26 @@ impl Packs {
         self.snapshot = current;
         Ok(changed)
     }
+}
+
+/// Reads small Git metadata files, refusing (and so falling back to fresh reads) when one
+/// exceeds 1 MiB, even if it grows while being read. A missing file is `None`.
+fn read_bounded(path: &Path) -> Result<Option<String>, String> {
+    use std::io::Read;
+    const LIMIT: u64 = 1 << 20;
+    let file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
+    let mut contents = String::new();
+    file.take(LIMIT + 1)
+        .read_to_string(&mut contents)
+        .map_err(|e| e.to_string())?;
+    if contents.len() as u64 > LIMIT {
+        return Err("oversized Git metadata file".into());
+    }
+    Ok(Some(contents))
 }
 
 fn snapshot(objects: &Path) -> Result<Snapshot, String> {

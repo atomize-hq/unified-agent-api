@@ -32,11 +32,21 @@ fn retained_reader_preserves_empty_and_multichunk_binary_blobs() {
     }
     git(root.path(), &["add", "."]).unwrap();
     let (repo, commit) = batch::commit(root.path());
+    let objects: Vec<_> = sizes
+        .iter()
+        .map(|size| object(root.path(), &format!("binary-{size}")))
+        .collect();
     let cache = Immutable::new(&repo, &commit);
-    for size in sizes {
-        let bytes: Vec<_> = (0u8..=255).cycle().take(size).collect();
-        let object = object(root.path(), &format!("binary-{size}"));
-        assert_eq!(cache.blob(&object).unwrap(), bytes, "{size}");
+    for pass in 0..2 {
+        GIT_COMMANDS.with(|count| count.set(0));
+        for (size, object) in sizes.iter().zip(&objects) {
+            let bytes: Vec<_> = (0u8..=255).cycle().take(*size).collect();
+            assert_eq!(cache.blob(object).unwrap(), bytes, "{size}");
+        }
+        // The warm pass must come from the retained child, not from fresh-read fallback.
+        if pass == 1 && cfg!(unix) {
+            assert_eq!(GIT_COMMANDS.with(|count| count.get()), 0);
+        }
     }
 }
 
