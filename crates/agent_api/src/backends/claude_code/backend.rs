@@ -206,7 +206,7 @@ impl AgentWrapperBackend for ClaudeCodeBackend {
                 default_timeout: config.default_timeout,
             };
 
-            crate::backend_harness::run_harnessed_backend_control(
+            crate::backend_harness::run_harnessed_backend_control::<_, crate::AgentWrapperEvent>(
                 adapter,
                 defaults,
                 request,

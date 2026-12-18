@@ -32,9 +32,11 @@ impl CodexBackend {
     }
     /// Register an application handler without changing routing or native policy.
     /// Dropping its future cancels the application's pending interaction work.
+    /// The shared callback must preserve the backend's unwind safety. This bound
+    /// does not apply to the per-request future.
     pub fn with_interaction_handler<F, Fut>(mut self, handler: F) -> Self
     where
-        F: Fn(CodexInteractionRequest) -> Fut + Send + Sync + 'static,
+        F: Fn(CodexInteractionRequest) -> Fut + Send + Sync + std::panic::RefUnwindSafe + 'static,
         Fut: std::future::Future<Output = Result<CodexInteractionReply, CodexInteractionError>>
             + Send
             + 'static,
@@ -112,6 +114,7 @@ mod backend;
 mod mcp_observation;
 pub use mcp_observation::{
     run_control_with_mcp_observations, CodexMcpCompletion, CodexObservedEvent,
+    CodexObservedRunControl, CodexObservedRunHandle,
 };
 mod exec;
 mod fork;

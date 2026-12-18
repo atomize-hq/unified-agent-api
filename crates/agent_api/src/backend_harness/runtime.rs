@@ -115,12 +115,29 @@ pub(crate) trait ControlEvent<A: BackendHarnessAdapter>:
     From<AgentWrapperEvent> + Send + 'static
 {
     type Observation: Send;
+    type Control;
+    fn control(
+        events: crate::run_handle_gate::EventStream<Self>,
+        completion: crate::DynAgentWrapperCompletion,
+        cancel: AgentWrapperCancelHandle,
+    ) -> Self::Control;
     fn observe(adapter: &A, event: &A::BackendEvent) -> Option<Self::Observation>;
     fn pair(event: AgentWrapperEvent, observation: Option<Self::Observation>) -> Self;
 }
 
 impl<A: BackendHarnessAdapter> ControlEvent<A> for AgentWrapperEvent {
     type Observation = ();
+    type Control = AgentWrapperRunControl;
+    fn control(
+        events: crate::DynAgentWrapperEventStream,
+        completion: crate::DynAgentWrapperCompletion,
+        cancel: AgentWrapperCancelHandle,
+    ) -> Self::Control {
+        AgentWrapperRunControl {
+            handle: AgentWrapperRunHandle { events, completion },
+            cancel,
+        }
+    }
     fn observe(_: &A, _: &A::BackendEvent) -> Option<()> {
         None
     }
@@ -483,7 +500,7 @@ pub(crate) async fn run_harnessed_backend_control<A: BackendHarnessAdapter, E: C
     defaults: BackendDefaults,
     request: AgentWrapperRunRequest,
     request_termination: Option<Arc<dyn Fn() + Send + Sync + 'static>>,
-) -> Result<AgentWrapperRunControl<E>, AgentWrapperError> {
+) -> Result<E::Control, AgentWrapperError> {
     let normalized = normalize_request(adapter.as_ref(), &defaults, request)?;
     let custody = adapter.attempt_custody(&normalized);
     let supports_process_observation = custody
@@ -529,10 +546,8 @@ pub(crate) async fn run_harnessed_backend_control<A: BackendHarnessAdapter, E: C
         completion_tx,
     ));
 
-    Ok(AgentWrapperRunControl {
-        handle: crate::run_handle_gate::build_gated_run_handle(rx, completion_rx),
-        cancel,
-    })
+    let (events, completion) = crate::run_handle_gate::gated_run_parts(rx, completion_rx);
+    Ok(E::control(events, completion, cancel))
 }
 
 pub(crate) async fn run_harnessed_backend<A: BackendHarnessAdapter>(

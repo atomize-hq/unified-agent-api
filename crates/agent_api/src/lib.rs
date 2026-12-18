@@ -135,16 +135,16 @@ pub struct AgentWrapperRunRequest {
     pub extensions: BTreeMap<String, serde_json::Value>,
 }
 
-pub type DynAgentWrapperEventStream<E = AgentWrapperEvent> = Pin<Box<dyn Stream<Item = E> + Send>>;
+pub type DynAgentWrapperEventStream = Pin<Box<dyn Stream<Item = AgentWrapperEvent> + Send>>;
 pub type DynAgentWrapperCompletion =
     Pin<Box<dyn Future<Output = Result<AgentWrapperCompletion, AgentWrapperError>> + Send>>;
 
-pub struct AgentWrapperRunHandle<E = AgentWrapperEvent> {
-    pub events: DynAgentWrapperEventStream<E>,
+pub struct AgentWrapperRunHandle {
+    pub events: DynAgentWrapperEventStream,
     pub completion: DynAgentWrapperCompletion,
 }
 
-impl<E> std::fmt::Debug for AgentWrapperRunHandle<E> {
+impl std::fmt::Debug for AgentWrapperRunHandle {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AgentWrapperRunHandle")
             .field("events", &"<stream>")
@@ -159,8 +159,8 @@ pub struct AgentWrapperCancelHandle {
 }
 
 #[derive(Debug)]
-pub struct AgentWrapperRunControl<E = AgentWrapperEvent> {
-    pub handle: AgentWrapperRunHandle<E>,
+pub struct AgentWrapperRunControl {
+    pub handle: AgentWrapperRunHandle,
     pub cancel: AgentWrapperCancelHandle,
 }
 

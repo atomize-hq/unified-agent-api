@@ -20,17 +20,27 @@ use futures_core::Stream;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::{
-    AgentWrapperCompletion, AgentWrapperError, AgentWrapperRunHandle, DynAgentWrapperCompletion,
-    DynAgentWrapperEventStream,
+    AgentWrapperCompletion, AgentWrapperError, AgentWrapperEvent, AgentWrapperRunHandle,
+    DynAgentWrapperCompletion,
 };
 
-pub(crate) fn build_gated_run_handle<E: Send + 'static>(
+pub(crate) fn build_gated_run_handle(
+    rx: mpsc::Receiver<AgentWrapperEvent>,
+    completion_rx: oneshot::Receiver<Result<AgentWrapperCompletion, AgentWrapperError>>,
+) -> AgentWrapperRunHandle {
+    let (events, completion) = gated_run_parts(rx, completion_rx);
+    AgentWrapperRunHandle { events, completion }
+}
+
+pub(crate) type EventStream<E> = Pin<Box<dyn Stream<Item = E> + Send>>;
+
+pub(crate) fn gated_run_parts<E: Send + 'static>(
     rx: mpsc::Receiver<E>,
     completion_rx: oneshot::Receiver<Result<AgentWrapperCompletion, AgentWrapperError>>,
-) -> AgentWrapperRunHandle<E> {
+) -> (EventStream<E>, DynAgentWrapperCompletion) {
     let (events_done_tx, events_done_rx) = oneshot::channel::<()>();
 
-    let events: DynAgentWrapperEventStream<E> = Box::pin(FinalityEventStream {
+    let events = Box::pin(FinalityEventStream {
         rx,
         events_done_tx: Some(events_done_tx),
     });
@@ -46,7 +56,7 @@ pub(crate) fn build_gated_run_handle<E: Send + 'static>(
         result
     });
 
-    AgentWrapperRunHandle { events, completion }
+    (events, completion)
 }
 
 struct FinalityEventStream<E> {

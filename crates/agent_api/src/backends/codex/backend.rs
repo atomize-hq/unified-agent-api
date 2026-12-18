@@ -173,7 +173,7 @@ impl AgentWrapperBackend for CodexBackend {
         request: AgentWrapperRunRequest,
     ) -> Pin<Box<dyn Future<Output = Result<AgentWrapperRunControl, AgentWrapperError>> + Send + '_>>
     {
-        control(self, request, None)
+        control::<crate::AgentWrapperEvent>(self, request, None)
     }
 }
 
@@ -183,8 +183,7 @@ pub(super) fn control<
     backend: &CodexBackend,
     request: AgentWrapperRunRequest,
     observed_mcp_server: Option<String>,
-) -> Pin<Box<dyn Future<Output = Result<AgentWrapperRunControl<E>, AgentWrapperError>> + Send + '_>>
-{
+) -> Pin<Box<dyn Future<Output = Result<E::Control, AgentWrapperError>> + Send + '_>> {
     if !backend
         .capabilities()
         .contains(crate::CAPABILITY_CONTROL_CANCEL_V1)
@@ -218,7 +217,7 @@ pub(super) fn control<
             default_timeout: config.default_timeout,
         };
 
-        crate::backend_harness::run_harnessed_backend_control(
+        crate::backend_harness::run_harnessed_backend_control::<_, E>(
             adapter,
             defaults,
             request,
