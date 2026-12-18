@@ -1,0 +1,6 @@
+{
+  "schema": "release-constraint-v1",
+  "published_version": "0.3.7",
+  "minimum_next_version": "0.4.0",
+  "reason": "staging contains breaking public API changes relative to the published 0.3.7 crates; see docs/crates-io-release.md"
+}

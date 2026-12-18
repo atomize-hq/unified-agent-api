@@ -26,6 +26,7 @@ pub fn run(args: Args) -> Result<(), String> {
         .map_err(|err| format!("invalid semver version `{}`: {err}", args.version))?;
     let new_version = version.to_string();
     let root = resolve_workspace_root(args.root.as_deref())?;
+    crate::release_constraint::check(&root, &version)?;
     let mut workspace = WorkspaceState::load(&root)?;
     workspace.apply(&new_version)?;
     workspace.validate(&new_version)?;

@@ -197,14 +197,60 @@ published manually from a maintainer machine:
 2. Run `python3 scripts/validate_publish_versions.py`.
 3. Run `python3 scripts/check_publish_readiness.py` to verify SPDX license
    metadata and packaged license files.
-4. Authenticate locally with `cargo login`.
-5. Preview the computed order with:
+4. Preview the computed order with:
    - `python3 scripts/publish_crates.py --plan --root . --release-version <VERSION>`
-6. Publish crates in that order:
-   - use a normal crates.io token for every crate publish
+5. Publish through the same executor, with a normal crates.io token in
+   `CRATES_IO_TOKEN`:
+   - `CRATES_IO_TOKEN=<token> python3 scripts/publish_crates.py --execute --root . --release-version <VERSION>`
 
 Rotate `CRATES_IO_TOKEN` after a bootstrap publish or on the normal secret
 rotation schedule.
+
+## Release constraint
+
+`release-constraint.json` at the repository root is the machine-readable
+release constraint:
+
+- `published_version`: the latest version published to crates.io.
+- `minimum_next_version`: the lowest version the next publication may use.
+- `reason`: why the constraint exists.
+
+A release version is allowed when it equals `published_version` (ordinary
+development and idempotent publish reruns) or when its `MAJOR.MINOR.PATCH`
+core is at least `minimum_next_version`, so `0.4.0-rc.1` is allowed under a
+`0.4.0` minimum. Every other version is refused. These steps enforce it:
+
+- `cargo run -p xtask -- version-bump <version>` refuses before changing any
+  file.
+- `python3 scripts/validate_publish_versions.py` refuses the root `VERSION`.
+  It runs in PR and merge-queue CI, `make preflight`, the publish workflow's
+  validation job and steps 1–2 of the manual fallback, so an incompatible bump
+  fails on its PR.
+- `python3 scripts/publish_crates.py` refuses `--plan` and `--execute` before
+  any registry access. It checks the constraint of the Cargo workspace that
+  contains `--root`, and at `published_version` it only reruns that release:
+  it refuses to publish any crate that has no release at that version. The
+  publish workflow and the manual fallback both publish through it.
+
+A direct `cargo publish` from a maintainer machine bypasses these checks.
+Always publish through `scripts/publish_crates.py`.
+
+The file is valid only with exactly these keys (no duplicates), schema
+`release-constraint-v1`, Semantic Versioning 2.0.0 values and
+`minimum_next_version` above `published_version`; a malformed file refuses
+every release. Without the file there is no constraint.
+
+### Retiring or renewing the constraint
+
+Changing or removing the file is a release-policy change that no check can
+tell apart from a premature one, so review it as such. Before approving one,
+confirm on crates.io that `minimum_next_version` has been published.
+
+After `minimum_next_version` has been published to crates.io, remove
+`release-constraint.json` in a reviewed PR, or set `published_version` to the
+newly published version and `minimum_next_version` to the next required
+version if another incompatible release is already pending. Until then, keep
+the file; it does not block development at `published_version`.
 
 ## Reruns and log expectations
 

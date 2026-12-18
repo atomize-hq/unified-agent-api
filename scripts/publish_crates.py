@@ -9,6 +9,7 @@ from pathlib import Path
 import sys
 import time
 
+import release_constraint
 from publish_planner import (
     DEFAULT_REGISTRY_URL,
     PlannedPublish,
@@ -16,6 +17,7 @@ from publish_planner import (
     RegistryClient,
     WorkspacePackage,
     build_dependents_map,
+    load_metadata,
     load_publishable_packages,
     plan_publish_actions,
     run,
@@ -195,8 +197,18 @@ def print_plan(planned: list[PlannedPublish]) -> None:
         print(f"- {item.package.name}@{item.package.version}: {item.strategy.value}")
 
 
+def workspace_root(root: Path) -> Path:
+    # Cargo publishes the enclosing workspace even from a member directory.
+    return Path(load_metadata(root)["workspace_root"]).resolve()
+
+
 def execute(args: argparse.Namespace) -> int:
-    root = Path(args.root).resolve()
+    root = workspace_root(Path(args.root).resolve())
+    # Refuse before any registry access, for planned and executed publications alike.
+    refused = release_constraint.violation(root, args.release_version)
+    if refused:
+        raise ValueError(refused)
+    constraint = release_constraint.load(root)
     packages = load_publishable_packages(root)
     registry_client = RegistryClient(base_url=args.registry_url)
     planned = plan_publish_actions(
@@ -204,6 +216,17 @@ def execute(args: argparse.Namespace) -> int:
         registry_client=registry_client,
         release_version=args.release_version,
     )
+    if constraint and args.release_version == constraint["published_version"]:
+        # The published version is allowed only to finish its original release. A package
+        # without that release would be uploaded from the newer, incompatible tree.
+        unpublished = [item.package.name for item in planned
+                       if item.strategy is not PublishStrategy.SKIP]
+        if unpublished:
+            raise ValueError(
+                f"{', '.join(unpublished)} would be newly published at "
+                f"{args.release_version}, the constrained published_version; release them at "
+                f"{constraint['minimum_next_version']} or later"
+            )
     print_plan(planned)
 
     if args.plan:
