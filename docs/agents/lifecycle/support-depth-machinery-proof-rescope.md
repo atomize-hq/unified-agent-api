@@ -124,8 +124,10 @@ rules that refuse unexpected layers. Both review lanes passed it. It was parked 
 The branch `feat/native-context-layer-inputs` (head `1fdb634d1760076e234e6c82ee9f85078ecb6ddb`) is retained on `origin` and must not be deleted.
 
 When phase F starts Codex qualification:
-- First decide whether Codex evidence keeps NC-P1's caller-native local producer or moves to a CI
-  evidence profile. #310's mechanism only applies to the former.
+- First confirm the evidence model. NE-P1/P2 and NC-P1/P2 select a caller-native local producer,
+  and any move to a CI evidence profile needs an explicitly approved revision of those decisions.
+  #310's layer request is gated on the producer's tracing subscriber, not on where the producer
+  runs, so it may be reusable under either model.
 - If it applies, re-derive the slice on current staging rather than rebasing it. Its base is
   `0cb08241`, and it changes `crates/codex/src/mcp/client.rs` and `jsonrpc.rs`, which the upstream
   migration of Substrate's vendored crates also changes.
