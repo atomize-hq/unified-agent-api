@@ -132,8 +132,10 @@ core is at least `minimum_next_version`, so `0.4.0-rc.1` is allowed under a
   validation job and steps 1–2 of the manual fallback, so an incompatible bump
   fails on its PR.
 - `python3 scripts/publish_crates.py` refuses `--plan` and `--execute` before
-  any registry access. The publish workflow and the manual fallback both
-  publish through it.
+  any registry access. It checks the constraint of the Cargo workspace that
+  contains `--root`, and at `published_version` it only reruns that release:
+  it refuses to publish any crate that has no release at that version. The
+  publish workflow and the manual fallback both publish through it.
 
 A direct `cargo publish` from a maintainer machine bypasses these checks.
 Always publish through `scripts/publish_crates.py`.
@@ -144,6 +146,10 @@ The file is valid only with exactly these keys (no duplicates), schema
 every release. Without the file there is no constraint.
 
 ### Retiring or renewing the constraint
+
+Changing or removing the file is a release-policy change that no check can
+tell apart from a premature one, so review it as such. Before approving one,
+confirm on crates.io that `minimum_next_version` has been published.
 
 After `minimum_next_version` has been published to crates.io, remove
 `release-constraint.json` in a reviewed PR, or set `published_version` to the

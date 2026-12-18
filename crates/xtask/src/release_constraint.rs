@@ -37,6 +37,10 @@ pub fn check(root: &Path, version: &Version) -> Result<(), String> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(err) => return Err(format!("read {}: {err}", path.display())),
     };
+    // Derived structs also accept positional arrays; the file must be an object.
+    if !text.trim_start().starts_with('{') {
+        return Err(format!("{FILE} must be a JSON object"));
+    }
     let constraint: Constraint =
         serde_json::from_str(&text).map_err(|err| format!("parse {}: {err}", path.display()))?;
     if constraint.schema != SCHEMA {
@@ -93,9 +97,13 @@ mod tests {
 
     #[test]
     fn malformed_and_duplicate_keyed_constraints_refuse_every_version() {
+        // Last-wins parsing would accept this duplicate; only duplicate detection refuses it.
+        let duplicate = r#"{"schema": "release-constraint-v1", "published_version": "0.3.6",
+            "published_version": "0.3.7", "minimum_next_version": "0.4.0", "reason": "x"}"#;
+        let error = check(root(duplicate).path(), &Version::parse("0.3.7").unwrap()).unwrap_err();
+        assert!(error.contains("duplicate field"), "{error}");
         for contents in [
-            r#"{"schema": "release-constraint-v1", "published_version": "0.3.7",
-                "published_version": "0.4.0", "minimum_next_version": "0.4.0", "reason": "x"}"#,
+            r#"["release-constraint-v1", "0.3.7", "0.4.0", "x"]"#,
             r#"{"schema": "release-constraint-v1", "published_version": "0.3.7",
                 "minimum_next_version": "0.4.0-01", "reason": "x"}"#,
             r#"{"schema": "release-constraint-v1", "published_version": "0.3.7",

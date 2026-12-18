@@ -63,8 +63,7 @@ class ReleaseConstraintTests(unittest.TestCase):
             {**CONSTRAINT, "minimum_next_version": "0.4.0-rc..1"},
             {**CONSTRAINT, "minimum_next_version": "0.4.0+build."},
             {**CONSTRAINT, "minimum_next_version": f"{2**64}.0.0"},
-            '{"schema": "release-constraint-v1", "published_version": "0.3.7", '
-            '"published_version": "0.4.0", "minimum_next_version": "0.4.0", "reason": "x"}',
+            '["release-constraint-v1", "0.3.7", "0.4.0", "x"]',
         ]
         for value in cases:
             with self.subTest(value=value):
@@ -75,6 +74,12 @@ class ReleaseConstraintTests(unittest.TestCase):
         for version in ["0.4", "0.4.0-01", "0.4.0-rc..1", "0.4.0+build.", "v0.4.0"]:
             with self.subTest(version=version), self.assertRaises(ValueError):
                 release_constraint.violation(self.root, version)
+
+    def test_duplicate_keys_are_refused_even_when_last_wins_would_pass(self):
+        self.write('{"schema": "release-constraint-v1", "published_version": "0.3.6", '
+                   '"published_version": "0.3.7", "minimum_next_version": "0.4.0", "reason": "x"}')
+        with self.assertRaisesRegex(ValueError, "duplicate keys"):
+            release_constraint.violation(self.root, "0.3.7")
 
     def test_committed_constraint_if_any_is_valid_and_allows_the_current_version(self):
         # Retiring the constraint removes the file; the repository then has no constraint.
@@ -119,6 +124,7 @@ class EnforcementTests(unittest.TestCase):
     def test_planned_and_executed_publication_refuse_before_registry_access(self):
         for mode in ["plan", "execute"]:
             with self.subTest(mode=mode), \
+                 patch.object(publish_crates, "workspace_root", side_effect=lambda root: root), \
                  patch.object(publish_crates, "load_publishable_packages",
                               side_effect=AssertionError("planned a refused release")), \
                  patch.object(publish_crates, "RegistryClient",
@@ -129,10 +135,54 @@ class EnforcementTests(unittest.TestCase):
     def test_allowed_versions_proceed_to_planning(self):
         for version in ["0.3.7", "0.4.0"]:
             with self.subTest(version=version), \
+                 patch.object(publish_crates, "workspace_root", side_effect=lambda root: root), \
                  patch.object(publish_crates, "load_publishable_packages",
                               side_effect=LookupError("reached planning")):
                 with self.assertRaisesRegex(LookupError, "reached planning"):
                     publish_crates.execute(self.args(version, "execute"))
+
+    def test_member_directory_resolves_the_workspace_constraint(self):
+        member = self.root / "crates" / "member"
+        member.mkdir(parents=True)
+        metadata = {"workspace_root": str(self.root)}
+        with patch.object(publish_crates, "load_metadata", return_value=metadata), \
+             patch.object(publish_crates, "RegistryClient",
+                          side_effect=AssertionError("contacted the registry")):
+            args = self.args("0.3.8", "plan")
+            args.root = str(member)
+            with self.assertRaisesRegex(ValueError, "must be at least 0.4.0"):
+                publish_crates.execute(args)
+
+    def planned(self, *strategies):
+        return [
+            publish_crates.PlannedPublish(
+                package=publish_crates.WorkspacePackage(
+                    name=f"crate-{index}", version="0.3.7", manifest_path=self.root,
+                    workspace_order=index, internal_dependencies=()),
+                strategy=strategy)
+            for index, strategy in enumerate(strategies)
+        ]
+
+    def test_published_version_only_reruns_its_existing_release(self):
+        skip, publish = publish_crates.PublishStrategy.SKIP, publish_crates.PublishStrategy.PUBLISH_WITH_TOKEN
+        for mode in ["plan", "execute"]:
+            with self.subTest(mode=mode), \
+                 patch.object(publish_crates, "workspace_root", side_effect=lambda root: root), \
+                 patch.object(publish_crates, "load_publishable_packages", return_value=[]), \
+                 patch.object(publish_crates, "RegistryClient"), \
+                 patch.object(publish_crates, "plan_publish_actions",
+                              return_value=self.planned(skip, publish)), \
+                 patch.object(publish_crates, "publish_package",
+                              side_effect=AssertionError("published a new package")):
+                with self.assertRaisesRegex(ValueError, "crate-1 would be newly published"):
+                    publish_crates.execute(self.args("0.3.7", mode))
+        with patch.object(publish_crates, "workspace_root", side_effect=lambda root: root), \
+             patch.object(publish_crates, "load_publishable_packages", return_value=[]), \
+             patch.object(publish_crates, "RegistryClient"), \
+             patch.object(publish_crates, "plan_publish_actions",
+                          return_value=self.planned(skip, skip)), \
+             patch("builtins.print"):
+            self.assertEqual(publish_crates.execute(self.args("0.3.7", "execute")), 0)
 
 
 if __name__ == "__main__":
