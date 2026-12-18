@@ -201,8 +201,10 @@ pub(super) fn prove(
     evidence.staging(&candidate);
     let (api, _route) = install_route(f, root, host);
     check_integration(root, &human).unwrap();
-    if cases.contains(&Case::Reporting) {
-        reporting::check(f, root, &api, &candidate);
+    // Every split refusal chain also runs the successful reporting downgrade on top of its
+    // retained refusal history; the reporting refusals run only when selected.
+    if !cases.is_empty() {
+        reporting::check(f, root, &api, &candidate, cases.contains(&Case::Reporting));
     }
     super::e7_chain::final_state(
         root,

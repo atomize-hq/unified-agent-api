@@ -1013,7 +1013,9 @@ tests in the same library module:
   `connected_on4_delivery_and_rollback_restoration`.
   Each of these mediation tests first runs the ON3 owning checkpoint and the committed IN1
   mediation refusals, so its later cases see that retained admission history, and each split
-  test continues through every later successful admission and readback of its chain.
+  ON5 test continues through every later successful admission and readback of its chain,
+  including the successful reporting downgrade. The ON4 tests end at the same preparation
+  boundary as the original ON4 test, which has no later admission.
 
 ### S12 connected E.7 implementation proof
 
