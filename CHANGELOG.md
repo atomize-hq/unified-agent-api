@@ -6,6 +6,24 @@ This changelog tracks the root `VERSION` file and uses bare semantic versions (`
 
 ## [Unreleased]
 
+### Breaking
+
+The next crates.io publication is **0.4.0**: `staging` already contains
+breaking public API changes relative to the published 0.3.7 crates, so no
+0.3.x version may be published from it. See
+[the release decision](docs/crates-io-release.md#next-release-040). The list
+below is the known set; the consolidated 0.4.0 compatibility review completes
+it before release.
+
+- `unified-agent-api-codex`: `NonTuiCommand` has nine new variants: `Agents`,
+  `AppServerDaemonUpdate`, `Exec`, `ExecFork`, `ExecServerForward`,
+  `ExecServerHelp`, `McpLogin`, `MigrateRollouts` and `Queue`. Exhaustive
+  `match` expressions must handle them.
+- `unified-agent-api-codex`: `CliOverrides` and `CliOverridesPatch` have three
+  new public fields: `approve_for_me`, `no_daemon` and `worktree`. Struct
+  literals must set them. `CliOverridesPatch` literals can use
+  `..Default::default()`; `CliOverrides` has no `Default` implementation.
+
 ## [0.3.7] - 2026-06-17
 
 ### Changed
