@@ -38,18 +38,14 @@ published archives (`--baseline-version 0.3.7`), never against `main`.
 Every change that lands on `staging` after `bd15d45c` is in scope too. Recheck
 the delta to the final `staging` commit before the bump.
 
+The [compatibility notes](../CHANGELOG.md#compatibility-with-037) record the
+decisions on backend unwind safety, concrete run types and direct Claude
+streaming. Recheck the [facade probes](../crates/agent_api/tests/facade_compat.rs)
+and the [streaming](../crates/claude_code/tests/stream_json_streaming.rs) and
+[custody](../crates/claude_code/tests/terminal_custody.rs) tests before release.
+
 ### Open decisions before release
 
-The compatibility review settles these before the bump. Until then, the
-CHANGELOG describes the current `staging` behavior:
-
-- **`CodexBackend` unwind safety.** Restore `UnwindSafe` and `RefUnwindSafe`,
-  for example with a `RefUnwindSafe` bound on the interaction callback and its
-  erased trait object, after handler compatibility tests; or record a
-  deliberate facade exception. Do not assert unwind safety without a basis.
-- **Generic run types.** Keep the defaulted type parameter and document the
-  `E0282` migration, or keep the old concrete names as fixed aliases and give
-  the typed variants distinct names.
 - **`#[non_exhaustive]`.** Decide for `NonTuiCommand` before its first
   publication, and for `CodexError` with a documented catch-all path. Keep
   `ThreadEvent` exhaustive unless unknown events get safe handling first: a
@@ -58,11 +54,6 @@ CHANGELOG describes the current `staging` behavior:
   `CliOverrides` and `CliOverridesPatch` must stay constructible with
   `..Default::default()`, which `#[non_exhaustive]` would forbid; that needs
   alternate constructors or builders and a migration plan first.
-- **Claude completion lifetime.** Confirm whether dropping only the completion
-  future of `print_stream_json` or `print_stream_json_control` should cancel
-  the run. If so, document it on the public handle types; either way, add a
-  regression test that keeps `events` and drops `completion`. Preserve checked
-  cleanup and the separate universal cancellation contract.
 - **ADR reconciliation.** [Draft ADR 0011](adr/0011-agent-api-codex-stream-exec.md)
   says the `agent_api` public API stays stable for downstream consumers, and
   [proposed ADR 0009](adr/0009-unified-agent-api.md) says existing crates must

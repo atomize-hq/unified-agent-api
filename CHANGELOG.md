@@ -76,15 +76,6 @@ a `main` Git revision.
   non-retrying error for the active turn now ends the run with a failed
   completion; 0.3.7 forwarded it and kept waiting for the turn. Direct
   `CodexAppServer` users still receive the original messages and parameters.
-- `CodexBackend` no longer implements `UnwindSafe` or `RefUnwindSafe`, because
-  it stores an interaction callback even when none is registered. Bounds that
-  require them fail with `E0277`. Under review: see the open decisions.
-- `AgentWrapperRunHandle`, `AgentWrapperRunControl` and
-  `DynAgentWrapperEventStream` gained a defaulted type parameter. Code that
-  builds an untyped empty stream, such as `Box::pin(futures::stream::empty())`,
-  can fail with `E0282`. Annotate it as `DynAgentWrapperEventStream` or use
-  `empty::<AgentWrapperEvent>()`; both forms work on 0.3.7 too. Under review:
-  see the open decisions.
 - Codex runs with `agent_api.exec.non_interactive=false` now use one owned
   native app-server process for initial and resumed runs (outside the external
   sandbox route); fork already used the app-server. An omitted approval policy
@@ -97,17 +88,6 @@ a `main` Git revision.
   0.156.1), and register an interaction handler if client interaction is
   expected. See the
   [streaming exec contract](docs/specs/codex-streaming-exec-contract.md).
-
-#### `unified-agent-api-claude-code`
-
-- Direct `ClaudeClient::print_stream_json` and `print_stream_json_control`
-  callers must keep the `completion` future alive while consuming `events`.
-  Dropping only `completion` now terminates the child process, which can end
-  the event stream before the final result. In 0.3.7 the stream ran to the
-  end. Await `completion` after draining `events`. The universal
-  `unified-agent-api` handle has separate semantics and is not affected. This
-  was reproduced for `print_stream_json`; `print_stream_json_control` shares
-  the same completion guard. Under review: see the open decisions.
 
 #### `unified-agent-api-wrapper-events`
 
@@ -122,6 +102,20 @@ a `main` Git revision.
   enabled. Re-resolve older lockfiles and check exact pins.
 - Codex support metadata moved from `0.125.0` to `0.156.1` for all four
   published targets.
+
+### Compatibility with 0.3.7
+
+- `CodexBackend` retains `UnwindSafe` and `RefUnwindSafe`. The new interaction
+  callback must be `RefUnwindSafe`. Its returned future has no such bound.
+- `AgentWrapperRunHandle`, `AgentWrapperRunControl` and
+  `DynAgentWrapperEventStream` keep their original event type. Users of the
+  intermediate Git API for private Codex observations should switch to
+  `CodexObservedRunHandle` and `CodexObservedRunControl`.
+- Direct `ClaudeClient::print_stream_json` and `print_stream_json_control`
+  callers can discard `completion` while reading `events`. Retain and await
+  it after draining the stream to check the exit status. The new
+  `print_stream_json_control_with_custody` method requests termination when
+  callers drop a pending completion, even if they retain the stream.
 
 ## [0.3.7] - 2026-06-17
 
