@@ -109,10 +109,31 @@ authorization enables the maintenance path for each agent (contract "Path enable
 
 **F. Real-agent qualification (support work).**
 - Codex: PI-P3 declarations (resume and fork), the 24 unresolved flags, the IR-P2 musl packet, and
-  the NE/NC native producer and six context facts (PR #310).
+  the NE/NC native producer and six context facts. The first `layer_inputs` slice exists as a parked
+  implementation; see [Parked Codex qualification work](#parked-codex-qualification-work).
 - Then Claude Code and OpenCode.
 
 **G. Additive shared integration**, last, as the proposal orders it.
+
+### Parked Codex qualification work
+
+PR #310 implemented the first `layer_inputs` slice under NC-P1/NC-P2: a producer-only request for
+Codex's config layer stack on the managed app-server route, a finite projection, and admission
+rules that refuse unexpected layers. Both review lanes passed it. It was parked by MP-P2 on
+2026-11-02 and closed unmerged on 2026-12-17 so that it cannot be merged or rebased by accident.
+The branch `feat/native-context-layer-inputs` (head `1fdb634d1760076e234e6c82ee9f85078ecb6ddb`) is retained on `origin` and must not be deleted.
+
+When phase F starts Codex qualification:
+- First confirm the evidence model. NE-P1/P2 and NC-P1/P2 select a caller-native local producer,
+  and any move to a CI evidence profile needs an explicitly approved revision of those decisions.
+  #310's layer request is gated on the producer's tracing subscriber, not on where the producer
+  runs, so it may be reusable under either model.
+- If it applies, re-derive the slice on current staging rather than rebasing it. Its base is
+  `0cb08241`, and it changes `crates/codex/src/mcp/client.rs` and `jsonrpc.rs`, which the upstream
+  migration of Substrate's vendored crates also changes.
+- Revisit two design points: the SDK's `config_read` changes its wire request according to the
+  tracing subscriber present at spawn (prefer an explicit producer handle), and removing `layers`
+  from the reply relies on upstream `b412ff32` for Codex `0.156.1`, so re-check it on any upgrade.
 
 
 ## Slice 13 phase C handoff

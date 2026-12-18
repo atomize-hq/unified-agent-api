@@ -6,6 +6,10 @@ This implements the first context slice of the approved
 is normative. It installs no live profile, classification or adequacy mapping and makes no native
 model call. The later case-coverage and owning-path work remains separate.
 
+A reviewed, unmerged first slice of the layer-inputs fact exists on branch
+`feat/native-context-layer-inputs`. See
+[Parked Codex qualification work](support-depth-machinery-proof-rescope.md#parked-codex-qualification-work).
+
 The packet producer runs the existing collector with internal `--context-guard`. This adds local
 eligibility checks before the native version probe and before/after each case. It preserves the
 selected existing Codex home and normal authentication resolver. It neither clears the native

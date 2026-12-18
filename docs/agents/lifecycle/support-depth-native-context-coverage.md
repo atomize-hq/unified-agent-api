@@ -2,6 +2,9 @@
 
 > Under approved [MP-P2](support-depth-machinery-proof-rescope.md), NC-P1/NC-P2 and the six
 > context facts are Codex qualification work, not prerequisites of the isolated machinery proof.
+> The first `layer_inputs` slice is preserved unmerged on branch `feat/native-context-layer-inputs` (head `1fdb634d1760076e234e6c82ee9f85078ecb6ddb`); see
+> [Parked Codex qualification work](support-depth-machinery-proof-rescope.md#parked-codex-qualification-work)
+> before starting that fact.
 
 Status: NC-P1 and NC-P2 approved by the maintainer on 2026-10-29. The
 [first context implementation](support-depth-native-context-guards.md) implements guards and finite
