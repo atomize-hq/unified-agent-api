@@ -21,8 +21,8 @@ which may change some entries.
 crates. These notes compare against the published archives. Users of an
 intermediate Git revision can see further differences. For example, the whole
 `NonTuiCommand` enum is new relative to the published crates, but the nine
-variants added to it on `main` since then break exhaustive matches for users
-of a Git revision that already had it.
+variants added on `staging` since `main` break exhaustive matches for users of
+a `main` Git revision.
 
 #### `unified-agent-api-codex`
 
@@ -58,10 +58,11 @@ of a Git revision that already had it.
   app-server frames over 1 MiB, and raw app-server stdio is no longer mirrored.
 - `CodexAppServer` shutdown closes stdin and waits for the process to exit,
   forcing cleanup after a two-second grace period.
-- Ordinary MCP server shutdown keeps the shutdown and exit RPC sequence, but
-  then requests termination and waits for checked settlement. It used to
-  return as soon as the exit notification was queued, so shutdown can now take
-  longer and report cleanup errors.
+- Ordinary MCP server shutdown still sends the shutdown request and queues the
+  exit notification, but then requests termination and waits for checked
+  settlement; termination can stop the writer before the exit notification is
+  delivered. It used to return as soon as the exit notification was queued, so
+  shutdown can now take longer and report cleanup errors.
 - `check_execpolicy()` passes `--rules` instead of `--policy`, following Codex
   0.156.1; binaries that accept only `--policy` fail. Its output parsing also
   changed: a flat `decision` with `matchedRules` now yields that decision, and
@@ -71,7 +72,9 @@ of a Git revision that already had it.
 #### `unified-agent-api`
 
 - Codex app-server errors in universal runs: retrying errors are reported as
-  redacted status events, and other errors as redacted error events. Direct
+  redacted status events, and other errors as redacted error events. A
+  non-retrying error for the active turn now ends the run with a failed
+  completion; 0.3.7 forwarded it and kept waiting for the turn. Direct
   `CodexAppServer` users still receive the original messages and parameters.
 - `CodexBackend` no longer implements `UnwindSafe` or `RefUnwindSafe`, because
   it stores an interaction callback even when none is registered. Bounds that
