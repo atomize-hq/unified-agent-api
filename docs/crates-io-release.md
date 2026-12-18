@@ -24,35 +24,51 @@ every consumer on `^0.3`. Do not publish `0.3.x` from `staging`.
 
 ### Changes to account for
 
-- Breaking changes already on `staging`: see the CHANGELOG entries.
-- Further candidates the compatibility review must confirm or rule out:
-  - `CodexBackend` now holds an `Arc<dyn Fn ... + Send + Sync>` interaction
-    handler, which can remove its `UnwindSafe` and `RefUnwindSafe` auto-traits.
-  - App-server error events: retrying errors become status events, and error
-    messages are redacted.
-  - App-server transport: malformed JSON stops reading, oversized frames are
-    rejected, and raw stdio mirroring is suppressed.
-  - `shutdown()` closes stdin and waits for process exit instead of the
-    previous shutdown and exit RPC sequence.
-- Every change that lands on `staging` after this decision is in scope too.
-- [PR #378](https://github.com/atomize-hq/unified-agent-api/pull/378), when
-  it lands, adds at least the following. Record them under **Breaking** in the
-  same PR or in the compatibility review:
-  - `ThreadEvent::ModelMetadataFallback`, a new variant of a public exhaustive
-    enum (exhaustive matches fail with `E0004`).
-  - A parsing-semantics change: Codex's model-metadata fallback notice, when
-    it is the first nonempty record after a successfully parsed thread-open
-    event, now parses as that variant. Previously it failed with
-    `ExecStreamError::Normalize` for missing turn context.
-  - Normalization of native flat MCP tool-call items, and changed error
-    summaries in `wrapper_events`.
-  - Redacted `Display` text for JSONL parse and normalize errors, which no
-    longer include the raw line.
-  - A serialize-only `{"type":"model_metadata_fallback"}` marker that
-    `ThreadEvent` deliberately cannot deserialize.
-  - A defaulted type parameter on `AgentWrapperRunHandle`,
-    `AgentWrapperRunControl` and `DynAgentWrapperEventStream` (normally
-    compatible; can affect type inference).
+The breaking changes confirmed against the published `0.3.7` crates are listed
+under **Breaking** in the CHANGELOG, with migration notes. They come from a
+compatibility review on 2026-12-18 of all seven published archives against
+`staging` at `bd15d45c`, after #378. It ran `cargo-semver-checks` 0.52.0,
+compiled consumer probes against both versions, and ran behavioral probes on
+Linux x86-64.
+
+The published crates were built from commit `416c0949`. `main` also reports
+`0.3.7` but is hundreds of commits ahead of it, so compare against the
+published archives (`--baseline-version 0.3.7`), never against `main`.
+
+Every change that lands on `staging` after `bd15d45c` is in scope too. Recheck
+the delta to the final `staging` commit before the bump.
+
+### Open decisions before release
+
+The compatibility review settles these before the bump. Until then, the
+CHANGELOG describes the current `staging` behavior:
+
+- **`CodexBackend` unwind safety.** Restore `UnwindSafe` and `RefUnwindSafe`,
+  for example with a `RefUnwindSafe` bound on the interaction callback and its
+  erased trait object, after handler compatibility tests; or record a
+  deliberate facade exception. Do not assert unwind safety without a basis.
+- **Generic run types.** Keep the defaulted type parameter and document the
+  `E0282` migration, or keep the old concrete names as fixed aliases and give
+  the typed variants distinct names.
+- **`#[non_exhaustive]`.** Decide for `NonTuiCommand` before its first
+  publication, and for `CodexError` with a documented catch-all path. Keep
+  `ThreadEvent` exhaustive unless unknown events get safe handling first: a
+  wildcard arm must never imply success, authority or completion, and
+  `#[non_exhaustive]` alone cannot make unknown serialized tags readable.
+  `CliOverrides` and `CliOverridesPatch` must stay constructible with
+  `..Default::default()`, which `#[non_exhaustive]` would forbid; that needs
+  alternate constructors or builders and a migration plan first.
+- **Claude completion lifetime.** Confirm whether dropping only the completion
+  future of `print_stream_json` or `print_stream_json_control` should cancel
+  the run. If so, document it on the public handle types; either way, add a
+  regression test that keeps `events` and drops `completion`. Preserve checked
+  cleanup and the separate universal cancellation contract.
+- **ADR reconciliation.** [Draft ADR 0011](adr/0011-agent-api-codex-stream-exec.md)
+  says the `agent_api` public API stays stable for downstream consumers, and
+  [proposed ADR 0009](adr/0009-unified-agent-api.md) says existing crates must
+  remain compatible. The breaking changes above conflict with both statements.
+  Choosing 0.4.0 does not resolve that; reconcile the ADRs with the current
+  normative contracts.
 
 ### Release preparation requirements
 
@@ -62,14 +78,15 @@ Before bumping `VERSION` to `0.4.0`:
    its published `0.3.7` release:
    - Run [cargo-semver-checks](https://github.com/obi1kenobi/cargo-semver-checks)
      against the published baseline, for example
-     `cargo semver-checks check-release --workspace --baseline-version 0.3.7`,
-     and resolve or record every finding.
+     `cargo semver-checks check-release --workspace --baseline-version 0.3.7 --release-type patch`,
+     and resolve or record every finding. Patch mode reports every
+     incompatibility the checker can detect while the manifests still say
+     `0.3.7`. It does not cover behavior or every type-inference change (the
+     `E0282` break needed a consumer probe).
    - Review behavior that API tooling does not see: parsing semantics, error
      text, serialization formats, event ordering and defaults.
-   - Decide whether public enums and structs such as `ThreadEvent`,
-     `NonTuiCommand`, `CliOverrides` and `CliOverridesPatch` should become
-     `#[non_exhaustive]` in this release, so later additions stop being
-     breaking. These decisions are deferred to this review.
+   - Settle the [open decisions](#open-decisions-before-release), including
+     which public types become `#[non_exhaustive]`.
 2. Complete the **Breaking** section of the CHANGELOG with migration notes for
    every confirmed break, and rewrite its introduction as release notes:
    `version-bump` moves the `[Unreleased]` text into the `[0.4.0]` section
