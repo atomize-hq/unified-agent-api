@@ -63,6 +63,10 @@ This API is “best-effort” but is part of the wrapper’s supported surface:
 - Breaking changes to parsing semantics or public signatures require a major version bump of `crates/codex`.
 - Changes in accepted upstream shapes should be handled by extending normalization and/or adding aliases, not by breaking downstream callers.
 
+Pre-1.0 interpretation (recorded 2026-12-18): while the crate version is `0.y.z`, a "major version bump" means
+incrementing the minor component (`0.y.z` → `0.(y+1).0`), matching Cargo's compatibility rules. The release guide
+records this reading and the resulting 0.4.0 release decision: [crates.io release guide](../crates-io-release.md#pre-10-reading-of-adr-0005).
+
 ## Testing (normative)
 
 Add unit tests that exercise the public API using the existing versioned JSONL fixtures (currently used by `crates/codex/tests/jsonl_compat.rs`), ensuring:

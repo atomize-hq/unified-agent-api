@@ -6,6 +6,101 @@ by each published package.
 All published crates use SPDX metadata `MIT OR Apache-2.0` and package both
 `LICENSE-MIT` and `LICENSE-APACHE`.
 
+## Next release: 0.4.0
+
+Decided 2026-12-18. The next crates.io publication of these crates is
+`0.4.0`, and the next `staging` → `main` promotion must publish it. Complete
+the [release preparation requirements](#release-preparation-requirements) and
+bump `VERSION` to `0.4.0` on `staging` before opening that promotion. A
+promotion without the bump publishes nothing and leaves `main` with
+unpublished breaking changes. A manual publication follows the same
+requirements. Root `VERSION` stays at `0.3.7` until preparation bumps it.
+
+`staging` already contains breaking public API changes relative to the
+published `0.3.7` crates. They are listed under **Breaking** in the
+`[Unreleased]` section of [CHANGELOG.md](../CHANGELOG.md). Publishing any
+`0.3.x` version from `staging` would deliver them as a compatible update to
+every consumer on `^0.3`. Do not publish `0.3.x` from `staging`.
+
+### Changes to account for
+
+- Breaking changes already on `staging`: see the CHANGELOG entries.
+- Further candidates the compatibility review must confirm or rule out:
+  - `CodexBackend` now holds an `Arc<dyn Fn ... + Send + Sync>` interaction
+    handler, which can remove its `UnwindSafe` and `RefUnwindSafe` auto-traits.
+  - App-server error events: retrying errors become status events, and error
+    messages are redacted.
+  - App-server transport: malformed JSON stops reading, oversized frames are
+    rejected, and raw stdio mirroring is suppressed.
+  - `shutdown()` closes stdin and waits for process exit instead of the
+    previous shutdown and exit RPC sequence.
+- Every change that lands on `staging` after this decision is in scope too.
+- [PR #378](https://github.com/atomize-hq/unified-agent-api/pull/378), when
+  it lands, adds at least the following. Record them under **Breaking** in the
+  same PR or in the compatibility review:
+  - `ThreadEvent::ModelMetadataFallback`, a new variant of a public exhaustive
+    enum (exhaustive matches fail with `E0004`).
+  - A parsing-semantics change: Codex's model-metadata fallback notice, when
+    it is the first nonempty record after a successfully parsed thread-open
+    event, now parses as that variant. Previously it failed with
+    `ExecStreamError::Normalize` for missing turn context.
+  - Normalization of native flat MCP tool-call items, and changed error
+    summaries in `wrapper_events`.
+  - Redacted `Display` text for JSONL parse and normalize errors, which no
+    longer include the raw line.
+  - A serialize-only `{"type":"model_metadata_fallback"}` marker that
+    `ThreadEvent` deliberately cannot deserialize.
+  - A defaulted type parameter on `AgentWrapperRunHandle`,
+    `AgentWrapperRunControl` and `DynAgentWrapperEventStream` (normally
+    compatible; can affect type inference).
+
+### Release preparation requirements
+
+Before bumping `VERSION` to `0.4.0`:
+
+1. Run a consolidated compatibility review of every published crate against
+   its published `0.3.7` release:
+   - Run [cargo-semver-checks](https://github.com/obi1kenobi/cargo-semver-checks)
+     against the published baseline, for example
+     `cargo semver-checks check-release --workspace --baseline-version 0.3.7`,
+     and resolve or record every finding.
+   - Review behavior that API tooling does not see: parsing semantics, error
+     text, serialization formats, event ordering and defaults.
+   - Decide whether public enums and structs such as `ThreadEvent`,
+     `NonTuiCommand`, `CliOverrides` and `CliOverridesPatch` should become
+     `#[non_exhaustive]` in this release, so later additions stop being
+     breaking. These decisions are deferred to this review.
+2. Complete the **Breaking** section of the CHANGELOG with migration notes for
+   every confirmed break, and rewrite its introduction as release notes:
+   `version-bump` moves the `[Unreleased]` text into the `[0.4.0]` section
+   unchanged.
+3. Bump with `cargo run -p xtask -- version-bump 0.4.0` on `staging`, before
+   the promotion.
+4. After `0.4.0` is published, replace this "Next release" section with the
+   next release decision or remove it. Keep the
+   [pre-1.0 reading](#pre-10-reading-of-adr-0005), which other documents link
+   to.
+
+## Pre-1.0 reading of ADR 0005
+
+Recorded 2026-12-18 with the 0.4.0 decision. This section is permanent.
+
+[ADR 0005](adr/0005-codex-jsonl-log-parser-api.md#api-stability) requires a
+major version bump for breaking changes to the Codex parsing API's semantics
+or public signatures. While the workspace version is `0.y.z`, the release
+treats the minor component as the major one, matching Cargo's compatibility
+rules: a breaking change moves `0.y.z` to `0.(y+1).0`. From `1.0.0` the ADR
+applies as written. The same reading applies to the
+[parser contract](specs/codex-thread-event-jsonl-parser-contract.md#stability-and-compatibility-guarantees-normative)
+and to every published crate in this workspace, because they share one
+version.
+
+This reading decides only which version a break requires. It does not relax
+compatibility obligations stated elsewhere, such as those in
+[ADR 0009](adr/0009-unified-agent-api.md) and
+[ADR 0011](adr/0011-agent-api-codex-stream-exec.md); the compatibility review
+checks each break against them.
+
 ## Bump the release version
 
 Use the xtask helper to update the release version in one pass:

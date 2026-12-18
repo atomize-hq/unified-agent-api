@@ -6,6 +6,31 @@ This changelog tracks the root `VERSION` file and uses bare semantic versions (`
 
 ## [Unreleased]
 
+### Breaking
+
+Changes since 0.3.7 that are incompatible with it. Release decision (to be
+rewritten as release notes during 0.4.0 preparation): the next crates.io
+publication is **0.4.0**, and no 0.3.x version may be published from
+`staging`. See [the release decision](docs/crates-io-release.md#next-release-040).
+The consolidated 0.4.0 compatibility review completes this list.
+
+- `unified-agent-api-codex`: `NonTuiCommand` has nine new variants: `Agents`,
+  `AppServerDaemonUpdate`, `Exec`, `ExecFork`, `ExecServerForward`,
+  `ExecServerHelp`, `McpLogin`, `MigrateRollouts` and `Queue`. Exhaustive
+  `match` expressions must handle them.
+- `unified-agent-api-codex`: `CliOverrides` and `CliOverridesPatch` have three
+  new public fields: `approve_for_me`, `no_daemon` and `worktree`. Struct
+  literals must set them or use `..Default::default()`.
+- `unified-agent-api`: Codex runs with `agent_api.exec.non_interactive=false`
+  now use one owned native app-server process for initial and resumed runs,
+  and receive app-server defaults instead of exec's implicit `Never` approval
+  policy. See the migration note in the
+  [streaming exec contract](docs/specs/codex-streaming-exec-contract.md).
+- `unified-agent-api-codex`: `check_execpolicy()` passes `--rules` instead of
+  `--policy`, following Codex 0.156.1. Codex binaries that accept only
+  `--policy` fail.
+- All crates: the workspace `tokio` requirement rose from `1.38` to `1.51.6`.
+
 ## [0.3.7] - 2026-06-17
 
 ### Changed
