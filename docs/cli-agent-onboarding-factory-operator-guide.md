@@ -833,6 +833,15 @@ Automated upstream-release lanes run the exact `green_gates` rendered into the f
 
 For an automated release with wrapper-only rows, record every adjudication in the canonical `wrapper_only_dispositions[]` with repository-backed evidence before prepare, as the [maintenance request contract](specs/maintenance-request-contract-v1.md#hidden-upstream-surfaces-and-wrapper-only-rows) requires. `prepare-agent-closeout` carries live rows only; if reviewed obsolete rows must remain in the historical record, restore them before `close-agent-maintenance` and let that validator check the canonical artifact. The user-directed coding-agent actor may perform this existing manual closeout work outside the relay.
 
+`prepare-agent-closeout` records `preflight_passed` only from a completed run of the complete CI
+workflow on that exact commit. A PR into staging runs the PR admission profile, which skips the
+workspace test matrix, so its runs never count. Dispatch the complete workflow on the packet branch
+whose head is that commit, and wait for it to finish:
+
+```sh
+gh workflow run ci.yml --repo atomize-hq/unified-agent-api --ref <packet_branch>
+```
+
 Preview first, then write the canonical closeout with the actual UTC evidence-recording time:
 
 ```sh

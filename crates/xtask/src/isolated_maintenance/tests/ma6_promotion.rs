@@ -368,7 +368,7 @@ mod connected {
     }
     fn preflight(commit: &str, status: &str, conclusion: &str) -> String {
         json!({"workflow_runs":[{"id":77,"run_attempt":1,"head_sha":commit,
-        "path":".github/workflows/ci.yml","status":status,"conclusion":conclusion}]})
+        "path":".github/workflows/ci.yml","event":"workflow_dispatch","status":status,"conclusion":conclusion}]})
         .to_string()
     }
     fn prepare(root: &Path) -> Result<(), String> {

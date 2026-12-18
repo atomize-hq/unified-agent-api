@@ -209,7 +209,7 @@ fn prepare_args(root: &Path, write: bool) -> prepare_closeout::Args {
 }
 fn preflight(commit: &str, status: &str, conclusion: &str) -> String {
     json!({"workflow_runs":[{"id":77,"run_attempt":1,"head_sha":commit,
-        "path":".github/workflows/ci.yml","status":status,"conclusion":conclusion}]})
+        "path":".github/workflows/ci.yml","event":"workflow_dispatch","status":status,"conclusion":conclusion}]})
     .to_string()
 }
 pub(super) fn prepare(root: &Path) -> Result<(), String> {
