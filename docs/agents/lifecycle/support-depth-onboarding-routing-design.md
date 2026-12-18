@@ -587,7 +587,7 @@ against the final enforcement revision. No slice installs a live profile or prod
 
   The [canonical CI layout amendment](../../specs/support-depth-evidence-v1.md#canonical-ci-producer-and-workspace-test-separation)
   governs the CI execution of these leaves. `make preflight-ci` runs every preflight leaf except
-  the workspace test subprocess, retaining `cargo clean`. `rust-workspace-shards` runs six checked
+  the workspace test subprocess, retaining `cargo clean`. `rust-workspace-shards` runs ten checked
   nextest partitions for each of the default and all-features `--workspace --all-targets`
   configurations over the committed candidate. The fixed ON4/local `make preflight` command and
   proposal-phase inventory still include the complete all-features Cargo test leg. Candidate-registry

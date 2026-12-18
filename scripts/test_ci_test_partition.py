@@ -15,6 +15,15 @@ import ci_test_partition as partition
 LAST = partition.COMPLEMENT - 1
 
 
+class TestGovernedPartitionCount(unittest.TestCase):
+    def test_selector_and_gate_agree_on_ten_partitions(self):
+        import check_staging_integration as gate
+
+        self.assertEqual((partition.COMPLEMENT, gate.PARTITIONS), (10, 10))
+        assignments = json.loads((partition.CONFIG / "ci-test-partitions.json").read_text())
+        self.assertEqual(len(assignments), 9)
+
+
 class TestPartitionFilter(unittest.TestCase):
     def setUp(self):
         matches = {"filter-match": {"status": "matches"}}
