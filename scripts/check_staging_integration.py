@@ -23,6 +23,12 @@ WORKSPACE_CELLS = frozenset((features, partition)
                             for features in ("default", "all") for partition in range(1, PARTITIONS + 1))
 SHARD_FIELDS = frozenset("""schema head_sha run_id run_attempt features partition
 selected_count executed_count selected_test_ids_sha256""".split())
+# A PR into staging runs the admission profile: every job except the workspace matrix. Its
+# verdict admits the PR to the merge queue and is never staging integration evidence. Every
+# staging merge group runs the full profile, which alone can establish that evidence.
+PR_ADMISSION, STAGING_INTEGRATION = "pr_admission", "staging_integration"
+ADMISSION_SKIP = ("PR admission profile: the workspace matrix runs only in the staging merge "
+                  "group, whose full verdict is the integration evidence")
 
 
 def require(condition, message):
@@ -57,7 +63,7 @@ def context(root, event_name, event, expected_sha):
     candidate = git(root, "rev-parse", "HEAD")
     require(isinstance(event, dict), "event payload must be an object")
     require(candidate == commit(root, expected_sha), "checkout differs from GITHUB_SHA")
-    result = dict(event=event_name, integration=False, candidate=candidate,
+    result = dict(event=event_name, staging_candidate=False, profile="", candidate=candidate,
                   tree=git(root, "rev-parse", "HEAD^{tree}"), tip="", head="")
     if event_name == "pull_request":
         pr = event.get("pull_request", {})
@@ -72,7 +78,7 @@ def context(root, event_name, event, expected_sha):
         parents = git(root, "rev-list", "--parents", "-n", "1", candidate).split()
         require(parents == [candidate, base, head],
                 "PR checkout must be the two-parent merge of the event base and head")
-        result.update(integration=True, tip=base, head=head)
+        result.update(staging_candidate=True, profile=PR_ADMISSION, tip=base, head=head)
     elif event_name == "merge_group":
         group = event.get("merge_group", {})
         require(isinstance(group, dict) and event.get("action") == "checks_requested"
@@ -86,8 +92,8 @@ def context(root, event_name, event, expected_sha):
         require(candidate == commit(root, group.get("head_sha"))
                 == commit(root, expected_sha), "checkout differs from the merge-group SHA")
         git(root, "merge-base", "--is-ancestor", base, candidate)
-        result.update(integration=True, tip=base)
-    if result["integration"]:
+        result.update(staging_candidate=True, profile=STAGING_INTEGRATION, tip=base)
+    if result["staging_candidate"]:
         require(not git(root, "status", "--porcelain=v1", "--untracked-files=all"),
                 "integration checkout must contain exactly the committed candidate")
     return result
@@ -95,7 +101,7 @@ def context(root, event_name, event, expected_sha):
 
 def version_change(root, event_name, event, candidate):
     """Use B->M for both staging events, preserving other release comparisons."""
-    if candidate["integration"]:
+    if candidate["staging_candidate"]:
         before, after = candidate["tip"], candidate["candidate"]
     elif event_name == "pull_request":
         pr = event["pull_request"]
@@ -192,6 +198,10 @@ def check_workspace_shards(artifacts, head_sha, run_id, run_attempt):
 
 
 def evaluate(root, candidate, needs, changed, *, artifacts, run_id, run_attempt):
+    profile = candidate.get("profile")
+    require(candidate.get("staging_candidate") is True
+            and profile in (PR_ADMISSION, STAGING_INTEGRATION),
+            f"unknown staging verdict profile: {profile!r}")
     require(isinstance(needs, dict) and set(needs) == JOBS,
             f"dependency inventory must contain exactly the declared {len(JOBS)} CI jobs")
     require(changed in ("0", "1"), "unknown version-change predicate")
@@ -224,13 +234,20 @@ def evaluate(root, candidate, needs, changed, *, artifacts, run_id, run_attempt)
         allowed_skips["linux-min-supported"] = "min_supported equals latest_validated"
     if claude == "none":
         allowed_skips["linux-claude-latest-validated"] = "Claude latest_validated is none"
+    if profile == PR_ADMISSION:
+        # Exactly skipped: a full PR execution is never offered as admission or integration evidence.
+        require(needs["rust-workspace-shards"]["result"] == "skipped",
+                "rust-workspace-shards must be skipped under the PR admission profile; "
+                "the staging merge group runs the full workspace matrix")
+        allowed_skips["rust-workspace-shards"] = ADMISSION_SKIP
     skipped = {}
     for job in sorted(JOBS):
         if needs[job]["result"] == "skipped":
             require(job in allowed_skips, f"unexpected skipped job: {job}")
             skipped[job] = allowed_skips[job]
     check_workflow_matrix(root)
-    check_workspace_shards(artifacts, candidate["candidate"], run_id, run_attempt)
+    if profile == STAGING_INTEGRATION:
+        check_workspace_shards(artifacts, candidate["candidate"], run_id, run_attempt)
     return skipped
 
 
@@ -261,7 +278,7 @@ def main():
             output.write("".join(f"{key}={value}\n" for key, value in outputs.items()))
         print(f"VERSION changed: {changed}")
         return
-    if not candidate["integration"]:
+    if not candidate["staging_candidate"]:
         print("Non-staging event; the staging integration context is not emitted.")
         return
     needs = json.loads(os.environ["CI_NEEDS"])
@@ -271,6 +288,8 @@ def main():
         "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT", ""),
         "evaluator_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "version_changed": changed,
+        "verdict_scope": candidate["profile"],
+        "integration_evidence": False,
         "dependency_results": {job: data.get("result") if isinstance(data, dict) else None
                                for job, data in needs.items()} if isinstance(needs, dict) else None,
     }
@@ -281,6 +300,7 @@ def main():
             run_id=report["run_id"], run_attempt=report["run_attempt"],
         )
         report["verdict"] = "success"
+        report["integration_evidence"] = candidate["profile"] == STAGING_INTEGRATION
     except (OSError, ValueError) as error:
         report.update(verdict="failure", error=str(error))
         raise

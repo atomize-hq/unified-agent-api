@@ -285,6 +285,8 @@ jobs:
 
   rust-workspace-shards:
     name: Rust workspace tests (${{ matrix.features }}, ${{ matrix.partition }}/10)
+    # PR admission profile: PRs into staging skip the matrix; every staging merge group runs it.
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'staging') }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
