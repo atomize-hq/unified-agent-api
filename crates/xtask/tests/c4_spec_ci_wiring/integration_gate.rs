@@ -87,6 +87,11 @@ fn terminal_gate_covers_all_existing_jobs_without_duplicate_test_runs() {
     }
     assert!(!yml.contains("continue-on-error"));
     assert!(yml.contains("  merge_group:\n    types: [checks_requested]\n    branches: [staging]"));
+    // `edited` re-evaluates a PR retargeted between staging and main, so the profile follows the
+    // current base.
+    assert!(yml.contains(
+        "    types: [opened, synchronize, reopened, edited, labeled, unlabeled]\n  merge_group:"
+    ));
     assert!(read_repo_file("Makefile")
         .contains("python3 -m unittest discover -s scripts -p 'test_*.py'"));
     assert!(

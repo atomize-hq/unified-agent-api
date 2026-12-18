@@ -79,7 +79,9 @@ fn no_associated_run_refuses_and_names_the_merge_commit_case() {
         "an unobserved commit",
     );
     assert!(
-        message.contains("no .github/workflows/ci.yml run is associated"),
+        message.contains(
+            "no full-profile (dispatched or pushed) .github/workflows/ci.yml run is associated"
+        ),
         "{message}"
     );
     assert!(message.contains("merge commit"), "{message}");
@@ -466,10 +468,11 @@ fn only_full_profile_runs_are_preflight_candidates() {
     for event in [json!(null), json!("merge_group"), json!("schedule")] {
         let mut other = run(5, 1, "completed", Some("success"));
         other["event"] = event.clone();
-        assert!(
-            resolve_preflight_with_fetcher(COMMIT, single_page(vec![other])).is_err(),
-            "{event}"
+        let message = expect_refusal(
+            resolve_preflight_with_fetcher(COMMIT, single_page(vec![other])),
+            "a run that is not a full-profile event",
         );
+        assert!(message.contains("no full-profile"), "{event}: {message}");
     }
 }
 
@@ -486,7 +489,9 @@ fn a_frozen_response_does_not_resolve_for_a_commit_it_does_not_describe() {
         "a response for another commit",
     );
     assert!(
-        message.contains("no .github/workflows/ci.yml run is associated"),
+        message.contains(
+            "no full-profile (dispatched or pushed) .github/workflows/ci.yml run is associated"
+        ),
         "{message}"
     );
 }

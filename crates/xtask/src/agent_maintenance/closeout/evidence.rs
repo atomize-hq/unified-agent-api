@@ -176,8 +176,11 @@ where
             if run.path.as_deref() != Some(PREFLIGHT_WORKFLOW_PATH) {
                 continue;
             }
-            if !FULL_PROFILE_EVENTS.contains(&run.event.as_deref().unwrap_or("")) {
-                ignored_branches.push(run.head_branch.unwrap_or_default());
+            let event = run.event.as_deref().unwrap_or("");
+            if !FULL_PROFILE_EVENTS.contains(&event) {
+                if event == "pull_request" {
+                    ignored_branches.push(run.head_branch.unwrap_or_default());
+                }
                 continue;
             }
             let status = run.status.as_deref().unwrap_or("");
@@ -214,6 +217,7 @@ where
     }
 
     if candidates.is_empty() && !ignored_branches.is_empty() {
+        // Only PR admission runs exist; name the dispatch that produces full-profile evidence.
         ignored_branches.sort();
         ignored_branches.dedup();
         let branch = match ignored_branches.as_slice() {
@@ -230,7 +234,7 @@ where
 
     if candidates.is_empty() {
         return Err(MaintenanceCloseoutError::Validation(format!(
-            "no {PREFLIGHT_WORKFLOW_PATH} run is associated with `{commit}` in {repository}. \
+            "no full-profile (dispatched or pushed) {PREFLIGHT_WORKFLOW_PATH} run is associated with `{commit}` in {repository}. \
              Check runs attach to the packet-branch head, so this is what a merge commit, a \
              force-pushed-away head, or a commit CI never observed all look like."
         )));

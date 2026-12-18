@@ -83,8 +83,10 @@ must be *absent* from live drift, `explicit_none_reason` is legal only when live
 and `deferred_findings` must match live drift as an exact bijection. The generator cannot fabricate
 drift truth; it can only save the maintainer from transcribing it.
 
-`preflight_passed` is the one field nothing cross-checks. It is derived from the packet PR's CI
-conclusion **pinned to the exact commit the closeout records**, and the generator **fails closed**:
+`preflight_passed` is the one field nothing cross-checks. It is derived from the conclusion of a
+dispatched or pushed run of the complete CI workflow **pinned to the exact commit the closeout
+records**. PR runs into staging use the PR admission profile and never count
+([evidence eligibility](../support-depth-evidence-v1.md#evidence-eligibility)), and the generator **fails closed**:
 if it cannot prove a green run for that SHA it refuses to emit, never defaulting and never emitting
 `false`. The maintainer's approval remains the judgement that the run is done — which is a decision,
 not a fact.
