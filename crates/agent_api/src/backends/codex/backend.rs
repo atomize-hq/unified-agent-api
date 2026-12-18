@@ -173,45 +173,57 @@ impl AgentWrapperBackend for CodexBackend {
         request: AgentWrapperRunRequest,
     ) -> Pin<Box<dyn Future<Output = Result<AgentWrapperRunControl, AgentWrapperError>> + Send + '_>>
     {
-        if !self
-            .capabilities()
-            .contains(crate::CAPABILITY_CONTROL_CANCEL_V1)
-        {
-            return unsupported_capability(
-                self.kind().as_str().to_string(),
-                crate::CAPABILITY_CONTROL_CANCEL_V1,
-            );
-        }
-
-        let config = self.config.clone();
-        let run_start_cwd = std::env::current_dir().ok();
-        let interaction_handler = self.interaction_handler.clone();
-        Box::pin(async move {
-            let termination_state: Arc<
-                super::super::termination::TerminationState<CodexTerminationHandle>,
-            > = Arc::new(super::super::termination::TerminationState::new());
-            let request_termination: Option<Arc<dyn Fn() + Send + Sync + 'static>> = Some({
-                let termination_state = Arc::clone(&termination_state);
-                Arc::new(move || termination_state.request())
-            });
-
-            let mut adapter =
-                new_harness_adapter(config.clone(), run_start_cwd, Some(termination_state));
-            adapter.interaction_handler = interaction_handler;
-            let adapter = Arc::new(adapter);
-
-            let defaults = BackendDefaults {
-                env: config.env,
-                default_timeout: config.default_timeout,
-            };
-
-            crate::backend_harness::run_harnessed_backend_control(
-                adapter,
-                defaults,
-                request,
-                request_termination,
-            )
-            .await
-        })
+        control(self, request, None)
     }
+}
+
+pub(super) fn control<
+    E: crate::backend_harness::ControlEvent<super::harness::CodexHarnessAdapter>,
+>(
+    backend: &CodexBackend,
+    request: AgentWrapperRunRequest,
+    observed_mcp_server: Option<String>,
+) -> Pin<Box<dyn Future<Output = Result<AgentWrapperRunControl<E>, AgentWrapperError>> + Send + '_>>
+{
+    if !backend
+        .capabilities()
+        .contains(crate::CAPABILITY_CONTROL_CANCEL_V1)
+    {
+        return unsupported_capability(
+            backend.kind().as_str().to_string(),
+            crate::CAPABILITY_CONTROL_CANCEL_V1,
+        );
+    }
+
+    let config = backend.config.clone();
+    let run_start_cwd = std::env::current_dir().ok();
+    let interaction_handler = backend.interaction_handler.clone();
+    Box::pin(async move {
+        let termination_state: Arc<
+            super::super::termination::TerminationState<CodexTerminationHandle>,
+        > = Arc::new(super::super::termination::TerminationState::new());
+        let request_termination: Option<Arc<dyn Fn() + Send + Sync + 'static>> = Some({
+            let termination_state = Arc::clone(&termination_state);
+            Arc::new(move || termination_state.request())
+        });
+
+        let mut adapter =
+            new_harness_adapter(config.clone(), run_start_cwd, Some(termination_state));
+        adapter.observed_mcp_server = observed_mcp_server;
+        adapter.interaction_handler = interaction_handler;
+        let adapter = Arc::new(adapter);
+
+        let defaults = BackendDefaults {
+            env: config.env,
+            default_timeout: config.default_timeout,
+        };
+
+        crate::backend_harness::run_harnessed_backend_control(
+            adapter,
+            defaults,
+            request,
+            request_termination,
+        )
+        .await
+    })
 }

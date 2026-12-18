@@ -64,14 +64,8 @@ impl LineParser for CodexLineParser {
 
 fn codex_err(err: ExecStreamError) -> CodexLineParserError {
     let (code, redacted) = match &err {
-        ExecStreamError::Parse { source, .. } => (
-            AdapterErrorCode::JsonParse,
-            format!("parse error: {source}"),
-        ),
-        ExecStreamError::Normalize { message, .. } => (
-            AdapterErrorCode::Normalize,
-            format!("normalize error: {message}"),
-        ),
+        ExecStreamError::Parse { .. } => (AdapterErrorCode::JsonParse, err.to_string()),
+        ExecStreamError::Normalize { .. } => (AdapterErrorCode::Normalize, err.to_string()),
         ExecStreamError::Codex(source) => {
             (AdapterErrorCode::Unknown, format!("codex error: {source}"))
         }
@@ -111,7 +105,8 @@ pub fn normalize_codex_event(
 
 fn classify_codex_event(event: &ThreadEvent) -> NormalizedEventKind {
     match event {
-        ThreadEvent::ThreadStarted(_)
+        ThreadEvent::ModelMetadataFallback
+        | ThreadEvent::ThreadStarted(_)
         | ThreadEvent::TurnStarted(_)
         | ThreadEvent::TurnCompleted(_)
         | ThreadEvent::TurnFailed(_) => NormalizedEventKind::Status,
@@ -156,6 +151,25 @@ fn classify_item_delta(payload: &codex::ItemDeltaPayload) -> NormalizedEventKind
 mod tests {
     use super::*;
     use crate::{CaptureRaw, IngestConfig, IngestLimits, LineIngestor, LineRecordError};
+
+    #[test]
+    fn startup_metadata_fallback_is_a_status() {
+        assert_eq!(
+            classify_codex_event(&ThreadEvent::ModelMetadataFallback),
+            NormalizedEventKind::Status
+        );
+    }
+
+    #[test]
+    fn unexpected_native_event_names_are_redacted() {
+        let mut parser = JsonlThreadEventParser::new();
+        let err = parser
+            .parse_line(r#"{"type":"PRIVATE_NATIVE_EVENT"}"#)
+            .unwrap_err();
+        let error = codex_err(err);
+        assert!(!error.redacted_summary().contains("PRIVATE_NATIVE_EVENT"));
+        assert!(!error.full_details().contains("PRIVATE_NATIVE_EVENT"));
+    }
 
     #[test]
     fn redacted_summary_never_includes_raw_line() {

@@ -42,6 +42,7 @@ use super::super::session_selectors::{
 
 #[derive(Clone, Debug)]
 pub(super) struct ClaudeHarnessAdapter {
+    custody: claude_code::ClaudeProcessCustody,
     config: ClaudeCodeBackendConfig,
     run_start_cwd: Option<PathBuf>,
     termination: Option<
@@ -108,6 +109,7 @@ pub(super) fn new_harness_adapter(
     allow_flag_preflight: Arc<OnceCell<bool>>,
 ) -> ClaudeHarnessAdapter {
     ClaudeHarnessAdapter {
+        custody: claude_code::ClaudeProcessCustody::new(),
         config,
         run_start_cwd,
         termination,
@@ -223,6 +225,44 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
     type BackendCompletion = ClaudeBackendCompletion;
     type BackendError = ClaudeBackendError;
 
+    fn attempt_custody(
+        &self,
+        _req: &NormalizedRequest<Self::Policy>,
+    ) -> Option<crate::backend_harness::BackendAttemptCustody> {
+        let cancel = self.custody.clone();
+        let settle = self.custody.clone();
+        let observed = self.custody.clone();
+        let admission_observed = self.custody.clone();
+        Some(crate::backend_harness::BackendAttemptCustody {
+            observe_closed_before_any_spawn: Some(Arc::new(move || {
+                admission_observed.observed_closed_before_any_spawn()
+            })),
+            request_termination: Arc::new(move || cancel.request_termination()),
+            observe_processes: Some(Arc::new(move || {
+                observed
+                    .observed_process_terminations()
+                    .into_iter()
+                    .map(|value| crate::AgentWrapperProcessTerminationObservation {
+                        process_id: value.process_id,
+                        status: value.status,
+                        recovery_status: value.recovery_status,
+                    })
+                    .collect()
+            })),
+            settle: Arc::new(move || {
+                let settle = settle.clone();
+                Box::pin(async move {
+                    settle
+                        .settle()
+                        .await
+                        .map_err(|_| AgentWrapperError::Backend {
+                            message: "claude process settlement failed".to_string(),
+                        })
+                })
+            }),
+        })
+    }
+
     fn spawn(
         &self,
         req: NormalizedRequest<Self::Policy>,
@@ -242,6 +282,7 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
         >,
     > {
         let config = self.config.clone();
+        let custody = self.custody.clone();
         let termination = self.termination.clone();
         let allow_flag_preflight = Arc::clone(&self.allow_flag_preflight);
         let NormalizedRequest {
@@ -290,7 +331,7 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
             if external_sandbox {
                 allow_dangerously_skip_permissions =
                     match preflight_allow_flag_support(allow_flag_preflight.as_ref(), || {
-                        client.help()
+                        client.help_with_custody(&custody)
                     })
                     .await
                     {
@@ -340,7 +381,10 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
                 }
             }
 
-            let handle = match client.print_stream_json_control(print_req).await {
+            let handle = match client
+                .print_stream_json_control_with_custody(print_req, &custody)
+                .await
+            {
                 Ok(handle) => handle,
                 Err(err) if external_sandbox => {
                     return Ok(startup_failure_spawn(ClaudeBackendError::Spawn(err), true));

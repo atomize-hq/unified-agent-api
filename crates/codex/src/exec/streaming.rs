@@ -1,12 +1,3 @@
-use std::{
-    collections::BTreeMap,
-    future::Future,
-    pin::Pin,
-    task::{Context, Poll},
-};
-
-use tokio::{io::AsyncWriteExt, process::Command, sync::mpsc, time};
-
 use super::{
     read_last_message, unique_temp_path, ExecCompletion, ExecStream, ExecStreamControl,
     ExecStreamError, ExecStreamRequest, ExecTerminationHandle, ResumeRequest, ResumeSelector,
@@ -15,31 +6,14 @@ use crate::{
     builder::{apply_cli_overrides, resolve_cli_overrides},
     capabilities::{guard_is_supported, log_guard_skip},
     jsonl,
-    process::{spawn_with_retry, tee_stream, ConsoleTarget},
-    CliOverridesPatch, CodexClient, CodexError,
+    process_custody::{drive_child, OwnedCompletion},
+    CliOverridesPatch, CodexClient, CodexError, ExecProcessCustody,
 };
-
-struct AbortOnDropCompletion {
-    handle: Pin<Box<tokio::task::JoinHandle<Result<ExecCompletion, ExecStreamError>>>>,
-}
-
-impl Drop for AbortOnDropCompletion {
-    fn drop(&mut self) {
-        self.handle.abort();
-    }
-}
-
-impl Future for AbortOnDropCompletion {
-    type Output = Result<ExecCompletion, ExecStreamError>;
-
-    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        match self.handle.as_mut().poll(cx) {
-            Poll::Ready(Ok(result)) => Poll::Ready(result),
-            Poll::Ready(Err(source)) => Poll::Ready(Err(CodexError::Join(source).into())),
-            Poll::Pending => Poll::Pending,
-        }
-    }
-}
+use std::collections::BTreeMap;
+use tokio::{
+    process::Command,
+    sync::{mpsc, oneshot},
+};
 
 pub(super) async fn stream_exec_with_overrides(
     client: &CodexClient,
@@ -75,6 +49,18 @@ pub(super) async fn stream_exec_with_overrides_and_env_overrides_control(
     overrides: CliOverridesPatch,
     env_overrides: &[(String, String)],
 ) -> Result<ExecStreamControl, ExecStreamError> {
+    let custody = ExecProcessCustody::new();
+    stream_exec_with_custody(client, request, overrides, env_overrides, &custody).await
+}
+
+pub(super) async fn stream_exec_with_custody(
+    client: &CodexClient,
+    request: ExecStreamRequest,
+    overrides: CliOverridesPatch,
+    env_overrides: &[(String, String)],
+    custody: &ExecProcessCustody,
+) -> Result<ExecStreamControl, ExecStreamError> {
+    custody.ensure_open()?;
     if request.prompt.trim().is_empty() {
         return Err(CodexError::EmptyPrompt.into());
     }
@@ -97,15 +83,20 @@ pub(super) async fn stream_exec_with_overrides_and_env_overrides_control(
     let needs_capabilities = output_schema.is_some() || !client.add_dirs.is_empty();
     let capabilities = if needs_capabilities {
         if env_overrides.is_empty() {
-            Some(client.probe_capabilities_for_current_dir(&dir_path).await)
+            Some(
+                client
+                    .probe_capabilities_for_current_dir_with_custody(&dir_path, Some(custody))
+                    .await,
+            )
         } else {
             let env_overrides_map: BTreeMap<String, String> =
                 env_overrides.iter().cloned().collect();
             Some(
                 client
-                    .probe_capabilities_with_env_overrides_for_current_dir(
+                    .probe_capabilities_with_env_overrides_for_current_dir_with_custody(
                         &env_overrides_map,
                         &dir_path,
+                        Some(custody),
                     )
                     .await,
             )
@@ -183,129 +174,21 @@ pub(super) async fn stream_exec_with_overrides_and_env_overrides_control(
         command.env(key, value);
     }
 
-    let context_owner = crate::native_context::new_owner();
-    crate::native_context::launch(
-        &command,
-        client.command_env.binary_path(),
-        client
-            .command_env
-            .codex_home_layout()
-            .as_ref()
-            .map(|h| h.root()),
-        &dir_path,
+    let mut input = prompt.into_bytes();
+    input.push(b'\n');
+    launch_stream(
+        client,
+        command,
+        dir_ctx,
         crate::native_context::Route::InitialExec,
-        false,
-        context_owner,
-    );
-    let mut child = spawn_with_retry(&mut command, client.command_env.binary_path())?;
-    crate::native_context::launch(
-        &command,
-        client.command_env.binary_path(),
-        client
-            .command_env
-            .codex_home_layout()
-            .as_ref()
-            .map(|h| h.root()),
-        &dir_path,
-        crate::native_context::Route::InitialExec,
-        true,
-        context_owner,
-    );
-
-    {
-        let mut stdin = child.stdin.take().ok_or(CodexError::StdinUnavailable)?;
-        if let Err(source) = stdin.write_all(prompt.as_bytes()).await {
-            if source.kind() != std::io::ErrorKind::BrokenPipe {
-                return Err(CodexError::StdinWrite(source).into());
-            }
-        }
-        if let Err(source) = stdin.write_all(b"\n").await {
-            if source.kind() != std::io::ErrorKind::BrokenPipe {
-                return Err(CodexError::StdinWrite(source).into());
-            }
-        }
-        if let Err(source) = stdin.shutdown().await {
-            if source.kind() != std::io::ErrorKind::BrokenPipe {
-                return Err(CodexError::StdinWrite(source).into());
-            }
-        }
-    }
-
-    let stdout = child.stdout.take().ok_or(CodexError::StdoutUnavailable)?;
-    let stderr = child.stderr.take().ok_or(CodexError::StderrUnavailable)?;
-
-    let (tx, rx) = mpsc::channel(32);
-    let json_log = jsonl::prepare_json_log(
-        json_event_log
-            .or_else(|| client.json_event_log.clone())
-            .filter(|path| !path.as_os_str().is_empty()),
+        Some(input),
+        idle_timeout,
+        json_event_log,
+        last_message_path,
+        output_schema,
+        custody,
     )
-    .await?;
-    let stdout_task = tokio::spawn(jsonl::forward_json_events(
-        stdout,
-        tx,
-        client.mirror_stdout,
-        json_log,
-    ));
-    let stderr_task = tokio::spawn(tee_stream(stderr, ConsoleTarget::Stderr, !client.quiet));
-
-    let termination = ExecTerminationHandle::new();
-    let termination_for_completion = termination.clone();
-
-    let events = jsonl::EventChannelStream::new(rx, idle_timeout);
-    let timeout = client.timeout;
-    let schema_path = output_schema.clone();
-    let completion_handle = tokio::spawn(async move {
-        let _dir_ctx = dir_ctx;
-        let wait_task = async move {
-            let status = tokio::select! {
-                status = child.wait() => status,
-                _ = termination_for_completion.requested() => {
-                    let _ = child.start_kill();
-                    child.wait().await
-                }
-            }
-            .map_err(|source| CodexError::Wait { source })?;
-            let stdout_result = stdout_task.await.map_err(CodexError::Join)?;
-            stdout_result?;
-            let stderr_bytes = stderr_task
-                .await
-                .map_err(CodexError::Join)?
-                .map_err(CodexError::CaptureIo)?;
-            if !status.success() {
-                return Err(CodexError::NonZeroExit {
-                    status,
-                    stderr: String::from_utf8(stderr_bytes).unwrap_or_default(),
-                }
-                .into());
-            }
-            let last_message = read_last_message(&last_message_path).await;
-            Ok(ExecCompletion {
-                status,
-                last_message_path: Some(last_message_path),
-                last_message,
-                schema_path,
-            })
-        };
-
-        if timeout.is_zero() {
-            wait_task.await
-        } else {
-            match time::timeout(timeout, wait_task).await {
-                Ok(result) => result,
-                Err(_) => Err(CodexError::Timeout { timeout }.into()),
-            }
-        }
-    });
-    let completion = Box::pin(AbortOnDropCompletion {
-        handle: Box::pin(completion_handle),
-    });
-
-    Ok(ExecStreamControl {
-        events: Box::pin(events),
-        completion,
-        termination,
-    })
+    .await
 }
 
 pub(super) async fn stream_resume(
@@ -325,6 +208,17 @@ pub(super) async fn stream_resume_with_env_overrides_control(
     request: ResumeRequest,
     env_overrides: &[(String, String)],
 ) -> Result<ExecStreamControl, ExecStreamError> {
+    let custody = ExecProcessCustody::new();
+    stream_resume_with_custody(client, request, env_overrides, &custody).await
+}
+
+pub(super) async fn stream_resume_with_custody(
+    client: &CodexClient,
+    request: ResumeRequest,
+    env_overrides: &[(String, String)],
+    custody: &ExecProcessCustody,
+) -> Result<ExecStreamControl, ExecStreamError> {
+    custody.ensure_open()?;
     if let Some(prompt) = &request.prompt {
         if prompt.trim().is_empty() {
             return Err(CodexError::EmptyPrompt.into());
@@ -351,15 +245,20 @@ pub(super) async fn stream_resume_with_env_overrides_control(
     let needs_capabilities = output_schema.is_some() || !client.add_dirs.is_empty();
     let capabilities = if needs_capabilities {
         if env_overrides.is_empty() {
-            Some(client.probe_capabilities_for_current_dir(&dir_path).await)
+            Some(
+                client
+                    .probe_capabilities_for_current_dir_with_custody(&dir_path, Some(custody))
+                    .await,
+            )
         } else {
             let env_overrides_map: BTreeMap<String, String> =
                 env_overrides.iter().cloned().collect();
             Some(
                 client
-                    .probe_capabilities_with_env_overrides_for_current_dir(
+                    .probe_capabilities_with_env_overrides_for_current_dir_with_custody(
                         &env_overrides_map,
                         &dir_path,
+                        Some(custody),
                     )
                     .await,
             )
@@ -456,104 +355,118 @@ pub(super) async fn stream_resume_with_env_overrides_control(
         command.env(key, value);
     }
 
-    let context_owner = crate::native_context::new_owner();
-    crate::native_context::launch(
-        &command,
-        client.command_env.binary_path(),
-        client
-            .command_env
-            .codex_home_layout()
-            .as_ref()
-            .map(|h| h.root()),
-        &dir_path,
+    let input = prompt.map(|prompt| {
+        let mut bytes = prompt.into_bytes();
+        bytes.push(b'\n');
+        bytes
+    });
+    launch_stream(
+        client,
+        command,
+        dir_ctx,
         crate::native_context::Route::ResumeExec,
-        false,
-        context_owner,
-    );
-    let mut child = spawn_with_retry(&mut command, client.command_env.binary_path())?;
-    crate::native_context::launch(
-        &command,
-        client.command_env.binary_path(),
-        client
-            .command_env
-            .codex_home_layout()
-            .as_ref()
-            .map(|h| h.root()),
-        &dir_path,
-        crate::native_context::Route::ResumeExec,
-        true,
-        context_owner,
-    );
+        input,
+        idle_timeout,
+        json_event_log,
+        last_message_path,
+        output_schema,
+        custody,
+    )
+    .await
+}
 
-    if let Some(prompt) = &prompt {
-        let mut stdin = child.stdin.take().ok_or(CodexError::StdinUnavailable)?;
-        if let Err(source) = stdin.write_all(prompt.as_bytes()).await {
-            if source.kind() != std::io::ErrorKind::BrokenPipe {
-                return Err(CodexError::StdinWrite(source).into());
-            }
-        }
-        if let Err(source) = stdin.write_all(b"\n").await {
-            if source.kind() != std::io::ErrorKind::BrokenPipe {
-                return Err(CodexError::StdinWrite(source).into());
-            }
-        }
-        if let Err(source) = stdin.shutdown().await {
-            if source.kind() != std::io::ErrorKind::BrokenPipe {
-                return Err(CodexError::StdinWrite(source).into());
-            }
-        }
-    } else {
-        let _ = child.stdin.take();
-    }
-
-    let stdout = child.stdout.take().ok_or(CodexError::StdoutUnavailable)?;
-    let stderr = child.stderr.take().ok_or(CodexError::StderrUnavailable)?;
-
-    let (tx, rx) = mpsc::channel(32);
+#[allow(clippy::too_many_arguments)]
+async fn launch_stream(
+    client: &CodexClient,
+    mut command: Command,
+    dir_ctx: crate::client_core::DirectoryContext,
+    route: crate::native_context::Route,
+    input: Option<Vec<u8>>,
+    idle_timeout: Option<std::time::Duration>,
+    json_event_log: Option<std::path::PathBuf>,
+    last_message_path: std::path::PathBuf,
+    schema_path: Option<std::path::PathBuf>,
+    custody: &ExecProcessCustody,
+) -> Result<ExecStreamControl, ExecStreamError> {
+    // All fallible asynchronous file preparation precedes child admission.
     let json_log = jsonl::prepare_json_log(
         json_event_log
             .or_else(|| client.json_event_log.clone())
             .filter(|path| !path.as_os_str().is_empty()),
     )
     .await?;
-    let stdout_task = tokio::spawn(jsonl::forward_json_events(
-        stdout,
-        tx,
-        client.mirror_stdout,
-        json_log,
-    ));
-    let stderr_task = tokio::spawn(tee_stream(stderr, ConsoleTarget::Stderr, !client.quiet));
-
-    let termination = ExecTerminationHandle::new();
-    let termination_for_completion = termination.clone();
-
-    let events = jsonl::EventChannelStream::new(rx, idle_timeout);
+    let context_owner = crate::native_context::new_owner();
+    let observe = |command: &tokio::process::Command, spawned| {
+        crate::native_context::launch(
+            command,
+            client.command_env.binary_path(),
+            client
+                .command_env
+                .codex_home_layout()
+                .as_ref()
+                .map(|h| h.root()),
+            dir_ctx.path(),
+            route,
+            spawned,
+            context_owner,
+        );
+    };
+    observe(&command, false);
+    let (child, owner) = custody
+        .spawn_admitted(&mut command, client.command_env.binary_path())
+        .await?;
+    observe(&command, true);
+    // Child still owns every pipe here; move it into the independent runner without any await.
+    let (tx, rx) = mpsc::channel(32);
+    let (ready_tx, ready_rx) = oneshot::channel();
+    let (completion_tx, completion_rx) = oneshot::channel();
     let timeout = client.timeout;
-    let schema_path = output_schema.clone();
-    let completion_handle = tokio::spawn(async move {
+    let mirror_stdout = client.mirror_stdout;
+    let mirror_stderr = !client.quiet;
+    tokio::spawn(async move {
         let _dir_ctx = dir_ctx;
-        let wait_task = async move {
-            let status = tokio::select! {
-                status = child.wait() => status,
-                _ = termination_for_completion.requested() => {
-                    let _ = child.start_kill();
-                    child.wait().await
-                }
+        let result = drive_child(
+            child,
+            owner,
+            input,
+            true,
+            (!timeout.is_zero()).then_some(timeout),
+            true,
+            mirror_stderr,
+            ready_tx,
+            move |stdout| async move {
+                jsonl::forward_json_events(stdout, tx, mirror_stdout, json_log)
+                    .await
+                    .map_err(std::io::Error::other)
+            },
+        )
+        .await;
+        let completion = async {
+            let status = result
+                .status
+                .map_err(|source| CodexError::Wait { source })?;
+            let _ = result.stdout.map_err(CodexError::CaptureIo)?;
+            let stderr = result
+                .stderr
+                .map_err(CodexError::CaptureIo)?
+                .unwrap_or_default();
+            if result.settlement_failed {
+                return Err(CodexError::CaptureIo(std::io::Error::other(
+                    "process settlement failed",
+                ))
+                .into());
             }
-            .map_err(|source| CodexError::Wait { source })?;
-            let stdout_result = stdout_task.await.map_err(CodexError::Join)?;
-            stdout_result?;
-            let stderr_bytes = stderr_task
-                .await
-                .map_err(CodexError::Join)?
-                .map_err(CodexError::CaptureIo)?;
+            if result.timed_out {
+                return Err(CodexError::Timeout { timeout }.into());
+            }
             if !status.success() {
                 return Err(CodexError::NonZeroExit {
                     status,
-                    stderr: String::from_utf8(stderr_bytes).unwrap_or_default(),
+                    stderr: String::from_utf8(stderr).unwrap_or_default(),
                 }
                 .into());
             }
+            result.stdin.map_err(CodexError::StdinWrite)?;
             let last_message = read_last_message(&last_message_path).await;
             Ok(ExecCompletion {
                 status,
@@ -561,24 +474,27 @@ pub(super) async fn stream_resume_with_env_overrides_control(
                 last_message,
                 schema_path,
             })
-        };
-
-        if timeout.is_zero() {
-            wait_task.await
-        } else {
-            match time::timeout(timeout, wait_task).await {
-                Ok(result) => result,
-                Err(_) => Err(CodexError::Timeout { timeout }.into()),
-            }
         }
+        .await;
+        let _ = completion_tx.send(completion);
     });
-    let completion = Box::pin(AbortOnDropCompletion {
-        handle: Box::pin(completion_handle),
-    });
-
+    let mut startup_drop = custody.cancel_on_drop();
+    ready_rx
+        .await
+        .map_err(|_| CodexError::CaptureIo(std::io::Error::other("stream startup owner failed")))?
+        .map_err(CodexError::StdinWrite)?;
+    startup_drop.disarm();
+    let completion = OwnedCompletion {
+        receiver: completion_rx,
+        cancel: custody.cancel_on_drop(),
+    };
     Ok(ExecStreamControl {
-        events: Box::pin(events),
-        completion,
-        termination,
+        events: Box::pin(jsonl::EventChannelStream::new(rx, idle_timeout)),
+        completion: Box::pin(async move {
+            completion.await.map_err(|_| {
+                CodexError::CaptureIo(std::io::Error::other("stream completion owner failed"))
+            })?
+        }),
+        termination: ExecTerminationHandle::with_custody(custody.clone()),
     })
 }

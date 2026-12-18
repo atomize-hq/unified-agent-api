@@ -40,6 +40,26 @@ Definition (v1):
 
 `serialized_json_bytes(value)` is defined as `serde_json::to_vec(value).len()`.
 
+## Codex JSONL reply metadata
+
+For a completed Codex JSONL agent message, the adapter attaches
+`event_class = "reply"` and a `completed_agent_message` object to the
+`TextOutput` data. The object carries `schema_version = 1`,
+`kind = "completed_agent_message"`, `id_origin = "sdk_normalized"`,
+`thread_id`, `turn_id`, `item_id` and the exact message `text`. These IDs
+can be inherited or generated. Consumers MUST NOT use them as proof of
+identity, delivery or authorization.
+
+When the entire serialized data object exceeds 16,384 bytes, the adapter
+keeps the reply class and replaces the nested object with
+`{"schema_version":1,"kind":"completed_agent_message_unavailable","reason":"representation_limit"}`.
+The ordinary text splitting rules still apply. Reasoning, partial messages
+and tool events do not receive this object.
+
+The startup metadata fallback described in
+[JSONL compatibility](../../../crates/codex/JSONL_COMPAT.md) maps to a
+`Status` event with a fixed notice. It carries no native input or turn outcome.
+
 ## Tools facet (structured.v1) (v1, normative)
 
 When a backend advertises capability id `agent_api.tools.structured.v1`, it MUST attach a tools
@@ -85,6 +105,23 @@ Safety (v1, normative):
 - The tools facet is metadata-only.
 - `AgentWrapperEvent.data` MUST NOT include raw tool inputs/outputs, raw backend lines, diffs/patches,
   or tool payload JSON.
+
+### Codex private MCP observations (normative)
+
+A trusted consumer MAY opt in per controlled run with
+`run_control_with_mcp_observations` and one exact MCP server name. On Codex
+exec and resume JSONL, a completed call with arguments, an object result and no
+reported error MAY accompany its own `ToolResult` as a private typed value.
+The observation MUST use the same ordered, bounded delivery and cancellation
+path. Synthetic events, other servers, the app-server path and ordinary
+controlled runs MUST NOT carry observations.
+
+The observation is outside the serialized envelope. Its inputs and results
+can contain secrets and MUST NOT be copied to generic events, diagnostics or
+logs. Consumers must check their own tool schema, execution context and
+permissions. Normalized IDs and a successful tool result alone establish
+neither authority nor durable delivery. The wrapper provides no replay or
+deduplication guarantee.
 
 ### Recommended `tool.kind` values (non-normative)
 

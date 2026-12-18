@@ -22,6 +22,7 @@ pub(crate) struct StreamContext {
     current_thread_id: Option<String>,
     current_turn_id: Option<String>,
     next_synthetic_turn: u32,
+    after_thread_open: bool,
 }
 
 /// Parses Codex `--json` JSONL logs into typed [`ThreadEvent`] values.
@@ -453,6 +454,8 @@ pub(crate) fn normalize_thread_event(
     line: &str,
     context: &mut StreamContext,
 ) -> Result<ThreadEvent, ExecStreamError> {
+    // Consume the one-line startup window even if this line is malformed.
+    let after_thread_open = std::mem::take(&mut context.after_thread_open);
     let mut value: serde_json::Value =
         serde_json::from_str(line).map_err(|source| ExecStreamError::Parse {
             line: line.to_string(),
@@ -507,6 +510,9 @@ pub(crate) fn normalize_thread_event(
             context.current_turn_id = None;
             context.current_thread_id = Some(thread_id);
         }
+        "item.completed" if after_thread_open && is_model_metadata_fallback(line) => {
+            return Ok(ThreadEvent::ModelMetadataFallback);
+        }
         t if t.starts_with("item.") => {
             normalize_item_payload(&mut value);
             if event_type == "item.delta" || event_type == "item.updated" {
@@ -526,10 +532,58 @@ pub(crate) fn normalize_thread_event(
         _ => {}
     }
 
-    serde_json::from_value::<ThreadEvent>(value).map_err(|source| ExecStreamError::Parse {
-        line: line.to_string(),
-        source,
-    })
+    let event =
+        serde_json::from_value::<ThreadEvent>(value).map_err(|source| ExecStreamError::Parse {
+            line: line.to_string(),
+            source,
+        })?;
+    context.after_thread_open = matches!(event, ThreadEvent::ThreadStarted(_));
+    Ok(event)
+}
+
+// Codex 0.156.1 emits this advisory as its first error item, before a
+// turn exists. Keep every other shape on the normal item/error path.
+fn is_model_metadata_fallback(line: &str) -> bool {
+    // Check the original shape, including duplicate and unknown fields,
+    // before item normalization can flatten or overwrite them.
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Envelope<'a> {
+        r#type: &'a str,
+        #[serde(borrow)]
+        item: Item<'a>,
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Item<'a> {
+        id: &'a str,
+        r#type: &'a str,
+        message: &'a str,
+    }
+
+    let Ok(Envelope {
+        r#type: "item.completed",
+        item:
+            Item {
+                id: "item_0",
+                r#type: "error",
+                message,
+            },
+    }) = serde_json::from_str(line)
+    else {
+        return false;
+    };
+    let Some(model) = message.strip_prefix("Model metadata for `")
+        .and_then(|rest| rest.strip_suffix(
+            "` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.",
+        ))
+    else {
+        return false;
+    };
+    !model.is_empty()
+        && model
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_./:".contains(&b))
 }
 
 fn extract_str<'a>(value: &'a serde_json::Value, key: &str) -> Option<&'a str> {
@@ -601,7 +655,26 @@ fn normalize_item_payload(value: &mut serde_json::Value) {
 
     if !item_object.contains_key("content") {
         let mut content: Option<serde_json::Value> = None;
-        if let Some(text) = item_object.remove("text") {
+        if item_object
+            .get("item_type")
+            .and_then(serde_json::Value::as_str)
+            == Some("mcp_tool_call")
+        {
+            let mut call = serde_json::Map::new();
+            for field in ["server", "tool", "arguments", "result", "error"] {
+                if let Some(value) = item_object.remove(field) {
+                    call.insert(field.to_string(), value);
+                }
+            }
+            if let Some(status) = item_object.get("status") {
+                let status = match status.as_str() {
+                    Some("in_progress") => serde_json::Value::String("running".into()),
+                    _ => status.clone(),
+                };
+                call.insert("status".into(), status);
+            }
+            content = Some(serde_json::Value::Object(call));
+        } else if let Some(text) = item_object.remove("text") {
             if let Some(text_str) = text.as_str() {
                 content = Some(serde_json::json!({ "text": text_str }));
             } else {

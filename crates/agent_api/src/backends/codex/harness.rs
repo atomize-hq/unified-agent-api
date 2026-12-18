@@ -63,7 +63,10 @@ impl super::super::termination::TerminationHandle for CodexTerminationHandle {
 
 #[derive(Clone, Debug)]
 pub(super) struct CodexHarnessAdapter {
+    custody: codex::ExecProcessCustody,
+    mcp_custody: codex::mcp::McpProcessCustody,
     config: CodexBackendConfig,
+    pub(super) observed_mcp_server: Option<String>,
     pub(super) interaction_handler: Option<super::interaction::Handler>,
     run_start_cwd: Option<PathBuf>,
     started_at: tokio::time::Instant,
@@ -100,7 +103,13 @@ pub(super) struct CodexBackendCompletion {
 pub(super) enum CodexBackendError {
     Exec(ExecStreamError),
     AppServer(codex::mcp::McpError),
-    Timeout { timeout: Duration },
+    AppServerCleanup {
+        original: Box<CodexBackendError>,
+        cleanup: codex::mcp::McpError,
+    },
+    Timeout {
+        timeout: Duration,
+    },
     AddDirsRejectedByRuntime,
     ForkSelectionEmpty,
     ForkSessionNotFound,
@@ -114,8 +123,11 @@ pub(super) fn new_harness_adapter(
     termination: Option<Arc<super::super::termination::TerminationState<CodexTerminationHandle>>>,
 ) -> CodexHarnessAdapter {
     CodexHarnessAdapter {
+        custody: codex::ExecProcessCustody::new(),
+        mcp_custody: codex::mcp::McpProcessCustody::new(),
         config,
         interaction_handler: None,
+        observed_mcp_server: None,
         run_start_cwd,
         started_at: tokio::time::Instant::now(),
         termination,
@@ -192,14 +204,7 @@ fn codex_error_kind(err: &CodexError) -> &'static str {
 
 pub(super) fn redact_exec_stream_error(err: &ExecStreamError) -> String {
     match err {
-        ExecStreamError::Parse { source, line } => format!(
-            "codex stream parse error (redacted): {source} (line_bytes={})",
-            line.len()
-        ),
-        ExecStreamError::Normalize { message, line } => format!(
-            "codex stream normalize error (redacted): {message} (line_bytes={})",
-            line.len()
-        ),
+        ExecStreamError::Parse { .. } | ExecStreamError::Normalize { .. } => err.to_string(),
         ExecStreamError::IdleTimeout { idle_for } => {
             format!("codex stream idle timeout: {idle_for:?}")
         }
@@ -231,6 +236,17 @@ pub(super) fn render_backend_error_message(err: &CodexBackendError) -> String {
             "codex native approval policy unsupported (details redacted)".into()
         }
         CodexBackendError::AppServer(_) => "codex app-server rpc error".to_string(),
+        CodexBackendError::AppServerCleanup { original, cleanup } => {
+            // Both raw outcomes remain retained; expose only safe classification.
+            let kind = match cleanup {
+                codex::mcp::McpError::Transport(_) => "transport",
+                _ => "protocol",
+            };
+            format!(
+                "{}; codex app-server cleanup failed ({kind})",
+                render_backend_error_message(original)
+            )
+        }
         CodexBackendError::Timeout { timeout: _timeout } => PINNED_TIMEOUT.to_string(),
         CodexBackendError::AddDirsRejectedByRuntime => {
             super::PINNED_ADD_DIRS_RUNTIME_REJECTION.to_string()
@@ -336,6 +352,84 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
     type BackendCompletion = CodexBackendCompletion;
     type BackendError = CodexBackendError;
 
+    fn attempt_custody(
+        &self,
+        req: &NormalizedRequest<Self::Policy>,
+    ) -> Option<crate::backend_harness::BackendAttemptCustody> {
+        if req.policy.uses_app_server() {
+            // The app-server owner sends turn/interrupt before closing stdin.
+            // Killing it here would race that ordered cancellation path.
+            let cancel = self.termination.clone();
+            let settle = self.mcp_custody.clone();
+            let observed = self.mcp_custody.clone();
+            let admission_observed = self.mcp_custody.clone();
+            return Some(crate::backend_harness::BackendAttemptCustody {
+                observe_closed_before_any_spawn: Some(Arc::new(move || {
+                    admission_observed.observed_closed_before_any_spawn()
+                })),
+                request_termination: Arc::new(move || {
+                    if let Some(state) = &cancel {
+                        state.request();
+                    }
+                }),
+                observe_processes: Some(Arc::new(move || {
+                    observed
+                        .observed_process_terminations()
+                        .into_iter()
+                        .map(|value| crate::AgentWrapperProcessTerminationObservation {
+                            process_id: value.process_id,
+                            status: value.status,
+                            recovery_status: value.recovery_status,
+                        })
+                        .collect()
+                })),
+                settle: Arc::new(move || {
+                    let settle = settle.clone();
+                    Box::pin(async move {
+                        settle
+                            .settle()
+                            .await
+                            .map_err(|_| AgentWrapperError::Backend {
+                                message: "codex MCP process settlement failed".to_string(),
+                            })
+                    })
+                }),
+            });
+        }
+        let cancel = self.custody.clone();
+        let settle = self.custody.clone();
+        let observed = self.custody.clone();
+        let admission_observed = self.custody.clone();
+        Some(crate::backend_harness::BackendAttemptCustody {
+            observe_closed_before_any_spawn: Some(Arc::new(move || {
+                admission_observed.observed_closed_before_any_spawn()
+            })),
+            request_termination: Arc::new(move || cancel.request_termination()),
+            observe_processes: Some(Arc::new(move || {
+                observed
+                    .observed_process_terminations()
+                    .into_iter()
+                    .map(|value| crate::AgentWrapperProcessTerminationObservation {
+                        process_id: value.process_id,
+                        status: value.status,
+                        recovery_status: value.recovery_status,
+                    })
+                    .collect()
+            })),
+            settle: Arc::new(move || {
+                let settle = settle.clone();
+                Box::pin(async move {
+                    settle
+                        .settle()
+                        .await
+                        .map_err(|_| AgentWrapperError::Backend {
+                            message: "codex process settlement failed".to_string(),
+                        })
+                })
+            }),
+        })
+    }
+
     fn spawn(
         &self,
         req: NormalizedRequest<Self::Policy>,
@@ -355,11 +449,14 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
         >,
     > {
         let config = self.config.clone();
+        let custody = self.custody.clone();
+        let mcp_custody = self.mcp_custody.clone();
         let run_start_cwd = self.run_start_cwd.clone();
         let started_at = self.started_at;
         let termination = self.termination.clone();
         let handle_state = Arc::clone(&self.handle_state);
         let interaction_handler = self.interaction_handler.clone();
+        let uses_app_server = req.policy.uses_app_server();
         let super::CodexExecPolicy {
             add_dirs,
             non_interactive,
@@ -376,8 +473,9 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
         let env = req.env;
 
         Box::pin(async move {
-            let spawned = match if fork.is_some() || (!non_interactive && !external_sandbox) {
+            let spawned = match if uses_app_server {
                 super::fork::spawn_fork_v1_flow(super::fork::ForkFlowRequest {
+                    custody: mcp_custody,
                     selector: fork.clone().or(resume),
                     is_fork: fork.is_some(),
                     model_id,
@@ -400,6 +498,7 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
                 .await
             } else {
                 super::exec::spawn_exec_or_resume_flow(super::exec::ExecFlowRequest {
+                    custody,
                     config,
                     run_start_cwd,
                     termination,
@@ -635,5 +734,11 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
 
     fn redact_error(&self, _phase: BackendHarnessErrorPhase, err: &Self::BackendError) -> String {
         render_backend_error_message(err)
+    }
+}
+
+impl super::CodexExecPolicy {
+    fn uses_app_server(&self) -> bool {
+        self.fork.is_some() || (!self.non_interactive && !self.external_sandbox)
     }
 }

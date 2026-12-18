@@ -10,10 +10,8 @@ use std::{
 
 use futures_core::Stream;
 use tokio::{
-    io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader},
     process::Command,
     sync::{mpsc, oneshot},
-    time,
 };
 
 use crate::{
@@ -37,11 +35,12 @@ use crate::{
     home::{ClaudeHomeLayout, ClaudeHomeSeedRequest},
     parse_stream_json_lines, process, ClaudeCodeError, ClaudePrintStreamJsonControlHandle,
     ClaudePrintStreamJsonHandle, ClaudeStreamJsonEvent, ClaudeStreamJsonParseError,
-    ClaudeStreamJsonParser, ClaudeTerminationHandle, CommandOutput, DynClaudeStreamJsonCompletion,
+    ClaudeTerminationHandle, CommandOutput, DynClaudeStreamJsonCompletion,
     DynClaudeStreamJsonEventStream, StreamJsonLineOutcome,
 };
 
 mod setup_token;
+mod streaming_custody;
 
 pub use setup_token::ClaudeSetupTokenSession;
 
@@ -206,6 +205,41 @@ impl ClaudeClient {
         ),
         ClaudeCodeError,
     > {
+        let custody = crate::ClaudeProcessCustody::new();
+        self.spawn_print_stream_json_with_custody(request, &custody)
+            .await
+    }
+
+    /// Streaming startup with an independently retained child/stdio acknowledgment owner.
+    /// Construct custody before polling this future and await `settle` after completion/errors.
+    pub async fn print_stream_json_control_with_custody(
+        &self,
+        request: ClaudePrintRequest,
+        custody: &crate::ClaudeProcessCustody,
+    ) -> Result<ClaudePrintStreamJsonControlHandle, ClaudeCodeError> {
+        let (events, completion, termination) = self
+            .spawn_print_stream_json_with_custody(request, custody)
+            .await?;
+        Ok(ClaudePrintStreamJsonControlHandle {
+            events,
+            completion,
+            termination,
+        })
+    }
+
+    async fn spawn_print_stream_json_with_custody(
+        &self,
+        request: ClaudePrintRequest,
+        custody: &crate::ClaudeProcessCustody,
+    ) -> Result<
+        (
+            DynClaudeStreamJsonEventStream,
+            DynClaudeStreamJsonCompletion,
+            ClaudeTerminationHandle,
+        ),
+        ClaudeCodeError,
+    > {
+        custody.ensure_open()?;
         let allow_missing_prompt = request.stdin.is_some()
             || request.continue_session
             || request.resume
@@ -250,54 +284,82 @@ impl ClaudeClient {
             std::process::Stdio::null()
         });
 
-        let mut child = process::spawn_with_retry(&mut cmd, &binary)?;
-
-        if let Some(bytes) = stdin_bytes {
-            if let Some(mut stdin) = child.stdin.take() {
-                stdin
-                    .write_all(&bytes)
-                    .await
-                    .map_err(ClaudeCodeError::StdinWrite)?;
-            }
-        }
-
-        let stdout = child.stdout.take().ok_or(ClaudeCodeError::MissingStdout)?;
-        let stderr = if mirror_stderr {
-            Some(child.stderr.take().ok_or(ClaudeCodeError::MissingStderr)?)
-        } else {
-            None
-        };
-
-        let termination = ClaudeTerminationHandle::new();
-        let termination_for_runner = termination.clone();
-
+        let (child, owner) = custody.spawn_admitted(&mut cmd, &binary).await?;
         let (events_tx, events_rx) = mpsc::channel(32);
+        let (ready_tx, ready_rx) = oneshot::channel();
         let (completion_tx, completion_rx) = oneshot::channel();
-
+        let event_custody = custody.clone();
         tokio::spawn(async move {
-            let res = run_print_stream_json_child(
+            let result = crate::process_custody::drive_child(
                 child,
-                stdout,
-                stderr,
-                events_tx,
-                mirror_stdout,
+                owner,
+                stdin_bytes,
+                false,
                 timeout,
-                termination_for_runner,
+                if mirror_stderr {
+                    crate::process_custody::StderrMode::Mirror
+                } else {
+                    crate::process_custody::StderrMode::Absent
+                },
+                ready_tx,
+                move |stdout| {
+                    streaming_custody::forward_events(
+                        stdout,
+                        events_tx,
+                        mirror_stdout,
+                        event_custody,
+                    )
+                },
             )
             .await;
-            let _ = completion_tx.send(res);
+            let completion = streaming_custody::completion(result, timeout);
+            let _ = completion_tx.send(completion);
         });
+        let mut startup_drop = custody.cancel_on_drop();
+        ready_rx
+            .await
+            .map_err(|_| ClaudeCodeError::Join("stream startup owner failed".to_string()))?
+            .map_err(ClaudeCodeError::StdinWrite)?;
+        startup_drop.disarm();
+        let completion = crate::process_custody::OwnedCompletion {
+            receiver: completion_rx,
+            cancel: custody.cancel_on_drop(),
+        };
+        Ok((
+            Box::pin(ClaudeStreamJsonEventChannelStream::new(events_rx)),
+            Box::pin(async move {
+                completion.await.map_err(|_| {
+                    ClaudeCodeError::Join("stream completion owner failed".to_string())
+                })?
+            }),
+            ClaudeTerminationHandle::with_custody(custody.clone()),
+        ))
+    }
 
-        let events: DynClaudeStreamJsonEventStream =
-            Box::pin(ClaudeStreamJsonEventChannelStream::new(events_rx));
-
-        let completion: DynClaudeStreamJsonCompletion = Box::pin(async move {
-            completion_rx
-                .await
-                .map_err(|_| ClaudeCodeError::Join("stream-json task dropped".to_string()))?
-        });
-
-        Ok((events, completion, termination))
+    /// Runs the actual help preflight under custody retained before polling startup.
+    pub async fn help_with_custody(
+        &self,
+        custody: &crate::ClaudeProcessCustody,
+    ) -> Result<CommandOutput, ClaudeCodeError> {
+        custody.ensure_open()?;
+        self.ensure_home_prepared()?;
+        let binary = self.resolve_binary();
+        let mut command = Command::new(&binary);
+        command.args(ClaudeCommandRequest::root().arg("--help").argv());
+        if let Some(dir) = &self.working_dir {
+            command.current_dir(dir);
+        }
+        process::apply_env(&mut command, &self.env);
+        process::run_command_with_custody(
+            command,
+            &binary,
+            None,
+            self.timeout,
+            self.mirror_stdout,
+            self.mirror_stderr,
+            custody,
+        )
+        .await
     }
 
     pub async fn mcp_list(&self) -> Result<CommandOutput, ClaudeCodeError> {
@@ -545,241 +607,6 @@ impl Stream for ClaudeStreamJsonEventChannelStream {
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         let this = self.get_mut();
         this.rx.poll_recv(cx)
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-enum ChildExit {
-    Exited(std::process::ExitStatus),
-    TimedOut,
-}
-
-async fn mirror_child_stream_to_parent_stderr<R>(mut reader: R) -> Result<(), std::io::Error>
-where
-    R: AsyncRead + Unpin,
-{
-    let mut out = tokio::io::stderr();
-    let mut chunk = [0u8; 4096];
-    loop {
-        let n = reader.read(&mut chunk).await?;
-        if n == 0 {
-            break;
-        }
-        out.write_all(&chunk[..n]).await?;
-        out.flush().await?;
-    }
-    Ok(())
-}
-
-async fn run_print_stream_json_child(
-    mut child: tokio::process::Child,
-    stdout: tokio::process::ChildStdout,
-    stderr: Option<tokio::process::ChildStderr>,
-    events_tx: mpsc::Sender<Result<ClaudeStreamJsonEvent, ClaudeStreamJsonParseError>>,
-    mirror_stdout: bool,
-    timeout: Option<Duration>,
-    termination: ClaudeTerminationHandle,
-) -> Result<std::process::ExitStatus, ClaudeCodeError> {
-    let mut parser = ClaudeStreamJsonParser::new();
-    let mut lines = BufReader::new(stdout).lines();
-    let mut stdout_mirror = mirror_stdout.then(tokio::io::stdout);
-
-    let stderr_task =
-        stderr.map(|stderr| tokio::spawn(mirror_child_stream_to_parent_stderr(stderr)));
-
-    let started = time::Instant::now();
-    let deadline = timeout.map(|dur| started + dur);
-    let mut timeout_sleep: Option<Pin<Box<time::Sleep>>> =
-        deadline.map(|deadline| Box::pin(time::sleep_until(deadline)));
-
-    let mut timed_out = false;
-    let mut cancelled = false;
-    let mut io_error: Option<ClaudeCodeError> = None;
-
-    let closed_tx = events_tx.clone();
-
-    loop {
-        let next = tokio::select! {
-            _ = closed_tx.closed() => {
-                cancelled = true;
-                break;
-            }
-            _ = termination.requested() => {
-                cancelled = true;
-                break;
-            }
-            _ = async {
-                if let Some(sleep) = timeout_sleep.as_mut() {
-                    sleep.as_mut().await;
-                } else {
-                    std::future::pending::<()>().await;
-                }
-            } => {
-                timed_out = timeout.is_some();
-                break;
-            }
-            res = lines.next_line() => res,
-        };
-
-        let line = match next {
-            Ok(Some(line)) => line,
-            Ok(None) => break,
-            Err(err) => {
-                io_error = Some(ClaudeCodeError::StdoutRead(err));
-                break;
-            }
-        };
-
-        if line.trim().is_empty() {
-            continue;
-        }
-
-        if let Some(out) = stdout_mirror.as_mut() {
-            let res: Result<(), std::io::Error> = async {
-                use tokio::io::AsyncWriteExt as _;
-                out.write_all(line.as_bytes()).await?;
-                out.write_all(b"\n").await?;
-                out.flush().await
-            }
-            .await;
-
-            if let Err(err) = res {
-                io_error = Some(ClaudeCodeError::StdoutRead(err));
-                break;
-            }
-        }
-
-        let outcome = match parser.parse_line(&line) {
-            Ok(Some(event)) => Some(Ok(event)),
-            Ok(None) => None,
-            Err(err) => Some(Err(err)),
-        };
-        let Some(outcome) = outcome else {
-            continue;
-        };
-
-        let send_fut = events_tx.send(outcome);
-        tokio::select! {
-            _ = closed_tx.closed() => {
-                cancelled = true;
-                break;
-            }
-            _ = termination.requested() => {
-                cancelled = true;
-                break;
-            }
-            _ = async {
-                if let Some(sleep) = timeout_sleep.as_mut() {
-                    sleep.as_mut().await;
-                } else {
-                    std::future::pending::<()>().await;
-                }
-            } => {
-                timed_out = timeout.is_some();
-                break;
-            }
-            res = send_fut => {
-                if res.is_err() {
-                    cancelled = true;
-                    break;
-                }
-            }
-        }
-    }
-
-    // Close the event channel as soon as we stop producing events so downstream consumers can
-    // observe stream finality independent of process-exit cleanup.
-    drop(events_tx);
-    drop(closed_tx);
-    drop(lines);
-
-    // `start_kill` may leave a zombie until `wait()` reaps the process (Tokio docs). For Agent API
-    // DR-0012 / CA-C02 invariants, completion must not resolve before backend process exit.
-    if cancelled || io_error.is_some() {
-        let _ = child.start_kill();
-    }
-
-    let status: Result<std::process::ExitStatus, ClaudeCodeError> = match io_error {
-        Some(err) => {
-            let _ = child.wait().await;
-            Err(err)
-        }
-        None if cancelled => child.wait().await.map_err(ClaudeCodeError::Wait),
-        None if timed_out => match wait_for_child_exit(&mut child, timeout, deadline).await? {
-            ChildExit::Exited(status) => Ok(status),
-            ChildExit::TimedOut => Err(ClaudeCodeError::Timeout {
-                timeout: timeout.expect("timed_out implies timeout"),
-            }),
-        },
-        None => match wait_for_child_exit(&mut child, timeout, deadline).await? {
-            ChildExit::Exited(status) => Ok(status),
-            ChildExit::TimedOut => Err(ClaudeCodeError::Timeout {
-                timeout: timeout.expect("deadline implies timeout"),
-            }),
-        },
-    };
-
-    if let Some(task) = stderr_task {
-        match task.await {
-            Ok(Ok(())) => {}
-            Ok(Err(err)) => {
-                if status.is_ok() {
-                    return Err(ClaudeCodeError::StderrRead(err));
-                }
-            }
-            Err(err) => {
-                if status.is_ok() {
-                    return Err(ClaudeCodeError::Join(err.to_string()));
-                }
-            }
-        }
-    }
-
-    status
-}
-
-async fn wait_for_child_exit(
-    child: &mut tokio::process::Child,
-    timeout: Option<Duration>,
-    deadline: Option<time::Instant>,
-) -> Result<ChildExit, ClaudeCodeError> {
-    match deadline {
-        None => child
-            .wait()
-            .await
-            .map(ChildExit::Exited)
-            .map_err(ClaudeCodeError::Wait),
-        Some(deadline) => {
-            let remaining = deadline.saturating_duration_since(time::Instant::now());
-            if remaining.is_zero() {
-                match child.try_wait().map_err(ClaudeCodeError::Wait)? {
-                    Some(status) => Ok(ChildExit::Exited(status)),
-                    None => {
-                        timeout.expect("deadline implies timeout");
-                        let _ = child.start_kill();
-                        match child.wait().await.map_err(ClaudeCodeError::Wait) {
-                            Ok(_status) => Ok(ChildExit::TimedOut),
-                            Err(err) => Err(err),
-                        }
-                    }
-                }
-            } else {
-                match time::timeout(remaining, child.wait()).await {
-                    Ok(res) => res.map(ChildExit::Exited).map_err(ClaudeCodeError::Wait),
-                    Err(_) => match child.try_wait().map_err(ClaudeCodeError::Wait)? {
-                        Some(status) => Ok(ChildExit::Exited(status)),
-                        None => {
-                            timeout.expect("deadline implies timeout");
-                            let _ = child.start_kill();
-                            match child.wait().await.map_err(ClaudeCodeError::Wait) {
-                                Ok(_status) => Ok(ChildExit::TimedOut),
-                                Err(err) => Err(err),
-                            }
-                        }
-                    },
-                }
-            }
-        }
     }
 }
 
