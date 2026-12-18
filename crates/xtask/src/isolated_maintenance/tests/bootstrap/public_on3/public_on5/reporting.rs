@@ -6,12 +6,19 @@ pub(super) fn check(
     root: &Path,
     api: &super::super::super::super::fixture::Fake,
     parent: &str,
+    refusals: bool,
 ) {
     let packet = fs::read(root.join(PACKET)).unwrap();
     let state = fs::read(root.join(STATE)).unwrap();
     let original: crate::depth_record::DepthRecord =
         serde_json::from_slice(&fs::read(root.join(RECORD)).unwrap()).unwrap();
-    for case in ["downgrade", "qualification", "entry"] {
+    // The truthful downgrade is a successful admission; the other two cases are refusals.
+    let cases: &[&str] = if refusals {
+        &["downgrade", "qualification", "entry"]
+    } else {
+        &["downgrade"]
+    };
+    for &case in cases {
         eprintln!("ON5 reporting regression case {case}");
         let mut record = original.clone();
         let execution = record.execution.as_mut().unwrap();

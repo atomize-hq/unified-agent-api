@@ -15,8 +15,23 @@ thread_local! {
     static CONNECTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-pub(super) fn connected_enabled() -> bool {
+/// True while a mediation test runs: the chain then adds the ON3 owning and committed IN1
+/// mediation checks and repeats the owning checkpoint on the closed record.
+pub(super) fn connected() -> bool {
     CONNECTED.with(std::cell::Cell::get)
+}
+
+#[cfg(target_os = "linux")]
+fn with_connected(run: impl FnOnce()) {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            CONNECTED.with(|active| active.set(false));
+        }
+    }
+    CONNECTED.with(|active| assert!(!active.replace(true)));
+    let _reset = Reset;
+    run();
 }
 
 const RECORD: &str = "cli_manifests/depth_fixture/reports/0.2.0/depth-record.json";
@@ -146,17 +161,52 @@ fn onboarding_retained_and_proposed_lower_writer_matrix() {
 }
 
 #[cfg(target_os = "linux")]
+use super::bootstrap::public_on3::{self, On4Case, On5Case};
+
+#[cfg(target_os = "linux")]
 #[test]
-fn connected_onboarding_mediation_and_admitted_writers() {
-    CONNECTED.with(|active| assert!(!active.replace(true)));
-    super::bootstrap::public_on3::mediation_chain();
-    CONNECTED.with(|active| active.set(false));
+fn connected_onboarding_mediation_preparation_and_local() {
+    with_connected(|| public_on3::mediation_chain(&[On5Case::Preparation, On5Case::Local]));
 }
 
 #[cfg(target_os = "linux")]
 #[test]
-fn connected_on4_aggregate_and_restoration() {
-    CONNECTED.with(|active| assert!(!active.replace(true)));
-    super::bootstrap::public_on3::mediation_on4_preparation();
-    CONNECTED.with(|active| active.set(false));
+fn connected_onboarding_mediation_rollback() {
+    with_connected(|| public_on3::mediation_chain(&[On5Case::Rollback]));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn connected_onboarding_mediation_closed_artifact() {
+    with_connected(|| public_on3::mediation_chain(&[On5Case::ClosedArtifact]));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn connected_onboarding_mediation_closed_inputs() {
+    with_connected(|| public_on3::mediation_chain(&[On5Case::ClosedInputs]));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn connected_onboarding_mediation_closed_reporting() {
+    with_connected(|| public_on3::mediation_chain(&[On5Case::Reporting]));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn connected_on4_aggregate_effects() {
+    with_connected(|| public_on3::mediation_on4_preparation(On4Case::Aggregate));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn connected_on4_candidate_gates_and_proposal_refusals() {
+    with_connected(|| public_on3::mediation_on4_preparation(On4Case::GatesAndProposal));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn connected_on4_delivery_and_rollback_restoration() {
+    with_connected(|| public_on3::mediation_on4_preparation(On4Case::DeliveryAndRollback));
 }

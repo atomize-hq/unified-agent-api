@@ -45,6 +45,17 @@ fn literal() -> Value {
     serde_json::from_str(include_str!("../vectors/on5-closeout.json")).unwrap()
 }
 
+/// Independent refusal groups, selected only by connected test entry points.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::isolated_maintenance::tests) enum Case {
+    Preparation,
+    Local,
+    Rollback,
+    ClosedArtifact,
+    ClosedInputs,
+    Reporting,
+}
+
 pub(super) fn prove(
     f: &Fixture,
     root: &Path,
@@ -54,13 +65,16 @@ pub(super) fn prove(
     published: &str,
     phase: public_on4::Phase,
 ) {
-    let refusals = matches!(phase, public_on4::Phase::CloseoutRefusals);
+    let cases = match phase {
+        public_on4::Phase::CloseoutCases(cases) => cases,
+        _ => &[],
+    };
     eprintln!("ON5 connected proof enters prepared reporting writer");
     let packet = fs::read(root.join(PACKET)).unwrap();
     let original: DepthRecord =
         serde_json::from_slice(&fs::read(root.join(RECORD)).unwrap()).unwrap();
     let before = crate::candidate_execution::tree::capture(root, &Default::default()).unwrap();
-    if refusals {
+    if cases.contains(&Case::Preparation) {
         refusals::prepared(root, &before);
     }
     prepare(root, true).unwrap();
@@ -76,7 +90,7 @@ pub(super) fn prove(
     let state = life::load_lifecycle_state(root, STATE).unwrap();
     assert_eq!(state.lifecycle_stage, life::LifecycleStage::Published);
     let prepared = commit(root, api, &f.baseline, published);
-    if refusals {
+    if cases.contains(&Case::Preparation) {
         refusals::prepared_candidate(f, root, api, published, &prepared);
     }
     check_integration(root, published).unwrap();
@@ -102,8 +116,10 @@ pub(super) fn prove(
     let (api, _route) = install_route(f, root, host);
     check_integration(root, &prepared).unwrap();
     eprintln!("ON5 connected proof enters final proving writer");
-    if refusals {
+    if cases.contains(&Case::Local) {
         refusals::local(f, root, &api, &human);
+    }
+    if cases.contains(&Case::Rollback) {
         let before = crate::candidate_execution::tree::capture(root, &Default::default()).unwrap();
         rollback::check(root, &before);
     }
@@ -174,16 +190,21 @@ pub(super) fn prove(
     );
     let candidate = commit(root, &api, &f.baseline, &human);
     closure(root, &human, &candidate);
-    if refusals {
-        refusals::integration(f, root, &api, &human, &candidate);
+    if cases.contains(&Case::ClosedArtifact) {
+        refusals::integration(f, root, &api, &human, &candidate, refusals::CLOSED_ARTIFACT);
+    }
+    if cases.contains(&Case::ClosedInputs) {
+        refusals::integration(f, root, &api, &human, &candidate, refusals::CLOSED_INPUTS);
     }
     check_integration(root, &human).unwrap();
     host.root(&candidate);
     evidence.staging(&candidate);
     let (api, _route) = install_route(f, root, host);
     check_integration(root, &human).unwrap();
-    if refusals {
-        reporting::check(f, root, &api, &candidate);
+    // Every split refusal chain also runs the successful reporting downgrade on top of its
+    // retained refusal history; the reporting refusals run only when selected.
+    if !cases.is_empty() {
+        reporting::check(f, root, &api, &candidate, cases.contains(&Case::Reporting));
     }
     super::e7_chain::final_state(
         root,
@@ -191,7 +212,7 @@ pub(super) fn prove(
         matches!(phase, public_on4::Phase::CloseoutReleaseWatch),
     );
     eprintln!("ON5 real writer, IN1 admission and post-tip observation completed");
-    if crate::isolated_maintenance::tests::mediation_matrix::connected_enabled() {
+    if crate::isolated_maintenance::tests::mediation_matrix::connected() {
         crate::isolated_maintenance::tests::mediation_matrix::onboarding_checkpoint(root);
     }
 }
@@ -220,7 +241,36 @@ fn public_on5_production_and_maintenance_refuse_without_writes() {
     }
 }
 
+fn connected_cases(cases: &'static [Case]) {
+    connected_with(false, true, Some(public_on4::Phase::CloseoutCases(cases)));
+}
+
 #[test]
-fn public_on5_refusals_local_final_and_conflict_preservation() {
-    connected_with(false, true, Some(public_on4::Phase::CloseoutRefusals));
+fn public_on5_preparation_refusals() {
+    connected_cases(&[Case::Preparation]);
+}
+
+#[test]
+fn public_on5_local_and_final_refusals() {
+    connected_cases(&[Case::Local]);
+}
+
+#[test]
+fn public_on5_rollback_conflict_preservation() {
+    connected_cases(&[Case::Rollback]);
+}
+
+#[test]
+fn public_on5_closed_artifact_in1_refusals() {
+    connected_cases(&[Case::ClosedArtifact]);
+}
+
+#[test]
+fn public_on5_closed_inputs_in1_refusals() {
+    connected_cases(&[Case::ClosedInputs]);
+}
+
+#[test]
+fn public_on5_closed_reporting() {
+    connected_cases(&[Case::Reporting]);
 }
