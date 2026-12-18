@@ -188,7 +188,9 @@ to retain raw lines locally, rather than expanding the wrapper’s core parsing 
   is a bug.
 - Accepting new upstream JSON shapes SHOULD be handled by extending normalization and/or adding
   aliases rather than breaking signatures.
-- Breaking changes to this public API require a semver-major bump of the `codex` crate.
+- Breaking changes to this public API require a semver-major bump of the `codex` crate. While the
+  crate version is `0.y.z`, that means `0.(y+1).0`; see the
+  [crates.io release guide](../crates-io-release.md#pre-10-reading-of-adr-0005).
 
 ## Strict mode (v1 decision)
 

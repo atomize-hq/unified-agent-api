@@ -9,8 +9,12 @@ All published crates use SPDX metadata `MIT OR Apache-2.0` and package both
 ## Next release: 0.4.0
 
 Decided 2026-12-18. The next crates.io publication of these crates is
-`0.4.0`, published from `main` after a `staging` → `main` promotion. Root
-`VERSION` stays at `0.3.7` until release preparation bumps it.
+`0.4.0`, and the next `staging` → `main` promotion must publish it. Complete
+the [release preparation requirements](#release-preparation-requirements) and
+bump `VERSION` to `0.4.0` on `staging` before opening that promotion. A
+promotion without the bump publishes nothing and leaves `main` with
+unpublished breaking changes. A manual publication follows the same
+requirements. Root `VERSION` stays at `0.3.7` until preparation bumps it.
 
 `staging` already contains breaking public API changes relative to the
 published `0.3.7` crates. They are listed under **Breaking** in the
@@ -25,19 +29,41 @@ major version bump for breaking changes to the Codex parsing API's semantics
 or public signatures. While the workspace version is `0.y.z`, the release
 treats the minor component as the major one, matching Cargo's compatibility
 rules: a breaking change moves `0.y.z` to `0.(y+1).0`. From `1.0.0` the ADR
-applies as written. The same reading applies to every published crate in this
-workspace, because they share one version.
+applies as written. The same reading applies to the
+[parser contract](specs/codex-thread-event-jsonl-parser-contract.md#stability-and-compatibility-guarantees-normative)
+and to every published crate in this workspace, because they share one
+version.
+
+This reading decides only which version a break requires. It does not relax
+compatibility obligations stated elsewhere, such as those in
+[ADR 0009](adr/0009-unified-agent-api.md) and
+[ADR 0011](adr/0011-agent-api-codex-stream-exec.md); the compatibility review
+checks each break against them.
 
 ### Changes to account for
 
 - Breaking changes already on `staging`: see the CHANGELOG entries.
+- Further candidates the compatibility review must confirm or rule out:
+  - `CodexBackend` now holds an `Arc<dyn Fn ... + Send + Sync>` interaction
+    handler, which can remove its `UnwindSafe` and `RefUnwindSafe` auto-traits.
+  - App-server error events: retrying errors become status events, and error
+    messages are redacted.
+  - App-server transport: malformed JSON stops reading, oversized frames are
+    rejected, and raw stdio mirroring is suppressed.
+  - `shutdown()` closes stdin and waits for process exit instead of the
+    previous shutdown and exit RPC sequence.
+- Every change that lands on `staging` after this decision is in scope too.
 - [PR #378](https://github.com/atomize-hq/unified-agent-api/pull/378), when
   it lands, adds at least the following. Record them under **Breaking** in the
   same PR or in the compatibility review:
   - `ThreadEvent::ModelMetadataFallback`, a new variant of a public exhaustive
     enum (exhaustive matches fail with `E0004`).
-  - A parsing-semantics change: Codex's first-record model-metadata fallback
-    notice, previously a parse error, now parses as that variant.
+  - A parsing-semantics change: Codex's model-metadata fallback notice, when
+    it is the first nonempty record after a successfully parsed thread-open
+    event, now parses as that variant. Previously it failed with
+    `ExecStreamError::Normalize` for missing turn context.
+  - Normalization of native flat MCP tool-call items, and changed error
+    summaries in `wrapper_events`.
   - Redacted `Display` text for JSONL parse and normalize errors, which no
     longer include the raw line.
   - A serialize-only `{"type":"model_metadata_fallback"}` marker that
@@ -63,8 +89,13 @@ Before bumping `VERSION` to `0.4.0`:
      `#[non_exhaustive]` in this release, so later additions stop being
      breaking. These decisions are deferred to this review.
 2. Complete the **Breaking** section of the CHANGELOG with migration notes for
-   every confirmed break.
-3. Bump with `cargo run -p xtask -- version-bump 0.4.0`.
+   every confirmed break, and rewrite its introduction as release notes:
+   `version-bump` moves the `[Unreleased]` text into the `[0.4.0]` section
+   unchanged.
+3. Bump with `cargo run -p xtask -- version-bump 0.4.0` on `staging`, before
+   the promotion.
+4. After `0.4.0` is published, replace this section with the next release
+   decision or remove it.
 
 ## Bump the release version
 
