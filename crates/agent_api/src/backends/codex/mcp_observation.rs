@@ -2,8 +2,8 @@
 //! Native values are private to this consumer and never enter the event envelope.
 use super::{backend, CodexBackend, CodexBackendEvent};
 use crate::{
-    backend_harness::ControlEvent, AgentWrapperError, AgentWrapperEvent, AgentWrapperEventKind,
-    AgentWrapperRunControl, AgentWrapperRunRequest,
+    backend_harness::ControlEvent, AgentWrapperCancelHandle, AgentWrapperError, AgentWrapperEvent,
+    AgentWrapperEventKind, AgentWrapperRunRequest, DynAgentWrapperCompletion,
 };
 use serde_json::Value;
 
@@ -27,6 +27,27 @@ pub struct CodexObservedEvent {
     pub mcp: Option<Box<CodexMcpCompletion>>,
 }
 
+/// Ordered delivery of private observations with the usual completion gate.
+/// Drain or drop the stream before awaiting completion.
+pub struct CodexObservedRunHandle {
+    pub events: std::pin::Pin<Box<dyn futures_core::Stream<Item = CodexObservedEvent> + Send>>,
+    pub completion: DynAgentWrapperCompletion,
+}
+
+impl std::fmt::Debug for CodexObservedRunHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CodexObservedRunHandle")
+            .finish_non_exhaustive()
+    }
+}
+
+/// The private observation stream and its ordinary cancellation handle.
+#[derive(Debug)]
+pub struct CodexObservedRunControl {
+    pub handle: CodexObservedRunHandle,
+    pub cancel: AgentWrapperCancelHandle,
+}
+
 impl std::fmt::Debug for CodexObservedEvent {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CodexObservedEvent")
@@ -44,6 +65,18 @@ impl From<AgentWrapperEvent> for CodexObservedEvent {
 
 impl ControlEvent<super::harness::CodexHarnessAdapter> for CodexObservedEvent {
     type Observation = Box<CodexMcpCompletion>;
+    type Control = CodexObservedRunControl;
+
+    fn control(
+        events: crate::run_handle_gate::EventStream<Self>,
+        completion: DynAgentWrapperCompletion,
+        cancel: AgentWrapperCancelHandle,
+    ) -> Self::Control {
+        CodexObservedRunControl {
+            handle: CodexObservedRunHandle { events, completion },
+            cancel,
+        }
+    }
 
     fn observe(
         adapter: &super::harness::CodexHarnessAdapter,
@@ -108,11 +141,11 @@ pub async fn run_control_with_mcp_observations(
     backend: &CodexBackend,
     server: &str,
     request: AgentWrapperRunRequest,
-) -> Result<AgentWrapperRunControl<CodexObservedEvent>, AgentWrapperError> {
+) -> Result<CodexObservedRunControl, AgentWrapperError> {
     if server.trim().is_empty() {
         return Err(AgentWrapperError::Backend {
             message: "MCP observation requires a server name".into(),
         });
     }
-    backend::control(backend, request, Some(server.to_owned())).await
+    backend::control::<CodexObservedEvent>(backend, request, Some(server.to_owned())).await
 }

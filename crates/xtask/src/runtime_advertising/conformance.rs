@@ -14,7 +14,7 @@ const ADAPTER: &str = "8e186919375728c3d57dbddf34c86da100f1c8d57cdb2f29c7a58b16c
 const CODEX_HANDLER_BUILDER: &str = r#"
     pub fn with_interaction_handler<F, Fut>(mut self, handler: F) -> Self
     where
-        F: Fn(CodexInteractionRequest) -> Fut + Send + Sync + 'static,
+        F: Fn(CodexInteractionRequest) -> Fut + Send + Sync + std::panic::RefUnwindSafe + 'static,
         Fut: std::future::Future<Output = Result<CodexInteractionReply, CodexInteractionError>>
             + Send + 'static,
     {
@@ -434,6 +434,7 @@ mod native_bridge_tests {
                 "            config: CodexBackendConfig::default(),",
                 "constructor",
             ),
+            (" + std::panic::RefUnwindSafe", "", "handler builder"),
             (
                 "Box::pin(handler(request))",
                 "Box::pin(handler(alter(request)))",

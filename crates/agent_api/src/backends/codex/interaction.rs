@@ -33,7 +33,12 @@ pub(super) type InteractionFuture =
     Pin<Box<dyn Future<Output = Result<CodexInteractionReply, CodexInteractionError>> + Send>>;
 #[derive(Clone)]
 pub(super) struct Handler(
-    pub Arc<dyn Fn(CodexInteractionRequest) -> InteractionFuture + Send + Sync>,
+    pub  Arc<
+        dyn Fn(CodexInteractionRequest) -> InteractionFuture
+            + Send
+            + Sync
+            + std::panic::RefUnwindSafe,
+    >,
 );
 impl std::fmt::Debug for Handler {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
