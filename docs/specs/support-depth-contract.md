@@ -1266,6 +1266,13 @@ queue admission/readback proof.
 | E.7 implementation gate | `e7_connected_onboarding_qualified_chain`, `e7_connected_onboarding_repaired_qualified_chain`, `e7_connected_onboarding_release_watch_chain`, `e7_connected_truthful_insufficiency_refuses_on4_and_both_on5_entries` passed. Execution/interruption and eight-input deletion regressions passed separately. Lead post-fix `b272e8ab` results include `create_candidate` 17/17 and `runtime_follow_on` 50/50, as recorded above. [S12](../agents/lifecycle/s12-e7-connected-proof-report.md) | CP-P5 / OR-P12 independent disposable-repository proof. Fake host, modeled full-schema producer and S/T runner limits remain explicit |
 | MA5/MA6 and IN1 maintenance controls | S7 passed 41 unchanged maintenance predicates, including `positive_closeout_and_exact_entry_are_delivered_in_one_checked_batch` and `retained_closeout_promotes_after_both_working_files_are_replaced`. The unrestricted-host lead full gates above supersede the worker-only limits on ten MA5/MA6 controls and four FR1–FR3 IN1 cases. Public wrong-owner/ordinary siblings and both connected S11 matrices completed | Independent protected-host maintenance closeout/promotion/queue proof remains required and unauthorized in phase C |
 
+The connected ON5 test entry points below were later consolidated.
+
+| Former entry point | Retained test |
+| --- | --- |
+| `public_on5_prepared_closed_real_in1_and_observation` | `e7_connected_onboarding_qualified_chain` |
+| `public_on5_release_watch_prepared_closed_real_in1_and_observation` | `e7_connected_onboarding_release_watch_chain` |
+
 The complete E.7 new-entry claim is the explicit-deferral primary chain. The release-watch
 sibling uses a pre-freeze protected-authority setup seam and supplies bounded ON2→ON5 settlement
 coverage. The wrapper-only subject has eleven obligations, two exact entries, pointers at `none`,

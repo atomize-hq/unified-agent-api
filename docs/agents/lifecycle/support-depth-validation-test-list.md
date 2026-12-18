@@ -921,10 +921,10 @@ lead 7/7 run (2670s). S9's final five-test filter passed.
 | `public_on4_connected_publication_real_in1_and_observation` | Passed, real ON4 exact entry/packet/runtime, independent IN1 and unchanged-qualification/downgrade coverage |
 | `public_on4_production_maintenance_and_neutral_writers_refuse_without_writes` | Passed, production/wrong-path/neutral refusal |
 | `public_on4_preparation_gate_and_concurrent_refusals_from_connected_on3` | Preparation/gate/rollback body completed through `connected_on4_aggregate_and_restoration` in the lead S11 mediation run (7/7, 2670s) |
-| `public_on5_prepared_closed_real_in1_and_observation` | Passed, actual prepared/human/final writers and committed IN1/readback |
+| `public_on5_prepared_closed_real_in1_and_observation` | Passed, actual prepared/human/final writers and committed IN1/readback. Entry point later consolidated into `e7_connected_onboarding_qualified_chain`. |
 | `public_on5_production_and_maintenance_refuse_without_writes` | Passed, unsupported authority preserves caller tree |
 | `public_on5_refusals_local_final_and_conflict_preservation` | Passed, all four partial-delivery conflicts, local/final agreement, semantic/timestamp/digest/entry/transfer tampering and truthful closed reporting |
-| `public_on5_release_watch_prepared_closed_real_in1_and_observation` | Passed, bounded pre-freeze authority setup then actual writer settlement and IN1 |
+| `public_on5_release_watch_prepared_closed_real_in1_and_observation` | Passed, bounded pre-freeze authority setup then actual writer settlement and IN1. Entry point later consolidated into `e7_connected_onboarding_release_watch_chain`. |
 | `public_on5_downgrade_assertions_require_subject_inventory_and_flags` | Passed, complete subject/promise/capability inventory and qualification assertion controls |
 | `on5_release_watch_settlement_matches_writer_and_refuses_mismatched_registry` | Passed under `depth_acceptance::onboarding::tests::on5`, exact settlement and registry/forged settlement refusal |
 | `on5_prepared_cannot_replace_retained_proving_authority` | Passed in the same module, retained closed authority survives preparation |
