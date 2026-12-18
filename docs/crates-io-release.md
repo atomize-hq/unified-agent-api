@@ -22,24 +22,6 @@ published `0.3.7` crates. They are listed under **Breaking** in the
 `0.3.x` version from `staging` would deliver them as a compatible update to
 every consumer on `^0.3`. Do not publish `0.3.x` from `staging`.
 
-### Pre-1.0 reading of ADR 0005
-
-[ADR 0005](adr/0005-codex-jsonl-log-parser-api.md#api-stability) requires a
-major version bump for breaking changes to the Codex parsing API's semantics
-or public signatures. While the workspace version is `0.y.z`, the release
-treats the minor component as the major one, matching Cargo's compatibility
-rules: a breaking change moves `0.y.z` to `0.(y+1).0`. From `1.0.0` the ADR
-applies as written. The same reading applies to the
-[parser contract](specs/codex-thread-event-jsonl-parser-contract.md#stability-and-compatibility-guarantees-normative)
-and to every published crate in this workspace, because they share one
-version.
-
-This reading decides only which version a break requires. It does not relax
-compatibility obligations stated elsewhere, such as those in
-[ADR 0009](adr/0009-unified-agent-api.md) and
-[ADR 0011](adr/0011-agent-api-codex-stream-exec.md); the compatibility review
-checks each break against them.
-
 ### Changes to account for
 
 - Breaking changes already on `staging`: see the CHANGELOG entries.
@@ -94,8 +76,30 @@ Before bumping `VERSION` to `0.4.0`:
    unchanged.
 3. Bump with `cargo run -p xtask -- version-bump 0.4.0` on `staging`, before
    the promotion.
-4. After `0.4.0` is published, replace this section with the next release
-   decision or remove it.
+4. After `0.4.0` is published, replace this "Next release" section with the
+   next release decision or remove it. Keep the
+   [pre-1.0 reading](#pre-10-reading-of-adr-0005), which other documents link
+   to.
+
+## Pre-1.0 reading of ADR 0005
+
+Recorded 2026-12-18 with the 0.4.0 decision. This section is permanent.
+
+[ADR 0005](adr/0005-codex-jsonl-log-parser-api.md#api-stability) requires a
+major version bump for breaking changes to the Codex parsing API's semantics
+or public signatures. While the workspace version is `0.y.z`, the release
+treats the minor component as the major one, matching Cargo's compatibility
+rules: a breaking change moves `0.y.z` to `0.(y+1).0`. From `1.0.0` the ADR
+applies as written. The same reading applies to the
+[parser contract](specs/codex-thread-event-jsonl-parser-contract.md#stability-and-compatibility-guarantees-normative)
+and to every published crate in this workspace, because they share one
+version.
+
+This reading decides only which version a break requires. It does not relax
+compatibility obligations stated elsewhere, such as those in
+[ADR 0009](adr/0009-unified-agent-api.md) and
+[ADR 0011](adr/0011-agent-api-codex-stream-exec.md); the compatibility review
+checks each break against them.
 
 ## Bump the release version
 

@@ -65,7 +65,7 @@ This API is “best-effort” but is part of the wrapper’s supported surface:
 
 Pre-1.0 interpretation (recorded 2026-12-18): while the crate version is `0.y.z`, a "major version bump" means
 incrementing the minor component (`0.y.z` → `0.(y+1).0`), matching Cargo's compatibility rules. The release guide
-records this reading and the resulting 0.4.0 release decision: [crates.io release guide](../crates-io-release.md#next-release-040).
+records this reading and the resulting 0.4.0 release decision: [crates.io release guide](../crates-io-release.md#pre-10-reading-of-adr-0005).
 
 ## Testing (normative)
 
