@@ -1251,16 +1251,18 @@ The corresponding current validation tests are scheduled independently as follow
   `public_on5_rollback_conflict_preservation`, `public_on5_closed_artifact_in1_refusals`,
   `public_on5_closed_inputs_in1_refusals`, and `public_on5_closed_reporting`.
 - `connected_onboarding_mediation_and_admitted_writers` was split into
-  `connected_onboarding_mediation_on3_in1`,
   `connected_onboarding_mediation_preparation_and_local`,
   `connected_onboarding_mediation_rollback`,
   `connected_onboarding_mediation_closed_artifact`,
   `connected_onboarding_mediation_closed_inputs`, and
   `connected_onboarding_mediation_closed_reporting`.
 - `connected_on4_aggregate_and_restoration` was split into
-  `connected_on4_mediation_on3_in1`, `connected_on4_aggregate_effects`,
+  `connected_on4_aggregate_effects`,
   `connected_on4_candidate_gates_and_proposal_refusals`, and
   `connected_on4_delivery_and_rollback_restoration`.
+  Each of these mediation tests first runs the ON3 owning checkpoint and the committed IN1
+  mediation refusals, so its later cases see that retained admission history, and each split
+  test continues through every later successful admission and readback of its chain.
 
 Earlier FR1–FR3/S6–S10 PRs likewise merged after lead full gates. Worker sandboxes could
 not open sockets: their socket-blocked/unfinished/unverified execution labels are historical

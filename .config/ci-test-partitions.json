@@ -1,7 +1,6 @@
 [
   [
     ["xtask", "isolated_maintenance::tests::mediation_matrix::connected_onboarding_mediation_closed_reporting"],
-    ["xtask", "isolated_maintenance::tests::mediation_matrix::connected_on4_mediation_on3_in1"],
     ["xtask", "isolated_maintenance::tests::bootstrap::public_on3::public_on5::public_on5_local_and_final_refusals"],
     ["xtask", "isolated_maintenance::tests::bootstrap::public_on3::public_on5::public_on5_preparation_refusals"],
     ["xtask", "depth_acceptance::onboarding::tests::readonly_gates::readonly_gates_proposal_runs_every_a_checker"],
@@ -67,7 +66,6 @@
   [
     ["xtask", "isolated_maintenance::tests::mediation_matrix::connected_onboarding_mediation_closed_inputs"],
     ["xtask", "isolated_maintenance::tests::bootstrap::public_on3::public_on5::public_on5_closed_artifact_in1_refusals"],
-    ["xtask", "isolated_maintenance::tests::mediation_matrix::connected_onboarding_mediation_on3_in1"],
     ["xtask", "isolated_maintenance::tests::mediation_matrix::connected_on4_candidate_gates_and_proposal_refusals"],
     ["xtask", "isolated_maintenance::tests::mediation_matrix::connected_on4_aggregate_effects"],
     ["xtask", "isolated_maintenance::tests::fr3_reporting::maintenance::fr3_reporting_context_real_ma2_and_later_execution_population"],

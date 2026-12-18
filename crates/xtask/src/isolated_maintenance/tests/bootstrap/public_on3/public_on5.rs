@@ -98,9 +98,6 @@ pub(super) fn prove(
     evidence.staging(&prepared);
     let (api, _route) = install_route(f, root, host);
     check_integration(root, published).unwrap();
-    if cases == [Case::Preparation] {
-        return;
-    }
     // Bounded human edits are a reporting checkpoint with their own independent admission.
     let mut edited = draft.clone();
     edited["recorded_at"] = json!("2020-01-01T00:00:00Z");
@@ -121,12 +118,6 @@ pub(super) fn prove(
     eprintln!("ON5 connected proof enters final proving writer");
     if cases.contains(&Case::Local) {
         refusals::local(f, root, &api, &human);
-        if cases
-            .iter()
-            .all(|case| matches!(case, Case::Preparation | Case::Local))
-        {
-            return;
-        }
     }
     if cases.contains(&Case::Rollback) {
         let before = crate::candidate_execution::tree::capture(root, &Default::default()).unwrap();
@@ -219,9 +210,7 @@ pub(super) fn prove(
         matches!(phase, public_on4::Phase::CloseoutReleaseWatch),
     );
     eprintln!("ON5 real writer, IN1 admission and post-tip observation completed");
-    if crate::isolated_maintenance::tests::mediation_matrix::connected()
-        == Some(crate::isolated_maintenance::tests::mediation_matrix::Connected::ThroughCloseout)
-    {
+    if crate::isolated_maintenance::tests::mediation_matrix::connected() {
         crate::isolated_maintenance::tests::mediation_matrix::onboarding_checkpoint(root);
     }
 }

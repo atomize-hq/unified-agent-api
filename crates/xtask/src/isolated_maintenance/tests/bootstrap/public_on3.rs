@@ -261,15 +261,12 @@ fn prove_with(
     check_integration(root, &parent).unwrap();
     run(root, false).unwrap();
     reporting_facts(root);
-    use super::super::mediation_matrix::{self, Connected};
-    if let Some(connected) = mediation_matrix::connected() {
+    use super::super::mediation_matrix;
+    if mediation_matrix::connected() {
         mediation_matrix::onboarding_checkpoint(root);
-        if connected == Connected::On3Integration {
-            mediation_matrix::integration_checkpoint(root, &head, || {
-                commit(root, &_api, &f.baseline, &head);
-            });
-            return;
-        }
+        mediation_matrix::integration_checkpoint(root, &head, || {
+            commit(root, &_api, &f.baseline, &head);
+        });
     }
     if let Some(phase) = publication {
         public_on4::prove(f, root, &host, &evidence, &_api, &head, phase);
@@ -566,10 +563,6 @@ fn in1_refusals(
 
 fn connected(repaired: bool, owning_only: bool) {
     connected_with(repaired, owning_only, None);
-}
-
-pub(in crate::isolated_maintenance::tests) fn mediation_on3() {
-    connected_with(false, true, None);
 }
 
 pub(in crate::isolated_maintenance::tests) fn mediation_chain(cases: &'static [On5Case]) {

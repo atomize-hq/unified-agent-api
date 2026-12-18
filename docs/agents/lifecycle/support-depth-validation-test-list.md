@@ -1002,16 +1002,18 @@ The two historical connected mediation entries now map to these independently sc
 tests in the same library module:
 
 - `connected_onboarding_mediation_and_admitted_writers` was split into
-  `connected_onboarding_mediation_on3_in1`,
   `connected_onboarding_mediation_preparation_and_local`,
   `connected_onboarding_mediation_rollback`,
   `connected_onboarding_mediation_closed_artifact`,
   `connected_onboarding_mediation_closed_inputs`, and
   `connected_onboarding_mediation_closed_reporting`.
 - `connected_on4_aggregate_and_restoration` was split into
-  `connected_on4_mediation_on3_in1`, `connected_on4_aggregate_effects`,
+  `connected_on4_aggregate_effects`,
   `connected_on4_candidate_gates_and_proposal_refusals`, and
   `connected_on4_delivery_and_rollback_restoration`.
+  Each of these mediation tests first runs the ON3 owning checkpoint and the committed IN1
+  mediation refusals, so its later cases see that retained admission history, and each split
+  test continues through every later successful admission and readback of its chain.
 
 ### S12 connected E.7 implementation proof
 
