@@ -281,10 +281,24 @@ impl Batch {
             return Err("invalid Git batch blob".into());
         }
         let size: usize = fields[2].parse().map_err(|_| "invalid Git batch size")?;
-        let mut bytes = vec![0; size];
-        self.stdout
-            .read_exact(&mut bytes)
-            .map_err(|e| e.to_string())?;
+        // The declared size is untrusted. Grow only for bytes actually received, with
+        // fallible allocation so a corrupt header cannot panic before single-read fallback.
+        let mut bytes = Vec::new();
+        let mut remaining = size;
+        let mut chunk = [0; 8192];
+        while remaining > 0 {
+            let limit = remaining.min(chunk.len());
+            let count = self
+                .stdout
+                .read(&mut chunk[..limit])
+                .map_err(|e| e.to_string())?;
+            if count == 0 {
+                return Err("incomplete Git batch blob".into());
+            }
+            bytes.try_reserve(count).map_err(|e| e.to_string())?;
+            bytes.extend_from_slice(&chunk[..count]);
+            remaining -= count;
+        }
         let mut end = [0];
         self.stdout
             .read_exact(&mut end)

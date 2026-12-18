@@ -19,8 +19,54 @@ struct Snapshot {
 }
 
 pub(super) struct Packs {
-    objects: PathBuf,
+    root: PathBuf,
+    binding: Binding,
     snapshot: Snapshot,
+}
+
+#[derive(PartialEq, Eq)]
+struct Binding {
+    gitdir: PathBuf,
+    common: PathBuf,
+    objects: PathBuf,
+}
+
+impl Binding {
+    fn read(root: &Path) -> Result<Self, String> {
+        let dotgit = root.join(".git");
+        let metadata = fs::metadata(&dotgit).map_err(|e| e.to_string())?;
+        let gitdir = if metadata.is_dir() {
+            dotgit
+        } else if metadata.is_file() && metadata.len() <= 1 << 20 {
+            let contents = fs::read_to_string(&dotgit).map_err(|e| e.to_string())?;
+            // Git requires this exact prefix and strips only trailing CR/LF. Relative
+            // gitfile paths are rooted at the file's parent, including through symlinks.
+            let path = contents
+                .trim_end_matches(['\r', '\n'])
+                .strip_prefix("gitdir: ")
+                .filter(|path| !path.is_empty() && !path.contains('\0'))
+                .ok_or("invalid Git gitfile")?;
+            root.join(path)
+        } else {
+            return Err("unsupported Git gitfile".into());
+        };
+        let gitdir = fs::canonicalize(gitdir).map_err(|e| e.to_string())?;
+        let common = match fs::read_to_string(gitdir.join("commondir")) {
+            Ok(contents) if !contents.is_empty() && !contents.contains('\0') => {
+                fs::canonicalize(gitdir.join(contents.trim_end_matches(['\r', '\n'])))
+                    .map_err(|e| e.to_string())?
+            }
+            Ok(_) => return Err("invalid Git commondir".into()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => gitdir.clone(),
+            Err(e) => return Err(e.to_string()),
+        };
+        let objects = fs::canonicalize(common.join("objects")).map_err(|e| e.to_string())?;
+        Ok(Self {
+            gitdir,
+            common,
+            objects,
+        })
+    }
 }
 
 impl Packs {
@@ -36,13 +82,25 @@ impl Packs {
         )?;
         let path = String::from_utf8(raw).map_err(|e| e.to_string())?;
         let objects = PathBuf::from(path.strip_suffix('\n').unwrap_or(&path));
-        let snapshot = snapshot(&objects)?;
-        Ok(Self { objects, snapshot })
+        let binding = Binding::read(root)?;
+        if fs::canonicalize(objects).map_err(|e| e.to_string())? != binding.objects {
+            return Err("Git object directory binding changed".into());
+        }
+        let snapshot = snapshot(&binding.objects)?;
+        Ok(Self {
+            root: root.to_owned(),
+            binding,
+            snapshot,
+        })
     }
 
     pub(super) fn changed(&mut self) -> Result<bool, String> {
-        let current = snapshot(&self.objects)?;
-        let changed = current != self.snapshot;
+        // Resolve from the worktree on every reuse. A retained absolute objects path
+        // alone cannot observe a retargeted .git gitfile or commondir file.
+        let binding = Binding::read(&self.root)?;
+        let current = snapshot(&binding.objects)?;
+        let changed = binding != self.binding || current != self.snapshot;
+        self.binding = binding;
         self.snapshot = current;
         Ok(changed)
     }
