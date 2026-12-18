@@ -168,3 +168,90 @@ fn c9_spec_version_bump_rejects_invalid_semver() {
         stderr
     );
 }
+
+fn bump(root: &Path, version: &str) -> std::process::Output {
+    Command::new(PathBuf::from(env!("CARGO_BIN_EXE_xtask")))
+        .arg("version-bump")
+        .arg(version)
+        .arg("--root")
+        .arg(root)
+        .output()
+        .expect("spawn xtask version-bump")
+}
+
+fn constrain(root: &Path, contents: &str) {
+    write_text(&root.join("release-constraint.json"), contents);
+}
+
+const CONSTRAINT: &str = r#"{
+  "schema": "release-constraint-v1",
+  "published_version": "0.2.0",
+  "minimum_next_version": "0.3.0",
+  "reason": "breaking changes since 0.2.0"
+}
+"#;
+
+#[test]
+fn c9_spec_version_bump_refuses_versions_below_the_release_constraint() {
+    for version in ["0.2.1", "0.2.0-rc.1", "0.1.9", "0.2.0+build"] {
+        let root = make_temp_dir("version-bump-constrained");
+        fixture_workspace(&root);
+        constrain(&root, CONSTRAINT);
+        let before = fs::read_to_string(root.join("Cargo.toml")).unwrap();
+
+        let output = bump(&root, version);
+
+        assert!(!output.status.success(), "{version} should be refused");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("must be at least 0.3.0"),
+            "unexpected stderr for {version}:\n{stderr}"
+        );
+        assert_eq!(fs::read_to_string(root.join("VERSION")).unwrap(), "0.2.0\n");
+        assert_eq!(fs::read_to_string(root.join("Cargo.toml")).unwrap(), before);
+    }
+}
+
+#[test]
+fn c9_spec_version_bump_allows_versions_at_or_above_the_minimum() {
+    for version in ["0.3.0", "0.3.0-rc.1", "1.0.0"] {
+        let root = make_temp_dir("version-bump-constrained-ok");
+        fixture_workspace(&root);
+        constrain(&root, CONSTRAINT);
+
+        let output = bump(&root, version);
+
+        assert!(
+            output.status.success(),
+            "{version} should be allowed:\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("VERSION")).unwrap(),
+            format!("{version}\n")
+        );
+    }
+}
+
+#[test]
+fn c9_spec_version_bump_refuses_a_malformed_release_constraint() {
+    for contents in [
+        "not json",
+        r#"{"schema": "release-constraint-v1", "published_version": "0.2.0", "minimum_next_version": "0.3.0"}"#,
+        r#"{"schema": "release-constraint-v2", "published_version": "0.2.0", "minimum_next_version": "0.3.0", "reason": "x"}"#,
+        r#"{"schema": "release-constraint-v1", "published_version": "0.3.0", "minimum_next_version": "0.3.0", "reason": "x"}"#,
+        r#"{"schema": "release-constraint-v1", "published_version": "0.2", "minimum_next_version": "0.3.0", "reason": "x"}"#,
+        r#"{"schema": "release-constraint-v1", "published_version": "0.2.0", "minimum_next_version": "0.3.0", "reason": " "}"#,
+        r#"{"schema": "release-constraint-v1", "published_version": "0.2.0", "minimum_next_version": "0.3.0", "reason": "x", "extra": 1}"#,
+    ] {
+        let root = make_temp_dir("version-bump-bad-constraint");
+        fixture_workspace(&root);
+        constrain(&root, contents);
+
+        let output = bump(&root, "0.3.0");
+
+        assert!(!output.status.success(), "should refuse:\n{contents}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("release-constraint.json"));
+        assert_eq!(fs::read_to_string(root.join("VERSION")).unwrap(), "0.2.0\n");
+    }
+}

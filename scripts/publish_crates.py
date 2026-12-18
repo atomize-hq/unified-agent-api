@@ -9,6 +9,7 @@ from pathlib import Path
 import sys
 import time
 
+import release_constraint
 from publish_planner import (
     DEFAULT_REGISTRY_URL,
     PlannedPublish,
@@ -197,6 +198,10 @@ def print_plan(planned: list[PlannedPublish]) -> None:
 
 def execute(args: argparse.Namespace) -> int:
     root = Path(args.root).resolve()
+    # Refuse before any registry access, for planned and executed publications alike.
+    refused = release_constraint.violation(root, args.release_version)
+    if refused:
+        raise ValueError(refused)
     packages = load_publishable_packages(root)
     registry_client = RegistryClient(base_url=args.registry_url)
     planned = plan_publish_actions(
