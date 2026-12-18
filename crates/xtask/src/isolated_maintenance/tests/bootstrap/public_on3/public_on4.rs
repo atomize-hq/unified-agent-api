@@ -32,10 +32,20 @@ fn green(_: &Path, commands: &[String]) -> Result<(), String> {
 #[derive(Clone, Copy)]
 pub(super) enum Phase {
     Preparation,
+    PreparationCases(PreparationCase),
     Integration,
     Closeout,
-    CloseoutRefusals,
+    CloseoutCases(&'static [super::public_on5::Case]),
     CloseoutReleaseWatch,
+}
+
+/// ON4 preparation attempts begin from the admitted ON3 record.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::isolated_maintenance::tests) enum PreparationCase {
+    Aggregate,
+    GatesAndProposal,
+    DeliveryAndRollback,
+    All,
 }
 
 pub(super) fn prove(
@@ -48,42 +58,31 @@ pub(super) fn prove(
     phase: Phase,
 ) {
     eprintln!("ON4 connected proof enters real publication writer");
-    if matches!(phase, Phase::Preparation) {
-        if crate::isolated_maintenance::tests::mediation_matrix::connected_enabled() {
+    let preparation = match phase {
+        Phase::Preparation => Some(PreparationCase::All),
+        Phase::PreparationCases(case) => Some(case),
+        _ => None,
+    };
+    if let Some(case) = preparation {
+        if case == PreparationCase::Aggregate {
             crate::isolated_maintenance::tests::mediation_matrix::on4_aggregate(root);
+            return;
         }
         let before = crate::candidate_execution::tree::capture(root, &Default::default()).unwrap();
-        publication_refresh::set_test_gate_runner(Some(|_, _| {
-            Err("injected ON4 candidate gate failure".into())
-        }));
-        let error = refresh(root).unwrap_err().to_string();
-        assert_eq!(error, "injected ON4 candidate gate failure");
-        assert_eq!(
-            crate::candidate_execution::tree::capture(root, &Default::default()).unwrap(),
-            before
-        );
-        // Corruption exists only while the real proposal A checker executes. Its restoration
-        // keeps later proposal validation green if the controller ever omits check_proposed.
-        publication_refresh::set_test_gate_runner(Some(green));
-        let error = crate::readonly_gates::test_hooks::with_shared_changes(
-            vec![(
-                crate::support_matrix::JSON_OUTPUT_PATH.into(),
-                Some(b"{}\n".to_vec()),
-            )],
-            || refresh(root),
-        )
-        .unwrap_err()
-        .to_string();
-        assert!(
-            error.contains("is stale; regenerate with `cargo run -p xtask -- support-matrix`"),
-            "{error}"
-        );
-        assert_eq!(
-            crate::candidate_execution::tree::capture(root, &Default::default()).unwrap(),
-            before
-        );
-        refusals::preparation(root, &before);
-        rollback::check(root, &before);
+        if matches!(
+            case,
+            PreparationCase::All | PreparationCase::GatesAndProposal
+        ) {
+            gates(root, &before);
+            refusals::proposal(root, &before);
+        }
+        if matches!(
+            case,
+            PreparationCase::All | PreparationCase::DeliveryAndRollback
+        ) {
+            refusals::delivery_and_concurrent(root, &before);
+            rollback::check(root, &before);
+        }
         return;
     }
     publication_refresh::set_test_gate_runner(Some(green));
@@ -173,13 +172,45 @@ pub(super) fn prove(
     .unwrap();
     if matches!(
         phase,
-        Phase::Closeout | Phase::CloseoutRefusals | Phase::CloseoutReleaseWatch
+        Phase::Closeout | Phase::CloseoutCases(_) | Phase::CloseoutReleaseWatch
     ) {
         super::public_on5::prove(f, root, host, evidence, &_api, &candidate, phase);
         return;
     }
     reporting::check(f, root, &_api, &candidate);
     refusals::unchanged(f, root, host, &candidate, evidence);
+}
+
+fn gates(root: &Path, before: &crate::candidate_execution::tree::Tree) {
+    publication_refresh::set_test_gate_runner(Some(|_, _| {
+        Err("injected ON4 candidate gate failure".into())
+    }));
+    let error = refresh(root).unwrap_err().to_string();
+    assert_eq!(error, "injected ON4 candidate gate failure");
+    assert_eq!(
+        &crate::candidate_execution::tree::capture(root, &Default::default()).unwrap(),
+        before
+    );
+    // Corruption exists only while the real proposal A checker executes. Its restoration
+    // keeps later proposal validation green if the controller ever omits check_proposed.
+    publication_refresh::set_test_gate_runner(Some(green));
+    let error = crate::readonly_gates::test_hooks::with_shared_changes(
+        vec![(
+            crate::support_matrix::JSON_OUTPUT_PATH.into(),
+            Some(b"{}\n".to_vec()),
+        )],
+        || refresh(root),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.contains("is stale; regenerate with `cargo run -p xtask -- support-matrix`"),
+        "{error}"
+    );
+    assert_eq!(
+        &crate::candidate_execution::tree::capture(root, &Default::default()).unwrap(),
+        before
+    );
 }
 
 fn qualified(root: &Path) {

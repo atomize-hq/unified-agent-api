@@ -35,7 +35,7 @@ fn concurrent(_: &Path, _: &[String]) -> Result<(), String> {
     Err("injected ON4 concurrent gate failure".into())
 }
 
-pub(super) fn preparation(root: &Path, before: &Tree) {
+pub(super) fn proposal(root: &Path, before: &Tree) {
     type Runner = fn(&Path, &[String]) -> Result<(), String>;
     for (runner, expected) in [
         (
@@ -57,6 +57,10 @@ pub(super) fn preparation(root: &Path, before: &Tree) {
         assert_eq!(error, expected);
         assert_eq!(&tree::capture(root, &Default::default()).unwrap(), before);
     }
+    publication_refresh::set_test_gate_runner(None);
+}
+
+pub(super) fn delivery_and_concurrent(root: &Path, before: &Tree) {
     publication_refresh::set_test_gate_runner(Some(green));
     let error = publication_refresh::routed::with_delivery_failure(1, || refresh(root))
         .unwrap_err()

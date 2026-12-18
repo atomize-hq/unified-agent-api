@@ -1243,6 +1243,25 @@ worker-report execution limits; they are not new runs performed for this documen
 The S11 7/7 result includes `connected_onboarding_mediation_and_admitted_writers` and
 `connected_on4_aggregate_and_restoration`, including the ON4 preparation/gate/rollback body.
 
+The historical S9 and S11 connected results above are retained under their original names.
+The corresponding current validation tests are scheduled independently as follows.
+
+- `public_on5_refusals_local_final_and_conflict_preservation` was split into
+  `public_on5_preparation_refusals`, `public_on5_local_and_final_refusals`,
+  `public_on5_rollback_conflict_preservation`, `public_on5_closed_artifact_in1_refusals`,
+  `public_on5_closed_inputs_in1_refusals`, and `public_on5_closed_reporting`.
+- `connected_onboarding_mediation_and_admitted_writers` was split into
+  `connected_onboarding_mediation_on3_in1`,
+  `connected_onboarding_mediation_preparation_and_local`,
+  `connected_onboarding_mediation_rollback`,
+  `connected_onboarding_mediation_closed_artifact`,
+  `connected_onboarding_mediation_closed_inputs`, and
+  `connected_onboarding_mediation_closed_reporting`.
+- `connected_on4_aggregate_and_restoration` was split into
+  `connected_on4_mediation_on3_in1`, `connected_on4_aggregate_effects`,
+  `connected_on4_candidate_gates_and_proposal_refusals`, and
+  `connected_on4_delivery_and_rollback_restoration`.
+
 Earlier FR1–FR3/S6–S10 PRs likewise merged after lead full gates. Worker sandboxes could
 not open sockets: their socket-blocked/unfinished/unverified execution labels are historical
 provenance only, superseded by these lead results for the implementation checks, including

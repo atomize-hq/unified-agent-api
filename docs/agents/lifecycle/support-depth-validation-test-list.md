@@ -930,6 +930,16 @@ lead 7/7 run (2670s). S9's final five-test filter passed.
 | `on5_prepared_cannot_replace_retained_proving_authority` | Passed in the same module, retained closed authority survives preparation |
 | `on5_commit_identity_ignores_inherited_git_redirects` | Passed in the same module, hardened source commit |
 
+The S9 historical refusal result for `public_on5_refusals_local_final_and_conflict_preservation`
+now maps to these independently scheduled tests in `public_on5`:
+
+- `public_on5_preparation_refusals`
+- `public_on5_local_and_final_refusals`
+- `public_on5_rollback_conflict_preservation`
+- `public_on5_closed_artifact_in1_refusals`
+- `public_on5_closed_inputs_in1_refusals`
+- `public_on5_closed_reporting`
+
 ### S10 real read-only check composition
 
 The first nine names are under `isolated_maintenance::tests::readonly_gates` and its
@@ -987,6 +997,21 @@ the ON2 dry-run guard regression in this same merged enforcement tree. [S11 resu
 | `resolution_refuses_loops_and_io_errors_and_keeps_ordinary_delivery_bytes` | Same module, bounded resolution/errors and ordinary bytes/directory syntax |
 | `connected_onboarding_mediation_and_admitted_writers` | Passed in the lead S11 mediation run (7/7, 2670s), including actual owning writers and independent IN1/readback |
 | `connected_on4_aggregate_and_restoration` | Passed in the same lead S11 7/7 run, including ON4 preparation, aggregate effects, gates, partial delivery and rollback |
+
+The two historical connected mediation entries now map to these independently scheduled
+tests in the same library module:
+
+- `connected_onboarding_mediation_and_admitted_writers` was split into
+  `connected_onboarding_mediation_on3_in1`,
+  `connected_onboarding_mediation_preparation_and_local`,
+  `connected_onboarding_mediation_rollback`,
+  `connected_onboarding_mediation_closed_artifact`,
+  `connected_onboarding_mediation_closed_inputs`, and
+  `connected_onboarding_mediation_closed_reporting`.
+- `connected_on4_aggregate_and_restoration` was split into
+  `connected_on4_mediation_on3_in1`, `connected_on4_aggregate_effects`,
+  `connected_on4_candidate_gates_and_proposal_refusals`, and
+  `connected_on4_delivery_and_rollback_restoration`.
 
 ### S12 connected E.7 implementation proof
 

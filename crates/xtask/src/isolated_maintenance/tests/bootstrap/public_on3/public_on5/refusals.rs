@@ -161,25 +161,30 @@ pub(super) fn local(
     }
 }
 
+pub(super) const CLOSED_ARTIFACT: &[&str] = &[
+    "entry",
+    "retained",
+    "closeout",
+    "approval_source",
+    "explicit_none_reason",
+];
+pub(super) const CLOSED_INPUTS: &[&str] = &[
+    "runtime",
+    "written_paths",
+    "evidence",
+    "transfer",
+    "maintenance",
+];
+
 pub(super) fn integration(
     f: &Fixture,
     root: &Path,
     api: &super::super::super::super::fixture::Fake,
     parent: &str,
     candidate: &str,
+    cases: &[&str],
 ) {
-    for case in [
-        "entry",
-        "retained",
-        "closeout",
-        "approval_source",
-        "explicit_none_reason",
-        "runtime",
-        "written_paths",
-        "evidence",
-        "transfer",
-        "maintenance",
-    ] {
+    for &case in cases {
         eprintln!("ON5 IN1 refusal case {case}");
         match case {
             "entry" | "retained" => {

@@ -8,7 +8,7 @@ fn binary() -> &'static Path {
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../depth_fixture/src/bin");
         write(directory.path(), "src/main.rs", fs::read(source.join("depth_fixture.rs")).unwrap());
         write(directory.path(), "src/depth_fixture/help.rs", fs::read(source.join("depth_fixture/help.rs")).unwrap());
-        write(directory.path(), "Cargo.toml", "[package]\nname = \"bootstrap-upstream\"\nversion = \"0.0.0\"\nedition = \"2021\"\n[dependencies]\nserde_json = \"1\"\n");
+        write(directory.path(), "Cargo.toml", "[package]\nname = \"bootstrap-upstream\"\nversion = \"0.0.0\"\nedition = \"2021\"\n[dependencies]\nserde_json = \"1\"\n[workspace]\n");
         let output = std::process::Command::new(env!("CARGO"))
             .args(["build", "--offline", "--quiet"])
             .arg("--target-dir")
