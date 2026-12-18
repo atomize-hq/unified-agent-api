@@ -19,14 +19,17 @@ which may change some entries.
 
 `main` also reports `0.3.7` but is hundreds of commits ahead of the published
 crates. These notes compare against the published archives. Users of an
-intermediate Git revision can see further differences; for example, the nine
-`NonTuiCommand` variants added after `416c0949` break their exhaustive matches.
+intermediate Git revision can see further differences. For example, the whole
+`NonTuiCommand` enum is new relative to the published crates, but the nine
+variants added to it on `main` since then break exhaustive matches for users
+of a Git revision that already had it.
 
 #### `unified-agent-api-codex`
 
 - `CodexError` has three new variants: `InvalidNonTuiPassthrough`,
   `NonTuiServerRequiresSpawn` and `NonTuiCommandIsNotServer`. Exhaustive
-  `match` expressions fail with `E0004` until they handle them.
+  `match` expressions fail with `E0004` until they handle them. Their messages
+  can include command tokens, so do not echo them unfiltered.
 - `ThreadEvent` has a new variant, `ModelMetadataFallback`. Exhaustive matches
   fail with `E0004`. Treat it as an advisory status: it never settles a turn.
 - Codex's model-metadata fallback notice, when it is the first nonblank record
@@ -35,14 +38,17 @@ intermediate Git revision can see further differences; for example, the nine
   normalization error. A repeat of the notice without turn context still fails.
 - `ModelMetadataFallback` serializes as `{"type":"model_metadata_fallback"}`,
   which deliberately does not deserialize as `ThreadEvent`. Do not persist it as
-  a native event: keep the original JSONL or store a separate application
-  status record.
+  a native event, and never accept a raw marker as evidence of one. Keep the
+  original JSONL under appropriate data controls (it can contain private MCP
+  bodies), or store a separate application status record.
 - Native flat MCP tool-call completions now parse as typed items with arguments
   and results; they used to fail for missing content. These bodies can hold
   private data, so keep them out of general events and logs.
-- `Display` text for JSONL parse and normalize errors no longer includes the
-  raw line; it reports the category and byte count. Match the structured error
-  category instead of the text. Error fields can still hold private data.
+- `Display` text for `ExecStreamError` parse and normalize errors no longer
+  includes the raw line; it reports the category and byte count. Match the
+  structured error category instead of the text. Error fields can still hold
+  private data, and `RolloutJsonlError` still includes the raw line in its
+  `Display` text.
 - `CliOverrides` and `CliOverridesPatch` each have three new public fields:
   `approve_for_me`, `no_daemon` and `worktree`. Complete struct literals fail
   with `E0063`. Both types implement `Default`, as they did in 0.3.7, so use
@@ -51,10 +57,11 @@ intermediate Git revision can see further differences; for example, the nine
 - App-server transport: the JSON-RPC reader stops at malformed JSON and rejects
   app-server frames over 1 MiB, and raw app-server stdio is no longer mirrored.
 - `CodexAppServer` shutdown closes stdin and waits for the process to exit,
-  forcing cleanup after a two-second grace period. Ordinary MCP servers keep
-  the shutdown and exit RPC sequence.
-- App-server errors: retrying errors are reported as redacted status events,
-  and other errors as redacted error events.
+  forcing cleanup after a two-second grace period.
+- Ordinary MCP server shutdown keeps the shutdown and exit RPC sequence, but
+  then requests termination and waits for checked settlement. It used to
+  return as soon as the exit notification was queued, so shutdown can now take
+  longer and report cleanup errors.
 - `check_execpolicy()` passes `--rules` instead of `--policy`, following Codex
   0.156.1; binaries that accept only `--policy` fail. Its output parsing also
   changed: a flat `decision` with `matchedRules` now yields that decision, and
@@ -63,6 +70,9 @@ intermediate Git revision can see further differences; for example, the nine
 
 #### `unified-agent-api`
 
+- Codex app-server errors in universal runs: retrying errors are reported as
+  redacted status events, and other errors as redacted error events. Direct
+  `CodexAppServer` users still receive the original messages and parameters.
 - `CodexBackend` no longer implements `UnwindSafe` or `RefUnwindSafe`, because
   it stores an interaction callback even when none is registered. Bounds that
   require them fail with `E0277`. Under review: see the open decisions.
@@ -74,25 +84,34 @@ intermediate Git revision can see further differences; for example, the nine
   see the open decisions.
 - Codex runs with `agent_api.exec.non_interactive=false` now use one owned
   native app-server process for initial and resumed runs (outside the external
-  sandbox route), and fork uses the app-server too. An omitted approval policy
-  inherits app-server defaults instead of exec's implicit `Never`. A failed
-  native operation does not fall back to exec. For the old behavior, select
-  non-interactive exec or request the approval policy explicitly. See the
+  sandbox route); fork already used the app-server. An omitted approval policy
+  inherits app-server defaults instead of exec's implicit `Never`, and a failed
+  native operation does not fall back to exec. To keep the old exec route, set
+  `non_interactive=true`; it accepts no explicit policy other than `never`. To
+  stay interactive with a specific approval policy, set a supported one
+  explicitly (`never`, `on-request`, `untrusted` or the granular object;
+  historical `on-failure` returns an unsupported-policy error on Codex
+  0.156.1), and register an interaction handler if client interaction is
+  expected. See the
   [streaming exec contract](docs/specs/codex-streaming-exec-contract.md).
 
 #### `unified-agent-api-claude-code`
 
-- Direct `ClaudeClient::print_stream_json` callers must keep the `completion`
-  future alive while consuming `events`. Dropping only `completion` now
-  terminates the child process, which can end the event stream before the final
-  result. In 0.3.7 the stream ran to the end. Await `completion` after
-  draining `events`. The universal `unified-agent-api` handle is not affected.
-  Under review: see the open decisions.
+- Direct `ClaudeClient::print_stream_json` and `print_stream_json_control`
+  callers must keep the `completion` future alive while consuming `events`.
+  Dropping only `completion` now terminates the child process, which can end
+  the event stream before the final result. In 0.3.7 the stream ran to the
+  end. Await `completion` after draining `events`. The universal
+  `unified-agent-api` handle has separate semantics and is not affected. This
+  was reproduced for `print_stream_json`; `print_stream_json_control` shares
+  the same completion guard. Under review: see the open decisions.
 
 #### `unified-agent-api-wrapper-events`
 
-- Codex event mapping and error summaries changed with the parser changes
-  above; summaries report a category and byte count instead of raw text.
+- Codex event mapping and parser diagnostics changed with the parser changes
+  above. Error summaries, `ClassifiedParserError::full_details()` and the
+  opt-in `ErrorDetailSink` report a category and byte count instead of the
+  original parse diagnostic and raw line.
 
 #### All crates
 

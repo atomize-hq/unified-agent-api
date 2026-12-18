@@ -44,21 +44,25 @@ The compatibility review settles these before the bump. Until then, the
 CHANGELOG describes the current `staging` behavior:
 
 - **`CodexBackend` unwind safety.** Restore `UnwindSafe` and `RefUnwindSafe`,
-  for example with a `RefUnwindSafe` bound on the interaction callback, or
-  record a deliberate exception. Do not assert unwind safety without a basis.
+  for example with a `RefUnwindSafe` bound on the interaction callback and its
+  erased trait object, after handler compatibility tests; or record a
+  deliberate facade exception. Do not assert unwind safety without a basis.
 - **Generic run types.** Keep the defaulted type parameter and document the
   `E0282` migration, or keep the old concrete names as fixed aliases and give
   the typed variants distinct names.
 - **`#[non_exhaustive]`.** Decide for `NonTuiCommand` before its first
   publication, and for `CodexError` with a documented catch-all path. Keep
-  `ThreadEvent` exhaustive unless unknown events get safe handling: a wildcard
-  arm must never imply success or completion. `CliOverrides` and
-  `CliOverridesPatch` must stay constructible with `..Default::default()`;
-  `#[non_exhaustive]` would forbid that.
+  `ThreadEvent` exhaustive unless unknown events get safe handling first: a
+  wildcard arm must never imply success, authority or completion, and
+  `#[non_exhaustive]` alone cannot make unknown serialized tags readable.
+  `CliOverrides` and `CliOverridesPatch` must stay constructible with
+  `..Default::default()`, which `#[non_exhaustive]` would forbid; that needs
+  alternate constructors or builders and a migration plan first.
 - **Claude completion lifetime.** Confirm whether dropping only the completion
-  future of `print_stream_json` should cancel the run. If so, document it on
-  the public handle types; either way, add a regression test that keeps
-  `events` and drops `completion`.
+  future of `print_stream_json` or `print_stream_json_control` should cancel
+  the run. If so, document it on the public handle types; either way, add a
+  regression test that keeps `events` and drops `completion`. Preserve checked
+  cleanup and the separate universal cancellation contract.
 - **ADR reconciliation.** [Draft ADR 0011](adr/0011-agent-api-codex-stream-exec.md)
   says the `agent_api` public API stays stable for downstream consumers, and
   [proposed ADR 0009](adr/0009-unified-agent-api.md) says existing crates must
@@ -76,7 +80,9 @@ Before bumping `VERSION` to `0.4.0`:
      against the published baseline, for example
      `cargo semver-checks check-release --workspace --baseline-version 0.3.7 --release-type patch`,
      and resolve or record every finding. Patch mode reports every
-     incompatibility while the manifests still say `0.3.7`.
+     incompatibility the checker can detect while the manifests still say
+     `0.3.7`. It does not cover behavior or every type-inference change (the
+     `E0282` break needed a consumer probe).
    - Review behavior that API tooling does not see: parsing semantics, error
      text, serialization formats, event ordering and defaults.
    - Settle the [open decisions](#open-decisions-before-release), including
