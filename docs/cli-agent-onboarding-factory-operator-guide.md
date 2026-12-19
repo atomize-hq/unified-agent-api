@@ -707,7 +707,7 @@ GitHub starts the schedule from the default branch, so that copy only starts the
 gh workflow run agent-maintenance-release-watch.yml --ref staging
 ```
 
-When the watcher fails, when any enrolled agent's upstream lookup fails, or when a packet PR cannot be opened, the run opens a GitHub issue assigned to the maintainer (`scripts/maintenance_alert.py`). Further failures comment on that issue, and the next healthy run closes it. A run that never starts cannot raise one: a disabled schedule, an invalid workflow file, or a run cancelled while it was queued.
+When the watcher fails, when any enrolled agent's upstream lookup fails, or when a packet PR cannot be opened, the run opens a GitHub issue assigned to the maintainer (`scripts/maintenance_alert.py`). Further failures comment on that issue, and the next healthy run closes it. A run that never starts cannot raise one: a disabled schedule, an invalid workflow file, or a run cancelled while it was queued. Until `main` carries this version of the workflow, its older copy does the detection itself, and only a packet that cannot be opened raises an issue.
 
 For local inspection, use the same detector surfaces directly:
 

@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use super::acquisition_destination::{run, shell, step};
 use super::*;
 
 const WATCH: &str = ".github/workflows/agent-maintenance-release-watch.yml";
@@ -38,6 +39,11 @@ fn the_watcher_sends_exactly_what_the_packet_opener_accepts() {
     assert!(sent.contains("agent_id"));
     // Sent only by the copy of the watcher that `main` ran before it handed over to this one.
     assert!(accepted.remove("add_paths"));
+    let legacy = section_from(&opener, "\n      add_paths:\n", OPENER);
+    assert!(
+        section_between(legacy, "add_paths", "\nconcurrency:", OPENER)
+            .contains("        required: false\n")
+    );
     assert_eq!(sent, accepted);
 }
 
@@ -82,4 +88,42 @@ fn a_failing_watcher_or_opener_raises_an_alert() {
         assert!(alert.contains("python3 scripts/maintenance_alert.py"));
         assert!(alert.contains("--healthy \"$HEALTHY\""));
     }
+}
+
+/// Runs the step that reports the queue, because the alert trusts its word that every lookup worked.
+#[test]
+fn one_failed_lookup_is_reported_even_when_other_agents_are_dispatched() {
+    let watch = read_repo_file(WATCH);
+    let script = shell(step(&watch, "Convert stale_agents to matrix include list"));
+    let report = |queue: Option<&str>| {
+        let dir = tempfile::tempdir().expect("temp dir");
+        if let Some(queue) = queue {
+            fs::create_dir(dir.path().join("_ci_tmp")).expect("queue dir");
+            fs::write(dir.path().join("_ci_tmp/maintenance-watch.json"), queue).expect("queue");
+        }
+        let output = dir.path().join("outputs");
+        let result = run(
+            &script,
+            dir.path(),
+            &[("GITHUB_OUTPUT", output.to_str().expect("path"))],
+        );
+        assert!(result.status.success(), "{result:?}");
+        fs::read_to_string(output).expect("outputs")
+    };
+
+    let healthy = report(Some(
+        r#"{"stale_agents":[{"agent_id":"opencode"}],"failed_agents":[]}"#,
+    ));
+    assert!(healthy.contains(r#""agent_id":"opencode""#));
+    assert!(healthy.contains("\nfailed_agents=\"\"\nlookups_ok=true\n"));
+
+    let partial = report(Some(
+        r#"{"stale_agents":[{"agent_id":"opencode"}],"failed_agents":[{"agent_id":"codex","error":"504\nlookups_ok=true"}]}"#,
+    ));
+    assert!(partial.contains(r#""agent_id":"opencode""#));
+    assert!(
+        partial.contains("\nfailed_agents=\"codex: 504\\nlookups_ok=true\"\nlookups_ok=false\n")
+    );
+
+    assert!(!report(None).contains("lookups_ok"));
 }

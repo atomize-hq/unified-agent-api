@@ -20,7 +20,7 @@ class AlertTests(unittest.TestCase):
         with mock.patch.object(alert, 'gh', gh), \
                 mock.patch.dict('os.environ', GITHUB_REPOSITORY='owner/repo'):
             alert.report(TITLE, healthy, detail, RUN)
-        self.assertEqual(calls[0][0], 'api')
+        self.assertEqual(calls[0][:2], ('api', '--paginate'))
         self.assertIn('repos/owner/repo/issues?state=open&creator=github-actions%5Bbot%5D',
                       calls[0][-1])
         return calls[1:]
