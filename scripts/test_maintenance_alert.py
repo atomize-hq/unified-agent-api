@@ -34,9 +34,11 @@ class AlertTests(unittest.TestCase):
         self.assertEqual(call[:3], ('issue', 'comment', '9'))
         self.assertIn(RUN, call[-1])
 
-    def test_recovery_closes_the_open_issue_and_health_is_silent(self):
-        (call,) = self.report(True, [{'number': 9, 'title': TITLE}])
-        self.assertEqual(call[:3], ('issue', 'close', '9'))
+    def test_recovery_closes_every_open_alert_and_health_is_silent(self):
+        issues = [{'number': n, 'title': t} for n, t in ((9, TITLE), (8, 'Something else'), (7, TITLE))]
+        calls = self.report(True, issues)
+        self.assertEqual([call[:3] for call in calls],
+                         [('issue', 'close', '9'), ('issue', 'close', '7')])
         self.assertEqual(self.report(True), [])
 
     def test_upstream_text_stays_inside_the_code_block(self):

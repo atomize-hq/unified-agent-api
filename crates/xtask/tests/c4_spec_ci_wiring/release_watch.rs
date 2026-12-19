@@ -20,7 +20,7 @@ fn the_watcher_sends_exactly_what_the_packet_opener_accepts() {
     let opener = read_repo_file(OPENER);
     let sent = names(
         section_between(&watch, "const inputs = {\n", "};", WATCH),
-        r"(?m)^ +(\w+): process\.env\.",
+        r"(?m)^ +(\w+)\s*[:,]",
     );
     let accepted = names(
         section_between(
@@ -56,8 +56,15 @@ fn a_failing_watcher_or_opener_raises_an_alert() {
     let alert = section_from(&watch, "\n  alert:\n", WATCH);
     assert!(alert.contains("needs: [hand-over, queue, dispatch]"));
     assert!(alert.contains("if: ${{ always() && needs.hand-over.result != 'success' }}"));
-    // An agent whose lookup failed leaves the run green.
-    assert!(alert.contains("needs.queue.outputs.failed_agents"));
+    // An agent whose lookup failed leaves the run green, and an output can go missing.
+    for evidence in [
+        "HEALTHY: ${{ needs.queue.result == 'success'",
+        "&& needs.queue.outputs.lookups_ok == 'true'",
+        "&& needs.queue.outputs.queue != ''",
+        "&& (needs.dispatch.result == 'success' || needs.dispatch.result == 'skipped') }}",
+    ] {
+        assert!(alert.contains(evidence), "{evidence}");
+    }
 
     let opener = read_repo_file(OPENER);
     let opener_alert = section_between(&opener, "\n  alert:\n", "\n  acquire:\n", OPENER);
@@ -67,5 +74,6 @@ fn a_failing_watcher_or_opener_raises_an_alert() {
     for alert in [alert, opener_alert] {
         assert!(alert.contains("issues: write"));
         assert!(alert.contains("python3 scripts/maintenance_alert.py"));
+        assert!(alert.contains("--healthy \"$HEALTHY\""));
     }
 }

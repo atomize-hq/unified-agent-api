@@ -38,6 +38,7 @@ jobs:
     outputs:
       queue: ${{ steps.queue.outputs.queue }}
       failed_agents: ${{ steps.queue.outputs.failed_agents }}
+      lookups_ok: ${{ steps.queue.outputs.lookups_ok }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -87,8 +88,11 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           if [[ -f _ci_tmp/maintenance-watch.json ]]; then
             # One JSON string, so upstream error text cannot add outputs of its own.
-            failed="$(jq -c '[(.failed_agents // [])[] | "\(.agent_id): \(.error // "unknown error")"] | join("\n")' _ci_tmp/maintenance-watch.json)"
-            echo "failed_agents=${failed}" >> "$GITHUB_OUTPUT"
+            failed="$(jq -c '[(.failed_agents // [])[] | "\(.agent_id): \((.error // "unknown error")[0:1000])"] | join("\n")' _ci_tmp/maintenance-watch.json)"
+            {
+              echo "failed_agents=${failed}"
+              echo "lookups_ok=$(jq '(.failed_agents // []) | length == 0' _ci_tmp/maintenance-watch.json)"
+            } >> "$GITHUB_OUTPUT"
           fi
       - name: Write watcher summary
         if: ${{ always() }}
@@ -243,14 +247,12 @@ jobs:
       - shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          STAGES_OK: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+          # Health needs positive evidence: GitHub empties the outputs of a failed job, and drops any
+          # output it takes for a secret.
+          HEALTHY: ${{ needs.queue.result == 'success' && needs.queue.outputs.lookups_ok == 'true' && needs.queue.outputs.queue != '' && (needs.dispatch.result == 'success' || needs.dispatch.result == 'skipped') }}
           FAILED_AGENTS: ${{ fromJSON(needs.queue.outputs.failed_agents || '""') }}
         run: |
           set -euo pipefail
-          healthy=true
-          if [[ "$STAGES_OK" != "true" || -n "$FAILED_AGENTS" ]]; then
-            healthy=false
-          fi
           python3 scripts/maintenance_alert.py \
             --title "The nightly release watcher is failing" \
-            --healthy "$healthy" --detail "$FAILED_AGENTS"
+            --healthy "$HEALTHY" --detail "$FAILED_AGENTS"

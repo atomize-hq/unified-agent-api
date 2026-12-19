@@ -18,25 +18,26 @@ def gh(*args):
     return subprocess.check_output(['gh', *args], text=True)
 
 
-def open_issue(title):
-    """The open issue this script filed under `title`; anyone may file one in a public repository."""
+def open_issues(title):
+    """The open issues this script filed under `title`; anyone may file one in a public repository."""
     issues = json.loads(gh('issue', 'list', '--state', 'open', '--app', 'github-actions',
                            '--limit', '1000', '--json', 'number,title'))
-    return next((str(issue['number']) for issue in issues if issue['title'] == title), None)
+    return [str(issue['number']) for issue in issues if issue['title'] == title]
 
 
 def report(title, healthy, detail, run_url):
-    issue = open_issue(title)
+    issues = open_issues(title)
     if healthy:
-        if issue:
+        # Two runs failing at once can each open one.
+        for issue in issues:
             gh('issue', 'close', issue, '--comment', f'Working again: {run_url}')
         return
     body = f'Failing run: {run_url}\n'
     if detail:
         # Upstream error text: indented so that nothing in it is read as Markdown or a mention.
         body += '\n' + ''.join(f'    {line}\n' for line in detail.splitlines())
-    if issue:
-        gh('issue', 'comment', issue, '--body', body)
+    if issues:
+        gh('issue', 'comment', issues[0], '--body', body)
     else:
         gh('issue', 'create', '--title', title, '--assignee', ASSIGNEE, '--body',
            body + '\nEach further failure adds a comment. The next healthy run closes this.\n')

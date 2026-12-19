@@ -2,10 +2,11 @@
 use semver::Version;
 use serde::Deserialize;
 
-use super::{percent_encode_query_value, AgentRegistryEntry, Error, ReleaseWatchMetadata};
+use super::{
+    percent_encode_query_value, AgentRegistryEntry, Error, ReleaseWatchMetadata,
+    ReleaseWatchVersionPolicy,
+};
 
-/// The most any version policy reads: the latest stable release and the one before it.
-const STABLE_RELEASES_NEEDED: usize = 2;
 /// Bounds the lookups when upstream tags versions it does not release.
 const MAX_RELEASE_LOOKUPS: usize = 25;
 
@@ -25,8 +26,8 @@ struct GithubRelease {
 ///
 /// The listing carries every asset of every release: over 300 MB for `openai/codex`, with pages
 /// GitHub answers 504 for. Tags are one small response, but a tag alone does not prove a release
-/// (`rust-v0.177.2` never got one), so the highest stable tags are confirmed one at a time. Two
-/// are enough for either version policy.
+/// (`rust-v0.177.2` never got one), so the highest stable tags are confirmed one at a time until
+/// the version policy has the releases it reads.
 pub(crate) fn fetch_github_releases_with_fetcher<F>(
     entry: &AgentRegistryEntry,
     release_watch: &ReleaseWatchMetadata,
@@ -79,14 +80,18 @@ where
         .collect();
     candidates.sort();
 
+    let needed = match release_watch.version_policy {
+        ReleaseWatchVersionPolicy::LatestStableMinusOne => 2,
+        ReleaseWatchVersionPolicy::UpstreamStablePointer => 1,
+    };
     let mut versions = Vec::new();
     for (looked_up, (version, tag)) in candidates.into_iter().rev().enumerate() {
-        if versions.len() == STABLE_RELEASES_NEEDED {
+        if versions.len() == needed {
             break;
         }
         if looked_up == MAX_RELEASE_LOOKUPS {
             return Err(Error::Validation(format!(
-                "fewer than {STABLE_RELEASES_NEEDED} of the {MAX_RELEASE_LOOKUPS} highest stable tags of {owner}/{repo} are published releases for agent `{}`",
+                "fewer than {needed} of the {MAX_RELEASE_LOOKUPS} highest stable tags of {owner}/{repo} are published releases for agent `{}`",
                 entry.agent_id
             )));
         }
