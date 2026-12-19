@@ -63,6 +63,13 @@ revisions may have already encountered some of them.
   an empty `matchedRules` alone yields no match. Legacy nested output still
   parses.
 
+#### `unified-agent-api-claude-code`
+
+- `ClaudeNonTuiCommand` is new since the published 0.3.7 release and is
+  `#[non_exhaustive]`. Git consumers matching every known command must add
+  a fallback arm to avoid `E0004`. In command policies, deny unfamiliar
+  commands because `ClaudeNonTuiCommand::all()` can grow.
+
 #### `unified-agent-api`
 
 - Codex app-server errors in universal runs: retrying errors are reported as

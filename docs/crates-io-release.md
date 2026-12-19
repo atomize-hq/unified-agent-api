@@ -47,9 +47,10 @@ and the [streaming](../crates/claude_code/tests/stream_json_streaming.rs) and
 
 ### Compatibility decisions for 0.4.0
 
-- Mark `NonTuiCommand` non-exhaustive at first publication. New CLI commands
-  can then be added without breaking downstream matches. Allow only recognized
-  commands. The wrapper still enforces its [bounded list of paths](specs/codex-wrapper-coverage-scenarios-v1.md).
+- Mark `NonTuiCommand` and `ClaudeNonTuiCommand` non-exhaustive at first
+  publication. Both CLIs can gain commands without breaking downstream
+  matches. Allow only recognized commands. The Codex wrapper still enforces
+  its [bounded list of paths](specs/codex-wrapper-coverage-scenarios-v1.md).
 - Mark `CodexError` non-exhaustive in this incompatible release. This change
   itself breaks exhaustive matches, even those updated for the three new
   variants. Keep unknown errors on the failure path with a redacted diagnostic.
