@@ -2,12 +2,22 @@ use std::ffi::OsString;
 
 use crate::CliOverridesPatch;
 
-/// An upstream non-TUI command family maintained through the 0.144.6 packet.
+/// A supported non-TUI command path.
 ///
-/// The enum deliberately omits `completion`: shell-script generation remains a
-/// separately tracked architectural gap rather than an accidental raw-command
-/// escape hatch.
+/// New releases can add paths. When enforcing a policy, allow commands
+/// explicitly and deny unfamiliar ones. [`Self::all`] lists supported paths
+/// for this version, excluding shell-script generation (`completion`).
+///
+/// ```
+/// use codex::NonTuiCommand;
+///
+/// fn allowed(command: NonTuiCommand) -> bool {
+///     matches!(command, NonTuiCommand::Doctor | NonTuiCommand::PluginList)
+/// }
+/// assert!(!allowed(NonTuiCommand::Delete));
+/// ```
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum NonTuiCommand {
     Agents,
     AppServer,

@@ -193,12 +193,8 @@ fn codex_error_kind(err: &CodexError) -> &'static str {
         | CodexError::StdinWrite(_)
         | CodexError::ResponsesApiProxyInfoRead { .. }
         | CodexError::Join(_) => "io",
-        CodexError::NonZeroExit { .. }
-        | CodexError::InvalidUtf8(_)
-        | CodexError::JsonParse { .. }
-        | CodexError::ExecPolicyParse { .. }
-        | CodexError::FeatureListParse { .. }
-        | CodexError::ResponsesApiProxyInfoParse { .. } => "other",
+        // Future variants may carry private command arguments or output.
+        _ => "other",
     }
 }
 
