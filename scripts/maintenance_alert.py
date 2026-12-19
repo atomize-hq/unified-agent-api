@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Keeps one open GitHub issue per maintenance automation that is failing.
+
+A failing scheduled run is easy to miss, so a failure opens an issue (or comments on the one already
+open) and the next healthy run closes it. Needs `gh`, GH_TOKEN with `issues: write`, and the
+standard GITHUB_REPOSITORY and GITHUB_RUN_ID variables.
+"""
+import argparse
+import json
+import os
+import subprocess
+
+# The maintainer named in .github/CODEOWNERS; an assignee is always notified.
+ASSIGNEE = 'Spenquatch'
+
+
+def gh(*args):
+    return subprocess.check_output(['gh', *args], text=True)
+
+
+def open_issue(title):
+    """The open issue this script filed under `title`; anyone may file one in a public repository."""
+    issues = json.loads(gh('issue', 'list', '--state', 'open', '--app', 'github-actions',
+                           '--limit', '1000', '--json', 'number,title'))
+    return next((str(issue['number']) for issue in issues if issue['title'] == title), None)
+
+
+def report(title, healthy, detail, run_url):
+    issue = open_issue(title)
+    if healthy:
+        if issue:
+            gh('issue', 'close', issue, '--comment', f'Working again: {run_url}')
+        return
+    body = f'Failing run: {run_url}\n'
+    if detail:
+        # Upstream error text: indented so that nothing in it is read as Markdown or a mention.
+        body += '\n' + ''.join(f'    {line}\n' for line in detail.splitlines())
+    if issue:
+        gh('issue', 'comment', issue, '--body', body)
+    else:
+        gh('issue', 'create', '--title', title, '--assignee', ASSIGNEE, '--body',
+           body + '\nEach further failure adds a comment. The next healthy run closes this.\n')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--title', required=True)
+    parser.add_argument('--healthy', required=True, choices=('true', 'false'))
+    parser.add_argument('--detail', default='')
+    args = parser.parse_args()
+    env = os.environ
+    report(args.title, args.healthy == 'true', args.detail,
+           f"https://github.com/{env['GITHUB_REPOSITORY']}/actions/runs/{env['GITHUB_RUN_ID']}")
+
+
+if __name__ == '__main__':
+    main()

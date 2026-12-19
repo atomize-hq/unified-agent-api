@@ -14,14 +14,30 @@ permissions:
   actions: write
 
 jobs:
+  # GitHub runs a schedule from the default branch's copy of this file, but everything below works on
+  # `staging`. Handing over to the staging copy keeps the two from drifting apart, which once stopped
+  # every maintenance packet for two months.
+  hand-over:
+    name: Run the staging copy
+    if: ${{ github.ref != 'refs/heads/staging' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run agent-maintenance-release-watch.yml --repo "$GITHUB_REPOSITORY" --ref staging
+
   queue:
     name: Build watcher queue
+    if: ${{ github.ref == 'refs/heads/staging' }}
     runs-on: ubuntu-latest
     # The upstream fetch has no per-attempt ceiling and paginates unbounded, so cap
     # the job rather than inheriting the 6-hour default if an upstream stalls.
     timeout-minutes: 30
     outputs:
       queue: ${{ steps.queue.outputs.queue }}
+      failed_agents: ${{ steps.queue.outputs.failed_agents }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -69,6 +85,11 @@ jobs:
             cat _ci_tmp/maintenance-watch-matrix.json
             echo 'EOF'
           } >> "$GITHUB_OUTPUT"
+          if [[ -f _ci_tmp/maintenance-watch.json ]]; then
+            # One JSON string, so upstream error text cannot add outputs of its own.
+            failed="$(jq -c '[(.failed_agents // [])[] | "\(.agent_id): \(.error // "unknown error")"] | join("\n")' _ci_tmp/maintenance-watch.json)"
+            echo "failed_agents=${failed}" >> "$GITHUB_OUTPUT"
+          fi
       - name: Write watcher summary
         if: ${{ always() }}
         shell: bash
@@ -158,7 +179,7 @@ jobs:
   dispatch:
     name: Fan out ${{ matrix.agent_id }}
     needs: queue
-    if: ${{ fromJSON(needs.queue.outputs.queue).include[0] != null }}
+    if: ${{ fromJSON(needs.queue.outputs.queue || '{"include":[]}').include[0] != null }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -202,3 +223,34 @@ jobs:
               ref: process.env.DISPATCH_REF,
               inputs,
             });
+
+  # A red nightly run notifies nobody, and an agent whose lookup failed does not even turn it red.
+  # A hand-over that worked says nothing about the watcher, so only the staging run can clear an alert.
+  alert:
+    name: Report the watcher's health
+    needs: [hand-over, queue, dispatch]
+    if: ${{ always() && needs.hand-over.result != 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: staging
+          sparse-checkout: scripts
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGES_OK: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+          FAILED_AGENTS: ${{ fromJSON(needs.queue.outputs.failed_agents || '""') }}
+        run: |
+          set -euo pipefail
+          healthy=true
+          if [[ "$STAGES_OK" != "true" || -n "$FAILED_AGENTS" ]]; then
+            healthy=false
+          fi
+          python3 scripts/maintenance_alert.py \
+            --title "The nightly release watcher is failing" \
+            --healthy "$healthy" --detail "$FAILED_AGENTS"

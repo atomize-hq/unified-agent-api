@@ -35,6 +35,9 @@ mod workspace_mutation;
 #[path = "../src/agent_maintenance/watch.rs"]
 mod watch;
 
+#[path = "agent_maintenance_watch/github_releases.rs"]
+mod github_releases;
+
 use harness::{fixture_root, write_text};
 use watch::{build_watch_queue_with_resolver, run_in_workspace_with_resolver, Args, Error};
 
@@ -425,6 +428,10 @@ fn curl_aborts_stalled_transfers_without_capping_slow_ones() {
     );
 }
 
+/// Held by every test that fetches for real: the snapshot below is of the machine-wide temp
+/// directory, so a concurrent fetch would show up in it.
+static REAL_FETCHES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn watcher_temp_bodies() -> std::collections::BTreeSet<String> {
     fs::read_dir(std::env::temp_dir())
         .map(|entries| {
@@ -440,11 +447,10 @@ fn watcher_temp_bodies() -> std::collections::BTreeSet<String> {
 /// Exercises the real `fetch_text` path — spawn curl, write via `-o`, read the body
 /// back, clean up — over `file://` so it needs no network.
 ///
-/// Success and failure are asserted in a single test on purpose: the temp-dir
-/// snapshot is machine-global, so as separate `#[test]` functions they run
-/// concurrently and each observes the other's in-flight body file.
+/// Success and failure share one test so that both are read against the same snapshot.
 #[test]
 fn fetch_text_reads_body_and_never_leaks_its_temp_file() {
+    let _alone = REAL_FETCHES.lock().unwrap_or_else(|held| held.into_inner());
     // A TempDir cleans up even if an assertion below panics.
     let fixture_dir = tempfile::tempdir().expect("fixture dir");
     let dir = fixture_dir.path();
@@ -686,55 +692,50 @@ fn upstream_stable_pointer_selects_last_sorted_version() {
     assert_eq!(selected, Some("2.1.206".parse().unwrap()));
 }
 
+/// Runs the real curl path against a local server, because telling "not published" apart from a
+/// failed request rests on curl's own exit code and status report.
 #[test]
-fn github_release_pagination_assembles_all_pages() {
-    let fixture = fixture_root("agent-maintenance-watch-github-pagination");
-    seed_registry(&fixture);
+fn only_a_missing_resource_reads_as_absent() {
+    let _alone = REAL_FETCHES.lock().unwrap_or_else(|held| held.into_inner());
+    let serve = |status: &'static str| {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let url = format!("http://{}/", listener.local_addr().expect("address"));
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let mut request = [0u8; 4096];
+                let _ = std::io::Read::read(&mut stream, &mut request);
+                let _ = std::io::Write::write_all(
+                    &mut stream,
+                    format!(
+                        "HTTP/1.1 {status}\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+                    )
+                    .as_bytes(),
+                );
+            }
+        });
+        url
+    };
 
-    let registry =
-        xtask::agent_registry::AgentRegistry::load(&fixture).expect("seeded registry loads");
-    let entry = registry
-        .agents
-        .iter()
-        .find(|entry| entry.agent_id == "codex")
-        .expect("codex registry entry");
-    let release_watch = entry
-        .maintenance
-        .release_watch
-        .as_ref()
-        .expect("codex release watch");
+    let found = serve("200 OK");
+    let missing = serve("404 Not Found");
+    let broken = serve("504 Gateway Timeout");
+    std::thread::scope(|scope| {
+        let missing_optional = scope.spawn(|| watch::fetch_optional_text(&missing));
+        let missing_required = scope.spawn(|| watch::fetch_text(&missing));
+        let broken = scope.spawn(|| watch::fetch_optional_text(&broken));
 
-    let mut urls = Vec::new();
-    let page_one = format!(
-        "[{}]",
-        (0..100)
-            .map(|patch| format!(
-                r#"{{"tag_name":"rust-v0.98.{patch}","draft":false,"prerelease":false}}"#
-            ))
-            .collect::<Vec<_>>()
-            .join(",")
-    );
-    let versions = watch::fetch_github_releases_with_fetcher(entry, release_watch, |url| {
-        urls.push(url.to_string());
-        if url.ends_with("page=1") {
-            Ok(page_one.clone())
-        } else if url.ends_with("page=2") {
-            Ok(
-                r#"[{"tag_name":"rust-v0.99.0","draft":false,"prerelease":false},{"tag_name":"rust-v0.99.1","draft":false,"prerelease":false}]"#
-                    .to_string(),
-            )
-        } else {
-            panic!("unexpected GitHub releases URL {url}");
-        }
-    })
-    .expect("github pagination fetch succeeds");
-
-    assert_eq!(urls.len(), 2);
-    assert!(urls[0].ends_with("per_page=100&page=1"));
-    assert!(urls[1].ends_with("per_page=100&page=2"));
-    assert_eq!(versions.len(), 102);
-    assert!(versions.contains(&"0.98.0".parse().unwrap()));
-    assert!(versions.contains(&"0.99.1".parse().unwrap()));
+        assert_eq!(
+            watch::fetch_optional_text(&found).expect("a served body"),
+            Some("ok".to_string())
+        );
+        assert_eq!(
+            missing_optional.join().unwrap().expect("a missing body"),
+            None
+        );
+        assert!(missing_required.join().unwrap().is_err());
+        assert!(broken.join().unwrap().is_err());
+    });
 }
 
 fn resolver_for_queue(

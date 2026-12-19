@@ -1,0 +1,71 @@
+use std::collections::BTreeSet;
+
+use super::*;
+
+const WATCH: &str = ".github/workflows/agent-maintenance-release-watch.yml";
+const OPENER: &str = ".github/workflows/agent-maintenance-open-pr.yml";
+
+fn names(text: &str, pattern: &str) -> BTreeSet<String> {
+    Regex::new(pattern)
+        .expect("pattern")
+        .captures_iter(text)
+        .map(|found| found[1].to_string())
+        .collect()
+}
+
+/// GitHub rejects a dispatch that names an input the target workflow does not declare.
+#[test]
+fn the_watcher_sends_exactly_what_the_packet_opener_accepts() {
+    let watch = read_repo_file(WATCH);
+    let opener = read_repo_file(OPENER);
+    let sent = names(
+        section_between(&watch, "const inputs = {\n", "};", WATCH),
+        r"(?m)^ +(\w+): process\.env\.",
+    );
+    let accepted = names(
+        section_between(
+            &opener,
+            "  workflow_dispatch:\n    inputs:\n",
+            "\nconcurrency:",
+            OPENER,
+        ),
+        r"(?m)^      (\w+):$",
+    );
+    assert!(sent.contains("agent_id"));
+    assert_eq!(sent, accepted);
+}
+
+/// The schedule runs the default branch's copy of the watcher and dispatches `staging` workflows.
+/// Detection therefore has to run from `staging` too, or the two copies drift apart unnoticed.
+#[test]
+fn the_scheduled_copy_only_hands_over_to_staging() {
+    let watch = read_repo_file(WATCH);
+    let hand_over = section_between(&watch, "\n  hand-over:\n", "\n  queue:\n", WATCH);
+    assert!(hand_over.contains("if: ${{ github.ref != 'refs/heads/staging' }}"));
+    assert!(
+        hand_over.contains("gh workflow run agent-maintenance-release-watch.yml")
+            && hand_over.contains("--ref staging")
+    );
+    let queue = section_between(&watch, "\n  queue:\n", "    steps:\n", WATCH);
+    assert!(queue.contains("if: ${{ github.ref == 'refs/heads/staging' }}"));
+}
+
+#[test]
+fn a_failing_watcher_or_opener_raises_an_alert() {
+    let watch = read_repo_file(WATCH);
+    let alert = section_from(&watch, "\n  alert:\n", WATCH);
+    assert!(alert.contains("needs: [hand-over, queue, dispatch]"));
+    assert!(alert.contains("if: ${{ always() && needs.hand-over.result != 'success' }}"));
+    // An agent whose lookup failed leaves the run green.
+    assert!(alert.contains("needs.queue.outputs.failed_agents"));
+
+    let opener = read_repo_file(OPENER);
+    let opener_alert = section_between(&opener, "\n  alert:\n", "\n  acquire:\n", OPENER);
+    assert!(opener_alert.contains("needs: open-pr\n    if: ${{ always() }}"));
+    assert!(opener_alert.contains("HEALTHY: ${{ needs.open-pr.result == 'success' }}"));
+
+    for alert in [alert, opener_alert] {
+        assert!(alert.contains("issues: write"));
+        assert!(alert.contains("python3 scripts/maintenance_alert.py"));
+    }
+}
