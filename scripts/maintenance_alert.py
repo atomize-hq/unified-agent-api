@@ -20,8 +20,11 @@ def gh(*args):
 
 def open_issues(title):
     """The open issues this script filed under `title`; anyone may file one in a public repository."""
-    issues = json.loads(gh('issue', 'list', '--state', 'open', '--app', 'github-actions',
-                           '--limit', '1000', '--json', 'number,title'))
+    # Not `gh issue list --app`: that asks GitHub's search, which left these issues out.
+    listed = gh('api', '--paginate', '--jq', '.[] | {number, title}',
+                f"repos/{os.environ['GITHUB_REPOSITORY']}/issues"
+                '?state=open&creator=github-actions%5Bbot%5D&per_page=100')
+    issues = map(json.loads, listed.splitlines())
     return [str(issue['number']) for issue in issues if issue['title'] == title]
 
 

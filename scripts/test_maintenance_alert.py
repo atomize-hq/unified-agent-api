@@ -15,12 +15,14 @@ class AlertTests(unittest.TestCase):
 
         def gh(*args):
             calls.append(args)
-            return json.dumps(list(issues)) if args[:2] == ('issue', 'list') else ''
+            return ''.join(json.dumps(i) + '\n' for i in issues) if args[0] == 'api' else ''
 
-        with mock.patch.object(alert, 'gh', gh):
+        with mock.patch.object(alert, 'gh', gh), \
+                mock.patch.dict('os.environ', GITHUB_REPOSITORY='owner/repo'):
             alert.report(TITLE, healthy, detail, RUN)
-        self.assertEqual(calls[0][:2], ('issue', 'list'))
-        self.assertIn('github-actions', calls[0])
+        self.assertEqual(calls[0][0], 'api')
+        self.assertIn('repos/owner/repo/issues?state=open&creator=github-actions%5Bbot%5D',
+                      calls[0][-1])
         return calls[1:]
 
     def test_first_failure_opens_an_assigned_issue(self):
