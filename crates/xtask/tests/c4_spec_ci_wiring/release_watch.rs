@@ -18,9 +18,13 @@ fn names(text: &str, pattern: &str) -> BTreeSet<String> {
 fn the_watcher_sends_exactly_what_the_packet_opener_accepts() {
     let watch = read_repo_file(WATCH);
     let opener = read_repo_file(OPENER);
-    let sent = names(
-        section_between(&watch, "const inputs = {\n", "};", WATCH),
-        r"(?m)^ +(\w+)\s*[:,]",
+    let start = "const inputs = {\n";
+    let inputs = &section_between(&watch, start, "\n            };", WATCH)[start.len()..];
+    let sent = names(inputs, r#"(?m)^ +["']?(\w+)["']?\s*[:,]"#);
+    assert_eq!(
+        sent.len(),
+        inputs.lines().count(),
+        "one plain `name: value` per line, so that this test sees every input:\n{inputs}"
     );
     let accepted = names(
         section_between(
