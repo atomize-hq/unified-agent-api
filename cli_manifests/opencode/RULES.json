@@ -216,7 +216,7 @@
     "acquisition_schema_version": 1,
     "source_kind": "npm",
     "npm": {
-      "package": "opencode-ai"
+      "package": "@opencode/cli"
     },
     "snapshot": {
       "command": "opencode-snapshot",
@@ -230,21 +230,21 @@
         "runs_on": "ubuntu-latest",
         "binary_path": "./opencode-{target}",
         "archive": "npm_tgz",
-        "platform_package": "opencode-linux-x64",
+        "platform_package": "@opencode/cli-linux-x64",
         "archive_member": "package/bin/opencode"
       },
       "darwin-arm64": {
         "runs_on": "macos-latest",
         "binary_path": "./opencode-{target}",
         "archive": "npm_tgz",
-        "platform_package": "opencode-darwin-arm64",
+        "platform_package": "@opencode/cli-darwin-arm64",
         "archive_member": "package/bin/opencode"
       },
       "win32-x64": {
         "runs_on": "windows-latest",
         "binary_path": "./opencode-{target}.exe",
         "archive": "npm_tgz",
-        "platform_package": "opencode-windows-x64",
+        "platform_package": "@opencode/cli-windows-x64",
         "archive_member": "package/bin/opencode.exe"
       }
     },
