@@ -25,8 +25,8 @@ every consumer on `^0.3`. Do not publish `0.3.x` from `staging`.
 ### Changes to account for
 
 The breaking changes confirmed against the published `0.3.7` crates are listed
-under **Breaking** in the CHANGELOG, with migration notes. They come from a
-compatibility review on 2026-12-18 of all seven published archives against
+under **Breaking** in the CHANGELOG, with migration notes. The initial
+compatibility review on 2026-12-18 compared all seven published archives with
 `staging` at `bd15d45c`, after #378. It ran `cargo-semver-checks` 0.52.0,
 compiled consumer probes against both versions, and ran behavioral probes on
 Linux x86-64.
@@ -35,8 +35,9 @@ The published crates were built from commit `416c0949`. `main` also reports
 `0.3.7` but is hundreds of commits ahead of it, so compare against the
 published archives (`--baseline-version 0.3.7`), never against `main`.
 
-Every change that lands on `staging` after `bd15d45c` is in scope too. Recheck
-the delta to the final `staging` commit before the bump.
+Every change that lands on `staging` after `bd15d45c` is in scope too. The
+initial review predates both the facade fixes and the new `CodexError`
+fallback requirement. Recheck the final `staging` commit before the bump.
 
 The [compatibility notes](../CHANGELOG.md#compatibility-with-037) record the
 decisions on backend unwind safety, concrete run types and direct Claude
@@ -44,22 +45,23 @@ streaming. Recheck the [facade probes](../crates/agent_api/tests/facade_compat.r
 and the [streaming](../crates/claude_code/tests/stream_json_streaming.rs) and
 [custody](../crates/claude_code/tests/terminal_custody.rs) tests before release.
 
-### Open decisions before release
+### Compatibility decisions for 0.4.0
 
-- **`#[non_exhaustive]`.** Decide for `NonTuiCommand` before its first
-  publication, and for `CodexError` with a documented catch-all path. Keep
-  `ThreadEvent` exhaustive unless unknown events get safe handling first: a
-  wildcard arm must never imply success, authority or completion, and
-  `#[non_exhaustive]` alone cannot make unknown serialized tags readable.
-  `CliOverrides` and `CliOverridesPatch` must stay constructible with
-  `..Default::default()`, which `#[non_exhaustive]` would forbid; that needs
-  alternate constructors or builders and a migration plan first.
-- **ADR reconciliation.** [Draft ADR 0011](adr/0011-agent-api-codex-stream-exec.md)
-  says the `agent_api` public API stays stable for downstream consumers, and
-  [proposed ADR 0009](adr/0009-unified-agent-api.md) says existing crates must
-  remain compatible. The breaking changes above conflict with both statements.
-  Choosing 0.4.0 does not resolve that; reconcile the ADRs with the current
-  normative contracts.
+- Mark `NonTuiCommand` non-exhaustive at first publication. New CLI commands
+  can then be added without breaking downstream matches. Allow only recognized
+  commands. The wrapper still enforces its [bounded list of paths](specs/codex-wrapper-coverage-scenarios-v1.md).
+- Mark `CodexError` non-exhaustive in this incompatible release. This change
+  itself breaks exhaustive matches, even those updated for the three new
+  variants. Keep unknown errors on the failure path with a redacted diagnostic.
+- Keep `ThreadEvent` exhaustive. New variants require an explicit review of
+  event handling and settlement. A wildcard cannot establish success, authority
+  or completion, and it cannot teach Serde to read unknown tags.
+- Keep `CliOverrides` and `CliOverridesPatch` constructible with
+  `..Default::default()`. Marking either struct non-exhaustive would prevent
+  that migration. Future field additions still need compatibility review.
+- [ADR 0009](adr/0009-unified-agent-api.md#rollout--backwards-compatibility)
+  covers direct wrapper compatibility and [ADR 0011](adr/0011-agent-api-codex-stream-exec.md#rollout--backwards-compatibility)
+  covers the facade and routing changes. Both defer to the current contracts.
 
 ### Release preparation requirements
 
@@ -76,12 +78,11 @@ Before bumping `VERSION` to `0.4.0`:
      `E0282` break needed a consumer probe).
    - Review behavior that API tooling does not see: parsing semantics, error
      text, serialization formats, event ordering and defaults.
-   - Settle the [open decisions](#open-decisions-before-release), including
-     which public types become `#[non_exhaustive]`.
-2. Complete the **Breaking** section of the CHANGELOG with migration notes for
-   every confirmed break, and rewrite its introduction as release notes:
-   `version-bump` moves the `[Unreleased]` text into the `[0.4.0]` section
-   unchanged.
+   - Verify the [compatibility decisions](#compatibility-decisions-for-040)
+     against the final candidate with downstream compile probes.
+2. Check that the **Breaking** section of the CHANGELOG covers every confirmed
+   break, including later changes on `staging`. The version bump copies
+   `[Unreleased]` into `[0.4.0]` unchanged.
 3. Bump with `cargo run -p xtask -- version-bump 0.4.0` on `staging`, before
    the promotion.
 4. After `0.4.0` is published, replace this "Next release" section with the

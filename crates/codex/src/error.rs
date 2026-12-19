@@ -3,7 +3,24 @@ use std::{path::PathBuf, process::ExitStatus, time::Duration};
 use thiserror::Error;
 
 /// Errors that may occur while invoking the Codex CLI.
+///
+/// Handle the cases you recognize and keep other errors on the failure path.
+/// Error details can include command arguments, output or paths. Use a fixed
+/// message for unfamiliar errors when reporting them outside the caller.
+///
+/// ```
+/// use codex::CodexError;
+///
+/// fn public_message(error: &CodexError) -> &'static str {
+///     match error {
+///         CodexError::Timeout { .. } => "Codex timed out",
+///         _ => "Codex failed",
+///     }
+/// }
+/// assert_eq!(public_message(&CodexError::EmptyPrompt), "Codex failed");
+/// ```
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum CodexError {
     #[error("codex binary `{binary}` could not be spawned: {source}")]
     Spawn {

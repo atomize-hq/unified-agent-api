@@ -8,30 +8,24 @@ This changelog tracks the root `VERSION` file and uses bare semantic versions (`
 
 ### Breaking
 
-Changes since the published `0.3.7` crates (commit `416c0949`) that are
-incompatible with them. Release decision (to be rewritten as release notes
-during 0.4.0 preparation): the next crates.io publication is **0.4.0**, and no
-0.3.x version may be published from `staging`. See
-[the release decision](docs/crates-io-release.md#next-release-040). The
-consolidated 0.4.0 compatibility review completes this list and settles the
-[open API decisions](docs/crates-io-release.md#open-decisions-before-release),
-which may change some entries.
-
-`main` also reports `0.3.7` but is hundreds of commits ahead of the published
-crates. These notes compare against the published archives. Users of an
-intermediate Git revision can see further differences. For example, the whole
-`NonTuiCommand` enum is new relative to the published crates, but the nine
-variants added on `staging` since `main` break exhaustive matches for users of
-a `main` Git revision.
+When upgrading from the published `0.3.7` crates (commit `416c0949`), review
+the following source and behavior changes. Consumers of intermediate Git
+revisions may have already encountered some of them.
 
 #### `unified-agent-api-codex`
 
-- `CodexError` has three new variants: `InvalidNonTuiPassthrough`,
-  `NonTuiServerRequiresSpawn` and `NonTuiCommandIsNotServer`. Exhaustive
-  `match` expressions fail with `E0004` until they handle them. Their messages
-  can include command tokens, so do not echo them unfiltered.
-- `ThreadEvent` has a new variant, `ModelMetadataFallback`. Exhaustive matches
-  fail with `E0004`. Treat it as an advisory status: it never settles a turn.
+- `CodexError` is now `#[non_exhaustive]`. Downstream matches require a
+  fallback arm even after handling `InvalidNonTuiPassthrough`,
+  `NonTuiServerRequiresSpawn` and `NonTuiCommandIsNotServer` (otherwise
+  `E0004`). Treat unfamiliar errors as failures. Return a fixed diagnostic
+  such as `_ => "Codex failed"` because messages can include arguments and output.
+- `NonTuiCommand` is new since the published release and is
+  `#[non_exhaustive]`. Git consumers matching every known command must now
+  include a fallback too. Deny unfamiliar commands in policy checks. The
+  supported set returned by `NonTuiCommand::all()` can grow.
+- `ThreadEvent` stays exhaustive and gains `ModelMetadataFallback`. Existing
+  exhaustive matches fail with `E0004`. Handle the notice as an advisory
+  status. It never settles a turn.
 - Codex's model-metadata fallback notice, when it is the first nonblank record
   after a successfully parsed thread-open event, now parses as
   `ThreadEvent::ModelMetadataFallback`. It used to fail with a missing-turn
