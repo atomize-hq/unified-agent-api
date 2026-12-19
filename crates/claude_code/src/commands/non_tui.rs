@@ -1,11 +1,22 @@
 use super::command::ClaudeCommandRequest;
 
-/// A packet-maintained, non-interactive Claude Code command path.
+/// A supported non-interactive Claude Code command path.
 ///
-/// Installation deliberately remains absent: it is tracked as a separate
-/// architectural debt item rather than being reachable through this forwarding
-/// surface.
+/// Releases can add commands to [`Self::all`]. When enforcing a policy,
+/// allow commands explicitly and deny unfamiliar ones. Installation remains
+/// outside this forwarding API.
+///
+/// ```
+/// use claude_code::ClaudeNonTuiCommand;
+///
+/// fn allowed(command: ClaudeNonTuiCommand) -> bool {
+///     matches!(command, ClaudeNonTuiCommand::AuthStatus)
+/// }
+/// assert!(allowed(ClaudeNonTuiCommand::AuthStatus));
+/// assert!(!allowed(ClaudeNonTuiCommand::AuthLogout));
+/// ```
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum ClaudeNonTuiCommand {
     Agents,
     Attach,
