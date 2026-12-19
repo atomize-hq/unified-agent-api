@@ -63,6 +63,10 @@ on:
       branch_name:
         required: true
         type: string
+      add_paths:
+        description: "Ignored. The scheduled watcher on `main` still sends it, and GitHub rejects undeclared inputs. Remove once `main` hands over to the staging copy."
+        required: false
+        type: string
 
 concurrency:
   group: agent-maintenance-${{ inputs.branch_name }}
@@ -403,6 +407,34 @@ jobs:
           gh pr create --base staging --head "${{ inputs.branch_name }}" --title "${PR_TITLE}" --body-file "${PR_SUMMARY_PATH}"
           EOF
           exit 1
+
+  # The watcher only dispatches this workflow and never sees how it ends. Acquisition is not reported
+  # here, because its verdict is published on the packet PR.
+  alert:
+    name: Report whether the packet was delivered
+    needs: open-pr
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: staging
+          sparse-checkout: scripts
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGENT_ID: ${{ inputs.agent_id }}
+          TARGET_VERSION: ${{ inputs.target_version }}
+          HEALTHY: ${{ needs.open-pr.result == 'success' }}
+        run: |
+          set -euo pipefail
+          python3 scripts/maintenance_alert.py \
+            --title "Maintenance packets are not being opened for ${AGENT_ID}" \
+            --healthy "$HEALTHY" --detail "${AGENT_ID} ${TARGET_VERSION}"
 
   # Fill the freshly opened packet PR with the COMPLETE multi-target union.
   #

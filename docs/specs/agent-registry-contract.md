@@ -172,6 +172,8 @@ Upstream rules:
   - `owner`
   - `repo`
   - `tag_prefix`
+  A stable upstream release is a published GitHub release, neither draft nor prerelease, whose tag is
+  `tag_prefix` followed by `MAJOR.MINOR.PATCH`. A tag without such a release is not a candidate.
 - `source_kind = "gcs_object_listing"` requires:
   - `bucket`
   - `prefix`

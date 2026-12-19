@@ -13,6 +13,8 @@ mod acquisition_refreeze;
 mod acquisition_token;
 #[path = "c4_spec_ci_wiring/maintenance_audit_gate.rs"]
 mod maintenance_audit_gate;
+#[path = "c4_spec_ci_wiring/release_watch.rs"]
+mod release_watch;
 #[path = "c4_spec_ci_wiring/workflow_transport.rs"]
 mod workflow_transport;
 

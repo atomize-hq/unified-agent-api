@@ -25,7 +25,14 @@ use super::contract_policy::{
     GENERATED_BY_WORKFLOW,
 };
 
+// The explicit path also holds where a test includes this file by path.
+#[path = "watch/github.rs"]
+mod github;
+pub(crate) use github::fetch_github_releases_with_fetcher;
+
 const QUEUE_SCHEMA_VERSION: u32 = 1;
+/// curl's exit code for an HTTP status of 400 or above under `-f`.
+const CURL_HTTP_ERROR: i32 = 22;
 
 #[derive(Debug, Parser, Clone)]
 #[command(group(
@@ -360,74 +367,7 @@ fn fetch_github_releases(
     entry: &AgentRegistryEntry,
     release_watch: &ReleaseWatchMetadata,
 ) -> Result<Vec<Version>, Error> {
-    fetch_github_releases_with_fetcher(entry, release_watch, fetch_text)
-}
-
-pub(crate) fn fetch_github_releases_with_fetcher<F>(
-    entry: &AgentRegistryEntry,
-    release_watch: &ReleaseWatchMetadata,
-    mut fetch: F,
-) -> Result<Vec<Version>, Error>
-where
-    F: FnMut(&str) -> Result<String, Error>,
-{
-    let owner = release_watch.upstream.owner.as_deref().ok_or_else(|| {
-        Error::Validation(format!(
-            "release_watch owner missing for github_releases agent `{}`",
-            entry.agent_id
-        ))
-    })?;
-    let repo = release_watch.upstream.repo.as_deref().ok_or_else(|| {
-        Error::Validation(format!(
-            "release_watch repo missing for github_releases agent `{}`",
-            entry.agent_id
-        ))
-    })?;
-    let tag_prefix = release_watch
-        .upstream
-        .tag_prefix
-        .as_deref()
-        .ok_or_else(|| {
-            Error::Validation(format!(
-                "release_watch tag_prefix missing for github_releases agent `{}`",
-                entry.agent_id
-            ))
-        })?;
-    let mut versions = Vec::new();
-    let mut page = 1usize;
-    loop {
-        let url = format!(
-            "https://api.github.com/repos/{owner}/{repo}/releases?per_page=100&page={page}"
-        );
-        let body = fetch(&url)?;
-        let releases: Vec<GithubRelease> = serde_json::from_str(&body).map_err(|err| {
-            Error::Validation(format!(
-                "parse GitHub releases for agent `{}` from {url}: {err}",
-                entry.agent_id
-            ))
-        })?;
-        let release_count = releases.len();
-        for release in releases {
-            if release.draft || release.prerelease {
-                continue;
-            }
-            let Some(tag_name) = release.tag_name else {
-                continue;
-            };
-            let Some(raw_version) = tag_name.strip_prefix(tag_prefix) else {
-                continue;
-            };
-            versions.push(parse_semver(
-                raw_version,
-                &format!("GitHub tag `{tag_name}` for agent `{}`", entry.agent_id),
-            )?);
-        }
-        if release_count < 100 {
-            break;
-        }
-        page += 1;
-    }
-    Ok(versions)
+    fetch_github_releases_with_fetcher(entry, release_watch, fetch_optional_text)
 }
 
 fn fetch_gcs_versions(
@@ -591,9 +531,8 @@ fn percent_encode_query_value(value: &str) -> String {
 /// The body is written to `response_path` instead of stdout. curl truncates the
 /// output file at the start of each retry attempt, whereas a retried transfer
 /// captured from stdout appends the retried body to the partial one. That splices
-/// two JSON documents together and corrupts large responses — the
-/// `openai/codex` releases page is ~26 MB, so an interrupted transfer there
-/// yielded an unparseable body rather than a clean failure.
+/// two JSON documents together and corrupts large responses: an interrupted
+/// 26 MB transfer once yielded an unparseable body rather than a clean failure.
 ///
 /// Arguments are `OsString`, not `String`: `Path::display` replaces non-Unicode
 /// bytes with U+FFFD, so a `TMPDIR` containing arbitrary bytes would send curl a
@@ -634,6 +573,9 @@ pub(crate) fn build_curl_args(
         // transfer from splicing onto a partial body.
         OsString::from("-o"),
         response_path.as_os_str().to_os_string(),
+        // The body goes to a file, so stdout carries only the final attempt's status.
+        OsString::from("-w"),
+        OsString::from("%{http_code}"),
     ];
     if url.starts_with("https://api.github.com/") {
         if let Some(token) = token.map(str::trim).filter(|token| !token.is_empty()) {
@@ -646,6 +588,27 @@ pub(crate) fn build_curl_args(
 }
 
 pub fn fetch_text(url: &str) -> Result<String, Error> {
+    match fetch(url)? {
+        Fetched::Body(body) => Ok(body),
+        Fetched::NotFound(failure) => Err(Error::Validation(failure)),
+    }
+}
+
+/// Like [`fetch_text`], but a resource the server says does not exist is `None`.
+pub fn fetch_optional_text(url: &str) -> Result<Option<String>, Error> {
+    match fetch(url)? {
+        Fetched::Body(body) => Ok(Some(body)),
+        Fetched::NotFound(_) => Ok(None),
+    }
+}
+
+enum Fetched {
+    Body(String),
+    /// The server answered 404. Carries the message a required fetch fails with.
+    NotFound(String),
+}
+
+fn fetch(url: &str) -> Result<Fetched, Error> {
     // `curl -o` follows a symlink at its output path and truncates the target, so the
     // destination is created here with O_EXCL under a random name: an attacker cannot
     // pre-plant a symlink we would later follow, and cannot guess the name.
@@ -672,14 +635,19 @@ pub fn fetch_text(url: &str) -> Result<String, Error> {
         .output()
         .map_err(|err| Error::Internal(format!("spawn curl for {url}: {err}")))?;
     if !output.status.success() {
-        return Err(Error::Validation(format!(
+        let failure = format!(
             "curl failed for {url} with exit {}: {}",
             output.status.code().unwrap_or(1),
             String::from_utf8_lossy(&output.stderr).trim()
-        )));
+        );
+        if output.status.code() == Some(CURL_HTTP_ERROR) && output.stdout == b"404" {
+            return Ok(Fetched::NotFound(failure));
+        }
+        return Err(Error::Validation(failure));
     }
 
     fs::read_to_string(&response_path)
+        .map(Fetched::Body)
         .map_err(|err| Error::Internal(format!("read curl response body for {url}: {err}")))
 }
 
@@ -714,13 +682,6 @@ fn repo_root() -> PathBuf {
         .and_then(|path| path.parent())
         .expect("xtask crate should live under crates/xtask")
         .to_path_buf()
-}
-
-#[derive(Debug, Deserialize)]
-struct GithubRelease {
-    tag_name: Option<String>,
-    draft: bool,
-    prerelease: bool,
 }
 
 #[derive(Debug, Deserialize)]
