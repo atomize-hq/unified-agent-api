@@ -9,6 +9,13 @@
 - Owner(s): spensermcconnell
 
 ## Scope
+This draft describes the original migration of the Codex **exec route**.
+The [streaming contract](../specs/codex-streaming-exec-contract.md#unified-adapter-approval-intent-on-pinned-codex-01561)
+governs route selection. The [app-server contract](../specs/codex-app-server-jsonrpc-contract.md)
+governs native runs. Both routes follow the [public API](../specs/unified-agent-api/contract.md),
+[event schema](../specs/unified-agent-api/event-envelope-schema-spec.md) and
+[run protocol](../specs/unified-agent-api/run-protocol-spec.md).
+
 - Feature directory: `.archived/project_management/packs/implemented/agent-api-codex-stream-exec/`
 - Intended branch: `feat/agent-api-codex-stream-exec`
 - Standards:
@@ -56,7 +63,7 @@
 
 ## Executive Summary (Operator)
 
-ADR_BODY_SHA256: 16d5a34efc82f12f49584da22bd4a8544afe795ac7cf5514fcfc922bcfb3f8cf
+ADR_BODY_SHA256: f805a44578dab65d48ca5e74d0d8c39b66990bc6138209e223c9fc129c3ef890
 
 ### Changes (operator-facing)
 - Codex backend streaming parity in `agent_api`
@@ -91,8 +98,8 @@ ADR_BODY_SHA256: 16d5a34efc82f12f49584da22bd4a8544afe795ac7cf5514fcfc922bcfb3f8c
 
 ## Goals
 
-- Refactor `agent_api`’s Codex backend implementation to use `codex::CodexClient::stream_exec` as
-  the sole source of live typed events and completion status.
+- Use the Codex wrapper's streaming methods for typed events and completion
+  on the exec route, including resumed runs.
 - Preserve the universal run contract invariants:
   - capability gating (`agent_api.*` ids)
   - event bounds enforcement (`event-envelope-schema-spec.md`)
@@ -111,9 +118,10 @@ ADR_BODY_SHA256: 16d5a34efc82f12f49584da22bd4a8544afe795ac7cf5514fcfc922bcfb3f8c
 - Introducing new universal event kinds beyond the existing envelope.
 - Adding interactive/TUI support for Codex or Claude CLIs.
 
-## User Contract (Authoritative)
+## Original exec API design
 
-This ADR changes implementation shape but preserves the public Rust contract of `agent_api`.
+The original exec refactor preserved the public Rust surface. See the rollout
+section for behavior changes in 0.4.0.
 
 ### Rust API (`agent_api`)
 - `agent_api::backends::codex::CodexBackend` continues to:
@@ -156,9 +164,9 @@ This ADR changes implementation shape but preserves the public Rust contract of 
 
 ### Components
 - `crates/agent_api`:
-  - Update `backends::codex` to:
+  - On the exec route, `backends::codex` must:
     - build a `codex::CodexClient` configured from backend config + per-run request
-    - call `CodexClient::stream_exec` to obtain:
+    - call the appropriate `stream_exec*` or `stream_resume*` method to obtain:
       - a typed `ThreadEvent` stream
       - a completion future (exit status + optional last message path/value)
     - map typed events into `AgentWrapperEvent` as events arrive
@@ -170,7 +178,7 @@ This ADR changes implementation shape but preserves the public Rust contract of 
     `AgentWrapperRunRequest.env` while still using `CodexClient`).
   - This MUST be additive (no breaking changes to existing public structs).
 
-### End-to-end flow
+### End-to-end flow for exec
 - Inputs:
   - `AgentWrapperRunRequest` (prompt, working_dir, timeout, env, extensions)
   - `CodexBackendConfig` (binary, codex_home, defaults)
@@ -228,15 +236,24 @@ Integration dependency notes:
   - `scripts/smoke/agent-api-codex-stream-exec/`
 
 ## Rollout / Backwards Compatibility
-- Policy: greenfield breaking is allowed for implementation details, but `agent_api` public API
-  remains stable for downstream consumers.
-- Compat work: none planned (behavioral parity is expected; any behavior deltas must be explicitly
-  documented in this ADR before acceptance).
+Preserve the public API and documented behavior within a compatible release
+line. Apply the [shared compatibility policy](0009-unified-agent-api.md#rollout--backwards-compatibility)
+to changes in defaults, routing, error handling and completion as well as to
+Rust signatures. The additive requirement for per-process environment
+overrides remains in force.
+
+For 0.4.0, the facade keeps its concrete run types and the Codex backend's
+unwind safety. Private observations use separate handles. On Codex 0.156.1,
+ordinary initial and resumed runs use exec when `agent_api.exec.non_interactive`
+is absent or true. With false, they use the native app-server and inherit its
+approval defaults when no policy is supplied. Fork uses the app-server.
+External sandbox routing retains its own rules. A failed native operation
+cannot fall back to exec. A non-retrying error for the active turn now fails
+the run. See the [migration notes](../../CHANGELOG.md) for caller choices.
 
 ## Decision Summary
-- This ADR records a single mandated architectural direction: the universal Codex backend MUST
-  consume the Codex crate’s streaming surface (`CodexClient::stream_exec`) rather than
-  reimplement process + ingestion logic directly in `agent_api`.
+- On the exec route, the universal Codex backend MUST consume the Codex
+  wrapper's stream and completion handle. The wrapper owns JSONL ingestion.
 - Execution-readiness A/B decisions (exec policy, redaction mapping, env override strategy, and
   `final_text` policy) are tracked in the feature pack’s decision register:
   - `.archived/project_management/packs/implemented/agent-api-codex-stream-exec/decision_register.md`

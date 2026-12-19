@@ -6,6 +6,12 @@ Owner(s): spensermcconnell
 
 ## Scope
 
+This proposal records the original introduction of the facade. The
+[public API contract](../specs/unified-agent-api/contract.md),
+[run protocol](../specs/unified-agent-api/run-protocol-spec.md) and
+[event schema](../specs/unified-agent-api/event-envelope-schema-spec.md)
+govern current behavior. The rollout section below covers the 0.4.0 transition.
+
 - Feature directory: `.archived/project_management/next/unified-agent-api/` (planning + triads)
 - Sequencing spine: `.archived/sequencing.json`
 - Repo docs conventions: `docs/STYLE.md`
@@ -40,7 +46,7 @@ Owner(s): spensermcconnell
 
 ## Executive Summary (Operator)
 
-ADR_BODY_SHA256: 65e730cba10be32d51d978299331925930ede19bd694904fbe208c27e2a21616
+ADR_BODY_SHA256: a67a12d36a33b05bb1ed726972bdfd0c64e066a80068bb138e6081db8e31517f
 
 ### Changes (operator-facing)
 
@@ -49,7 +55,7 @@ ADR_BODY_SHA256: 65e730cba10be32d51d978299331925930ede19bd694904fbe208c27e2a2161
   - New: Consumers depend on a single crate (`agent_api`) with a unified run/event contract and explicit capability discovery; backend choice becomes a parameter (agent kind) plus optional capability-specific calls.
   - Why: Enables adding many CLI agents without reshaping consumer code or forcing a “least common denominator” API.
   - Links:
-    - `docs/adr/0009-unified-agent-api.md#user-contract-authoritative`
+    - `docs/specs/unified-agent-api/contract.md`
     - `docs/adr/0009-unified-agent-api.md#architecture-shape`
 
 ## Problem / Context
@@ -84,13 +90,13 @@ while still allowing agent-specific capabilities without distorting the core API
 - Defining a Substrate-style envelope or correlation model in this repo.
 - Guaranteeing perfect semantic parity across agents (capabilities differ; the core API must reflect that).
 
-## User Contract (Authoritative)
+## Original public API design
 
 ### Rust API surface
 
 Introduce a new crate:
 
-- `crates/agent_api` (published name: `agent_api`)
+- `crates/agent_api` (package `unified-agent-api`, Rust crate `agent_api`)
 
 Contract:
 
@@ -121,7 +127,7 @@ The event stream is a unified, minimal contract:
 
 - Each event includes:
   - `agent_kind` (string-backed identity)
-  - `kind` (Text/ToolCall/ToolResult/Status/Error/Unknown)
+  - `kind` (TextOutput/ToolCall/ToolResult/Status/Error/Unknown)
   - `channel` (optional; best-effort)
   - stable core payload fields:
     - `text` (for `TextOutput`)
@@ -168,8 +174,8 @@ The event stream is a unified, minimal contract:
   - map backend-specific events into `AgentWrapperEvent`
 - Outputs:
   - `AgentWrapperRunHandle`:
-    - `events()` stream of `AgentWrapperEvent`
-    - `wait()` completion result (exit status / final response summary as applicable)
+    - `events` stream of `AgentWrapperEvent`
+    - `completion` future for the final result
 
 ## Sequencing / Dependencies
 
@@ -177,7 +183,7 @@ The event stream is a unified, minimal contract:
   sourced by this ADR under `.archived/project_management/next/unified-agent-api/`.
 - Dependencies:
   - Reuses `wrapper_events` patterns (feature-gated adapters, normalized event kinds).
-  - Must not break existing public APIs of `codex` and `claude_code`.
+  - Adding the facade must preserve direct use of `codex` and `claude_code`.
 
 ## Security / Safety Posture
 
@@ -213,8 +219,20 @@ The event stream is a unified, minimal contract:
 
 ## Rollout / Backwards Compatibility
 
-- Policy: greenfield breaking is allowed for the new crate; existing crates must remain compatible.
-- Compat work: none (no consumer migration is required to keep using existing wrappers directly).
+Introducing the facade required no migration for direct wrapper users. Once
+published, the facade and wrappers share the same compatibility boundary.
+Within a compatible release line, preserve their public APIs and documented
+behavior. Review incompatible changes against the published packages, check
+the applicable contracts and document the migration in the
+[changelog](../../CHANGELOG.md). The [release policy](../crates-io-release.md#pre-10-reading-of-adr-0005)
+sets the required version step.
+
+For 0.4.0, direct Codex callers must update error matches, handle the new
+advisory thread event and supply defaults for new override fields. The
+[parser contract](../specs/codex-thread-event-jsonl-parser-contract.md) still
+governs record handling. Direct Claude Code callers can continue reading the
+stream after dropping completion. Cancellation on pending completion drop
+requires the explicit custody API. Both wrappers remain usable independently.
 
 ## Decision Summary
 

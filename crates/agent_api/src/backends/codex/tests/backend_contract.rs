@@ -1,5 +1,5 @@
 use super::support::*;
-use codex::ExecStreamError;
+use codex::{CodexError, ExecStreamError};
 
 #[test]
 fn codex_adapter_implements_backend_harness_adapter_contract() {
@@ -71,6 +71,17 @@ fn codex_downstream_mapping_surfaces_do_not_reopen_raw_add_dirs_parsing() {
         !MAPPING_SOURCE.contains(RAW_KEY),
         "expected mapping.rs to avoid reopening raw add-dir payload parsing"
     );
+}
+
+#[test]
+fn codex_error_fallback_keeps_private_details_out_of_diagnostics() {
+    let err = ExecStreamError::Codex(CodexError::FeatureListParse {
+        reason: "private parser detail".into(),
+        stdout: "private command output".into(),
+    });
+    let message = redact_exec_stream_error(&err);
+    assert!(message.contains("backend error: other"));
+    assert!(!message.contains("private"));
 }
 
 #[test]
