@@ -47,7 +47,8 @@ fn initial_packet_token_is_required_before_mutation_and_computed_paths_replace_c
     assert!(yml.contains("secrets:\n      AUTOMATION_TOKEN:"));
     assert!(yml.contains("token: ${{ secrets.AUTOMATION_TOKEN }}"));
     assert!(!yml.contains("AUTOMATION_TOKEN || github.token"));
-    assert!(!yml.contains("add_paths"));
+    // Declared only so that the old watcher on `main` is not rejected; nothing may read it.
+    assert!(!yml.contains("inputs.add_paths") && !yml.contains("inputs['add_paths']"));
     assert!(yml.contains("add-paths: ${{ steps.delivery.outputs.paths }}"));
     assert!(step(&yml, "Create PR").contains("steps.delivery.outcome == 'success'"));
     assert_text_order(

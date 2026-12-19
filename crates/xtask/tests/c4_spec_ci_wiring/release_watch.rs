@@ -26,7 +26,7 @@ fn the_watcher_sends_exactly_what_the_packet_opener_accepts() {
         inputs.lines().count(),
         "one plain `name: value` per line, so that this test sees every input:\n{inputs}"
     );
-    let accepted = names(
+    let mut accepted = names(
         section_between(
             &opener,
             "  workflow_dispatch:\n    inputs:\n",
@@ -36,6 +36,8 @@ fn the_watcher_sends_exactly_what_the_packet_opener_accepts() {
         r"(?m)^      (\w+):$",
     );
     assert!(sent.contains("agent_id"));
+    // Sent only by the copy of the watcher that `main` ran before it handed over to this one.
+    assert!(accepted.remove("add_paths"));
     assert_eq!(sent, accepted);
 }
 

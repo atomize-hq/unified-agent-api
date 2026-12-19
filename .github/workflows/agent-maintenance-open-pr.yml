@@ -63,6 +63,10 @@ on:
       branch_name:
         required: true
         type: string
+      add_paths:
+        description: "Ignored. The scheduled watcher on `main` still sends it, and GitHub rejects undeclared inputs. Remove once `main` hands over to the staging copy."
+        required: false
+        type: string
 
 concurrency:
   group: agent-maintenance-${{ inputs.branch_name }}
