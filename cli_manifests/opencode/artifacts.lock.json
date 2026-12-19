@@ -27,14 +27,14 @@
   },
   "artifacts": [
     {
-      "semantic_version": "1.14.47",
+      "semantic_version": "1.4.9",
       "target_triple": "darwin-arm64",
       "package_name": "opencode-ai",
-      "package_version": "1.14.47",
+      "package_version": "1.4.9",
       "asset_name": "bin/.opencode",
-      "download_url": "npm:opencode-ai@1.14.47#darwin-arm64",
-      "sha256": "91093dab474017c558e88f94b7cbc2adefec6badfcacff944c7c889f61f7ad3c",
-      "size_bytes": 106826914
+      "download_url": "npm:opencode-ai@1.4.9#darwin-arm64",
+      "sha256": "4557b09dfbb6e8c28b85e90e9b8d8b83361ce53f622d3e41d908f279c378f091",
+      "size_bytes": 101226400
     },
     {
       "semantic_version": "1.4.11",
@@ -45,14 +45,44 @@
       "size_bytes": 142172442
     },
     {
-      "semantic_version": "1.4.9",
+      "semantic_version": "1.14.47",
       "target_triple": "darwin-arm64",
       "package_name": "opencode-ai",
-      "package_version": "1.4.9",
+      "package_version": "1.14.47",
       "asset_name": "bin/.opencode",
-      "download_url": "npm:opencode-ai@1.4.9#darwin-arm64",
-      "sha256": "4557b09dfbb6e8c28b85e90e9b8d8b83361ce53f622d3e41d908f279c378f091",
-      "size_bytes": 101226400
+      "download_url": "npm:opencode-ai@1.14.47#darwin-arm64",
+      "sha256": "91093dab474017c558e88f94b7cbc2adefec6badfcacff944c7c889f61f7ad3c",
+      "size_bytes": 106826914
+    },
+    {
+      "semantic_version": "2.6.3",
+      "target_triple": "darwin-arm64",
+      "package_name": "@opencode/cli-darwin-arm64",
+      "package_version": "2.6.3",
+      "asset_name": "cli-darwin-arm64-2.6.3.tgz",
+      "download_url": "https://registry.npmjs.org/@opencode/cli-darwin-arm64/-/cli-darwin-arm64-2.6.3.tgz",
+      "sha256": "a4867d2d03d310535049189e49497ebd62fae144c841636c903c64e925ec9ed5",
+      "size_bytes": 112456119
+    },
+    {
+      "semantic_version": "2.6.3",
+      "target_triple": "linux-x64",
+      "package_name": "@opencode/cli-linux-x64",
+      "package_version": "2.6.3",
+      "asset_name": "cli-linux-x64-2.6.3.tgz",
+      "download_url": "https://registry.npmjs.org/@opencode/cli-linux-x64/-/cli-linux-x64-2.6.3.tgz",
+      "sha256": "60ddede214da4e20e4821a5687fcc0456e944a2723eb4e15ab985fb69265da96",
+      "size_bytes": 127878345
+    },
+    {
+      "semantic_version": "2.6.3",
+      "target_triple": "win32-x64",
+      "package_name": "@opencode/cli-windows-x64",
+      "package_version": "2.6.3",
+      "asset_name": "cli-windows-x64-2.6.3.tgz",
+      "download_url": "https://registry.npmjs.org/@opencode/cli-windows-x64/-/cli-windows-x64-2.6.3.tgz",
+      "sha256": "539fe67af6ab27eacdc2dead6ad5fa00fa7ef9d957d9c1d4edc4bba77bbd7172",
+      "size_bytes": 130033462
     }
   ]
 }

@@ -1,0 +1,126 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-17T20:40:37Z",
+  "inputs": {
+    "upstream": {
+      "semantic_version": "2.6.3",
+      "mode": "union",
+      "targets": [
+        "linux-x64"
+      ]
+    },
+    "wrapper": {
+      "schema_version": 1,
+      "wrapper_version": "0.2.3"
+    },
+    "rules": {
+      "rules_schema_version": 1
+    }
+  },
+  "platform_filter": {
+    "mode": "exact_target",
+    "target_triple": "linux-x64"
+  },
+  "deltas": {
+    "missing_commands": [],
+    "missing_flags": [],
+    "missing_args": [],
+    "excluded_commands": [
+      {
+        "path": [],
+        "upstream_available_on": [
+          "linux-x64",
+          "darwin-arm64",
+          "win32-x64"
+        ],
+        "note": "The root command starts the interactive TUI (opencode [project]), which is outside the canonical run --format json wrapper surface."
+      }
+    ],
+    "wrapper_only_commands": [
+      {
+        "path": [
+          "run"
+        ],
+        "upstream_available_on": [
+          "linux-x64"
+        ],
+        "wrapper_level": "explicit",
+        "note": "OpenCode v1 wrapper coverage is intentionally bounded to the canonical run --format json surface."
+      }
+    ],
+    "wrapper_only_flags": [
+      {
+        "path": [
+          "run"
+        ],
+        "key": "--continue",
+        "upstream_available_on": [
+          "linux-x64"
+        ],
+        "wrapper_level": "explicit"
+      },
+      {
+        "path": [
+          "run"
+        ],
+        "key": "--dir",
+        "upstream_available_on": [
+          "linux-x64"
+        ],
+        "wrapper_level": "explicit"
+      },
+      {
+        "path": [
+          "run"
+        ],
+        "key": "--fork",
+        "upstream_available_on": [
+          "linux-x64"
+        ],
+        "wrapper_level": "explicit"
+      },
+      {
+        "path": [
+          "run"
+        ],
+        "key": "--format",
+        "upstream_available_on": [
+          "linux-x64"
+        ],
+        "wrapper_level": "explicit"
+      },
+      {
+        "path": [
+          "run"
+        ],
+        "key": "--model",
+        "upstream_available_on": [
+          "linux-x64"
+        ],
+        "wrapper_level": "explicit"
+      },
+      {
+        "path": [
+          "run"
+        ],
+        "key": "--session",
+        "upstream_available_on": [
+          "linux-x64"
+        ],
+        "wrapper_level": "explicit"
+      }
+    ],
+    "wrapper_only_args": [
+      {
+        "path": [
+          "run"
+        ],
+        "name": "message",
+        "upstream_available_on": [
+          "linux-x64"
+        ],
+        "wrapper_level": "explicit"
+      }
+    ]
+  }
+}

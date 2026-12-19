@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "semantic_version": "2.6.3",
+  "status": "reported",
+  "updated_at": "2026-12-17T20:40:37Z",
+  "artifacts": {
+    "snapshots_dir": "snapshots/2.6.3",
+    "reports_dir": "reports/2.6.3",
+    "union_complete": true
+  },
+  "coverage": {
+    "supported_targets": [
+      "linux-x64",
+      "darwin-arm64",
+      "win32-x64"
+    ],
+    "supported_required_target": true
+  },
+  "promotion": {
+    "eligible_for_latest_validated": false
+  }
+}

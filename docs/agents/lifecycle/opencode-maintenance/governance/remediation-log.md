@@ -6,7 +6,7 @@ Refresh planned from `docs/agents/lifecycle/opencode-maintenance/governance/main
 
 - basis ref: `cli_manifests/opencode/latest_validated.txt`
 - trigger kind: `upstream_release_detected`
-- request sha256: `196670635bce4149014994e9ccec786952647d93a718d2e026fda3b245aef373`
+- request sha256: `e39b5908812b3ee2c8c1466ff6ff790b62db4342a47699c9c0f7223041c8f8b5`
 - canonical handoff: `docs/agents/lifecycle/opencode-maintenance/HANDOFF.md`
 - derivative pr summary: `docs/agents/lifecycle/opencode-maintenance/governance/pr-summary.md`
 

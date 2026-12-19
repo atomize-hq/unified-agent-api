@@ -1,0 +1,21 @@
+{
+  "snapshot_schema_version": 1,
+  "tool": "opencode-cli",
+  "collected_at": "2026-12-17T20:40:37Z",
+  "binary": {
+    "sha256": "99a61f3dac81fe531319c2f9212927d53d52d69cf7d70993a1aed650a9587bae",
+    "size_bytes": 233072416,
+    "platform": {
+      "os": "macos",
+      "arch": "aarch64"
+    },
+    "target_triple": "darwin-arm64",
+    "version_output": "opencode v2.6.3",
+    "semantic_version": "2.6.3"
+  },
+  "commands": [
+    {
+      "path": []
+    }
+  ]
+}
