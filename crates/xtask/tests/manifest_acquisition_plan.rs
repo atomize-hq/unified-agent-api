@@ -135,6 +135,24 @@ fn npm_agents_resolve_platform_package_tarballs() {
     // opencode publishes `windows-x64`, not `win32-x64`: the descriptor owns that mapping so the
     // union target model never has to rename its committed targets.
     let opencode = plan_for_agent(&repo_root(), "opencode", "2.6.3").expect("opencode plan");
+    assert_eq!(
+        opencode.release_metadata_url,
+        "https://registry.npmjs.org/@opencode/cli"
+    );
+    for (target, package) in [
+        ("linux-x64", "cli-linux-x64"),
+        ("darwin-arm64", "cli-darwin-arm64"),
+    ] {
+        let planned = opencode
+            .include
+            .iter()
+            .find(|t| t.target_triple == target)
+            .expect(target);
+        assert_eq!(
+            planned.download_url,
+            format!("https://registry.npmjs.org/@opencode/{package}/-/{package}-2.6.3.tgz")
+        );
+    }
     let windows = opencode
         .include
         .iter()

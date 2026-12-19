@@ -428,52 +428,63 @@ fn curl_aborts_stalled_transfers_without_capping_slow_ones() {
     );
 }
 
-/// Held by every test that fetches for real: the snapshot below is of the machine-wide temp
-/// directory, so a concurrent fetch would show up in it.
-static REAL_FETCHES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// Set for the run of the leak test that owns its temporary directory.
+const PRIVATE_TEMP: &str = "UAA_WATCH_TEST_PRIVATE_TEMP";
 
-fn watcher_temp_bodies() -> std::collections::BTreeSet<String> {
+fn watcher_temp_bodies() -> Vec<String> {
     fs::read_dir(std::env::temp_dir())
-        .map(|entries| {
-            entries
-                .filter_map(Result::ok)
-                .map(|entry| entry.file_name().to_string_lossy().into_owned())
-                .filter(|name| name.starts_with("uaa-maintenance-watch-"))
-                .collect()
-        })
-        .unwrap_or_default()
+        .expect("temporary directory")
+        .map(|entry| entry.expect("temporary entry").file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .filter(|name| name.starts_with("uaa-maintenance-watch-"))
+        .collect()
 }
 
 /// Exercises the real `fetch_text` path — spawn curl, write via `-o`, read the body
 /// back, clean up — over `file://` so it needs no network.
 ///
-/// Success and failure share one test so that both are read against the same snapshot.
+/// The check reads the whole temporary directory, where any other process may be fetching at the
+/// same time. So the test runs itself again in a process with a temporary directory of its own.
 #[test]
 fn fetch_text_reads_body_and_never_leaks_its_temp_file() {
-    let _alone = REAL_FETCHES.lock().unwrap_or_else(|held| held.into_inner());
-    // A TempDir cleans up even if an assertion below panics.
-    let fixture_dir = tempfile::tempdir().expect("fixture dir");
-    let dir = fixture_dir.path();
-    let fixture = dir.join("body.json");
-    fs::write(&fixture, r#"{"dist-tags":{"stable":"9.9.9"}}"#).expect("write fixture");
+    if std::env::var_os(PRIVATE_TEMP).is_none() {
+        let private = tempfile::tempdir().expect("private temporary directory");
+        let mut command = std::process::Command::new(std::env::current_exe().expect("this test"));
+        command
+            .args([
+                "--exact",
+                "fetch_text_reads_body_and_never_leaks_its_temp_file",
+            ])
+            .env(PRIVATE_TEMP, "1");
+        for variable in ["TMPDIR", "TMP", "TEMP"] {
+            command.env(variable, private.path());
+        }
+        let output = command.output().expect("run this test again");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "{stdout}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
 
-    let before = watcher_temp_bodies();
+    let fixture = std::env::temp_dir().join("body.json");
+    fs::write(&fixture, r#"{"dist-tags":{"stable":"9.9.9"}}"#).expect("write fixture");
 
     let body = watch::fetch_text(&format!("file://{}", fixture.display()))
         .expect("fetch_text reads a file:// body");
     assert!(body.contains("9.9.9"));
-    assert_eq!(
-        watcher_temp_bodies(),
-        before,
+    assert!(
+        watcher_temp_bodies().is_empty(),
         "fetch_text must remove its temp body file on success"
     );
 
     let err = watch::fetch_text("file:///nonexistent/uaa-missing-source.json")
         .expect_err("unreadable source must fail");
     assert!(matches!(err, Error::Validation(_)));
-    assert_eq!(
-        watcher_temp_bodies(),
-        before,
+    assert!(
+        watcher_temp_bodies().is_empty(),
         "a failed fetch must not leak a temp body file"
     );
 }
@@ -696,7 +707,6 @@ fn upstream_stable_pointer_selects_last_sorted_version() {
 /// failed request rests on curl's own exit code and status report.
 #[test]
 fn only_a_missing_resource_reads_as_absent() {
-    let _alone = REAL_FETCHES.lock().unwrap_or_else(|held| held.into_inner());
     let serve = |status: &'static str| {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
         let url = format!("http://{}/", listener.local_addr().expect("address"));
