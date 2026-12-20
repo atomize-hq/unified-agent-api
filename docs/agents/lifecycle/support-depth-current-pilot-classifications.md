@@ -1,5 +1,12 @@
 # Current Codex pilot: exact effect-classification proposals
 
+**Status since 2026-12-20:** the maintainer approved all 207 assignments of the table below for
+Codex 0.156.1 on `x86_64-unknown-linux-musl`. They are installed in
+[`agent_registry.toml`](../../../crates/xtask/data/agent_registry.toml), each with its own
+rationale. The registry is the authority. The rest of this document is the proposal they were
+approved from, so what it calls proposed or unresolved describes the time before. The approval
+assigns templates. It verifies no obligation: that takes the registered live run and its review.
+
 Baseline: staging `6eac22fd70077e20b031eea32593b478c9f79912` (PR #301), pinned
 Codex 0.156.1, `x86_64-unknown-linux-musl` only. This is a review inventory, not P,
 a second executable policy inventory, installed rows or qualification. Every cell below
