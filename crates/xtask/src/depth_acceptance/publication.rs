@@ -2,6 +2,8 @@ use super::{effect, input::View, Effect};
 use crate::support_matrix::{self, SupportMatrixArtifact};
 use std::{collections::BTreeSet, path::Path};
 
+mod production;
+
 type Qualification = (String, String, String, String);
 pub(super) fn qualifications(view: &View) -> Result<BTreeSet<Qualification>, String> {
     let path = support_matrix::JSON_OUTPUT_PATH;
@@ -64,6 +66,34 @@ pub(super) fn qualifications(view: &View) -> Result<BTreeSet<Qualification>, Str
         }
     }
     Ok(values)
+}
+/// Every obligation the published support matrix states as verified.
+pub(super) fn verified(
+    source: &crate::runtime_advertising::source::Source,
+) -> Result<BTreeSet<String>, String> {
+    let Some(raw) = source.optional(support_matrix::JSON_OUTPUT_PATH)? else {
+        return Ok(BTreeSet::new());
+    };
+    let artifact: SupportMatrixArtifact = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+    let mut verified = BTreeSet::new();
+    for row in artifact.rows {
+        for promise in row.depth.iter().flat_map(|depth| &depth.promises) {
+            for o in &promise.obligations {
+                if o.result == crate::depth_record::DepthResult::Verified {
+                    let id = serde_json::to_string(&(&o.id, &o.capability));
+                    verified.insert(format!(
+                        "{} {} {} {} {}",
+                        row.agent,
+                        row.version,
+                        row.target,
+                        promise.operation,
+                        id.map_err(|e| e.to_string())?
+                    ));
+                }
+            }
+        }
+    }
+    Ok(verified)
 }
 pub(super) fn cells(view: &View) -> Result<BTreeSet<(String, String)>, String> {
     let raw = view
@@ -259,7 +289,7 @@ impl crate::depth_evidence::EvidenceVerdicts {
         }
         // A route only supplies registry/owning authority. It must never implicitly select
         // evidence evaluation for ordinary derivation, relay checks or independent clones.
-        crate::depth_evidence::production_results(root, record)
+        Self::owned_results(root, record)
     }
 
     /// Evidence identities from the same freshly evaluated proposal scope. Existing ordinary
@@ -371,7 +401,7 @@ impl crate::depth_evidence::EvidenceVerdicts {
                         });
                         verdicts
                     } else {
-                        crate::depth_evidence::production_results(root, &record)?
+                        Self::owned_results(root, &record)?
                     };
                     values.insert(
                         serde_json::to_string(&record).map_err(|e| e.to_string())?,
@@ -469,19 +499,23 @@ impl crate::agent_maintenance::closeout_proposal::Proposal {
         captured: Option<&crate::manifest_promotion::CloseoutPublicationContext>,
         mut files: Vec<(std::path::PathBuf, Vec<u8>)>,
     ) -> Result<Vec<crate::workspace_mutation::PlannedMutation>, String> {
-        let Some(captured) = captured.map(|captured| &captured.0) else {
-            return self.plan(root, files);
-        };
+        let captured = captured.map(|captured| &captured.0);
         let mut entries = std::collections::BTreeMap::new();
-        self.plan_with(root, files.clone(), |root, before, after, written| {
+        let planned = self.plan_with(root, files.clone(), |root, before, after, written| {
             entries = super::plan_manual_closeout(self.authority(), root, before, after, written)?;
             Ok(entries.clone())
         })?;
         if entries.is_empty() {
-            return self.plan(root, files);
+            return Ok(planned);
         }
         let scratch = tempfile::tempdir().map_err(|e| e.to_string())?;
-        let view = self.isolated_view(root, scratch.path())?;
+        let isolated = match captured {
+            Some(captured) => Some((captured, self.isolated_view(root, scratch.path())?)),
+            None => {
+                self.materialize(scratch.path())?;
+                None
+            }
+        };
         // Only these known prospective outputs are materialized; scratch has no delivery authority.
         for (path, bytes) in files
             .iter()
@@ -493,15 +527,25 @@ impl crate::agent_maintenance::closeout_proposal::Proposal {
                 .map_err(|e| e.to_string())?;
             std::fs::write(destination, bytes).map_err(|e| e.to_string())?;
         }
-        let _binding = captured.bind_view(&view)?;
-        let bundle = crate::depth_evidence::EvidenceVerdicts::with_publication_view(
-            root,
-            scratch.path(),
-            self,
-            captured,
-            &view,
-            || crate::support_matrix::generate_publication_artifacts(scratch.path()),
-        )?;
+        let render = || crate::support_matrix::generate_publication_artifacts(scratch.path());
+        let bundle = match &isolated {
+            Some((captured, view)) => {
+                let _binding = captured.bind_view(view)?;
+                crate::depth_evidence::EvidenceVerdicts::with_publication_view(
+                    root,
+                    scratch.path(),
+                    self,
+                    captured,
+                    view,
+                    render,
+                )?
+            }
+            None => crate::depth_evidence::EvidenceVerdicts::with_production_view(
+                root,
+                scratch.path(),
+                render,
+            )?,
+        };
         files.extend([
             (
                 support_matrix::JSON_OUTPUT_PATH.into(),
@@ -659,56 +703,4 @@ pub(super) fn validate_promoted(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn publication_promoted_re_admission_keeps_uncovered_ordinary_target_without_depth() {
-        let root = tempfile::tempdir().unwrap();
-        let record = crate::depth_record::DepthRecord::parse(
-            include_str!("../../tests/fixtures/depth-synthetic/record.json"),
-            "depth_fixture",
-            "0.2.0",
-        )
-        .unwrap();
-        let rows = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
-            .into_iter()
-            .map(|target| {
-                let depth = support_matrix::depth::derive_depth_facts(
-                    Some(&record),
-                    false,
-                    target,
-                    &|_| None,
-                )
-                .unwrap();
-                support_matrix::SupportRow {
-                    agent: "depth_fixture".into(),
-                    version: "0.2.0".into(),
-                    target: target.into(),
-                    manifest_support: support_matrix::ManifestSupportState::Supported,
-                    backend_support: support_matrix::BackendSupportState::Supported,
-                    uaa_support: support_matrix::UaaSupportState::Supported,
-                    pointer_promotion: support_matrix::PointerPromotionState::LatestValidated,
-                    evidence_notes: vec![],
-                    depth,
-                }
-            })
-            .collect::<Vec<_>>();
-        assert!(rows[0].depth.is_some());
-        assert!(rows[1].depth.is_none());
-        let artifact = SupportMatrixArtifact {
-            schema_version: 2,
-            rows,
-        };
-        let path = root.path().join(support_matrix::JSON_OUTPUT_PATH);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, serde_json::to_vec(&artifact).unwrap()).unwrap();
-        validate_promoted(
-            root.path(),
-            &crate::runtime_advertising::source::Source::workspace(root.path()).unwrap(),
-            &[record],
-            &super::super::manual::Production,
-        )
-        .unwrap();
-    }
-}
+mod tests;

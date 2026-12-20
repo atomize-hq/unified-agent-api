@@ -973,7 +973,51 @@ gh pr checks <main_pr_number>
 
 If another purpose label is already present, remove it when selecting its replacement so exactly one remains. The maintainer reviews the full staging → main diff and merges only after the required checks pass.
 
+### 7. Maintain an agent that has support depth
 
+Name coverage says that the wrapper knows a command or flag. Support depth says how well the wrapper
+handles it: what it checks, parses, reports and cleans up. Each such promise needs evidence. The
+rules are in the [support-depth contract](specs/support-depth-contract.md) and the
+[native evidence spec](specs/support-depth-native-evidence-v2.md). This step says when to do what.
+
+An agent has support depth for a version when its entry in `crates/xtask/data/agent_registry.toml`
+holds a `support_depth` table that declares that version. Today the registry accepts one such
+declaration: Codex `0.156.1`, on the maintenance path. Every other version and agent follows steps 1
+to 6 alone, also while that declaration is there.
+
+The [packet](#2-author-or-prepare-the-request-artifact) of a declared version carries a depth record
+and its own `## Support depth` section in `HANDOFF.md`, with the exact commands in order. Steps 1 to 6
+stay as they are, with these additions:
+
+| When | Additional work | Who |
+| --- | --- | --- |
+| Before preparing | The version needs its acquired snapshots and reports, and an ordinary packet that leaves no required uplift. Then land the declaration and prepare the packet again | Maintainer approves the declaration |
+| After preparing | Classify every surface that the record lists under `obligations.classification_required`, in the registry. `prepare-agent-maintenance` prints the `classification_basis` that each operation's rows must carry. Prepare once more with a new `--request-recorded-at` | Maintainer approves the rows |
+| Before the live run | Generate the native profile with `depth-native-profile` and land it through a reviewed pull request. The reviewer of the test links may be an independent AI review lane, but never the executor | Maintainer approves the summary |
+| Before the relay | Run `depth-native-collect` once, commit its evidence, then post the comment that `depth-native-prepare-finish` prints, after correcting its attestations | Maintainer, signed in |
+| At closeout and promotion | No extra command. Both read the evidence and the comments on the packet pull request again, and refuse while any due obligation is not `verified` | As in steps 5 and 6 |
+
+Prepare the live run like this:
+
+- Use the pinned native binary for the declared version and a Linux host with `/usr/bin/bwrap`.
+- Make a new native home whose `config.toml` is exactly the reviewed one (`HOME_CONFIG` in
+  `crates/xtask/src/depth_evidence/native/context/expected.rs`), sign in there, and pass it with
+  `--codex-home`. The sign-in is stored in a file. Never use your everyday Codex home.
+- Make a new, empty project for `--working-dir`, outside this checkout. No folder above the home or
+  the project may hold `.codex`, `.agents` or `AGENTS.md`, and `/etc/codex` must be absent or empty.
+- Work from a clean checkout of the packet branch, whose code must already be on `staging`. From the
+  start of the live run until the promotion has merged, merge nothing into `staging` that changes the
+  wrapper, adapter or `xtask` sources: it makes the evidence stale.
+- The run posts one start comment, uses real model turns and is never repeated to get a pass. An
+  attempt that fails or stops is kept. Correct its cause and start a new attempt under a new name.
+
+While an agent's depth maintenance is on, some shared commands refuse for **every** agent, because
+they have no checked way to write beside a depth record: `onboard-agent --write`,
+`scaffold-wrapper-crate --write`, `runtime-follow-on`, the publication and proving-run commands, `repair-runtime-evidence`,
+`historical-lifecycle-backfill`, `manifest-retain --apply`, `manifest-validate --mode fix` and
+snapshots written with `--out-dir`. Maintenance of the other agents continues: `refresh-agent`,
+`support-matrix`, `capability-matrix`, `manifest-version-metadata` and `runtime-advertising-model`
+write as before, but refuse any output that would accept a depth result.
 
 ## Generated packet roots
 

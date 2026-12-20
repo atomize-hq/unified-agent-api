@@ -40,7 +40,9 @@ record acceptance. Missing fields remain unknown, and neither response establish
 turn or loader closure. Unknown values become finite
 unknowns; they are never copied or hashed into evidence.
 
-The fixed collector now requests 28 cases, shared with producer registration and journal recovery:
+At this step the fixed collector requested 28 cases, shared with producer registration and journal
+recovery (the [native evidence spec](../../specs/support-depth-native-evidence-v2.md) describes
+today's population):
 continuity for the five selectors, owned cancellation for each selector, and no-match controls for
 resume/fork last and id in each existing regime. Empty-project controls own fresh disposable paths
 and fresh UUIDs, never copy sessions, and require the exact native session-not-found result. Generic

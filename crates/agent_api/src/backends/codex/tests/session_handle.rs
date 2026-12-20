@@ -184,3 +184,20 @@ fn synthetic_status_is_emitted_if_id_first_seen_on_non_status_event() {
         Some("thread-1")
     );
 }
+
+#[test]
+fn missing_sessions_are_recognised_in_every_known_wording() {
+    for text in [
+        "no session found",
+        "session not found",
+        "thread not found",
+        // Codex 0.156.1, from `codex exec` and from the app server.
+        "Error: thread/resume: thread/resume failed: no rollout found for thread id 0199 (code -32600)",
+        "no rollout found for thread id 0199",
+    ] {
+        assert!(super::super::is_not_found_signal(text), "{text}");
+    }
+    for text in ["invalid session id: abc", "failed to read rollout", ""] {
+        assert!(!super::super::is_not_found_signal(text), "{text}");
+    }
+}

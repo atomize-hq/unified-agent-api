@@ -46,6 +46,9 @@ fn fixture() -> (
         thread_settings: None,
         turn_accepted: None,
         project_unchanged: None,
+        authentication: None,
+        self_contained: true,
+        turn: None,
         bindings: bindings.clone(),
         missing: vec![],
         derived_defaults: vec![],
@@ -55,10 +58,13 @@ fn fixture() -> (
         cases: vec![ExpectedCase {
             case: case.clone(),
             route: c.route,
+            programs: vec![c.route],
             config: None,
             thread_settings: None,
             turn_accepted: None,
             project_unchanged: None,
+            authentication: None,
+            turn: None,
             bindings,
             derived_defaults: vec![],
         }],
@@ -317,5 +323,133 @@ fn partial_child_context_is_content_bound_and_all_nullable_members_are_required(
         assert!(changed
             .validate(&expected, &cases, &results, &inputs, &"f".repeat(64))
             .is_err());
+    }
+}
+#[test]
+fn an_empty_system_directory_loads_nothing_and_any_entry_refuses() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = |name: &str| {
+        let path = tmp.path().canonicalize().unwrap().join(name);
+        std::fs::create_dir(&path).unwrap();
+        path
+    };
+    let (home, work, system) = (dir("home"), dir("work"), dir("system"));
+    let env = std::collections::BTreeMap::new();
+    let inspect = || guard::LocalGuard::inspect_with_system(&home, &work, &env, &system);
+    let guard = inspect().unwrap();
+    std::fs::write(system.join("requirements.toml"), "").unwrap();
+    assert_eq!(inspect(), Err(guard::Refusal::ForeignLoader));
+    assert!(guard.recheck(&env).is_err());
+    std::fs::remove_dir_all(&system).unwrap();
+    std::fs::write(&system, "").unwrap();
+    assert_eq!(inspect(), Err(guard::Refusal::ForeignLoader));
+}
+#[test]
+fn settings_delivered_from_the_cloud_refuse_the_next_check() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let (home, work) = (root.join("home"), root.join("work"));
+    std::fs::create_dir(&home).unwrap();
+    std::fs::create_dir(&work).unwrap();
+    let env = std::collections::BTreeMap::new();
+    let system = root.join("system");
+    let guard = guard::LocalGuard::inspect_with_system(&home, &work, &env, &system).unwrap();
+    assert!(guard.recheck(&env).is_ok());
+    std::fs::write(home.join("cloud-config-bundle-cache.json"), "{}").unwrap();
+    assert_eq!(guard.recheck(&env), Err(guard::Refusal::ForeignLoader));
+}
+#[test]
+fn an_attempt_without_live_cases_has_no_context_to_approve() {
+    let nothing = Observation {
+        schema_version: 1,
+        complete: true,
+        cases: vec![],
+    };
+    let expected = Expectations { cases: vec![] };
+    assert!(nothing
+        .validate(&expected, &[], &[], &[], &"f".repeat(64))
+        .is_err());
+}
+
+/// A stopped attempt shows its failure when every case it reached was observed as approved. It need
+/// not have reached the case that corroborates a fact, and it never counts as complete.
+#[test]
+fn a_stopped_attempt_shows_only_a_failure_it_observed() {
+    let (mut obs, mut e, mut cases, mut results, inputs) = fixture();
+    let unreached = CaseIdentity {
+        name: "native/never-reached".into(),
+        ..cases[0].clone()
+    };
+    cases.push(unreached.clone());
+    e.cases.push(ExpectedCase {
+        case: unreached.clone(),
+        ..e.cases[0].clone()
+    });
+    e.cases[0].bindings[0].corroboration = unreached.clone();
+    obs.cases[0].bindings = e.cases[0].bindings.clone();
+    obs.complete = false;
+    let binary = "f".repeat(64);
+    let shows = |obs: &Observation, results: &[CaseResult]| {
+        assert!(obs.validate(&e, &cases, results, &inputs, &binary).is_err());
+        obs.counterexample(&e, &cases, results, &inputs, &binary)
+            .is_ok()
+    };
+    assert!(!shows(&obs, &results), "nothing failed");
+    results[0].outcome = CaseOutcome::Failed;
+    assert!(shows(&obs, &results));
+    for attack in 0..5 {
+        let (mut obs, mut results) = (obs.clone(), results.clone());
+        match attack {
+            0 => obs.cases.clear(),
+            1 => obs.cases.push(obs.cases[0].clone()),
+            2 => obs.cases[0].local_after = false,
+            3 => obs.cases[0].missing.push(Fact::EffectiveTurn),
+            // A second case was reached, and nothing says in which context.
+            _ => results.push(CaseResult {
+                case: unreached.clone(),
+                outcome: CaseOutcome::Passed,
+            }),
+        }
+        assert!(!shows(&obs, &results), "attack {attack}");
+    }
+}
+
+/// The reviewed home asks for settings no request does. Under any other home a matching turn would
+/// not show whose settings were used.
+#[test]
+#[cfg(target_os = "linux")]
+fn only_the_reviewed_home_is_used_for_a_live_attempt() {
+    use std::{collections::BTreeMap, ffi::OsString, fs};
+    let tmp = tempfile::tempdir_in("/tmp").unwrap();
+    let (home, work) = (tmp.path().join("home"), tmp.path().join("work"));
+    fs::create_dir(&home).unwrap();
+    fs::create_dir(&work).unwrap();
+    let env: BTreeMap<OsString, OsString> =
+        BTreeMap::from([("HOME".into(), tmp.path().as_os_str().into())]);
+    let reviewed = |config: Option<&str>, login: bool| {
+        let _ = fs::remove_file(home.join("config.toml"));
+        let _ = fs::remove_file(home.join("auth.json"));
+        if let Some(config) = config {
+            fs::write(home.join("config.toml"), config).unwrap();
+        }
+        if login {
+            fs::write(home.join("auth.json"), "never read").unwrap();
+        }
+        let absent = tmp.path().join("absent-system");
+        guard::LocalGuard::inspect_with_system(&home, &work, &env, &absent)
+            .and_then(|guard| guard.reviewed())
+    };
+    assert_eq!(reviewed(Some(expected::HOME_CONFIG), true), Ok(()));
+    assert!(reviewed(Some(expected::HOME_CONFIG), false).is_err());
+    assert!(reviewed(None, true).is_err());
+    for (from, to) in [
+        ("read-only", "workspace-write"),
+        ("on-request", "never"),
+        ("sandbox_mode = \"read-only\"\n", ""),
+        ("\"file\"", "\"keyring\""),
+    ] {
+        assert_eq!(expected::HOME_CONFIG.matches(from).count(), 1, "{from}");
+        let changed = expected::HOME_CONFIG.replace(from, to);
+        assert!(reviewed(Some(&changed), true).is_err(), "{from}");
     }
 }

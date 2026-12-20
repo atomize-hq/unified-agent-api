@@ -1,5 +1,8 @@
 use crate::{
-    agent_registry::{AgentRegistry, AgentRegistryEntry, REGISTRY_RELATIVE_PATH},
+    agent_registry::{
+        support_depth::DepthEnrollmentDeclaration, AgentRegistry, AgentRegistryEntry,
+        REGISTRY_RELATIVE_PATH,
+    },
     depth_record::DepthRecord,
     runtime_advertising::source::Source,
 };
@@ -8,7 +11,7 @@ use serde::{
     Deserialize, Deserializer,
 };
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Unlike Value's default reader, this rejects duplicate JSON object members before projection.
 pub fn json(raw: &str) -> Result<Value, String> {
@@ -135,12 +138,32 @@ impl View {
     pub fn json(&self, path: &str) -> Result<Value, String> {
         json(&self.source.read(path)?).map_err(|e| format!("{path}: {e}"))
     }
+    /// Every version that has depth: one with a record, and one declared before its first freeze.
+    pub(super) fn versions(&self) -> BTreeSet<String> {
+        let declared = self.declared().map(|d| d.version.clone());
+        self.records.keys().cloned().chain(declared).collect()
+    }
+    fn declared(&self) -> impl Iterator<Item = &DepthEnrollmentDeclaration> {
+        let table = self.entry.support_depth.as_ref();
+        table
+            .and_then(|t| t.enrollments.as_ref())
+            .into_iter()
+            .flatten()
+    }
+    /// The targets a version's depth covers, as its record froze them or else as declared.
+    pub(super) fn covered_targets(&self, version: &str) -> BTreeSet<&str> {
+        use crate::support_matrix::depth;
+        match self.records.get(version) {
+            Some(record) => depth::covered_targets(record),
+            None => self
+                .declared()
+                .filter(|d| d.version == version)
+                .flat_map(depth::enrolled_targets)
+                .collect(),
+        }
+    }
     pub fn covered(&self, version: &str, target: Option<&str>) -> bool {
-        self.records.get(version).is_some_and(|r| {
-            !crate::support_matrix::depth::covered_targets(r).is_empty()
-                && target.map_or(true, |t| {
-                    crate::support_matrix::depth::covered_targets(r).contains(t)
-                })
-        })
+        let covered = self.covered_targets(version);
+        !covered.is_empty() && target.map_or(true, |target| covered.contains(target))
     }
 }

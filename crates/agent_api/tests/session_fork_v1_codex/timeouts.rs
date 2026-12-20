@@ -16,6 +16,16 @@ use crate::support::{drain_to_none, fake_codex_app_server_binary};
 const PINNED_CODEX_TIMEOUT_MESSAGE: &str =
     "codex backend error: timeout (details redacted when unsafe)";
 
+/// Running out of time ends the one program this run started and waits for it.
+#[cfg(unix)]
+fn assert_waited_for(observed: agent_api::AgentWrapperProcessSettlementObservation) {
+    assert!(observed.acknowledged);
+    assert_eq!(observed.closed_before_any_spawn, Some(false));
+    let waits = observed.observations.expect("observed waits");
+    assert_eq!(waits.len(), 1);
+    assert!(waits[0].status.is_some());
+}
+
 #[tokio::test]
 async fn fork_id_request_timeout_is_honored_and_emits_terminal_error() {
     let prompt = "hello world";
@@ -42,8 +52,8 @@ async fn fork_id_request_timeout_is_honored_and_emits_terminal_error() {
         ..Default::default()
     });
 
-    let handle = backend
-        .run(AgentWrapperRunRequest {
+    let run = backend
+        .run_control(AgentWrapperRunRequest {
             prompt: prompt.to_string(),
             timeout: Some(Duration::from_millis(500)),
             extensions: [(
@@ -57,10 +67,12 @@ async fn fork_id_request_timeout_is_honored_and_emits_terminal_error() {
         .await
         .expect("run");
 
+    #[cfg(unix)]
+    let settlement = run.cancel.process_settlement().expect("process settlement");
     let agent_api::AgentWrapperRunHandle {
         mut events,
         completion,
-    } = handle;
+    } = run.handle;
 
     let (seen, completion_outcome) = tokio::time::timeout(Duration::from_secs(3), async {
         tokio::join!(
@@ -84,6 +96,8 @@ async fn fork_id_request_timeout_is_honored_and_emits_terminal_error() {
             if message == PINNED_CODEX_TIMEOUT_MESSAGE => {}
         other => panic!("expected timeout completion error, got {other:?}"),
     }
+    #[cfg(unix)]
+    assert_waited_for(settlement.await);
 }
 
 #[tokio::test]
@@ -113,8 +127,8 @@ async fn fork_id_default_timeout_is_honored_when_request_timeout_absent() {
         ..Default::default()
     });
 
-    let handle = backend
-        .run(AgentWrapperRunRequest {
+    let run = backend
+        .run_control(AgentWrapperRunRequest {
             prompt: prompt.to_string(),
             extensions: [(
                 "agent_api.session.fork.v1".to_string(),
@@ -127,10 +141,12 @@ async fn fork_id_default_timeout_is_honored_when_request_timeout_absent() {
         .await
         .expect("run");
 
+    #[cfg(unix)]
+    let settlement = run.cancel.process_settlement().expect("process settlement");
     let agent_api::AgentWrapperRunHandle {
         mut events,
         completion,
-    } = handle;
+    } = run.handle;
 
     let (_seen, completion_outcome) = tokio::time::timeout(Duration::from_secs(3), async {
         tokio::join!(
@@ -146,6 +162,8 @@ async fn fork_id_default_timeout_is_honored_when_request_timeout_absent() {
             if message == PINNED_CODEX_TIMEOUT_MESSAGE => {}
         other => panic!("expected timeout completion error, got {other:?}"),
     }
+    #[cfg(unix)]
+    assert_waited_for(settlement.await);
 }
 
 #[tokio::test]

@@ -431,8 +431,10 @@ Selection failure behavior (v1, normative):
 Backend mapping requirements:
 - Each backend that advertises this key MUST document its concrete mapping in its backend
   contract/spec docs (examples):
-  - Codex: map to `codex exec --json resume --last -` / `codex exec --json resume <id> -` (prompt on
-    stdin; see `docs/specs/codex-wrapper-coverage-scenarios-v1.md`, Scenario 3).
+  - Codex: map to `codex exec --json resume <id> -` (prompt on stdin; see
+    `docs/specs/codex-wrapper-coverage-scenarios-v1.md`, Scenario 3). For `selector == "last"` the
+    backend first finds that id itself and MUST NOT pass `--last`, because Codex starts a new
+    session when `--last` matches none; see `docs/specs/codex-streaming-exec-contract.md`.
   - Claude Code: map per `docs/specs/claude-code-session-mapping-contract.md`.
 
 ### `agent_api.session.fork.v1` (object)

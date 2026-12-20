@@ -4,6 +4,41 @@ pub const fn undeclared_registry() -> &'static str {
     include_str!("../fixtures/undeclared_registry.toml")
 }
 
+/// `registry` with the reviewed Codex declaration, exactly as enabling depth maintenance installs
+/// it. A registry that already declares Codex is returned unchanged.
+#[allow(dead_code)]
+pub fn with_codex_depth(registry: &str) -> String {
+    let (before, codex) = registry
+        .split_once("\nagent_id = \"codex\"\n")
+        .expect("the registry names Codex");
+    let (own, after) = codex.split_once("\n[[agents]]\n").unwrap_or((codex, ""));
+    if own.contains("\n[agents.support_depth]\n") {
+        return registry.to_owned();
+    }
+    let declaration = include_str!("../fixtures/codex_support_depth.toml");
+    let after = if after.is_empty() {
+        String::new()
+    } else {
+        format!("\n[[agents]]\n{after}")
+    };
+    format!("{before}\nagent_id = \"codex\"\n{own}\n{declaration}{after}")
+}
+
+/// Make a copied manifest root match the undeclared registry: an enrolled agent's retained depth
+/// record belongs to this checkout, not to a fixture that declares its own enrollment.
+#[allow(dead_code)]
+pub fn drop_retained_records(manifest_root: &std::path::Path) {
+    let Ok(versions) = std::fs::read_dir(manifest_root.join("reports")) else {
+        return;
+    };
+    for version in versions {
+        let record = version.unwrap().path().join("depth-record.json");
+        if record.is_file() {
+            std::fs::remove_file(record).unwrap();
+        }
+    }
+}
+
 /// One ordinary capability workspace per test process, shared by immutable readers.
 #[allow(dead_code)]
 pub fn ordinary_workspace() -> &'static std::path::Path {

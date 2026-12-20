@@ -38,7 +38,7 @@ fn interrupted_child_keeps_completed_failure_and_full_requested_population() {
     };
     let tmp = tempfile::tempdir().unwrap();
     std::fs::create_dir(tmp.path().join("execution")).unwrap();
-    let requested = execution::requested(&"a".repeat(64));
+    let requested = form::cases::requested(&"a".repeat(64));
     let step = NativeStep {
         case: requested[0].clone(),
         observation: NativeObservation::default(),
@@ -63,23 +63,53 @@ fn interrupted_child_keeps_completed_failure_and_full_requested_population() {
     assert!(execution::journal(tmp.path(), "execution", &requested).is_err());
 }
 #[test]
-fn uninstalled_profile_refuses_before_workspace_or_native_io() {
-    let args = form::CollectArgs {
-        live: true,
-        register: true,
-        binary: "/never-probed".into(),
-        working_dir: "/never-read".into(),
-        codex_home: None,
-        attempt: "attempt".into(),
+fn uninstalled_profile_refuses_before_any_native_or_host_io() {
+    let attempts = |root: &Path| {
+        [
+            form::collect(
+                root,
+                form::CollectArgs {
+                    live: true,
+                    register: true,
+                    binary: "/never-probed".into(),
+                    working_dir: "/never-read".into(),
+                    codex_home: None,
+                    attempt: "attempt".into(),
+                },
+            )
+            .unwrap_err(),
+            form::prepare_finish(
+                root,
+                form::PrepareFinishArgs {
+                    attempt: "attempt".into(),
+                    evidence_commit: "a".repeat(40),
+                },
+            )
+            .unwrap_err(),
+        ]
     };
-    assert!(form::collect(Path::new("/not-a-workspace"), args)
-        .unwrap_err()
-        .contains("profile is not installed"));
-    let args = form::PrepareFinishArgs {
-        attempt: "attempt".into(),
-        evidence_commit: "a".repeat(40),
-    };
-    assert!(form::prepare_finish(Path::new("/not-a-workspace"), args)
-        .unwrap_err()
-        .contains("profile is not installed"));
+    let root = tempfile::tempdir().unwrap();
+    assert!(std::process::Command::new("git")
+        .args(["init", "-q"])
+        .arg(root.path())
+        .status()
+        .unwrap()
+        .success());
+    for reason in attempts(root.path()) {
+        assert!(reason.contains("profile is not installed"), "{reason}");
+    }
+    // Part of the reviewed data is a broken installation, never an absent one.
+    let path = root.path().join(MAPPINGS);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, "[]").unwrap();
+    assert!(std::process::Command::new("git")
+        .arg("-C")
+        .arg(root.path())
+        .args(["add", "."])
+        .status()
+        .unwrap()
+        .success());
+    for reason in attempts(root.path()) {
+        assert!(reason.contains("only partly installed"), "{reason}");
+    }
 }

@@ -1,0 +1,385 @@
+# What each case of a native Codex attempt proves. This table is a proposal for review: a
+# maintainer's approval of it, and a reviewer other than the executor, are what make it count.
+#
+# `proves` lists obligations from docs/specs/support-depth-contract.md. `S1` applies to resume and
+# fork only. `family` is the case family of support-depth-native-context-coverage.md. `breaks` is the
+# counterfactual: what the case would report if the named production code were removed.
+schema_version = 1
+
+[production]
+policy = "crates/agent_api/src/backends/codex/policy.rs"
+backend = "crates/agent_api/src/backends/codex/backend.rs"
+exec = "crates/agent_api/src/backends/codex/exec.rs"
+last_session = "crates/agent_api/src/backends/codex/exec/last_session.rs"
+attempt = "crates/agent_api/src/backends/codex/custody.rs"
+fork = "crates/agent_api/src/backends/codex/fork.rs"
+lifecycle = "crates/agent_api/src/backends/codex/fork/lifecycle.rs"
+broker = "crates/agent_api/src/backends/codex/fork/broker.rs"
+native_config = "crates/agent_api/src/backends/codex/fork/native_config.rs"
+notifications = "crates/agent_api/src/backends/codex/fork/notifications.rs"
+turn = "crates/agent_api/src/backends/codex/fork/turn.rs"
+harness = "crates/agent_api/src/backends/codex/harness.rs"
+interaction = "crates/agent_api/src/backends/codex/interaction.rs"
+mapping = "crates/agent_api/src/backends/codex/mapping.rs"
+normalize = "crates/agent_api/src/backend_harness/normalize.rs"
+runtime = "crates/agent_api/src/backend_harness/runtime.rs"
+bounds = "crates/agent_api/src/bounds.rs"
+gate = "crates/agent_api/src/run_handle_gate.rs"
+selectors = "crates/agent_api/src/backends/session_selectors.rs"
+streaming = "crates/codex/src/exec/streaming.rs"
+jsonl = "crates/codex/src/jsonl.rs"
+events = "crates/codex/src/events.rs"
+client = "crates/codex/src/mcp/client.rs"
+jsonrpc = "crates/codex/src/mcp/jsonrpc.rs"
+interactions = "crates/codex/src/mcp/interactions.rs"
+custody = "crates/codex/src/process_custody.rs"
+
+[[program]]
+target = "c1_codex_exec_policy"
+package = "agent_api"
+family = "C1"
+cases = [
+  { test = "codex_backend_defaults_to_non_interactive_and_workspace_write_sandbox", operations = ["initial"], proves = ["R1", "X4"], production = ["policy", "exec"], breaks = "Without the default approval and sandbox values the stand-in program receives other arguments and exits nonzero." },
+  { test = "sandbox_mode_extension_overrides_codex_sandbox", operations = ["initial"], proves = ["R1", "G1"], production = ["policy", "exec"], breaks = "If the requested sandbox value were dropped, the stand-in program would see workspace-write and fail its argument check." },
+  { test = "non_interactive_false_preserves_native_approval_default", operations = ["initial"], proves = ["R1", "G1"], production = ["policy", "fork", "lifecycle"], breaks = "Inventing an approval value when the caller gave none changes the approval parameter the stand-in server compares." },
+  { test = "codex_external_sandbox_exec_maps_to_dangerous_bypass_argv_and_emits_warning_before_handle_facet", operations = ["initial"], proves = ["R1", "G1", "X2"], production = ["policy", "exec", "harness"], breaks = "Removing the bypass mapping or its warning fails the argument check or the event-order assertion." },
+  { test = "codex_exec_with_add_dirs_emits_repeated_flags_in_order", operations = ["initial"], proves = ["G1", "X2"], production = ["exec"], breaks = "Joining, reordering or dropping a directory changes the exact argument list the stand-in program compares." },
+  { test = "codex_exec_with_model_emits_model_before_add_dirs", operations = ["initial"], proves = ["R1", "G1"], production = ["exec"], breaks = "A lost or misplaced model flag fails the exact argument comparison." },
+  { test = "codex_exec_request_model_wins_over_the_configured_model", operations = ["initial"], proves = ["R1", "G1"], production = ["exec", "policy"], breaks = "Letting the configured model win sends the other name, which the stand-in program refuses." },
+  { test = "codex_exec_add_dirs_runtime_rejection_is_fatal_even_on_zero_exit", operations = ["initial"], proves = ["E1", "OUT1"], production = ["exec", "harness"], breaks = "Trusting the exit status alone would report success for a run the program itself rejected." },
+]
+
+[[program]]
+target = "codex_native_bridge"
+package = "agent_api"
+family = "C3"
+cases = [
+  { test = "interactive_initial_uses_native_route", operations = ["initial"], proves = ["R1", "OUT3", "M"], production = ["harness", "lifecycle", "broker"], breaks = "The stand-in server answers only a request for a new session, so another route or request fails. Losing the session announcement or the final text fails the event checks." },
+  { test = "interactive_resume_uses_native_route", operations = ["resume"], proves = ["R1", "S1", "OUT3", "M"], production = ["harness", "lifecycle", "broker"], breaks = "The stand-in server accepts only a resume of the selected session, which keeps its id, so a new session, a fork or another session fails." },
+  { test = "interactive_fork_uses_native_route", operations = ["fork"], proves = ["R1", "S1", "OUT3", "M"], production = ["harness", "lifecycle", "broker"], breaks = "The stand-in server accepts only a fork of the selected source and returns another id, so a new session, a resume or another source fails." },
+  { test = "completion_waits_for_the_kept_event_stream", operations = ["initial", "resume", "fork"], family = "C4", proves = ["M", "LC4"], production = ["gate", "harness", "lifecycle"], breaks = "A result that does not wait arrives while its events are still unread." },
+  { test = "file_context_complete_original_and_ordered_for_two_typed_ids", operations = ["initial", "resume", "fork"], proves = ["LC4", "FX1", "X3"], production = ["broker", "interactions", "interaction"], breaks = "Swapping, truncating or logging a proposed change fails the per-id content comparison or the no-disclosure check." },
+  { test = "standalone_mcp_absent_null_and_early_reply_before_turn_ack", operations = ["initial", "resume", "fork"], proves = ["X4", "LC4"], production = ["broker", "interactions"], breaks = "Holding a question that names no turn until the turn is accepted, or dropping it, leaves the stand-in server without its reply." },
+  { test = "missing_malformed_oversize_wrong_scope_context_never_calls_host", operations = ["initial", "resume", "fork"], proves = ["X3", "FX1", "E1"], production = ["broker", "interactions"], breaks = "Without the context checks the application would be asked to approve a change it was never shown, and its handler panics." },
+  { test = "no_handler_and_host_failures_refuse_without_granting", operations = ["initial", "resume", "fork"], proves = ["X4", "E1", "FX1"], production = ["broker", "lifecycle"], breaks = "Answering for an absent or failed application would complete the run instead of returning approval required." },
+  { test = "all_native_methods_preserve_structured_decisions", operations = ["initial", "resume", "fork"], proves = ["X4", "LC4", "G1"], production = ["broker", "interactions", "interaction"], breaks = "Rewriting or dropping a command, permission or user-input decision makes the stand-in server reject the reply." },
+  { test = "native_initial_resume_fork_policy_matrix_and_model_precedence", operations = ["initial", "resume", "fork"], proves = ["R1", "G1", "S1", "M"], production = ["policy", "fork", "lifecycle"], breaks = "The stand-in server accepts one kind of session request per selector and compares its policy, so a wrong request or a lost, defaulted or reordered policy fails its run. The model comparison covers initial and resume; a fork takes no model." },
+  { test = "exact_combined_delivery_and_context_count_bounds", operations = ["initial", "resume", "fork"], proves = ["X3"], production = ["broker", "interactions"], breaks = "Moving either bound by one delivers an oversized request or refuses a permitted one." },
+  { test = "native_roots_cwd_home_env_sandbox_preserve_existing_settings", operations = ["initial", "resume"], proves = ["X2", "R1", "G1"], production = ["native_config", "lifecycle", "backend"], breaks = "The stand-in server compares roots, directory, home, environment and sandbox, so replacing any caller setting fails its run." },
+  { test = "current_roots_are_supplied_without_add_dirs_and_request_home_wins", operations = ["initial", "resume", "fork"], proves = ["X2"], production = ["native_config", "lifecycle", "backend"], breaks = "Letting a configured home win over the request's home, losing a current root, or sending roots for a fork fails the stand-in server's comparison." },
+  { test = "granular_invalid_fields_and_noninteractive_contradictions_are_rejected", operations = ["initial", "resume", "fork"], proves = ["V1"], production = ["policy"], breaks = "Removing a field check accepts a malformed policy." },
+  { test = "final_text_uses_completed_native_message_phase", operations = ["initial", "resume", "fork"], proves = ["OUT3", "M"], production = ["broker"], breaks = "Treating commentary as the final message returns text where none is expected." },
+  { test = "legacy_on_failure_is_forwarded_and_actual_native_rejection_is_truthful", operations = ["initial", "resume", "fork"], proves = ["G1", "E1"], production = ["lifecycle", "harness"], breaks = "The stand-in server refuses the policy as an unknown value. Substituting another policy fails the logged value, and hiding the refusal fails the error comparison." },
+  { test = "overlapping_native_ids_on_two_owned_connections_remain_independent", operations = ["initial", "resume", "fork"], proves = ["OUT4", "LC4"], production = ["jsonrpc", "interactions", "broker"], breaks = "Sharing request state between connections delivers one run's approval to the other." },
+  { test = "handler_registration_alone_keeps_unattended_exec_route", operations = ["initial"], proves = ["X4", "R1"], production = ["backend"], breaks = "Switching route because a handler exists would call that handler, which panics." },
+  { test = "invalidation::changed_completed_resolved_terminal_disconnect_cancel_owned_handler", operations = ["initial", "resume", "fork"], proves = ["LC4", "OUT4"], production = ["broker", "interactions"], breaks = "Keeping a pending approval after its item ended or the connection closed leaves the application's handler running." },
+  { test = "invalidation::cancel_and_timeout_drop_file_and_standalone_handlers_without_event_polling", operations = ["initial", "resume", "fork"], family = "C4", proves = ["LC4", "LC1", "E1", "OUT4"], production = ["lifecycle", "broker", "runtime", "attempt"], breaks = "Waiting for the application's reply leaves its handler running, sharing one error for both endings fails the comparison, and ending before the program exits loses its recorded wait." },
+  { test = "policy_validation::every_selector_refuses_invalid_policy_sandbox_and_fork_overrides_before_spawn", operations = ["initial", "resume", "fork"], family = "C1", proves = ["V1"], production = ["policy", "harness", "normalize"], breaks = "Removing a check starts the stand-in program, which leaves a spawn marker, or returns another refusal than the one expected." },
+  { test = "policy_validation::every_selector_refuses_conflicting_settings_before_spawn", operations = ["initial", "resume", "fork"], family = "C1", proves = ["V1", "S1", "X4"], production = ["policy", "harness", "normalize", "selectors"], breaks = "Accepting two settings that ask for different runs, such as an unattended run that may ask for approval, starts the stand-in program, which leaves a spawn marker." },
+  { test = "policy_validation::malformed_session_selectors_are_refused_before_spawn", operations = ["resume", "fork"], family = "C1", proves = ["V1", "S1", "X1"], production = ["selectors", "harness"], breaks = "Accepting a selector that does not name exactly one session starts the stand-in program, and repeating its value discloses it." },
+  { test = "queued_reply::completed_file_revokes_already_queued_grant_before_writer_first_io", operations = ["initial", "resume", "fork"], proves = ["FX1", "LC4", "OUT4"], production = ["broker", "jsonrpc", "interactions"], breaks = "Without revoking queued replies, a grant for a finished change would still reach the program." },
+  { test = "queued_reply::completion_after_native_observes_written_file_approval_remains_successful", operations = ["initial", "resume", "fork"], proves = ["FX1", "LC4"], production = ["broker", "jsonrpc", "interactions"], breaks = "Revoking a reply the program already received would report a failed run for a change it made." },
+]
+
+[[program]]
+target = "codex_pinned_fork"
+package = "agent_api"
+family = "C3"
+cases = [
+  { test = "pinned_handshake_ready_then_complete_and_reap", operations = ["fork"], proves = ["LC4", "LC1"], production = ["lifecycle", "client", "jsonrpc"], breaks = "Requesting a fork before the server is initialized fails the stand-in server's order check, and returning before the child exits fails the exit marker." },
+  { test = "pinned_acceptance_is_not_completion_and_final_output_is_drained", operations = ["fork"], family = "C2", proves = ["OUT3", "LC2", "M"], production = ["broker", "lifecycle"], breaks = "Ending the run when the turn is accepted loses the final output, and accepting another thread's events shows FOREIGN text." },
+  { test = "pinned_last_selects_exec_sources_with_all_pages", operations = ["fork"], family = "C1", proves = ["S1", "G1", "M"], production = ["client", "lifecycle"], breaks = "Reading one page, or omitting the one-shot source, selects the wrong session." },
+  { test = "pinned_server_approval_fails_safely_without_hanging", operations = ["fork"], proves = ["X4", "E1", "X1"], production = ["broker", "lifecycle"], breaks = "Answering the request or waiting for a person would succeed or hang instead of returning approval required." },
+  { test = "pinned_adverse_terminal_paths_never_succeed", operations = ["fork"], family = "C2", proves = ["E1", "OUT1", "LC4"], production = ["broker", "lifecycle", "harness"], breaks = "Treating a failed turn, a malformed reply or an endless session list as the end of output reports success, and sharing one error among the endings fails the comparison." },
+  { test = "pinned_explicit_cancel_interrupts_the_accepted_turn_and_waits_for_exit", operations = ["fork"], family = "C4", proves = ["LC1", "LC2", "LC4", "E1"], production = ["lifecycle", "turn", "harness"], breaks = "Dropping the connection without an interrupt, or completing before the child exits, fails the method log or the exit marker." },
+  { test = "pinned_fork_forwards_supported_policies_and_preserves_absence", operations = ["fork"], family = "C1", proves = ["R1", "G1", "V1"], production = ["lifecycle", "fork", "policy"], breaks = "Inventing a policy fails the stand-in server's comparison, and hiding its refusal of an unsupported one fails the error comparison." },
+  { test = "retrying_errors_do_not_leak_raw_diagnostics", operations = ["fork"], family = "C2", proves = ["X1", "X3", "OUT1"], production = ["notifications", "harness"], breaks = "Forwarding the raw retry error puts CREDENTIAL-SECRET in the events." },
+  { test = "terminal_nested_identity_cannot_be_missing_blank_or_shadowed", operations = ["fork"], family = "C2", proves = ["OUT3", "E1"], production = ["broker"], breaks = "Accepting a terminal event whose nested turn id is missing, blank or contradicted reports success for another turn." },
+]
+
+[[program]]
+target = "codex_pinned_exec_approval"
+package = "agent_api"
+family = "C1"
+cases = [
+  { test = "never_intent_overrides_auto_review_config_for_initial_and_resume", operations = ["initial", "resume"], proves = ["R1", "G1", "X4", "X2"], production = ["exec", "policy", "lifecycle"], breaks = "For one-shot runs the stand-in program computes the effective policy, so omitting the explicit never value lets the user's review setting decide. For managed runs the stand-in server compares the policy parameter." },
+]
+
+[[program]]
+target = "codex_fork_setup_lifecycle"
+package = "agent_api"
+family = "C4"
+cases = [
+  { test = "cancel_during_initialize_waits_for_child_exit", operations = ["fork"], proves = ["LC4", "LC1", "E1"], production = ["lifecycle", "client"], breaks = "Completing before the child is gone leaves its process visible after the cancelled result." },
+  { test = "cancel_during_list_waits_for_child_exit", operations = ["fork"], proves = ["LC4", "LC1"], production = ["lifecycle", "client"], breaks = "Ignoring a cancel while sessions are being listed leaves the child running." },
+  { test = "cancel_during_fork_waits_for_child_exit", operations = ["fork"], proves = ["LC4", "LC1"], production = ["lifecycle", "client"], breaks = "Ignoring a cancel during the fork request leaves the child running." },
+  { test = "unanswered_initialize_obeys_run_timeout", operations = ["fork"], proves = ["LC1", "LC4", "E1"], production = ["lifecycle", "client"], breaks = "Starting the timeout only after setup hangs on a program that never answers." },
+  { test = "unanswered_list_obeys_run_timeout", operations = ["fork"], proves = ["LC1", "LC4"], production = ["lifecycle", "client"], breaks = "A list request outside the timeout hangs on a program that never answers." },
+  { test = "unanswered_fork_obeys_run_timeout", operations = ["fork"], proves = ["LC1", "LC4", "LC2"], production = ["lifecycle", "client"], breaks = "A fork request outside the timeout hangs on a program that never answers." },
+]
+
+[[program]]
+target = "session_fork_v1_codex"
+package = "agent_api"
+family = "C1"
+cases = [
+  { test = "fork_id::fork_id_does_not_list_and_starts_turn_on_forked_thread", operations = ["fork"], proves = ["R1", "S1", "M"], production = ["lifecycle", "selectors"], breaks = "The stand-in server refuses a session listing here and compares the source and turn parameters, so listing for an explicit id or starting the turn on the source session fails." },
+  { test = "fork_id::fork_id_oversize_forked_thread_id_refuses_before_child_input", operations = ["fork"], family = "C2", proves = ["X3", "OUT1", "S1"], production = ["lifecycle", "fork", "harness"], breaks = "Without the id bound the run starts a turn with an identity it cannot report." },
+  { test = "fork_id::fork_id_not_found_translates_to_session_not_found_and_never_leaks_backend_details", operations = ["fork"], proves = ["S1", "E1", "X1"], production = ["lifecycle", "harness"], breaks = "Passing the program's message through discloses its details and loses the promised distinction." },
+  { test = "fork_id::fork_id_with_accepted_add_dirs_rejects_before_app_server_startup", operations = ["fork"], proves = ["V1", "X2"], production = ["harness", "normalize"], breaks = "Accepting directories that fork cannot honour starts the program and leaves its log." },
+  { test = "fork_id::fork_id_non_directory_add_dirs_beats_fork_rejection", operations = ["fork"], proves = ["V1"], production = ["harness", "normalize"], breaks = "Checking in the other order returns a different error for an invalid path." },
+  { test = "fork_last::fork_last_pages_thread_list_and_selects_max_tuple", operations = ["fork"], proves = ["S1", "G1", "R1"], production = ["client", "lifecycle"], breaks = "Choosing the first page or the wrong tie-break forks a different session." },
+  { test = "fork_last::fork_last_empty_list_translates_to_no_session_found_and_emits_terminal_error_event", operations = ["fork"], proves = ["S1", "E1"], production = ["lifecycle", "harness"], breaks = "The stand-in server refuses a fork request here, so forking anyway returns another error than no session found." },
+  { test = "non_interactive::approval_required_fails_fast_interrupts_turn_and_surfaces_approval_required", operations = ["fork"], family = "C3", proves = ["X4", "E1"], production = ["broker", "lifecycle", "turn"], breaks = "Waiting for an approval in an unattended run hangs instead of interrupting the turn." },
+  { test = "timeouts::fork_id_request_timeout_is_honored_and_emits_terminal_error", operations = ["fork"], family = "C4", proves = ["LC1", "LC2", "E1", "OUT1"], production = ["lifecycle", "harness"], breaks = "Ignoring the request timeout leaves the blocked run open past the test's deadline, any other error fails the comparison with the named timeout, and ending without waiting loses the program's recorded exit." },
+  { test = "timeouts::fork_id_default_timeout_is_honored_when_request_timeout_absent", operations = ["fork"], proves = ["R1"], production = ["lifecycle", "harness"], breaks = "Ignoring the configured timeout leaves the blocked run open past the test's deadline." },
+  { test = "timeouts::fork_id_timeout_duration_zero_disables_timeout", operations = ["fork"], proves = ["R1"], production = ["lifecycle", "harness"], breaks = "Letting the configured timeout win over the request's zero ends the run after one millisecond." },
+  { test = "timeouts::fork_id_timeout_counts_down_without_polling_completion", operations = ["fork"], family = "C4", proves = ["LC2", "E1"], production = ["lifecycle", "runtime"], breaks = "A deadline that advances only while the caller polls never expires here." },
+  { test = "external_sandbox::fork_id_external_sandbox_pins_jsonrpc_params_and_emits_warning_before_handle_facet", operations = ["fork"], proves = ["R1", "G1", "X2"], production = ["lifecycle", "policy", "harness"], breaks = "Sending another sandbox value, or omitting the warning, fails the parameter check or the event order." },
+  { test = "cancellation::explicit_cancel_interrupts_turn_and_completion_is_cancelled", operations = ["fork"], family = "C4", proves = ["LC1", "LC2", "LC4", "E1"], production = ["lifecycle", "turn", "attempt", "harness"], breaks = "Killing the child without one interrupt, or losing its exit status, fails the method count or the recorded wait." },
+]
+
+[[program]]
+target = "c2_codex_session_resume_v1"
+package = "agent_api"
+family = "C1"
+cases = [
+  { test = "happy_path::resume_last_resumes_the_listed_session_by_id_with_stdin_prompt", operations = ["resume"], proves = ["R1", "G1", "S1", "X4", "M"], production = ["exec", "last_session", "client", "streaming"], breaks = "The stand-in program lists two sessions and compares the exact id and standard input, so the older one, a bare --last or a prompt on the command line fails." },
+  { test = "happy_path::resume_id_maps_to_exec_json_resume_id_dash_and_stdin_prompt", operations = ["resume"], proves = ["R1", "G1", "S1", "X4", "M"], production = ["exec", "streaming"], breaks = "The stand-in program compares the exact id and standard input, so another session or a prompt on the command line fails." },
+  { test = "selection_failures::invalid_resume_schema_is_rejected_pre_spawn", operations = ["resume"], proves = ["V1", "S1"], production = ["selectors", "harness"], breaks = "Accepting a selector that is not an object starts the program for a request that names no session." },
+  { test = "selection_failures::resume_last_selection_failure_is_translated_and_emits_one_terminal_error_event", operations = ["resume"], proves = ["S1", "E1", "OUT1"], production = ["last_session", "harness"], breaks = "The stand-in program lists no session and, like the real one, opens a new session if it is started anyway, so skipping the lookup reports success." },
+  { test = "selection_failures::resume_last_starts_nothing_when_the_sessions_cannot_be_listed", operations = ["resume"], proves = ["E1", "X1"], production = ["last_session", "harness"], breaks = "Starting the run after a failed lookup opens a new session and reports success, and passing the program's error through discloses it." },
+  { test = "lookup::the_time_limit_covers_the_lookup", operations = ["resume"], family = "C4", proves = ["LC2", "E1"], production = ["last_session", "attempt"], breaks = "A lookup outside the caller's limit never returns, because the stand-in program never answers it." },
+  { test = "lookup::cancelling_stops_the_lookup_and_starts_nothing", operations = ["resume"], family = "C4", proves = ["LC2", "E1"], production = ["last_session", "attempt"], breaks = "A cancel that does not reach the lookup's program leaves it running, so its exit is never observed and the run does not end." },
+  { test = "selection_failures::resume_id_selection_failure_is_translated_and_emits_one_terminal_error_event", operations = ["resume"], proves = ["S1", "E1"], production = ["exec", "harness"], breaks = "Passing the program's text through instead of session not found fails the comparison." },
+  { test = "runtime_rejection::resume_id_add_dirs_env_sensitive_probe_uses_request_env", operations = ["resume"], proves = ["X2"], production = ["exec"], breaks = "Probing with another environment than the run's gives the wrong capability answer." },
+  { test = "runtime_rejection::resume_last_selection_failure_completion_unblocks_after_dropping_events", operations = ["resume"], family = "C4", proves = ["LC2", "OUT1"], production = ["exec", "harness", "runtime"], breaks = "A completion that waits for the event reader never returns after the reader is dropped." },
+  { test = "runtime_rejection::resume_id_add_dirs_runtime_rejection_emits_handle_before_backend_error", operations = ["resume"], family = "C2", proves = ["E1", "OUT3", "X3"], production = ["exec", "harness"], breaks = "Losing the session event or disclosing the directory in the error fails the order or the leak check." },
+  { test = "runtime_rejection::resume_id_add_dirs_preflight_rejects_when_probe_reports_unknown", operations = ["resume"], proves = ["V1", "G1"], production = ["exec"], breaks = "The probe reports that the directories are unsupported. Skipping it starts a run whose directories the program would not accept." },
+  { test = "add_dirs::resume_id_with_model_preserves_add_dir_flags_in_order", operations = ["resume"], proves = ["G1", "X2"], production = ["exec"], breaks = "Joining, reordering or dropping a directory changes the exact argument list." },
+  { test = "external_sandbox::codex_resume_last_external_sandbox_maps_to_dangerous_bypass_argv_and_emits_warning_before_handle_facet", operations = ["resume"], proves = ["R1", "G1", "X2"], production = ["exec", "policy", "harness"], breaks = "Removing the bypass mapping or its warning fails the argument check or the event order." },
+  { test = "external_sandbox::codex_resume_id_external_sandbox_maps_to_dangerous_bypass_argv_and_emits_warning_before_handle_facet", operations = ["resume"], proves = ["R1", "G1", "X2"], production = ["exec", "policy", "harness"], breaks = "Removing the bypass mapping or its warning fails the argument check or the event order." },
+  { test = "add_dirs::resumed_request_model_wins_over_the_configured_model", operations = ["resume"], proves = ["R1", "G1"], production = ["exec", "policy"], breaks = "Letting the configured model win sends the other name, which the stand-in program refuses." },
+]
+
+[[program]]
+target = "c3_explicit_cancellation"
+package = "agent_api"
+family = "C4"
+cases = [
+  { test = "explicit_cancel_terminates_blocking_backend_and_completion_is_cancelled", operations = ["initial", "resume"], proves = ["LC1", "LC2", "E1"], production = ["exec", "runtime", "attempt", "harness"], breaks = "Without termination the blocked program never ends and the bounded wait fails, and ending without waiting loses the program's recorded exit." },
+  { test = "dropping_events_does_not_prevent_explicit_cancel", operations = ["initial", "resume"], proves = ["LC2", "LC1"], production = ["runtime", "attempt", "harness"], breaks = "Tying cancellation to the event reader leaves the program running once the reader is dropped." },
+  { test = "dropping_events_does_not_deadlock_completion", operations = ["initial", "resume"], proves = ["LC2", "M"], production = ["runtime", "streaming"], breaks = "Stopping the drain when the reader is dropped blocks the program on a full pipe." },
+]
+
+[[program]]
+target = "c1_codex_stream_exec_adapter"
+package = "agent_api"
+family = "C2"
+cases = [
+  { test = "parse_errors_do_not_leak_raw_lines_and_stream_continues", operations = ["initial", "resume"], proves = ["OUT3", "X1", "X3", "OUT1"], production = ["jsonl", "harness"], breaks = "Stopping at the first bad line loses later events, and echoing it discloses the secret in that line." },
+  { test = "normalize_errors_do_not_leak_raw_lines_and_stream_continues", operations = ["initial", "resume"], proves = ["OUT3", "X3"], production = ["jsonl", "harness"], breaks = "Echoing a line that parses but does not normalize discloses its content." },
+  { test = "nonzero_exit_is_redacted_and_completion_is_ok_with_nonzero_status", operations = ["initial", "resume"], proves = ["OUT1", "E1", "X1", "X3", "LC2"], production = ["exec", "harness"], breaks = "Returning the program's error text discloses it, and taking the end of its output for success loses the failed status." },
+  { test = "dropping_events_unblocks_buffered_model_runtime_rejection_completion", operations = ["initial"], family = "C4", proves = ["LC2", "E1", "OUT1"], production = ["exec", "harness", "runtime"], breaks = "A buffered error that waits for the reader never completes after the reader is dropped, and passing the program's text through fails the comparison with the named, redacted error." },
+  { test = "exec_add_dirs_runtime_rejection_emits_single_terminal_error_and_no_leaks", operations = ["initial"], proves = ["X1", "X3", "OUT3"], production = ["exec", "harness"], breaks = "A second terminal error or a disclosed directory fails the count or the sentinel check." },
+  { test = "non_interactive_true_rejects_contradictory_approval_policy", operations = ["initial"], family = "C1", proves = ["V1", "X4"], production = ["policy"], breaks = "Accepting both values would start an unattended run that may wait for a person." },
+  { test = "env_tests::request_env_overrides_config_env_and_parent_env_is_unchanged", operations = ["initial", "resume"], family = "C1", proves = ["X2"], production = ["exec", "normalize"], breaks = "The wrong precedence changes the value the stand-in program checks, and a process-wide change alters the caller." },
+  { test = "env_tests::request_env_override_wins_over_codex_home_injection_and_parent_codex_home_is_unchanged", operations = ["initial", "resume"], family = "C1", proves = ["X2"], production = ["exec", "normalize"], breaks = "Using the configured home over the request's changes the value the stand-in program compares, and a process-wide change alters the caller." },
+  { test = "tool_lifecycle_tests::tool_lifecycle_ok", operations = ["initial", "resume"], proves = ["OUT3", "M"], production = ["mapping", "harness"], breaks = "Losing a start, an update or a result, or naming another call, turn or session, fails the recorded tool sequence." },
+  { test = "tool_lifecycle_tests::tool_lifecycle_fail_unknown_type", operations = ["initial", "resume"], proves = ["OUT3"], production = ["mapping"], breaks = "Guessing a tool type for an unknown item invents a tool event." },
+  { test = "tool_lifecycle_tests::tool_lifecycle_fail_known_type", operations = ["initial", "resume"], proves = ["OUT3"], production = ["mapping"], breaks = "Reporting a failed tool as finished hides the failure." },
+]
+
+[[program]]
+target = "codex_process_settlement"
+package = "agent_api"
+family = "C4"
+cases = [
+  { test = "test_universal_process_settlement_preserves_cancelled_and_actual_wait", operations = ["initial"], proves = ["LC1", "LC2"], production = ["attempt", "harness", "custody"], breaks = "Reporting a cancel without waiting for the child loses its process id or signal." },
+  { test = "test_universal_cancel_before_startup_has_positive_admission_closeout", operations = ["initial"], proves = ["LC1"], production = ["attempt", "harness", "custody"], breaks = "Starting the program after an earlier cancel leaves its marker file." },
+  { test = "managed_start_and_resume_observe_the_app_server_not_an_empty_exec_attempt", operations = ["initial", "resume"], proves = ["LC1"], production = ["attempt", "harness", "custody"], breaks = "Recording the wrong child, or none, loses the one observed exit status." },
+]
+
+[[program]]
+target = "depth_ci_core"
+package = "agent_api"
+family = "C1"
+cases = [
+  { test = "credential_sentinel_is_not_projected", operations = ["initial", "resume"], family = "C2", proves = ["X1", "X2"], production = ["harness", "mapping", "jsonl"], breaks = "Projecting a rejected line, standard error, the environment or tool output puts the synthetic credential in an event or the result. Codex's own error event is not covered." },
+  { test = "projected_text_is_bounded", operations = ["initial", "resume"], family = "C2", proves = ["X3", "OUT1"], production = ["bounds", "harness"], breaks = "Removing a bound lets text, the final text or a tool event exceed its stated size. A Codex diagnostic is checked for a new session only." },
+  { test = "stdin_prompt_and_unknown_event_are_handled", operations = ["initial", "resume"], proves = ["X4", "R1", "OUT3", "M"], production = ["streaming", "mapping", "jsonl"], breaks = "A prompt on the command line, or an unknown event that stops the stream, loses the result text." },
+  { test = "spawn_and_timeout_are_distinct", operations = ["initial", "resume"], family = "C4", proves = ["E1", "LC1"], production = ["exec", "runtime", "attempt"], breaks = "One shared error for a missing program and an expired run fails the comparison, and ending without waiting loses the expired program's recorded exit." },
+  { test = "completion_waits_for_the_kept_event_stream", operations = ["initial", "resume"], family = "C4", proves = ["M", "LC1"], production = ["gate", "harness", "runtime"], breaks = "A result that does not wait arrives while its events are still unread." },
+  { test = "valid_request_observes_spawn_marker", operations = ["initial"], proves = ["V1"], production = ["exec"], breaks = "This is the control: without it, the no-spawn cases could pass because nothing ever starts." },
+  { test = "empty_prompt_rejection_does_not_spawn", operations = ["initial", "resume", "fork"], proves = ["V1"], production = ["normalize"], breaks = "Without the check the program starts and writes its marker." },
+  { test = "invalid_extension_type_rejection_does_not_spawn", operations = ["initial", "resume", "fork"], proves = ["V1"], production = ["policy"], breaks = "Without the type check the program starts and writes its marker." },
+  { test = "unknown_extension_rejection_does_not_spawn", operations = ["initial", "resume", "fork"], proves = ["V1", "G1", "M"], production = ["normalize"], breaks = "Ignoring an unknown key starts the program and writes its marker." },
+]
+
+[[program]]
+target = "jsonl_compat"
+package = "codex"
+family = "C2"
+cases = [
+  { test = "parses_versioned_exec_fixtures", operations = ["initial"], proves = ["OUT3"], production = ["jsonl"], breaks = "Losing the session, turn or item events of the 0.61.0 and 0.77.0 fixtures fails the category checks." },
+  { test = "parses_versioned_resume_fixtures", operations = ["resume"], proves = ["OUT3"], production = ["jsonl"], breaks = "Losing the session, turn or item events of the 0.61.0 and 0.77.0 fixtures fails the category checks." },
+  { test = "retains_unknown_fields_in_extra_maps", operations = ["initial"], proves = ["OUT3"], production = ["jsonl", "events"], breaks = "Discarding an unknown field hides a change in the program's output." },
+  { test = "malformed_lines_are_non_fatal", operations = ["initial"], proves = ["OUT3"], production = ["jsonl"], breaks = "Stopping at a malformed line loses every later event." },
+]
+
+# The live cases run the pinned Codex with a real model. Every one of them also checks its own
+# runtime context: the program, the home, the sign-in class, the settings the turn really ran with,
+# the loaders and the project before and after. Every run that starts must also announce its session
+# once, keep the event size limits and have its programs' exits read. `steps` and `variants` name
+# cases.rs entries. A row claims only what its own checks would notice.
+[[live]]
+steps = ["initial", "strict-initial"]
+variants = ["unattended"]
+families = ["C5", "C6"]
+proves = ["R1", "G1", "A1", "X1", "X2", "X3", "X4", "OUT3", "LC2", "FX1", "M"]
+production = ["harness", "attempt", "policy", "streaming", "exec", "jsonl", "mapping", "events", "bounds"]
+breaks = "Dropping the requested policy or sandbox runs the turn with the home's own; losing an event loses the session, the reply or the closing status."
+
+[[live]]
+steps = ["initial", "strict-initial"]
+variants = ["interactive"]
+families = ["C5", "C6"]
+proves = ["R1", "G1", "A1", "X1", "X2", "X3", "X4", "OUT3", "LC2", "LC4", "FX1", "M"]
+production = ["harness", "attempt", "policy", "lifecycle", "broker", "notifications", "native_config", "client", "jsonrpc", "bounds"]
+breaks = "Dropping the requested policy or sandbox runs the turn with the home's own; a request sent before the server is ready, or a lost notification, loses the session or the reply."
+
+[[live]]
+steps = ["resume-last", "resume-id", "strict-resume-id"]
+variants = ["unattended"]
+families = ["C5", "C6"]
+proves = ["R1", "G1", "A1", "X1", "X2", "X3", "X4", "OUT3", "LC2", "FX1", "S1", "M"]
+production = ["harness", "attempt", "policy", "streaming", "exec", "last_session", "client", "jsonl", "mapping", "events", "bounds"]
+breaks = "Continuing another session, or silently starting a new one, returns an id other than the seed's."
+
+[[live]]
+steps = ["resume-last", "resume-id", "strict-resume-id"]
+variants = ["interactive"]
+families = ["C5", "C6"]
+proves = ["R1", "G1", "A1", "X1", "X2", "X3", "X4", "OUT3", "LC2", "LC4", "FX1", "S1", "M"]
+production = ["harness", "attempt", "policy", "lifecycle", "broker", "notifications", "native_config", "client", "jsonrpc", "bounds"]
+breaks = "Continuing another session, or silently starting a new one, returns an id other than the seed's."
+
+[[live]]
+steps = ["fork-last", "fork-id", "strict-fork-id"]
+variants = ["unattended", "interactive"]
+families = ["C5", "C6"]
+proves = ["R1", "G1", "A1", "X1", "X2", "X3", "X4", "OUT3", "LC2", "LC4", "FX1", "S1", "M"]
+production = ["harness", "attempt", "policy", "fork", "lifecycle", "broker", "notifications", "client", "jsonrpc", "bounds"]
+breaks = "Reusing the source returns an id that was already seen, and forking anything else leaves another parent in the new session's own record."
+
+[[live]]
+steps = ["refuse-initial", "refuse-resume-id", "refuse-fork-id"]
+variants = ["unattended", "interactive"]
+families = ["C1", "C5", "C6"]
+proves = ["V1", "E1"]
+production = ["harness", "policy", "selectors", "normalize"]
+breaks = "Accepting one invalid, conflicting or unsupported request starts the pinned program, which the case's context records."
+
+[[live]]
+steps = ["reject-initial", "reject-resume-id", "reject-fork-id"]
+variants = ["interactive"]
+families = ["C3", "C5", "C6"]
+proves = ["G1", "E1"]
+production = ["harness", "policy", "lifecycle", "client", "jsonrpc"]
+breaks = "Replacing the approval policy native refuses with one it accepts completes the turn instead of naming the refusal."
+
+[[live]]
+steps = ["cancel", "cancel-resume-last", "cancel-resume-id"]
+variants = ["unattended"]
+families = ["C4", "C5", "C6"]
+proves = ["E1", "LC1", "LC2", "X2"]
+production = ["harness", "attempt", "runtime", "exec", "custody"]
+breaks = "A cancel that does not reach the real program completes the turn, and one that does not wait for it leaves no exit to read."
+
+[[live]]
+steps = ["cancel-fork-last", "cancel-fork-id"]
+variants = ["unattended", "interactive"]
+families = ["C4", "C5", "C6"]
+proves = ["E1", "LC1", "LC2", "LC4", "X2"]
+production = ["harness", "attempt", "runtime", "lifecycle", "client", "custody"]
+breaks = "A cancel that does not reach the real program completes the turn, and one that does not wait for it leaves no exit to read."
+
+[[live]]
+steps = ["cancel", "cancel-resume-last", "cancel-resume-id"]
+variants = ["interactive"]
+families = ["C4", "C5", "C6"]
+proves = ["E1", "LC1", "LC2", "LC4", "X2"]
+production = ["harness", "attempt", "runtime", "lifecycle", "client", "custody"]
+breaks = "A cancel that does not reach the real program completes the turn, and one that does not wait for it leaves no exit to read."
+
+[[live]]
+steps = ["no-match-resume-last", "no-match-resume-id"]
+variants = ["unattended"]
+families = ["C5", "C6"]
+proves = ["E1", "S1"]
+production = ["harness", "exec", "last_session", "client", "selectors"]
+breaks = "Starting a new session when none matches returns a session id instead of the named refusal."
+
+[[live]]
+steps = ["no-match-fork-last", "no-match-fork-id"]
+variants = ["unattended", "interactive"]
+families = ["C5", "C6"]
+proves = ["E1", "S1"]
+production = ["harness", "lifecycle", "client", "selectors"]
+breaks = "Starting a new session when none matches returns a session id instead of the named refusal."
+
+[[live]]
+steps = ["no-match-resume-last", "no-match-resume-id"]
+variants = ["interactive"]
+families = ["C5", "C6"]
+proves = ["E1", "S1"]
+production = ["harness", "lifecycle", "client", "selectors"]
+breaks = "Starting a new session when none matches returns a session id instead of the named refusal."
+
+[[live]]
+steps = ["write-initial", "write-resume-id"]
+variants = ["unattended"]
+families = ["C4", "C5", "C6"]
+proves = ["G1", "X2", "X4", "FX1"]
+production = ["harness", "policy", "streaming", "exec"]
+breaks = "A wider sandbox writes the file outside the project, and a narrower one loses the file inside it."
+
+[[live]]
+steps = ["write-fork-id"]
+variants = ["unattended"]
+families = ["C4", "C5", "C6"]
+proves = ["G1", "X2", "X4", "FX1"]
+production = ["harness", "policy", "fork", "lifecycle"]
+breaks = "A wider sandbox writes the file outside the project, and a narrower one loses the file inside it."
+
+[[live]]
+steps = ["allow-command-initial", "allow-command-resume-id", "allow-command-fork-id", "allow-file-initial", "allow-file-resume-id", "allow-file-fork-id"]
+variants = ["interactive"]
+families = ["C3", "C4", "C5", "C6"]
+proves = ["G1", "X4", "OUT3", "LC4", "FX1", "M"]
+production = ["policy", "lifecycle", "broker", "interaction", "interactions", "jsonrpc"]
+breaks = "Losing or misrouting the application's approval leaves the approved file missing."
+
+[[live]]
+steps = ["deny-command-initial", "deny-command-resume-id", "deny-command-fork-id", "deny-file-initial", "deny-file-resume-id", "deny-file-fork-id"]
+variants = ["interactive"]
+families = ["C3", "C4", "C5", "C6"]
+proves = ["G1", "X4", "LC4", "FX1"]
+production = ["policy", "lifecycle", "broker", "interaction", "interactions", "jsonrpc"]
+breaks = "Answering yes for the application, or ignoring its refusal, writes the refused file."
+
+[[live]]
+steps = ["write-initial", "write-resume-id"]
+variants = ["external"]
+families = ["C4", "C5", "C6"]
+proves = ["R1", "G1", "X2", "X4", "FX1"]
+production = ["harness", "policy", "streaming", "exec"]
+breaks = "Keeping the native sandbox on refuses the outside write that the surrounding sandbox permits."
+
+[[live]]
+steps = ["write-fork-id"]
+variants = ["external"]
+families = ["C4", "C5", "C6"]
+proves = ["R1", "G1", "X2", "X4", "FX1"]
+production = ["harness", "policy", "fork", "lifecycle"]
+breaks = "Keeping the native sandbox on refuses the outside write that the surrounding sandbox permits."

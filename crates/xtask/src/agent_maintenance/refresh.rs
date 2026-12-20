@@ -213,8 +213,23 @@ pub fn apply_refresh_plan(
     workspace_root: &Path,
     plan: &RefreshPlan,
 ) -> Result<ApplySummary, Error> {
-    xtask::depth_routes::refuse_workspace(workspace_root, "refresh apply")
-        .map_err(Error::Validation)?;
+    if let Some(reporting) = xtask::depth_routes::reporting(workspace_root, "refresh apply")
+        .map_err(Error::Validation)?
+    {
+        return reporting
+            .deliver(
+                plan.files
+                    .iter()
+                    .map(|file| (PathBuf::from(&file.relative_path), file.contents.clone()))
+                    .collect(),
+            )
+            .map(|applied| ApplySummary {
+                total: applied.total,
+                written: applied.written,
+                identical: applied.identical,
+            })
+            .map_err(Error::Validation);
+    }
     let jail = WorkspacePathJail::new(workspace_root)?;
     let mutations = plan
         .files

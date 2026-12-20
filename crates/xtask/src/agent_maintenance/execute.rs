@@ -66,6 +66,21 @@ pub struct Args {
     pub codex_binary: Option<String>,
 }
 
+/// Whether a run of this committed packet would hand its executor an evidence bundle.
+#[cfg(test)]
+pub(crate) fn serves_evidence(root: &Path, request: &Path) -> Result<bool, Error> {
+    let args = Args {
+        request: request.into(),
+        dry_run: true,
+        write: false,
+        run_id: None,
+        codex_binary: None,
+    };
+    let candidate = tempfile::tempdir().map_err(|e| Error::Internal(e.to_string()))?;
+    let context = workflow::build_context(root, &args)?;
+    Ok(guarded::stage_evidence(root, candidate.path(), &context)?.is_some())
+}
+
 #[derive(Debug)]
 pub enum Error {
     Validation(String),

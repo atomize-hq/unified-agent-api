@@ -465,22 +465,11 @@ fn qualify_claims(
         }
     }
     graph.closure()?;
-    let mut optional: Vec<String> = [
-        ".cargo/config",
-        ".cargo/config.toml",
-        "rust-toolchain",
-        "rust-toolchain.toml",
-    ]
-    .map(str::to_owned)
-    .to_vec();
-    for package in &graph.packages {
-        if let PackageOrigin::Local { directory } = &package.origin {
-            optional.push(format!("{directory}/build.rs"));
-        }
-    }
-    if optional.iter().any(|path| {
-        !graph.inputs.iter().any(|f| &f.path == path) && !r.build.absent_inputs.contains(path)
-    }) {
+    if graph
+        .absent_inputs()
+        .iter()
+        .any(|path| !r.build.absent_inputs.contains(path))
+    {
         return Err("missing optional configuration/build-script provenance".into());
     }
     let inputs: BTreeSet<_> = graph.inputs.iter().collect();
@@ -555,10 +544,28 @@ pub(crate) use github::{synthetic_host, SyntheticHost};
 
 mod native;
 
+pub(super) fn production_native_results(
+    root: &Path,
+    record: &DepthRecord,
+) -> Result<std::collections::BTreeMap<ObligationRef, DepthResult>, String> {
+    native::production_results(root, record)
+}
+
+/// Reporting E for production's own packet, for the worker host to stage.
+pub(super) fn production_native_assembly(root: &Path) -> Result<super::staged::Reporting, String> {
+    native::production_assembly(root)
+}
+
 pub(super) fn collect_native(root: &Path, args: super::native::CollectArgs) -> Result<(), String> {
     native::collect(root, args)
 }
 
+pub(super) fn propose_native_profile(
+    root: &Path,
+    args: super::native::ProfileArgs,
+) -> Result<String, String> {
+    native::propose::write(root, args)
+}
 pub(super) fn prepare_native_finish(
     root: &Path,
     args: super::native::PrepareFinishArgs,

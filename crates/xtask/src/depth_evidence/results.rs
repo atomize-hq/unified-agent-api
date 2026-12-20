@@ -39,15 +39,39 @@ impl EvidenceVerdicts {
     }
 }
 
-/// Official publication requests production-origin proof. The initial D2 profile is isolated;
-/// it cannot authorize production results or turn legacy records into production enrollments.
+/// Production-origin proof for exactly `record`, from production's own installed profile. Isolated
+/// evidence never reaches it, and whatever cannot be authenticated reads unverified.
 pub(crate) fn production_results(
-    _workspace: &std::path::Path,
-    _record: &DepthRecord,
+    workspace: &std::path::Path,
+    record: &DepthRecord,
 ) -> Result<EvidenceVerdicts, String> {
-    Ok(EvidenceVerdicts::default())
+    #[cfg(test)]
+    if PROVED.get() {
+        return Ok(test_results(Some(record)));
+    }
+    let results = super::verdict::production_native_results(workspace, record)?;
+    if results.is_empty() {
+        return Ok(EvidenceVerdicts::default());
+    }
+    evaluated_many(record, results)
 }
 
+#[cfg(test)]
+thread_local! { static PROVED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+/// Stand in for an answering evidence host: `body` sees production confirm exactly what E states.
+/// Only the host answer is replaced; every consumer still runs its own production route.
+#[cfg(test)]
+pub(crate) fn with_proved_production<T>(body: impl FnOnce() -> T) -> T {
+    struct Restore;
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            PROVED.set(false);
+        }
+    }
+    PROVED.set(true);
+    let _restore = Restore;
+    body()
+}
 #[cfg(test)]
 pub(crate) fn test_results(record: Option<&DepthRecord>) -> EvidenceVerdicts {
     let Some(record) = record else {

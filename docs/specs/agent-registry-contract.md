@@ -521,7 +521,8 @@ the table is in use. They are what the three keys prevent from then on.
 `xtask::support_depth::resolve_policy` resolves one agent and exact version from the complete
 registry, that root's `RULES.json`, its optional retained depth record and the complete existing
 debt inventory. It performs no filesystem, index, subprocess or host writes. It is an internal
-library foundation; no production command calls it and the registry loader's refusal remains.
+library foundation. Production preparation reaches it only for an agent whose maintenance path is
+enabled; the registry loader refuses every other declaration.
 
 - `None` means no declaration and no retained record for the version. Invalid registry/input or
   a retained record without sufficient registry policy MUST be an error, never the remainder.

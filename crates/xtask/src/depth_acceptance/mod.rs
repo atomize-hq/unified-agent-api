@@ -81,9 +81,28 @@ pub fn check_reporting_preparation(
     Ok(())
 }
 
+/// The same check for a writer that owns no record. It also may not be the first to publish an
+/// obligation as verified: only closeout and promotion do that, for exactly the record they own.
+pub(crate) fn check_neutral_reporting(
+    workspace: &Path,
+    registry: &crate::agent_registry::AgentRegistry,
+    proposed: BTreeMap<String, String>,
+) -> Result<(), String> {
+    if proposed.contains_key(crate::support_matrix::JSON_OUTPUT_PATH) {
+        let published = publication::verified(&Source::workspace(workspace)?)?;
+        let stated = publication::verified(&Source::proposed(workspace, proposed.clone())?)?;
+        if let Some(new) = stated.difference(&published).next() {
+            return Err(format!("would publish {new} as verified"));
+        }
+    }
+    check_reporting_preparation(workspace, registry, proposed)
+}
+
 fn compare_views(before: &View, after: &View) -> Result<Comparison, String> {
     let agent = &after.entry.agent_id;
-    if before.records.is_empty() && after.records.is_empty() {
+    // A declared version is depth before its first record is frozen.
+    if before.records.is_empty() && after.records.is_empty() && after.entry.support_depth.is_none()
+    {
         return Ok(Comparison::default());
     }
     if before.entry.manifest_root != after.entry.manifest_root {
@@ -113,10 +132,9 @@ fn compare_views(before: &View, after: &View) -> Result<Comparison, String> {
     }
     let mut missing = Vec::new();
     for (version, effects) in by_version {
-        let record = after
-            .records
-            .get(&version)
-            .ok_or("acceptance destination has no record")?;
+        let record = after.records.get(&version).ok_or_else(|| {
+            format!("would create acceptance effects for {agent}/{version}, which has no depth record: {effects:?}")
+        })?;
         let digest = record.stated_sha256()?;
         if !record
             .acceptance_entries

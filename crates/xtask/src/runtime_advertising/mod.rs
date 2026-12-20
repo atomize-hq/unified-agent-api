@@ -87,9 +87,15 @@ pub fn run_in_workspace(root: &std::path::Path, args: Args) -> Result<(), Error>
     if args.check {
         return check_in_workspace(root).map_err(Error::Invalid);
     }
-    xtask::depth_routes::refuse_workspace(root, "runtime-advertising-model")
+    let reporting = xtask::depth_routes::reporting(root, "runtime-advertising-model")
         .map_err(Error::Invalid)?;
     let source = prepare(root, false).map_err(Error::Invalid)?;
+    if let Some(reporting) = reporting {
+        return reporting
+            .deliver(vec![(DATA.into(), source.into_bytes())])
+            .map(drop)
+            .map_err(Error::Invalid);
+    }
     fs::create_dir_all(root.join(DATA).parent().unwrap())
         .map_err(|e| Error::Operational(e.to_string()))?;
     fs::write(root.join(DATA), source).map_err(|e| Error::Operational(e.to_string()))?;

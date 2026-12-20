@@ -1,5 +1,12 @@
-use std::{collections::BTreeMap, ffi::OsString, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    collections::BTreeMap,
+    ffi::OsString,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
+use codex::mcp::{CodexAppServer, McpError, StdioServerConfig};
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 
@@ -102,6 +109,40 @@ fn resolve_fork_effective_cwd(
     .ok_or(CodexBackendError::WorkingDirectoryUnresolved)
 }
 
+/// How long Codex may take over each step before a turn starts. Allows checked home admission,
+/// launcher queueing and a busy machine; the run's own deadline covers every step and still rules.
+const SETUP_LIMIT: Duration = Duration::from_secs(60);
+
+/// How every app server of this backend starts: the run's folder, binary, home and environment.
+pub(super) fn app_server_config(
+    config: &CodexBackendConfig,
+    env: &BTreeMap<String, String>,
+    cwd: &Path,
+) -> Result<StdioServerConfig, CodexBackendError> {
+    let mut server =
+        StdioServerConfig::for_codex_command(config.binary.clone(), config.codex_home.clone())
+            .map_err(|_| {
+                CodexBackendError::AppServer(McpError::Server("native setup failed".into()))
+            })?;
+    server.startup_timeout = SETUP_LIMIT;
+    server.current_dir = Some(cwd.to_path_buf());
+    server.env.extend(
+        env.iter()
+            .map(|(k, v)| (OsString::from(k), OsString::from(v))),
+    );
+    Ok(server)
+}
+
+/// The session last used in `cwd`, if it has one. Listing them is one step of the setup.
+pub(super) async fn select_last(
+    server: &CodexAppServer,
+    cwd: &Path,
+) -> Result<Option<String>, McpError> {
+    tokio::time::timeout(SETUP_LIMIT, server.select_last_thread_id(cwd.to_path_buf()))
+        .await
+        .unwrap_or(Err(McpError::Timeout(SETUP_LIMIT)))
+}
+
 fn install_thread_id(handle_state: &Arc<std::sync::Mutex<CodexHandleFacetState>>, thread_id: &str) {
     if thread_id.trim().is_empty() {
         return;
@@ -180,7 +221,7 @@ pub(super) async fn spawn_fork_v1_flow(
     })
 }
 
-fn with_cleanup_error(
+pub(super) fn with_cleanup_error(
     original: CodexBackendError,
     cleanup: Result<(), codex::mcp::McpError>,
 ) -> CodexBackendError {

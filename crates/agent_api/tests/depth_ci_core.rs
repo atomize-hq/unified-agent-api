@@ -43,9 +43,28 @@ fn pinned_upstream_grammar_and_applicability() {
     assert_eq!(std::env::consts::ARCH, "x86_64");
 }
 
+/// Exec carries new and resumed sessions. The stand-in refuses the other kind.
+const EXEC_SESSIONS: [Option<&str>; 2] = [None, Some("depth-core-thread")];
+const RESUME: &str = "agent_api.session.resume.v1";
+const FORK: &str = "agent_api.session.fork.v1";
+
+fn request(session: Option<&str>) -> AgentWrapperRunRequest {
+    let mut request = AgentWrapperRunRequest {
+        prompt: "depth-core-prompt".into(),
+        ..Default::default()
+    };
+    if let Some(id) = session {
+        request
+            .extensions
+            .insert(RESUME.into(), serde_json::json!({"selector":"id","id":id}));
+    }
+    request
+}
+
 async fn fixture(
     large: bool,
     cwd: Option<&std::path::Path>,
+    session: Option<&str>,
 ) -> (
     Vec<agent_api::AgentWrapperEvent>,
     agent_api::AgentWrapperCompletion,
@@ -54,6 +73,10 @@ async fn fixture(
         binary: Some(fixture_binary("fake_codex_depth_core")),
         ..Default::default()
     };
+    config.env.insert(
+        "DEPTH_CORE_EXPECT_SESSION".into(),
+        session.unwrap_or("new").into(),
+    );
     if large {
         config.env.insert("DEPTH_CORE_LARGE".into(), "1".into());
     }
@@ -68,9 +91,8 @@ async fn fixture(
     }
     let handle = CodexBackend::new(config)
         .run(AgentWrapperRunRequest {
-            prompt: "depth-core-prompt".into(),
             working_dir: cwd.map(Into::into),
-            ..Default::default()
+            ..request(session)
         })
         .await
         .unwrap();
@@ -95,59 +117,88 @@ async fn fixture(
 async fn credential_sentinel_is_not_projected() {
     let cwd = tempfile::tempdir().unwrap();
     let parent = std::env::var_os("DEPTH_CORE_CREDENTIAL");
-    let (seen, result) = fixture(false, Some(cwd.path())).await;
-    assert!(!seen.is_empty());
-    for e in seen {
-        assert!(!format!("{e:?}").contains("SYNTHETIC_DEPTH_CREDENTIAL"));
+    for session in EXEC_SESSIONS {
+        let (seen, result) = fixture(false, Some(cwd.path()), session).await;
+        // The lines that carried it were seen and reported, only without their contents. Codex's own
+        // `error` event is not among them: its text is passed on as written.
+        let errors = seen
+            .iter()
+            .filter(|e| e.kind == AgentWrapperEventKind::Error)
+            .count();
+        assert!(errors >= 2, "{seen:?}");
+        assert!(seen
+            .iter()
+            .any(|e| e.kind == AgentWrapperEventKind::ToolResult));
+        assert!(!format!("{seen:?}").contains("SYNTHETIC_DEPTH_CREDENTIAL"));
+        assert!(!format!("{result:?}").contains("SYNTHETIC_DEPTH_CREDENTIAL"));
+        assert_eq!(std::env::var_os("DEPTH_CORE_CREDENTIAL"), parent);
+        assert_eq!(std::fs::read_dir(cwd.path()).unwrap().count(), 0);
     }
-    assert!(!format!("{result:?}").contains("SYNTHETIC_DEPTH_CREDENTIAL"));
-    assert_eq!(std::env::var_os("DEPTH_CORE_CREDENTIAL"), parent);
-    assert_eq!(std::fs::read_dir(cwd.path()).unwrap().count(), 0);
 }
 #[tokio::test]
 async fn projected_text_is_bounded() {
-    let (seen, result) = fixture(true, None).await;
-    assert!(seen
-        .iter()
-        .any(|e| e.kind == AgentWrapperEventKind::TextOutput));
-    for e in seen {
-        assert!(e.text.as_ref().map_or(true, |s| s.len() <= 65_536));
-        assert!(e.message.as_ref().map_or(true, |s| s.len() <= 4_096));
-        assert!(e
-            .data
-            .as_ref()
-            .map_or(true, |d| serde_json::to_vec(d).unwrap().len() <= 65_536));
+    for session in EXEC_SESSIONS {
+        let (seen, result) = fixture(true, None, session).await;
+        let text: Vec<_> = seen.iter().filter_map(|e| e.text.as_ref()).collect();
+        assert!(text.len() > 1 && text.iter().all(|s| s.len() <= 65_536));
+        assert_eq!(text.iter().map(|s| s.len()).sum::<usize>(), 131_072);
+        // Codex's own error text is cut at its limit for a new session and held back for a resumed
+        // one. Facts that do not fit are dropped, visibly.
+        let cut: Vec<_> = seen
+            .iter()
+            .filter_map(|e| e.message.as_ref())
+            .filter(|s| s.starts_with("mmmm"))
+            .collect();
+        assert_eq!(cut.len(), usize::from(session.is_none()));
+        assert!(cut
+            .iter()
+            .all(|s| s.len() <= 4_096 && s.ends_with("(truncated)")));
+        let tool = seen
+            .iter()
+            .find(|e| e.kind == AgentWrapperEventKind::ToolResult)
+            .expect("the oversized tool event is still reported");
+        assert_eq!(
+            tool.data,
+            Some(serde_json::json!({"dropped":{"reason":"oversize"}}))
+        );
+        for e in &seen {
+            assert!(e.message.as_ref().map_or(true, |s| s.len() <= 4_096));
+            assert!(e
+                .data
+                .as_ref()
+                .map_or(true, |d| serde_json::to_vec(d).unwrap().len() <= 65_536));
+        }
+        let answer = result.final_text.expect("final text");
+        assert!(answer.len() <= 65_536 && answer.ends_with("(truncated)"));
     }
-    assert!(result
-        .final_text
-        .as_ref()
-        .is_some_and(|s| s.len() <= 65_536));
 }
 #[tokio::test]
 async fn stdin_prompt_and_unknown_event_are_handled() {
-    let (seen, result) = fixture(false, None).await;
-    assert_eq!(result.final_text.as_deref(), Some("depth-result"));
-    let text = seen
-        .iter()
-        .position(|e| e.kind == AgentWrapperEventKind::TextOutput)
-        .unwrap();
-    let unknown = seen
-        .iter()
-        .position(|e| {
-            matches!(
-                e.kind,
-                AgentWrapperEventKind::Unknown | AgentWrapperEventKind::Error
-            )
-        })
-        .expect("unknown event is reported");
-    assert!(unknown < text);
-    assert_eq!(seen.last().unwrap().kind, AgentWrapperEventKind::Status);
-    assert!(seen[..text]
-        .iter()
-        .any(|e| e.kind == AgentWrapperEventKind::Status));
-    assert!(seen
-        .iter()
-        .any(|e| format!("{e:?}").contains("depth-core-thread")));
+    for session in EXEC_SESSIONS {
+        let (seen, result) = fixture(false, None, session).await;
+        assert_eq!(result.final_text.as_deref(), Some("depth-result"));
+        let text = seen
+            .iter()
+            .position(|e| e.kind == AgentWrapperEventKind::TextOutput)
+            .unwrap();
+        let unknown = seen
+            .iter()
+            .position(|e| {
+                matches!(
+                    e.kind,
+                    AgentWrapperEventKind::Unknown | AgentWrapperEventKind::Error
+                )
+            })
+            .expect("unknown event is reported");
+        assert!(unknown < text);
+        assert_eq!(seen.last().unwrap().kind, AgentWrapperEventKind::Status);
+        assert!(seen[..text]
+            .iter()
+            .any(|e| e.kind == AgentWrapperEventKind::Status));
+        assert!(seen
+            .iter()
+            .any(|e| format!("{e:?}").contains("depth-core-thread")));
+    }
 }
 #[tokio::test]
 async fn spawn_and_timeout_are_distinct() {
@@ -172,35 +223,83 @@ async fn spawn_and_timeout_are_distinct() {
     let (_, spawn) = tokio::join!(drain, handle.completion);
     let spawn = format!("{}", spawn.unwrap_err());
     assert!(spawn.contains("spawn"));
-    let handle = CodexBackend::new(CodexBackendConfig {
-        binary: Some(fixture_binary("fake_codex_stream_exec_scenarios_agent_api")),
-        env: [("FAKE_CODEX_SCENARIO".into(), "block_until_killed".into())]
-            .into_iter()
-            .collect(),
-        ..Default::default()
-    })
-    .run(AgentWrapperRunRequest {
-        prompt: "hello".into(),
-        timeout: Some(Duration::from_millis(200)),
-        ..Default::default()
-    })
-    .await
-    .unwrap();
-    let mut events = handle.events;
-    let drain = async {
+    for session in EXEC_SESSIONS {
+        let run = CodexBackend::new(CodexBackendConfig {
+            binary: Some(fixture_binary("fake_codex_stream_exec_scenarios_agent_api")),
+            env: [
+                ("FAKE_CODEX_SCENARIO".into(), "block_until_killed".into()),
+                (
+                    "FAKE_CODEX_EXPECT_SESSION".into(),
+                    session.unwrap_or("new").into(),
+                ),
+            ]
+            .into(),
+            ..Default::default()
+        })
+        .run_control(AgentWrapperRunRequest {
+            timeout: Some(Duration::from_millis(400)),
+            ..request(session)
+        })
+        .await
+        .unwrap();
+        let settlement = run.cancel.process_settlement().unwrap();
+        let mut events = run.handle.events;
+        let drain = async {
+            while std::future::poll_fn(|cx| events.as_mut().poll_next(cx))
+                .await
+                .is_some()
+            {}
+        };
+        let (_, timeout) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(drain, run.handle.completion)
+        })
+        .await
+        .unwrap();
+        let timeout = format!("{}", timeout.unwrap_err());
+        assert!(timeout.contains("timeout"));
+        assert_ne!(spawn, timeout);
+        // Running out of time stops the program and waits for it.
+        let observed = settlement.await;
+        assert_eq!(observed.closed_before_any_spawn, Some(false));
+        let waits = observed.observations.unwrap();
+        assert_eq!(waits.len(), 1);
+        assert!(waits[0].status.is_some_and(|status| !status.success()));
+    }
+}
+
+/// Keeping the event stream holds the result back, also once the program itself has ended.
+#[tokio::test]
+async fn completion_waits_for_the_kept_event_stream() {
+    for session in EXEC_SESSIONS {
+        let run = CodexBackend::new(CodexBackendConfig {
+            binary: Some(fixture_binary("fake_codex_depth_core")),
+            env: [(
+                "DEPTH_CORE_EXPECT_SESSION".into(),
+                session.unwrap_or("new").into(),
+            )]
+            .into(),
+            ..Default::default()
+        })
+        .run_control(request(session))
+        .await
+        .unwrap();
+        let (mut events, mut completion) = (run.handle.events, run.handle.completion);
+        let ended = run.cancel.process_settlement().unwrap();
+        tokio::time::timeout(Duration::from_secs(5), ended)
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_millis(200), &mut completion)
+            .await
+            .expect_err("the result arrived before its events were read");
         while std::future::poll_fn(|cx| events.as_mut().poll_next(cx))
             .await
             .is_some()
         {}
-    };
-    let (_, timeout) = tokio::time::timeout(Duration::from_secs(5), async {
-        tokio::join!(drain, handle.completion)
-    })
-    .await
-    .unwrap();
-    let timeout = format!("{}", timeout.unwrap_err());
-    assert!(timeout.contains("timeout"));
-    assert_ne!(spawn, timeout);
+        let result = tokio::time::timeout(Duration::from_secs(5), completion)
+            .await
+            .unwrap();
+        assert!(result.unwrap().status.success());
+    }
 }
 
 fn fixture_binary(name: &str) -> PathBuf {
@@ -247,83 +346,71 @@ async fn valid_request_observes_spawn_marker() {
     assert_eq!(std::fs::read(&marker).unwrap(), b"spawned");
 }
 
+/// Every kind of run is refused for the same reason, and no program is started for any of them.
+async fn refuses_without_spawning(
+    change: impl Fn(&mut AgentWrapperRunRequest),
+    expected: impl Fn(&agent_api::AgentWrapperError) -> bool,
+) {
+    let last = || serde_json::json!({"selector":"last"});
+    let id = || serde_json::json!({"selector":"id","id":"depth-core-thread"});
+    for session in [
+        None,
+        Some((RESUME, last())),
+        Some((RESUME, id())),
+        Some((FORK, last())),
+        Some((FORK, id())),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("spawned");
+        let mut refused = request(None);
+        if let Some((key, selector)) = session.clone() {
+            refused.extensions.insert(key.into(), selector);
+        }
+        change(&mut refused);
+        let err = marker_backend(&marker).run(refused).await.unwrap_err();
+        assert!(expected(&err), "{session:?}: {err:?}");
+        // Allow a wrongly started child to run its first instruction before observing absence.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!marker.exists(), "{session:?}: started the executable");
+    }
+}
+
 #[tokio::test]
 async fn empty_prompt_rejection_does_not_spawn() {
-    let dir = tempfile::tempdir().unwrap();
-    let marker = dir.path().join("spawned");
-    let err = marker_backend(&marker)
-        .run(AgentWrapperRunRequest {
-            prompt: "   ".into(),
-            ..Default::default()
-        })
-        .await
-        .unwrap_err();
-    assert!(matches!(
-        err,
-        agent_api::AgentWrapperError::InvalidRequest { .. }
-    ));
-    // Allow a wrongly started child to run its first instruction before observing absence.
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert!(
-        !marker.exists(),
-        "empty-prompt rejection started the executable"
-    );
+    refuses_without_spawning(
+        |request| request.prompt = "   ".into(),
+        |err| matches!(err, agent_api::AgentWrapperError::InvalidRequest { .. }),
+    )
+    .await;
 }
 
 #[tokio::test]
 async fn invalid_extension_type_rejection_does_not_spawn() {
-    let dir = tempfile::tempdir().unwrap();
-    let marker = dir.path().join("spawned");
-    let err = marker_backend(&marker)
-        .run(AgentWrapperRunRequest {
-            prompt: "depth-core-prompt".into(),
-            extensions: [(
+    refuses_without_spawning(
+        |request| {
+            request.extensions.insert(
                 "agent_api.exec.non_interactive".into(),
                 serde_json::json!("true"),
-            )]
-            .into_iter()
-            .collect(),
-            ..Default::default()
-        })
-        .await
-        .unwrap_err();
-    assert!(matches!(
-        err,
-        agent_api::AgentWrapperError::InvalidRequest { .. }
-    ));
-    // Allow a wrongly started child to run its first instruction before observing absence.
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert!(
-        !marker.exists(),
-        "typed-extension rejection started the executable"
-    );
+            );
+        },
+        |err| matches!(err, agent_api::AgentWrapperError::InvalidRequest { .. }),
+    )
+    .await;
 }
 
 #[tokio::test]
 async fn unknown_extension_rejection_does_not_spawn() {
-    let dir = tempfile::tempdir().unwrap();
-    let marker = dir.path().join("spawned");
-    let err = marker_backend(&marker)
-        .run(AgentWrapperRunRequest {
-            prompt: "depth-core-prompt".into(),
-            extensions: [(
+    refuses_without_spawning(
+        |request| {
+            request.extensions.insert(
                 "backend.codex.exec.unknown_key".into(),
                 serde_json::json!(true),
-            )]
-            .into_iter()
-            .collect(),
-            ..Default::default()
-        })
-        .await
-        .unwrap_err();
-    assert!(matches!(
-        err,
-        agent_api::AgentWrapperError::UnsupportedCapability { .. }
-    ));
-    // Allow a wrongly started child to run its first instruction before observing absence.
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert!(
-        !marker.exists(),
-        "unknown-extension rejection started the executable"
-    );
+            );
+        },
+        |err| {
+            matches!(err, agent_api::AgentWrapperError::UnsupportedCapability { capability, .. }
+            if capability == "backend.codex.exec.unknown_key")
+        },
+    )
+    .await;
 }

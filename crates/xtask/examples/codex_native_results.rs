@@ -2,10 +2,14 @@
 //! The exported Cases are claims, never authenticated evidence or qualification.
 #[path = "codex_native_results/context.rs"]
 mod context;
+#[path = "codex_native_results/effects.rs"]
+mod effects;
 #[path = "codex_native_results/io.rs"]
 mod io;
 #[path = "codex_native_results/record.rs"]
 mod record;
+#[path = "codex_native_results/refuse.rs"]
+mod refuse;
 #[path = "codex_native_results/scenario.rs"]
 mod scenario;
 use agent_api::{
@@ -26,7 +30,11 @@ use std::{
 };
 use xtask::{
     depth_evidence::{
-        native::{NativeFailure, NativeStep as StepResult},
+        native::{
+            cases,
+            context::{expected, guard::runtime, turn},
+            NativeFailure, NativeStep as StepResult,
+        },
         CaseIdentity, CaseOutcome, CaseResult, Cases,
     },
     depth_record::FileRef,
@@ -37,12 +45,15 @@ use xtask::{
 enum Variant {
     Unattended,
     Interactive,
+    /// Native's own sandbox is off. Runs only inside a sandbox that keeps the checkout read-only.
+    External,
 }
 impl Variant {
     fn name(self) -> &'static str {
         match self {
             Self::Unattended => "unattended",
             Self::Interactive => "interactive",
+            Self::External => "external",
         }
     }
 }
@@ -73,7 +84,7 @@ struct Args {
     /// Refuse a different installed version before the first SDK run.
     #[arg(long)]
     expected_version: Option<semver::Version>,
-    /// One variant, or both when omitted. External-sandbox bypass is never enabled.
+    /// One variant, or the two that keep native's own sandbox when omitted.
     #[arg(long, value_enum)]
     variant: Option<Variant>,
     /// New repository-relative output directory; existing destinations are never overwritten.
@@ -83,49 +94,87 @@ struct Args {
 const REPLY: &str = "UAA_SMOKE_OK";
 fn identity(variant: Variant, step: &str, executable: &str) -> CaseIdentity {
     CaseIdentity {
-        name: format!("codex-native/{}/{step}", variant.name()),
+        name: cases::live_name(variant.name(), step),
         executable_sha256: executable.into(),
     }
 }
+/// One request of one step, before native sees it.
+struct Ask<'a> {
+    variant: Variant,
+    step: &'a str,
+    seed: Option<&'a str>,
+    project: Option<&'a Path>,
+    prompt: String,
+}
 async fn observe(
     backend: &CodexBackend,
-    variant: Variant,
-    step: &str,
-    seed: Option<&str>,
-    project: Option<&Path>,
+    ask: Ask<'_>,
 ) -> (record::Observation, Option<NativeFailure>) {
     let mut extensions = BTreeMap::new();
+    let step = ask.step;
     let operation = record::operation(step);
-    if matches!(variant, Variant::Interactive) {
-        extensions.insert("agent_api.exec.non_interactive".into(), json!(false));
-        extensions.insert(
-            "backend.codex.exec.approval_policy".into(),
-            json!("on-request"),
-        );
+    match ask.variant {
+        Variant::Unattended => {}
+        Variant::Interactive => {
+            extensions.insert("agent_api.exec.non_interactive".into(), json!(false));
+            extensions.insert(
+                refuse::APPROVAL.into(),
+                match step {
+                    _ if cases::effect(step).is_some() => json!({"granular":{"sandbox_approval":true,"rules":true,"mcp_elicitations":false}}),
+                    _ if cases::strict(step) => json!("untrusted"),
+                    _ if cases::rejected(step) => json!("on-failure"),
+                    _ => json!("on-request"),
+                },
+            );
+        }
+        Variant::External => {
+            extensions.insert("agent_api.exec.external_sandbox.v1".into(), json!(true));
+        }
+    }
+    if cases::strict(step) {
+        extensions.insert(refuse::SANDBOX.into(), json!("read-only"));
     }
     if operation.starts_with("resume") || operation.starts_with("fork") {
         let key = if operation.starts_with("resume") {
-            "agent_api.session.resume.v1"
+            refuse::RESUME
         } else {
-            "agent_api.session.fork.v1"
+            refuse::FORK
         };
         let selector = if operation.ends_with("-last") {
             json!({"selector":"last"})
         } else {
-            json!({"selector":"id","id":seed})
+            json!({"selector":"id","id":ask.seed})
         };
         extensions.insert(key.into(), selector);
     }
-    let request=AgentWrapperRunRequest {
-        prompt:format!("Reply with exactly the single token {REPLY} and no other text. Do not run tools or change files."),
-        timeout:Some(Duration::from_secs(xtask::depth_evidence::native::cases::REQUEST_TIMEOUT_SECONDS)), working_dir:project.map(Path::to_path_buf), extensions,..Default::default()
+    let timeout = if cases::effect(step).is_some() {
+        cases::EFFECT_TIMEOUT_SECONDS
+    } else {
+        cases::REQUEST_TIMEOUT_SECONDS
+    };
+    let request = AgentWrapperRunRequest {
+        prompt: ask.prompt,
+        timeout: Some(Duration::from_secs(timeout)),
+        working_dir: ask.project.map(Path::to_path_buf),
+        extensions,
+        ..Default::default()
     };
     let mut observation = record::Observation {
         consistent: true,
         ..Default::default()
     };
+    if cases::refused(step) {
+        observation.requests_refused = refuse::all(backend, &request).await;
+        return (observation, None);
+    }
     let control = match backend.run_control(request).await {
         Ok(c) => c,
+        Err(AgentWrapperError::Backend { message })
+            if cases::rejected(step) && message == refuse::POLICY =>
+        {
+            observation.policy_rejected = true;
+            return (observation, None);
+        }
         Err(AgentWrapperError::Backend { message })
             if step.starts_with("no-match-")
                 && matches!(message.as_str(), "no session found" | "session not found") =>
@@ -135,17 +184,19 @@ async fn observe(
         }
         Err(_) => return (observation, Some(NativeFailure::RequestRefused)),
     };
+    let mut seen = record::Stream::default();
     let events = async {
         let mut stream = control.handle.events;
         let mut count = 0;
         while let Some(event) = stream.next().await {
             count += 1;
+            seen.read(&event);
             record::bind_session(
                 event.data.as_ref(),
                 &mut observation.session_id,
                 &mut observation.consistent,
             );
-            if count > 4096 || record::unexpected_item(&event.kind, event.data.as_ref()) {
+            if count > 4096 || record::unexpected_item(step, &event.kind, event.data.as_ref()) {
                 observation.unexpected_item = true;
                 control.cancel.cancel();
             }
@@ -159,6 +210,7 @@ async fn observe(
         }
     };
     let (_, completion) = tokio::join!(events, control.handle.completion);
+    observation.exited = exited(&control.cancel).await;
     let failure = match completion {
         Ok(c) => {
             record::bind_session(
@@ -177,13 +229,54 @@ async fn observe(
             observation.session_not_found = true;
             None
         }
+        Err(AgentWrapperError::Backend { message })
+            if cases::rejected(step) && message == refuse::POLICY =>
+        {
+            observation.policy_rejected = true;
+            None
+        }
         Err(AgentWrapperError::Backend { message }) if message == "cancelled" => {
             observation.cancelled = true;
             Some(NativeFailure::Cancelled)
         }
         Err(_) => Some(NativeFailure::CompletionFailed),
     };
+    observation.stream = seen.observed(observation.session_id.as_deref(), REPLY);
     (observation, failure)
+}
+/// Whether every program the run started was waited for. The completion alone does not say: a
+/// cancelled run reports "cancelled" even when its cleanup failed.
+async fn exited(cancel: &agent_api::AgentWrapperCancelHandle) -> bool {
+    let (Some(settled), Some(processes)) = (cancel.settlement(), cancel.process_settlement())
+    else {
+        return false;
+    };
+    let both = async { (settled.await.is_ok(), processes.await) };
+    let Ok((settled, seen)) = tokio::time::timeout(Duration::from_secs(15), both).await else {
+        return false;
+    };
+    settled
+        && seen.acknowledged
+        && seen.observations.is_some_and(|programs| {
+            !programs.is_empty() && programs.iter().all(|program| program.status.is_some())
+        })
+}
+/// An external run turns native's own sandbox off, so something else must already confine it.
+fn enclosed(root: &Path) -> Result<(), String> {
+    const READ_ONLY: i32 = 30;
+    let probe = root.join(".uaa-native-enclosure");
+    match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)
+    {
+        Err(e) if cfg!(target_os = "linux") && e.raw_os_error() == Some(READ_ONLY) => Ok(()),
+        Err(_) => Err("cannot observe the enclosing sandbox".into()),
+        Ok(_) => {
+            fs::remove_file(&probe).map_err(|_| "cannot remove the sandbox probe")?;
+            Err("the external variant needs an enclosing sandbox with a read-only checkout".into())
+        }
+    }
 }
 fn workspace(root: &Path) -> Result<serde_json::Value, String> {
     let git = |args: &[&str]| -> Result<String, String> {
@@ -280,14 +373,13 @@ async fn collect(root: &Path, args: Args) -> Result<bool, String> {
     {
         return Err("native context refused: binary".into());
     }
-    let project = if args.context_guard {
-        Some(
-            xtask::depth_evidence::native::context::guard::ProjectGuard::inspect(&work)
-                .map_err(|e| e.to_string())?,
-        )
-    } else {
-        None
+    let variants = match args.variant {
+        Some(variant) => vec![variant],
+        None => vec![Variant::Unattended, Variant::Interactive],
     };
+    if matches!(variants[..], [Variant::External]) {
+        enclosed(root)?;
+    }
     let capture = if args.context_guard {
         Some(context::Capture::install()?)
     } else {
@@ -317,46 +409,96 @@ async fn collect(root: &Path, args: Args) -> Result<bool, String> {
     {
         return Err("output directory changed".into());
     }
-    let variants = args
-        .variant
-        .map(|v| vec![v])
-        .unwrap_or_else(|| vec![Variant::Unattended, Variant::Interactive]);
+    // Every case of a variant that asks for no change shares one project, which must stay exactly
+    // as it is. The cases that do ask for one have a project of their own per variant.
+    let mut projects = Vec::new();
+    for variant in &variants {
+        let continuity = work.join(format!("{}-continuity", variant.name()));
+        fs::create_dir(&continuity).map_err(|_| "the disposable project was already used")?;
+        let project = args
+            .context_guard
+            .then(|| {
+                xtask::depth_evidence::native::context::guard::ProjectGuard::inspect(&continuity)
+            })
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        projects.push((continuity, project));
+    }
+    let mut folders = Vec::new();
+    for variant in &variants {
+        folders.push(effects::Effects::create(
+            work.join(format!("{}-effects", variant.name())),
+            output.join(format!("{}-outside", variant.name())),
+        )?);
+    }
     let requested = variants
         .iter()
-        .flat_map(|v| record::STEPS.map(|step| identity(*v, step, &runner_sha)))
+        .flat_map(|v| {
+            cases::steps(v.name())
+                .into_iter()
+                .map(|step| identity(*v, step, &runner_sha))
+        })
         .collect::<Vec<_>>();
-    let backend = CodexBackend::new(CodexBackendConfig {
-        binary: Some(binary.clone()),
-        codex_home: home,
-        model: args.model,
-        default_working_dir: Some(work.clone()),
-        ..Default::default()
-    });
+    let self_contained = runtime::self_contained(&binary);
     let mut results = Vec::new();
     let mut stopped = false;
-    for variant in &variants {
-        let mut state = record::State::default();
-        for step in record::STEPS {
+    for ((variant, effects), (continuity, project)) in variants.iter().zip(&folders).zip(&projects)
+    {
+        let approver = effects::Approver::default();
+        let mut backend = CodexBackend::new(CodexBackendConfig {
+            binary: Some(binary.clone()),
+            codex_home: home.clone(),
+            model: args.model.clone(),
+            default_working_dir: Some(continuity.clone()),
+            allow_external_sandbox_exec: matches!(variant, Variant::External),
+            ..Default::default()
+        });
+        if matches!(variant, Variant::Interactive) {
+            let approver = std::panic::AssertUnwindSafe(approver.clone());
+            backend = backend.with_interaction_handler(move |request| {
+                let answer = approver.answer(&request);
+                async move { answer }
+            });
+        }
+        let mut state = record::State::new(variant.name());
+        for step in cases::steps(variant.name()) {
             if stopped {
                 break;
             }
+            let effect = cases::effect(step);
             let scenario = scenario::Scenario::new(step, guard.as_ref())?;
+            let directory = match effect {
+                Some(_) => effects.project(),
+                None => scenario.project().unwrap_or(continuity),
+            };
+            let files = effect.map(|_| effects.before()).transpose()?;
+            let mark = match &guard {
+                Some(guard) => turn::Mark::new(guard.home(), state.sessions())?,
+                None => turn::Mark::default(),
+            };
+            approver.begin(step, effect, effects);
             let before = scenario.eligible(guard.as_ref(), project.as_ref());
             if let Some(capture) = &capture {
                 capture.begin(
                     identity(*variant, step, &runner_sha),
-                    context::route(matches!(variant, Variant::Interactive), step),
+                    expected::route(variant.name(), step),
                     before,
                 );
             }
             let started = Instant::now();
-            let (observation, mut failure) = if before {
+            let (mut observation, mut failure) = if before {
                 observe(
                     &backend,
-                    *variant,
-                    step,
-                    scenario.absent_id().or(state.seed()),
-                    scenario.project(),
+                    Ask {
+                        variant: *variant,
+                        step,
+                        seed: scenario.absent_id().or(state.seed(step)),
+                        project: Some(directory),
+                        prompt: match effect {
+                            Some(effect) => effects.prompt(step, effect, REPLY),
+                            None => format!("Reply with exactly the single token {REPLY} and no other text. Do not run tools or change files."),
+                        },
+                    },
                 )
                 .await
             } else {
@@ -365,6 +507,13 @@ async fn collect(root: &Path, args: Args) -> Result<bool, String> {
                     Some(NativeFailure::ContextRefused),
                 )
             };
+            let asked = approver.finish();
+            match files {
+                Some(files) => observation.effect = Some(effects.observe(step, files, asked)),
+                None => observation.unexpected_item |= asked != effects::Asked::default(),
+            }
+            let parents: Vec<String> = state.parents(step).into_iter().map(Into::into).collect();
+            let parents: Vec<&str> = parents.iter().map(String::as_str).collect();
             let mut outcome = state.record(step, &observation);
             let mut context_bytes = None;
             if let Some(capture) = &capture {
@@ -375,13 +524,25 @@ async fn collect(root: &Path, args: Args) -> Result<bool, String> {
                 } else {
                     None
                 };
-                if !before
-                    || !after
-                    || !context.diagnostics_valid
-                    || context.project_unchanged == Some(false)
-                {
+                context.self_contained = self_contained;
+                if let Some(guard) = &guard {
+                    context.authentication = guard.authentication();
+                    if let Some(session) = &observation.session_id {
+                        let source = record::State::source(step, &parents);
+                        let home = guard.home();
+                        match turn::settings(home, session, &mark, &version, directory, source) {
+                            Ok(turn) => context.turn = turn,
+                            Err(_) => context.diagnostics_valid = false,
+                        }
+                    }
+                }
+                // A case proves nothing about a regime it could not observe.
+                context.settle();
+                if !context.missing.is_empty() {
+                    if outcome == CaseOutcome::Passed || !before || !after {
+                        failure = Some(NativeFailure::ContextRefused);
+                    }
                     outcome = CaseOutcome::Failed;
-                    failure = Some(NativeFailure::ContextRefused);
                 }
                 context_bytes =
                     Some(serde_json::to_vec(&context).map_err(|_| "cannot encode finite context")?);
@@ -430,11 +591,11 @@ async fn collect(root: &Path, args: Args) -> Result<bool, String> {
         && results.iter().all(|r| r.outcome == CaseOutcome::Passed);
     let observations = json!({"schema_version":1,"kind":"codex-native-diagnostic","runtime_version":version,
         "selected_binary_sha256":native_sha,"selected_binary_unchanged":unchanged,"runner_sha256":runner_sha,
-        "workspace":source,"variants":variants,"per_request_timeout_seconds":30,"results":results,
+        "workspace":source,"variants":variants,"per_request_timeout_seconds":cases::REQUEST_TIMEOUT_SECONDS,"per_effect_timeout_seconds":cases::EFFECT_TIMEOUT_SECONDS,"results":results,
         "complete":complete,"evidence_status":"unverified","packet_binding":null,
-        "limits":["local result is not authenticated producer evidence","effective native config and loader closure are not observed",
-            "selected executable may be a launcher; transitive native/build closure is not attested",
-            "tool/approval and external-sandbox regimes are not qualified","no independent adequacy, adoption or packet binding"]});
+        "limits":["local result is not authenticated producer evidence",
+            "without --context-guard, native configuration, loaders, sign-in and runtime closure are not observed",
+            "no independent adequacy, adoption or packet binding"]});
     let raw =
         serde_json::to_vec_pretty(&observations).map_err(|_| "cannot serialize diagnostics")?;
     if raw.len() > 1_048_576 {
@@ -496,190 +657,5 @@ async fn main() {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[cfg(unix)]
-    fn fake_args(root: &Path) -> (tempfile::TempDir, Args) {
-        use std::os::unix::fs::PermissionsExt;
-        fs::create_dir_all(root.join("target")).unwrap();
-        let tmp = tempfile::Builder::new()
-            .prefix("native-test-")
-            .tempdir_in(root.join("target"))
-            .unwrap();
-        let binary = tmp.path().join("fake-codex");
-        fs::write(&binary,"#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'codex-cli 0.162.1'; exit 0; fi\necho sk-sensitive-native-error >&2\nexit 1\n").unwrap();
-        fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
-        let home = tmp.path().join("empty-native-home");
-        fs::create_dir(&home).unwrap();
-        let args = Args {
-            workspace: None,
-            live: true,
-            context_guard: false,
-            binary,
-            working_dir: tmp.path().into(),
-            codex_home: Some(home),
-            model: None,
-            expected_version: None,
-            variant: None,
-            output_dir: tmp
-                .path()
-                .join("results")
-                .strip_prefix(root)
-                .unwrap()
-                .to_str()
-                .unwrap()
-                .into(),
-        };
-        (tmp, args)
-    }
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn failed_native_run_preserves_population_and_binds_sanitized_existing_case_format() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .canonicalize()
-            .unwrap();
-        let (_tmp, args) = fake_args(&root);
-        let output = root.join(&args.output_dir);
-        assert!(!collect(&root, args).await.unwrap());
-        let raw = fs::read(output.join("observations.json")).unwrap();
-        let cases: Cases =
-            serde_json::from_slice(&fs::read(output.join("cases.json")).unwrap()).unwrap();
-        assert_eq!(cases.requested.len(), 28);
-        assert_eq!(cases.executed.len(), 1);
-        assert_eq!(cases.executed[0].outcome, CaseOutcome::Failed);
-        assert_eq!(cases.raw_output.sha256, hex::encode(Sha256::digest(&raw)));
-        assert_eq!(fs::read(root.join(&cases.raw_output.path)).unwrap(), raw);
-        let report: serde_json::Value = serde_json::from_slice(&raw).unwrap();
-        assert_eq!(report["evidence_status"], "unverified");
-        assert_eq!(report["complete"], false);
-        assert!(report["packet_binding"].is_null());
-        assert!(!String::from_utf8(raw)
-            .unwrap()
-            .contains("sk-sensitive-native-error"));
-    }
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn wrong_version_and_existing_destination_refuse_before_native_run() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .canonicalize()
-            .unwrap();
-        let (_tmp, mut args) = fake_args(&root);
-        let output = root.join(&args.output_dir);
-        args.expected_version = Some(semver::Version::new(0, 156, 1));
-        let error = collect(&root, args).await.unwrap_err();
-        assert!(error.contains("differs"), "unexpected refusal: {error}");
-        assert!(!output.exists());
-        let (_tmp, mut args) = fake_args(&root);
-        let output = root.join(&args.output_dir);
-        fs::create_dir(&output).unwrap();
-        fs::write(output.join("prior"), "keep this attempt").unwrap();
-        args.binary = root.join("not-an-executable");
-        assert!(collect(&root, args)
-            .await
-            .unwrap_err()
-            .contains("already exists"));
-        assert_eq!(
-            fs::read_to_string(output.join("prior")).unwrap(),
-            "keep this attempt"
-        );
-    }
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn output_parent_symlink_cannot_alias_git_or_another_location() {
-        use std::os::unix::fs::symlink;
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .canonicalize()
-            .unwrap();
-        let (tmp, mut args) = fake_args(&root);
-        let alias = tmp.path().join("alias");
-        symlink(root.join(".git"), &alias).unwrap();
-        args.output_dir = alias
-            .join("results")
-            .strip_prefix(&root)
-            .unwrap()
-            .to_str()
-            .unwrap()
-            .into();
-        args.binary = root.join("not-an-executable");
-        assert!(collect(&root, args)
-            .await
-            .unwrap_err()
-            .contains("regular directories"));
-    }
-    #[test]
-    fn live_acknowledgment_is_required_by_parser_before_any_probe() {
-        assert!(Args::try_parse_from([
-            "native-results",
-            "--binary",
-            "/not/invoked",
-            "--working-dir",
-            "/unused",
-            "--output-dir",
-            "target/results"
-        ])
-        .is_err());
-        assert!(Args::try_parse_from([
-            "native-results",
-            "--live",
-            "--binary",
-            "/not/invoked",
-            "--working-dir",
-            "/unused",
-            "--output-dir",
-            "target/results"
-        ])
-        .is_ok());
-    }
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn missing_session_controls_use_real_backend_refusals_for_all_selectors() {
-        use std::os::unix::fs::PermissionsExt;
-        let tmp = tempfile::tempdir().unwrap();
-        let binary = tmp.path().join("fake");
-        fs::write(&binary,r#"#!/usr/bin/python3
-import sys,json
-if 'app-server' not in sys.argv:
- print('no session found: sk-native-error',file=sys.stderr);sys.exit(1)
-for line in sys.stdin:
- req=json.loads(line)
- if 'id' not in req: continue
- method=req['method']
- if method=='initialize': result={'userAgent':'fixture'}
- elif method=='thread/list': result={'data':[],'nextCursor':None}
- elif method=='config/read': result={'config':{},'origins':{}}
- elif method=='configRequirements/read': result={'requirements':None}
- else:
-  print(json.dumps({'id':req['id'],'error':{'code':-1,'message':'session not found: sk-native-error'}}),flush=True);continue
- print(json.dumps({'id':req['id'],'result':result}),flush=True)
-"#).unwrap();
-        fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
-        let backend = CodexBackend::new(CodexBackendConfig {
-            binary: Some(binary),
-            default_working_dir: Some(tmp.path().into()),
-            ..Default::default()
-        });
-        for variant in [Variant::Unattended, Variant::Interactive] {
-            for step in [
-                "no-match-resume-last",
-                "no-match-resume-id",
-                "no-match-fork-last",
-                "no-match-fork-id",
-            ] {
-                let (obs, _) = observe(
-                    &backend,
-                    variant,
-                    step,
-                    Some("aaaaaaaa-1111-4111-8111-111111111111"),
-                    None,
-                )
-                .await;
-                assert!(obs.session_not_found, "{variant:?}/{step}");
-                assert!(!obs.completion_success && obs.session_id.is_none());
-                assert!(!serde_json::to_string(&obs).unwrap().contains("sk-native"));
-            }
-        }
-    }
-}
+#[path = "codex_native_results/tests.rs"]
+mod tests;

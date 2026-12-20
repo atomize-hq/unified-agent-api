@@ -532,6 +532,39 @@ async fn codex_exec_with_model_emits_model_before_add_dirs() {
 }
 
 #[tokio::test]
+async fn codex_exec_request_model_wins_over_the_configured_model() {
+    for (requested, expected) in [(Some("requested"), "requested"), (None, "configured")] {
+        let backend = CodexBackend::new(CodexBackendConfig {
+            binary: Some(fake_codex_binary()),
+            model: Some("configured".to_string()),
+            env: base_env()
+                .into_iter()
+                .chain(model_expectations(expected))
+                .collect(),
+            ..Default::default()
+        });
+        let handle = backend
+            .run(AgentWrapperRunRequest {
+                prompt: "hello".to_string(),
+                extensions: requested
+                    .map(|model| ("agent_api.config.model.v1".to_string(), json!(model)))
+                    .into_iter()
+                    .collect(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let mut events = handle.events;
+        let _ = drain_to_none(events.as_mut(), Duration::from_secs(2)).await;
+        let completion = tokio::time::timeout(Duration::from_secs(2), handle.completion)
+            .await
+            .expect("completion resolves")
+            .unwrap();
+        assert!(completion.status.success(), "{requested:?}");
+    }
+}
+
+#[tokio::test]
 async fn codex_exec_add_dirs_runtime_rejection_emits_handle_before_backend_error() {
     assert_exec_add_dirs_runtime_rejection(std::iter::empty()).await;
 }

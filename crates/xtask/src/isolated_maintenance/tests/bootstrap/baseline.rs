@@ -35,7 +35,8 @@ fn construct(source: &Path) -> tempfile::TempDir {
     // Lifecycle inputs are constructed above; no build-workspace lifecycle state is copied.
     for entry in AgentRegistry::parse(ordinary).unwrap().agents {
         let path = entry.manifest_root;
-        declaration::copy(&source.join(&path), &root.join(path));
+        declaration::copy(&source.join(&path), &root.join(&path));
+        registry_fixture::drop_retained_records(&root.join(path));
     }
     declaration::copy(
         &source.join("cli_manifests/support_matrix"),

@@ -389,7 +389,7 @@ fn lower_writer_refuses_unresolved_retained_depth_ownership_and_preserves_output
     assert!(
         error
             .to_string()
-            .contains("request has no exact target version"),
+            .contains("cannot resolve integration tip for closeout"),
         "{error}"
     );
     for (path, previous) in paths.into_iter().zip(before) {

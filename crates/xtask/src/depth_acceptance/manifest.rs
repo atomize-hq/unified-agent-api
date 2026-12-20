@@ -73,10 +73,10 @@ pub(super) fn detect(
     effects: &mut BTreeSet<Effect>,
 ) -> Result<(), String> {
     let root = &after.entry.manifest_root;
-    let mut covered: BTreeSet<String> = after
-        .records
-        .values()
-        .flat_map(crate::support_matrix::depth::covered_targets)
+    let versions = after.versions();
+    let mut covered: BTreeSet<String> = versions
+        .iter()
+        .flat_map(|version| after.covered_targets(version))
         .map(str::to_owned)
         .collect();
     covered.extend(targets(before, root)?);
@@ -102,16 +102,11 @@ pub(super) fn detect(
             }
         }
     }
-    detect_versions(
-        before,
-        after,
-        effects,
-        &after.records.keys().cloned().collect(),
-    )
+    detect_versions(before, after, effects, &versions)
 }
 
-/// Owning aggregate checks may also inspect accepting destinations without a depth record.
-/// Ordinary comparison retains its existing record-scoped version population above.
+/// Owning aggregate checks may also inspect accepting destinations that have no depth at all.
+/// Ordinary comparison keeps to the versions that have it, as above.
 pub(super) fn detect_versions(
     before: &View,
     after: &View,

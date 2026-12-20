@@ -3,6 +3,9 @@ use host::{Api, Binding, Tree};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct Resolved {
+    /// Whether the attempt finished, so that what passed in it may count. Otherwise it can only
+    /// show a failure.
+    pub qualifies: bool,
     pub claims: Vec<form::Claim>,
     pub graph: DependencyGraph,
     pub environment: Environment,
@@ -97,6 +100,11 @@ pub(super) fn approve_inputs(
     if !p.graph.inputs.contains(&p.collector) || !p.graph.inputs.contains(&p.native.acquisition) {
         return Err("native collector/acquisition lacks source coverage".into());
     }
+    // What an obligation means is reviewed source too, not whatever this checkout says.
+    let defined = |file: &FileRef| file.sha256 == p.definition_sha256;
+    if !p.graph.inputs.iter().any(defined) {
+        return Err("native obligation definition lacks source coverage".into());
+    }
     Ok(())
 }
 pub(super) fn resolve(
@@ -114,6 +122,9 @@ pub(super) fn resolve(
         || !finish.completeness_attested
     {
         return Err("native execution/completeness attestation absent".into());
+    }
+    if finish.executor_identity != a.executor {
+        return Err("native executor is not the account that registered the attempt".into());
     }
     resolve_content(root, api, p, binding, &a.start, finish, current)
 }
@@ -250,6 +261,13 @@ pub(super) fn resolve_content(
         {
             return Err("native claim differs from frozen plan".into());
         }
+        let people = (
+            claim.mapping.reviewer_identity.clone(),
+            claim.mapping.executor_identity.clone(),
+        );
+        if p.people.get(&claim.scope.obligation) != Some(&people) {
+            return Err("native mapping names another reviewer or executor".into());
+        }
         let specs = p
             .specs
             .get(&claim.scope.obligation)
@@ -322,17 +340,39 @@ pub(super) fn resolve_content(
     }
     let observed = form::context::Observation::parse(get(&index.observed_context)?)?;
     let executed = outcomes
-        .into_iter()
-        .map(|(case, outcome)| CaseResult { case, outcome })
+        .iter()
+        .map(|(case, outcome)| CaseResult {
+            case: case.clone(),
+            outcome: outcome.clone(),
+        })
         .collect::<Vec<_>>();
-    observed.validate(
-        &p.context,
-        &plan.requested,
-        &executed,
-        &p.graph.inputs,
-        &p.native.executable_sha256,
-    )?;
+    let raw = &claims.first().ok_or("native attempt has no claims")?.cases;
+    if claims
+        .iter()
+        .any(|claim| claim.cases.raw_output != raw.raw_output)
+    {
+        return Err("native claims name different retained reports".into());
+    }
+    let report = producer::execution::Report::parse(get(&raw.raw_output)?)?;
+    let reported: BTreeMap<_, _> = report
+        .outcomes()
+        .into_iter()
+        .map(|r| (r.case, r.outcome))
+        .collect();
+    if reported != outcomes || report.outcomes().len() != outcomes.len() {
+        return Err("native claims differ from the retained report".into());
+    }
+    let live = producer::execution::live_cases(&plan.requested);
+    let (inputs, binary) = (&p.graph.inputs, &p.native.executable_sha256);
+    let qualifies = report.finished()
+        && observed
+            .validate(&p.context, &live, &executed, inputs, binary)
+            .is_ok();
+    if !qualifies {
+        observed.counterexample(&p.context, &live, &executed, inputs, binary)?;
+    }
     Ok(Resolved {
+        qualifies,
         claims,
         graph,
         environment,

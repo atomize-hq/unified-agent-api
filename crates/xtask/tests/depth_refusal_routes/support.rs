@@ -13,6 +13,10 @@ use std::{
 
 use sha2::{Digest, Sha256};
 
+#[path = "../support/registry_fixture.rs"]
+#[allow(clippy::duplicate_mod)]
+mod registry_fixture;
+
 pub const REGISTRY: &str = xtask::agent_registry::REGISTRY_RELATIVE_PATH;
 pub const MANIFEST_ROOT: &str = "cli_manifests/depth_fixture";
 pub const RECORD: &str = "cli_manifests/depth_fixture/reports/0.2.0/depth-record.json";
@@ -121,7 +125,16 @@ pub fn ordinary_registry() -> String {
         fs::read_to_string(repo().join(REGISTRY)).unwrap()
     };
     xtask::agent_registry::AgentRegistry::parse(&raw).unwrap();
-    raw
+    without_enrollment(&raw)
+}
+
+/// The same registry with no production enrollment, so a fixture's depth is only its own.
+fn without_enrollment(raw: &str) -> String {
+    let mut doc: toml_edit::DocumentMut = raw.parse().unwrap();
+    for agent in doc["agents"].as_array_of_tables_mut().unwrap().iter_mut() {
+        agent.remove("support_depth");
+    }
+    doc.to_string()
 }
 
 pub fn declared_build_refusal() -> Option<String> {
@@ -188,13 +201,32 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    /// A copy of every tracked file, with no depth anywhere (the canonical repository has none).
+    /// A copy of every tracked file, with no depth anywhere: production's own is left out.
     pub fn plain() -> Self {
+        let ws = Self::enrolled();
+        write(ws.root(), REGISTRY, ordinary_registry());
+        for path in tracked()
+            .iter()
+            .filter(|p| p.starts_with("cli_manifests/") && p.ends_with("/depth-record.json"))
+        {
+            fs::remove_file(ws.root().join(path)).unwrap();
+        }
+        ws
+    }
+
+    /// A copy of every tracked file, production's enabled depth enrollment included.
+    pub fn enrolled() -> Self {
         let dir = tempfile::tempdir().unwrap();
         for path in tracked() {
             write(dir.path(), path, fs::read(repo().join(path)).unwrap());
         }
-        write(dir.path(), REGISTRY, ordinary_registry());
+        // Enabled here also while this checkout itself does not enable it.
+        let own = fs::read_to_string(dir.path().join(REGISTRY)).unwrap();
+        write(
+            dir.path(),
+            REGISTRY,
+            registry_fixture::with_codex_depth(&own),
+        );
         Self {
             dir,
             scratch: tempfile::tempdir().unwrap(),

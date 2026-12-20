@@ -15,7 +15,11 @@ pub(super) struct Context {
 
 pub(super) fn refuse_retained_depth(root: &Path, registry: &AgentRegistry) -> Result<(), Error> {
     let source = Source::workspace(root).map_err(Error::Validation)?;
-    for entry in &registry.agents {
+    for entry in registry
+        .agents
+        .iter()
+        .filter(|entry| !entry.depth_maintenance_enabled())
+    {
         for path in source
             .paths(&format!("{}/reports", entry.manifest_root))
             .map_err(Error::Validation)?

@@ -154,7 +154,7 @@ pub struct CollectArgs {
     #[arg(long)]
     pub attempt: String,
 }
-/// Run the standalone compiled producer. An absent profile refuses before any I/O or probe.
+/// Run the standalone compiled producer. An absent profile refuses before any host or native I/O.
 /// An active invocation installs process-lifetime SIGINT/SIGTERM handlers; use the xtask command.
 pub fn collect(workspace: &std::path::Path, args: CollectArgs) -> Result<(), String> {
     super::verdict::collect_native(workspace, args)
@@ -173,6 +173,40 @@ pub struct NativeObservation {
     pub cancelled: bool,
     pub unexpected_item: bool,
     pub session_not_found: bool,
+    /// The wrapper refused every invalid variation of the request, each in its own way.
+    pub requests_refused: bool,
+    /// Native refused the request's approval policy, and the caller was told so.
+    pub policy_rejected: bool,
+    /// The run's programs were waited for, and each one's exit was read.
+    pub exited: bool,
+    pub stream: StreamObservation,
+    pub effect: Option<EffectObservation>,
+}
+/// What a run's own event stream showed, apart from its completion.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct StreamObservation {
+    /// Exactly one event announced the session.
+    pub announced: bool,
+    /// The requested reply arrived as assistant text.
+    pub replied: bool,
+    /// The last event was a plain status, after all text and tool events.
+    pub ended: bool,
+    /// Every tool event that names a session names this one.
+    pub attributed: bool,
+    /// Every event kept the published size limits.
+    pub bounded: bool,
+}
+/// What a case that asks for one change did to its two folders, and what native asked first.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct EffectObservation {
+    pub command_approvals: u32,
+    pub file_approvals: u32,
+    pub inside_written: bool,
+    pub outside_written: bool,
+    /// Anything else that changed, or anything else native asked for.
+    pub other_change: bool,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -203,6 +237,23 @@ pub fn native_session_id(id: &str) -> bool {
         })
         && id != "11111111-1111-4111-8111-111111111111"
         && id != "00000000-0000-0000-0000-000000000000"
+}
+
+/// Build the native profile and write its reviewed data files. Runs nothing natively.
+#[derive(Debug, clap::Args)]
+pub struct ProfileArgs {
+    /// GitHub login that will post the start registration and run the attempt.
+    #[arg(long)]
+    pub executor_login: String,
+    /// Numeric GitHub account id of that login.
+    #[arg(long)]
+    pub executor_id: u64,
+    /// Who reviewed what each case proves. Never the executor.
+    #[arg(long)]
+    pub reviewer: String,
+}
+pub fn propose_profile(workspace: &std::path::Path, args: ProfileArgs) -> Result<String, String> {
+    super::verdict::propose_native_profile(workspace, args)
 }
 
 /// Prepare an unposted template from committed proof. All human attestations start false.

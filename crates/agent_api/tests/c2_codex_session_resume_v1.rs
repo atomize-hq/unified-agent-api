@@ -6,6 +6,9 @@ mod add_dirs;
 mod external_sandbox;
 #[path = "c2_codex_session_resume_v1/happy_path.rs"]
 mod happy_path;
+#[cfg(unix)]
+#[path = "c2_codex_session_resume_v1/lookup.rs"]
+mod lookup;
 #[path = "c2_codex_session_resume_v1/runtime_rejection.rs"]
 mod runtime_rejection;
 #[path = "c2_codex_session_resume_v1/selection_failures.rs"]

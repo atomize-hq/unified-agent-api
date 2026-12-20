@@ -8,6 +8,14 @@ use serde_json::json;
 use std::time::Duration;
 use tempfile::tempdir;
 
+const TIMEOUT: &str = "codex backend error: timeout (details redacted when unsafe)";
+const PROTOCOL: &str = "codex app-server rpc error";
+const UNANSWERED: [&str; 3] = [
+    "pinned_block",
+    "pinned_wrong_response",
+    "pinned_fork_approval",
+];
+
 async fn exercise(
     scenario: &str,
     last: bool,
@@ -75,13 +83,18 @@ async fn exercise_with_policy(
         .run(AgentWrapperRunRequest {
             prompt: "hello".into(),
             working_dir: Some(dir.path().into()),
-            timeout: Some(Duration::from_millis(800)),
+            // Only a server that never answers may run out of time.
+            timeout: Some(if UNANSWERED.contains(&scenario) {
+                Duration::from_millis(800)
+            } else {
+                Duration::from_secs(8)
+            }),
             extensions,
             ..Default::default()
         })
         .await
         .unwrap();
-    let (events, completion) = tokio::time::timeout(Duration::from_secs(5), async {
+    let (events, completion) = tokio::time::timeout(Duration::from_secs(12), async {
         tokio::join!(run.events.collect::<Vec<_>>(), run.completion)
     })
     .await
@@ -156,24 +169,46 @@ async fn pinned_server_approval_fails_safely_without_hanging() {
 
 #[tokio::test]
 async fn pinned_adverse_terminal_paths_never_succeed() {
-    for scenario in [
-        "pinned_failed",
-        "pinned_disconnect",
-        "pinned_malformed_acceptance",
-        "pinned_block",
-        "pinned_empty",
-        "pinned_cursor",
-        "pinned_fork_approval",
-        "pinned_wrong_response",
-        "pinned_malformed_terminal",
-        "pinned_error",
+    for (scenario, expected) in [
+        ("pinned_failed", PROTOCOL),
+        ("pinned_malformed_acceptance", PROTOCOL),
+        ("pinned_malformed_terminal", PROTOCOL),
+        ("pinned_error", PROTOCOL),
+        ("pinned_cursor", PROTOCOL),
+        ("pinned_empty", "no session found"),
+        ("pinned_block", TIMEOUT),
+        ("pinned_wrong_response", TIMEOUT),
     ] {
-        let (_, completion) = exercise(
+        let (events, completion) = exercise(
             scenario,
             matches!(scenario, "pinned_empty" | "pinned_cursor"),
         )
         .await;
-        assert!(completion.is_err(), "{scenario} incorrectly succeeded");
+        assert_eq!(
+            completion.unwrap_err().to_string(),
+            format!("backend error: {expected}"),
+            "{scenario}"
+        );
+        let errors: Vec<_> = events
+            .iter()
+            .filter(|e| e.kind == AgentWrapperEventKind::Error)
+            .map(|e| e.message.as_deref())
+            .collect();
+        assert_eq!(errors, [Some(expected)], "{scenario}");
+        assert!(!format!("{events:?}").contains("SECRET"), "{scenario}");
+    }
+}
+
+/// These runs fail and leak nothing, but not yet in the way they should, so no reason is asserted:
+/// a lost connection is reported as "approval required", and an approval requested while the fork is
+/// still being answered is refused only at the run's deadline instead of promptly.
+#[tokio::test]
+async fn pinned_disconnect_and_early_approval_fail_without_a_settled_reason() {
+    for scenario in ["pinned_disconnect", "pinned_fork_approval"] {
+        let (events, completion) = exercise(scenario, false).await;
+        let error = completion.unwrap_err().to_string();
+        assert!(!error.contains("SECRET"), "{scenario}: {error}");
+        assert!(!format!("{events:?}").contains("SECRET"), "{scenario}");
     }
 }
 
@@ -352,6 +387,10 @@ async fn terminal_nested_identity_cannot_be_missing_blank_or_shadowed() {
         "pinned_terminal_conflict",
     ] {
         let (_, completion) = exercise(scenario, false).await;
-        assert!(completion.is_err(), "{scenario} supplied false success");
+        assert_eq!(
+            completion.unwrap_err().to_string(),
+            format!("backend error: {PROTOCOL}"),
+            "{scenario}"
+        );
     }
 }

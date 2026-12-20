@@ -53,7 +53,8 @@ fn seed_published_roots(fixture: &Path) {
     for path in String::from_utf8(listed.stdout)
         .expect("utf-8")
         .split('\0')
-        .filter(|p| !p.is_empty())
+        // The fixture's registry is undeclared, so it retains no enrolled agent's depth record.
+        .filter(|p| !p.is_empty() && !p.ends_with("/depth-record.json"))
         .filter(|p| {
             !p.starts_with("cli_manifests/")
                 || p.starts_with("cli_manifests/support_matrix/")
@@ -63,6 +64,20 @@ fn seed_published_roots(fixture: &Path) {
         let to = fixture.join(path);
         fs::create_dir_all(to.parent().expect("parent")).expect("mkdir");
         fs::copy(repo.join(path), to).expect("copy tracked file");
+    }
+    // Publish what this undeclared fixture supports, not the checkout's enrolled depth facts.
+    let published = xtask::support_matrix::generate_publication_artifacts(fixture).unwrap();
+    for (path, text) in [
+        (
+            xtask::support_matrix::JSON_OUTPUT_PATH,
+            published.json.as_str(),
+        ),
+        (
+            xtask::support_matrix::MARKDOWN_OUTPUT_PATH,
+            published.markdown.as_str(),
+        ),
+    ] {
+        fs::write(fixture.join(path), text).expect("write fixture publication");
     }
 }
 

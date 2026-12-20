@@ -52,7 +52,7 @@ fn rules(agent: &str) -> String {
 }
 
 #[test]
-fn declared_policy_resolves_without_enabling_a_command() {
+fn declared_policy_resolves_and_enables_only_the_reviewed_codex_maintenance() {
     let raw = registry("codex", declaration());
     let p = resolve_policy(&raw, "codex", "1.2.3", &rules("codex"), None, DEBT)
         .unwrap()
@@ -61,7 +61,16 @@ fn declared_policy_resolves_without_enabling_a_command() {
     assert_eq!(p.selection.enrollment.version, "1.2.3");
     assert_eq!(p.rules_revision, "1");
     assert_eq!(p.identity, xtask::depth_record::part_identity(&p).unwrap());
-    assert!(xtask::agent_registry::AgentRegistry::parse(&raw).is_err());
+    // A policy can be resolved for either; production admits the reviewed Codex declaration alone.
+    let parse = xtask::agent_registry::AgentRegistry::parse;
+    assert!(parse(&registry_fixture::with_codex_depth(REGISTRY)).is_ok());
+    for refused in [raw, registry("claude_code", declaration())] {
+        let error = parse(&refused).unwrap_err();
+        assert!(
+            error.to_string().contains("which no command enforces yet"),
+            "{error}"
+        );
+    }
 }
 
 fn resolve(table: Value) -> xtask::depth_record::PolicyPart {

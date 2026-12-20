@@ -100,6 +100,8 @@ fn is_not_found_signal(text: &str) -> bool {
         || text.contains("no thread")
         || text.contains("no threads")
         || text.contains("unknown thread")
+        // Codex 0.156.1, for an id that names no session.
+        || text.contains("no rollout found")
 }
 
 #[cfg(test)]
@@ -111,6 +113,7 @@ fn codex_mcp_supported_on_target() -> bool {
 }
 
 mod backend;
+mod custody;
 mod mcp_observation;
 pub use mcp_observation::{
     run_control_with_mcp_observations, CodexMcpCompletion, CodexObservedEvent,

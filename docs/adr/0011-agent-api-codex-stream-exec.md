@@ -12,7 +12,9 @@
 This draft describes the original migration of the Codex **exec route**.
 The [streaming contract](../specs/codex-streaming-exec-contract.md#unified-adapter-approval-intent-on-pinned-codex-01561)
 governs route selection. The [app-server contract](../specs/codex-app-server-jsonrpc-contract.md)
-governs native runs. Both routes follow the [public API](../specs/unified-agent-api/contract.md),
+governs native runs. Resuming the last session on the exec route uses both: a short-lived
+`codex app-server` lists the sessions, then `codex exec` resumes the selected id. Both routes follow
+the [public API](../specs/unified-agent-api/contract.md),
 [event schema](../specs/unified-agent-api/event-envelope-schema-spec.md) and
 [run protocol](../specs/unified-agent-api/run-protocol-spec.md).
 
@@ -63,7 +65,7 @@ governs native runs. Both routes follow the [public API](../specs/unified-agent-
 
 ## Executive Summary (Operator)
 
-ADR_BODY_SHA256: f805a44578dab65d48ca5e74d0d8c39b66990bc6138209e223c9fc129c3ef890
+ADR_BODY_SHA256: 65f919799ab885b10e1bc3b4995101fc67d2b4411f3b49698501858dc4f8412d
 
 ### Changes (operator-facing)
 - Codex backend streaming parity in `agent_api`

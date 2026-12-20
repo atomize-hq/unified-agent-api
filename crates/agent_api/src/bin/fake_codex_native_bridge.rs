@@ -37,6 +37,12 @@ fn mcp(scenario: &str) -> Value {
     }
     params
 }
+fn source() -> String {
+    env::var("NATIVE_SOURCE").unwrap_or("source".into())
+}
+fn is_begin(method: &str) -> bool {
+    matches!(method, "thread/start" | "thread/resume" | "thread/fork")
+}
 fn main() {
     if let Ok(marker) = env::var("NATIVE_SPAWN_MARKER") {
         std::fs::write(marker, b"spawned").unwrap();
@@ -51,12 +57,31 @@ fn main() {
     let mut responses = 0;
     let mut input = io::stdin().lock();
     let mut line = String::new();
+    // A client that skips a step, repeats one or asks for another kind of session is refused here.
+    let mut seen: Vec<String> = Vec::new();
     while input.read_line(&mut line).unwrap() != 0 {
         let msg: Value = serde_json::from_str(&line).unwrap();
         line.clear();
         let method = msg["method"].as_str().unwrap_or("");
         let id = &msg["id"];
         let params = &msg["params"];
+        if env::var("NATIVE_SLOW_METHOD").is_ok_and(|slow| slow == method) {
+            std::thread::sleep(std::time::Duration::from_millis(3500));
+        }
+        let before = |step: &str| seen.iter().filter(|m| *m == step).count();
+        if matches!(method, "thread/start" | "thread/resume" | "thread/fork") {
+            // 0.156.1 is ready once `initialize` is answered; no `initialized` notice is required.
+            assert_eq!(before("initialize"), 1);
+            assert_eq!(seen.iter().filter(|m| is_begin(m)).count(), 0);
+            if let Ok(begin) = env::var("NATIVE_BEGIN") {
+                assert_eq!(method, begin, "another kind of session was requested");
+            }
+        }
+        if method == "turn/start" {
+            assert_eq!(seen.iter().filter(|m| is_begin(m)).count(), 1);
+            assert_eq!(before("turn/start"), 0);
+        }
+        seen.push(method.into());
         match method {
             "initialize" => emit(&mut out, json!({"id":id,"result":{"ready":true}})),
             "config/read" => {
@@ -80,14 +105,22 @@ fn main() {
             ),
             "thread/list" => emit(
                 &mut out,
-                json!({"id":id,"result":{"data":[{"id":"source","cwd":params["cwd"],"createdAt":1,"updatedAt":2}],"nextCursor":null}}),
+                json!({"id":id,"result":{"data":[
+                    {"id":"older","cwd":params["cwd"],"createdAt":1,"updatedAt":1},
+                    {"id":source(),"cwd":params["cwd"],"createdAt":1,"updatedAt":2}
+                ],"nextCursor":null}}),
             ),
             "thread/start" | "thread/resume" | "thread/fork" => {
                 if method != "thread/start" {
-                    assert_eq!(
-                        params["threadId"],
-                        env::var("NATIVE_SOURCE").unwrap_or("source".into())
+                    assert_eq!(params["threadId"], source());
+                }
+                if env::var_os("NATIVE_NO_ROLLOUT").is_some() {
+                    let id_text = params["threadId"].as_str().unwrap_or_default();
+                    emit(
+                        &mut out,
+                        json!({"id":id,"error":{"code":-32600,"message":format!("no rollout found for thread id {id_text}")}}),
                     );
+                    continue;
                 }
                 if let Ok(expected) = env::var("NATIVE_ROOTS") {
                     assert_eq!(

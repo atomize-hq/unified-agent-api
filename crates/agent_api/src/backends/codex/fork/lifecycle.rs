@@ -7,10 +7,11 @@ use super::super::{
     CodexApprovalPolicy, CodexBackendCompletion, CodexBackendError, CodexBackendEvent,
     CodexSandboxMode, SessionSelectorV1,
 };
-use super::{
-    effective_approval_policy, install_thread_id, map_sandbox_mode, ForkFlowRequest, OsString,
-};
-use codex::mcp::{ClientInfo, CodexAppServer, McpError, StdioServerConfig};
+use super::{effective_approval_policy, install_thread_id, map_sandbox_mode, ForkFlowRequest};
+use codex::mcp::{ClientInfo, CodexAppServer, McpError};
+
+/// How long a started turn may take to be accepted. Everything before it has `super::SETUP_LIMIT`.
+const ACCEPTANCE_LIMIT: Duration = Duration::from_secs(3);
 
 pub(super) async fn run(
     req: ForkFlowRequest,
@@ -34,24 +35,7 @@ pub(super) async fn run(
         timeout: timeout.unwrap_or_default(),
     };
     let startup = async {
-        let mut config = StdioServerConfig::for_codex_command(
-            req.config.binary.clone(),
-            req.config.codex_home.clone(),
-        )
-        .map_err(|_| {
-            CodexBackendError::AppServer(McpError::Server("native setup failed".into()))
-        })?;
-        if req.is_fork {
-            // Allow checked home admission and launcher queueing. The outer
-            // deadline still includes initialization and remains authoritative.
-            config.startup_timeout = Duration::from_secs(60);
-        }
-        config.current_dir = Some(cwd.clone());
-        config.env.extend(
-            req.env
-                .iter()
-                .map(|(k, v)| (OsString::from(k), OsString::from(v))),
-        );
+        let config = super::app_server_config(&req.config, &req.env, &cwd)?;
         CodexAppServer::spawn_with_interactions_and_custody(
             config,
             [(
@@ -99,8 +83,7 @@ pub(super) async fn run(
             let source = match req.selector {
                 Some(SessionSelectorV1::Id { id }) => Some(id),
                 Some(SessionSelectorV1::Last) => Some(
-                    server
-                        .select_last_thread_id(cwd.clone())
+                    super::select_last(&server, &cwd)
                         .await
                         .map_err(CodexBackendError::AppServer)?
                         .ok_or(CodexBackendError::ForkSelectionEmpty)?,
@@ -184,7 +167,7 @@ pub(super) async fn run(
                     .await
             }
             .map_err(CodexBackendError::AppServer)?;
-            let response = reply(call)
+            let response = reply(call, super::SETUP_LIMIT)
                 .await
                 .map_err(|err| native_policy_error(err, &approval))
                 .map_err(|err| match err {
@@ -229,7 +212,7 @@ pub(super) async fn run(
                 })
                 .await
                 .map_err(CodexBackendError::AppServer)?;
-            let accepted = reply(call)
+            let accepted = reply(call, ACCEPTANCE_LIMIT)
                 .await
                 .map_err(|err| native_policy_error(err, &approval))?;
             let turn = accepted.get("turn").ok_or_else(|| {
@@ -304,10 +287,11 @@ pub(super) async fn run(
 
 pub(super) async fn reply(
     mut call: codex::mcp::AppCallHandle,
+    limit: Duration,
 ) -> Result<serde_json::Value, CodexBackendError> {
-    tokio::time::timeout(Duration::from_secs(3), &mut call.response)
+    tokio::time::timeout(limit, &mut call.response)
         .await
-        .map_err(|_| CodexBackendError::AppServer(McpError::Timeout(Duration::from_secs(3))))?
+        .map_err(|_| CodexBackendError::AppServer(McpError::Timeout(limit)))?
         .map_err(|_| CodexBackendError::AppServer(McpError::ChannelClosed))?
         .map_err(CodexBackendError::AppServer)
 }

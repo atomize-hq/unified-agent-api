@@ -304,7 +304,7 @@ pub fn build_plan(root: &Path, args: &Args) -> Result<PromotionPlan, String> {
             fs::write(full, bytes).map_err(|e| e.to_string())?;
         }
     }
-    let mut render = || -> Result<(), String> {
+    let render = || -> Result<(), String> {
         let bundle = crate::support_matrix::generate_publication_artifacts(scratch.path())?;
         for (p, b) in [
             (crate::support_matrix::JSON_OUTPUT_PATH, bundle.json),
@@ -347,7 +347,11 @@ pub fn build_plan(root: &Path, args: &Args) -> Result<PromotionPlan, String> {
             render,
         )?;
     } else {
-        render()?;
+        crate::depth_evidence::EvidenceVerdicts::with_production_view(
+            root,
+            scratch.path(),
+            render,
+        )?;
     }
     let files = files
         .into_iter()

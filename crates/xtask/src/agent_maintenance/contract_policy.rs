@@ -240,6 +240,7 @@ pub fn packet_pr_prompt_template(entry: &AgentRegistryEntry, maintenance_root: &
             "4. Land bounded wrapper/backend/manifest/publication updates for every remaining row in `required_uplifts_this_run`. Newly discovered surface is never deferred (maintenance-request contract field invariant 3), and no debt row may be added.\n",
             "5. Refresh or create version-scoped manifest artifacts under `cli_manifests/{agent_id}/snapshots/{{{{VERSION}}}}/`, `cli_manifests/{agent_id}/reports/{{{{VERSION}}}}/`, and `cli_manifests/{agent_id}/versions/{{{{VERSION}}}}.json` as required by the packet.\n",
             "6. An agent executing this packet inside a relay session does not run `close-agent-maintenance` or `prepare-agent-closeout`; after the declared green gates pass, the actor handed the packet PR records the closeout.\n\n",
+            "{depth}",
             "## Done criteria\n\n",
             "- Changes stay within the writable surfaces frozen in `{request_path}`.\n",
             "- Every row in `required_uplifts_this_run` is uplifted, or is a preexisting debt row re-authorized at `{{{{VERSION}}}}`; newly discovered surface is never deferred.\n",
@@ -251,6 +252,30 @@ pub fn packet_pr_prompt_template(entry: &AgentRegistryEntry, maintenance_root: &
         handoff_path = format!("{maintenance_root}/HANDOFF.md"),
         request_path = format!("{maintenance_root}/governance/maintenance-request.toml"),
         workflow = GENERIC_PACKET_PR_WORKFLOW,
+        depth = if entry.depth_maintenance_enabled() {
+            depth_prompt(&entry.manifest_root, maintenance_root)
+        } else {
+            String::new()
+        },
+    )
+}
+
+/// What an executor owes a packet that freezes support depth. The host enforces every refusal named
+/// here; the prompt says so first, because a refused run delivers nothing.
+fn depth_prompt(manifest_root: &str, maintenance_root: &str) -> String {
+    format!(
+        concat!(
+            "## Support depth\n\n",
+            "This section applies when the request has a `[support_depth]` table. Where it conflicts with the workflow above, follow this section.\n\n",
+            "- `{manifest_root}/reports/{{{{VERSION}}}}/depth-record.json` is the frozen record this packet must satisfy. Its `policy` states what each operation promises. Its `obligations` states what each promise must prove.\n",
+            "- Do not change the record's `event`, `policy`, `obligations` or `acceptance_entries`. Promises, selected operations and classifications are maintainer decisions.\n",
+            "- Every file in `obligations.acquired_inputs` is frozen, wrapper and backend source included, and so is `docs/specs/unified-agent-api/non-tui-support-debt.md`. The host refuses the whole run if one of them changes. If an uplift or a debt row needs such a change, do not make it. Record the row and the change it needs in `{maintenance_root}/governance/maintainer-follow-up.md`. A maintainer lands the change and prepares the packet again.\n",
+            "- Before the green gates, run `cargo run -p xtask -- depth-evidence-assemble`. It writes the record's `execution` part and its receipt files from evidence the host already authenticated. Never write or edit those yourself.\n",
+            "- If that command refuses, leave `execution` unchanged, copy the printed reason into `maintainer-follow-up.md` and continue. The obligations then stay `unverified`, which is a valid result for this run.\n",
+            "- Do not run `depth-native-collect` or `depth-native-prepare-finish`. Live runs and their sign-off are maintainer actions.\n\n",
+        ),
+        manifest_root = manifest_root,
+        maintenance_root = maintenance_root,
     )
 }
 

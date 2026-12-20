@@ -11,6 +11,7 @@ use codex::{CodexError, ExecStreamError, ThreadEvent};
 use futures_util::{stream, StreamExt};
 
 use super::{
+    custody,
     mapping::{error_event, map_thread_event, status_event},
     validate_and_extract_exec_policy, CodexBackendConfig, CAP_SESSION_HANDLE_V1, EXT_ADD_DIRS_V1,
     PINNED_ADD_DIRS_UNSUPPORTED_FOR_FORK, PINNED_EXTERNAL_SANDBOX_WARNING, PINNED_NO_SESSION_FOUND,
@@ -356,73 +357,20 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
             // The app-server owner sends turn/interrupt before closing stdin.
             // Killing it here would race that ordered cancellation path.
             let cancel = self.termination.clone();
-            let settle = self.mcp_custody.clone();
-            let observed = self.mcp_custody.clone();
-            let admission_observed = self.mcp_custody.clone();
-            return Some(crate::backend_harness::BackendAttemptCustody {
-                observe_closed_before_any_spawn: Some(Arc::new(move || {
-                    admission_observed.observed_closed_before_any_spawn()
-                })),
-                request_termination: Arc::new(move || {
-                    if let Some(state) = &cancel {
-                        state.request();
-                    }
-                }),
-                observe_processes: Some(Arc::new(move || {
-                    observed
-                        .observed_process_terminations()
-                        .into_iter()
-                        .map(|value| crate::AgentWrapperProcessTerminationObservation {
-                            process_id: value.process_id,
-                            status: value.status,
-                            recovery_status: value.recovery_status,
-                        })
-                        .collect()
-                })),
-                settle: Arc::new(move || {
-                    let settle = settle.clone();
-                    Box::pin(async move {
-                        settle
-                            .settle()
-                            .await
-                            .map_err(|_| AgentWrapperError::Backend {
-                                message: "codex MCP process settlement failed".to_string(),
-                            })
-                    })
-                }),
-            });
+            return Some(custody::app_server(&self.mcp_custody, move || {
+                if let Some(state) = &cancel {
+                    state.request();
+                }
+            }));
         }
-        let cancel = self.custody.clone();
-        let settle = self.custody.clone();
-        let observed = self.custody.clone();
-        let admission_observed = self.custody.clone();
-        Some(crate::backend_harness::BackendAttemptCustody {
-            observe_closed_before_any_spawn: Some(Arc::new(move || {
-                admission_observed.observed_closed_before_any_spawn()
-            })),
-            request_termination: Arc::new(move || cancel.request_termination()),
-            observe_processes: Some(Arc::new(move || {
-                observed
-                    .observed_process_terminations()
-                    .into_iter()
-                    .map(|value| crate::AgentWrapperProcessTerminationObservation {
-                        process_id: value.process_id,
-                        status: value.status,
-                        recovery_status: value.recovery_status,
-                    })
-                    .collect()
-            })),
-            settle: Arc::new(move || {
-                let settle = settle.clone();
-                Box::pin(async move {
-                    settle
-                        .settle()
-                        .await
-                        .map_err(|_| AgentWrapperError::Backend {
-                            message: "codex process settlement failed".to_string(),
-                        })
-                })
-            }),
+        let run = custody::exec(&self.custody);
+        Some(match req.policy.resume {
+            Some(super::SessionSelectorV1::Last) => {
+                let lookup = self.mcp_custody.clone();
+                let stop = move || lookup.request_termination();
+                custody::joined(custody::app_server(&self.mcp_custody, stop), run)
+            }
+            _ => run,
         })
     }
 
@@ -495,6 +443,8 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
             } else {
                 super::exec::spawn_exec_or_resume_flow(super::exec::ExecFlowRequest {
                     custody,
+                    lookup_custody: mcp_custody,
+                    started_at,
                     config,
                     run_start_cwd,
                     termination,

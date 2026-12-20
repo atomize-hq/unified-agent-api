@@ -350,8 +350,11 @@ The pinned app-server exposes neither a `shutdown` request nor an `exit` notific
 protocol. The client MUST drain queued writes and close stdin. It MUST await the real child exit;
 after a two-second grace period it MUST kill and reap the child. Completion MUST NOT claim success
 for a failed or forcibly killed process. Initialization and later setup errors also retain owned
-process cleanup. Fork initialization allows up to 60 seconds within the configured
-whole-run deadline. Ordinary MCP retains its shutdown and exit messages.
+process cleanup. Every app server a universal run starts (initial, resume, fork and the session
+lookup) has up to 60 seconds to initialize, and up to 60 seconds for each reply it owes before the
+turn: configuration, requirements, and the started, resumed or forked thread. Listing the sessions
+that selector `last` chooses from has up to 60 seconds in all, however many pages it takes. The
+configured whole-run deadline covers them all, and turn acceptance keeps its three seconds. Ordinary MCP retains its shutdown and exit messages.
 Checked settlement includes the child wait and all three stdio owners.
 
 ## Opt-in native client interactions

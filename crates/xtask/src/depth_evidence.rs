@@ -8,9 +8,9 @@ use crate::depth_record::{Event, FileRef, ObligationRef};
 mod currentness;
 mod results;
 pub(crate) use results::production_results;
-#[cfg(test)]
-pub(crate) use results::test_results;
 pub use results::{evaluate_isolated_record, EvidenceVerdicts};
+#[cfg(test)]
+pub(crate) use results::{test_results, with_proved_production};
 pub mod native;
 pub mod payload;
 mod staged;
@@ -24,8 +24,8 @@ pub use staged::{
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use staged::{forged_channel as forged_evidence_channel, test_staged};
 pub(crate) use staged::{
-    stage as stage_isolated_evidence, Admission, Channel as StagedChannel, Staged,
-    Target as StagedTarget,
+    stage as stage_isolated_evidence, stage_production as stage_production_evidence, Admission,
+    Channel as StagedChannel, Staged, Target as StagedTarget,
 };
 mod verdict;
 pub use verdict::{evaluate_workspace, Evaluation, Verdict};

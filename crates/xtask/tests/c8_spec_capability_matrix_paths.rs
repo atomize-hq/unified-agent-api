@@ -36,7 +36,7 @@ fn assert_ordinary_success_or_declared_refusal(
     workdir: &std::path::Path,
     output: &std::process::Output,
     declared_refusal: impl FnOnce(&str) -> String,
-) -> bool {
+) {
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     match declared_build_refusal() {
@@ -45,7 +45,6 @@ fn assert_ordinary_success_or_declared_refusal(
                 output.status.success(),
                 "{label} from {workdir:?} failed\nstdout:\n{stdout}\nstderr:\n{stderr}"
             );
-            true
         }
         Some(message) => {
             let expected = declared_refusal(&message);
@@ -57,7 +56,6 @@ fn assert_ordinary_success_or_declared_refusal(
                 stderr.contains(&expected),
                 "{label} from {workdir:?}: expected {expected:?}\nstderr:\n{stderr}"
             );
-            false
         }
     }
 }
@@ -87,17 +85,29 @@ fn c8_spec_capability_matrix_succeeds_outside_repo_root() {
         .output()
         .expect("spawn xtask capability-matrix");
 
-    let ordinary =
-        assert_ordinary_success_or_declared_refusal("capability-matrix", &workdir, &output, |_| {
-            "capability-matrix: unsupported depth write (declared enrollment)".to_string()
-        });
-    if !ordinary {
+    // A caller-selected file has no reporting delivery, so any declared enrollment refuses it.
+    let declared = !matches!(
+        AgentRegistry::load(&repo_root()),
+        Ok(registry) if registry.agents.iter().all(|a| a.support_depth.is_none())
+    );
+    if declared {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success());
+        assert!(
+            stderr.contains("capability-matrix: unsupported depth write (declared enrollment)"),
+            "{stderr}"
+        );
         assert!(
             !out.exists(),
             "refused capability-matrix must not write {out:?}"
         );
         return;
     }
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 
     let markdown = fs::read_to_string(&out).expect("read generated capability matrix");
     assert!(

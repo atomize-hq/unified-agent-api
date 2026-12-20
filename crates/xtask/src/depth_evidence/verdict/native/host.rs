@@ -269,7 +269,64 @@ pub(super) struct Binding {
     pub pr: u64,
     pub packet_head: String,
 }
-pub(super) fn bind(api: &impl Api, p: &Profile, current: &Evaluation) -> Result<Binding, String> {
+/// The one packet PR that carries this frozen generation. Discovery never reads a receipt.
+fn packet(root: &Path, api: &impl Api, p: &Profile, current: &Evaluation) -> Result<u64, String> {
+    let Event::Maintenance { request_commit, .. } = &current.current.event else {
+        return Err("native producer supports maintenance only".into());
+    };
+    let based = |v: &Value| {
+        v["base"]["ref"] == "staging"
+            && v["base"]["repo"]["id"].as_u64() == Some(p.repository.id)
+            && v["base"]["repo"]["full_name"] == p.repository.name
+    };
+    let mut matching = Vec::new();
+    match p.origin {
+        EnrollmentOrigin::Isolated => {
+            let path = format!("commits/{request_commit}/pulls");
+            matching.extend(list(api, &p.repository, &path)?.into_iter().filter(based));
+        }
+        // A production request is frozen on staging, before its packet PR exists. The maintenance
+        // branch names the version; the frozen Event in the PR's own record names the generation.
+        EnrollmentOrigin::Production => {
+            let owner = p.repository.name.split('/').next().unwrap_or_default();
+            let branch = format!("automation/codex-maintenance-{}", p.native.version);
+            let path = format!("pulls?state=all&base=staging&head={owner}:{branch}");
+            for pull in list(api, &p.repository, &path)?.into_iter().filter(based) {
+                if pull["head"]["ref"] != branch
+                    || pull["head"]["repo"]["id"].as_u64() != Some(p.repository.id)
+                {
+                    continue;
+                }
+                let head = pull["head"]["sha"].as_str().ok_or("missing packet head")?;
+                let tree = Tree::read(api, &p.repository, head)?;
+                if !tree.entries.contains_key(&p.record_path) {
+                    continue;
+                }
+                let frozen = DepthRecord::parse(
+                    text(&tree.bytes(root, &p.record_path)?)?,
+                    &current.current.agent_id,
+                    &current.current.version,
+                )?;
+                if frozen.event == current.record.event {
+                    matching.push(pull);
+                }
+            }
+        }
+    }
+    if matching.len() != 1 {
+        return Err("native generation has no unique authenticated packet PR".into());
+    }
+    matching[0]["number"]
+        .as_u64()
+        .filter(|n| *n > 0)
+        .ok_or("missing packet PR".into())
+}
+pub(super) fn bind(
+    root: &Path,
+    api: &impl Api,
+    p: &Profile,
+    current: &Evaluation,
+) -> Result<Binding, String> {
     let canonical = Tree::read(api, &p.canonical, &tip(api, &p.canonical)?)?;
     let isolated_tip = tip(api, &p.repository)?;
     ancestor(api, &p.repository, &p.baseline, &isolated_tip)?;
@@ -277,22 +334,7 @@ pub(super) fn bind(api: &impl Api, p: &Profile, current: &Evaluation) -> Result<
         Event::Maintenance { request_commit, .. } => request_commit,
         _ => return Err("native producer supports maintenance only".into()),
     };
-    let pulls = list(api, &p.repository, &format!("commits/{request}/pulls"))?;
-    let matching: Vec<_> = pulls
-        .iter()
-        .filter(|v| {
-            v["base"]["ref"] == "staging"
-                && v["base"]["repo"]["id"].as_u64() == Some(p.repository.id)
-                && v["base"]["repo"]["full_name"] == p.repository.name
-        })
-        .collect();
-    if matching.len() != 1 {
-        return Err("native generation has no unique authenticated packet PR".into());
-    }
-    let pr = matching[0]["number"]
-        .as_u64()
-        .filter(|n| *n > 0)
-        .ok_or("missing packet PR")?;
+    let pr = packet(root, api, p, current)?;
     let pull = api.json(&p.repository, &format!("pulls/{pr}"))?;
     if pull["number"].as_u64() != Some(pr)
         || pull["base"]["ref"] != "staging"

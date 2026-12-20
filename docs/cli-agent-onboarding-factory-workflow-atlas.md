@@ -243,6 +243,10 @@ refresh seam for manual maintenance lanes, including the library-only validated-
 `execute-agent-maintenance` is the intended automation relay surface for prepared automated
 upstream-release requests.
 
+A version that its registry entry declares for support depth takes the same automated lane, with a
+depth record in its packet and a signed-off live run before the relay. See
+[step 7 of the operator guide](cli-agent-onboarding-factory-operator-guide.md#7-maintain-an-agent-that-has-support-depth).
+
 ## L3 Current Gap: Maintenance Still Behaves Like Artifact Refresh
 
 This is the current mismatch between machine capability and intended product behavior.

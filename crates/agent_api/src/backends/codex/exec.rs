@@ -18,8 +18,13 @@ use crate::{
     backends::spawn_path::resolve_effective_working_dir,
 };
 
+mod last_session;
+
 pub(super) struct ExecFlowRequest {
     pub(super) custody: codex::ExecProcessCustody,
+    /// Owns the app server that names the last session, when the run has to ask for it.
+    pub(super) lookup_custody: codex::mcp::McpProcessCustody,
+    pub(super) started_at: tokio::time::Instant,
     pub(super) config: super::CodexBackendConfig,
     pub(super) run_start_cwd: Option<PathBuf>,
     pub(super) termination:
@@ -164,6 +169,8 @@ pub(super) async fn spawn_exec_or_resume_flow(
 > {
     let ExecFlowRequest {
         custody,
+        lookup_custody,
+        started_at,
         config,
         run_start_cwd,
         termination,
@@ -247,7 +254,22 @@ pub(super) async fn spawn_exec_or_resume_flow(
     }
 
     // Codex crate treats `Duration::ZERO` as “no timeout”.
-    builder = builder.timeout(effective_timeout.unwrap_or(Duration::ZERO));
+    let mut run_timeout = effective_timeout.unwrap_or(Duration::ZERO);
+    let resume_request = match &resume {
+        None => None,
+        Some(super::SessionSelectorV1::Id { id }) if !last_session::is_session_id(id) => {
+            return Err(super::CodexBackendError::ForkSessionNotFound);
+        }
+        Some(super::SessionSelectorV1::Id { id }) => Some(codex::ResumeRequest::with_id(id)),
+        Some(super::SessionSelectorV1::Last) => {
+            let budget = last_session::Budget::new(effective_timeout, started_at);
+            let id = last_session::find(&config, &env, &working_dir, lookup_custody, budget);
+            let id = id.await?;
+            run_timeout = budget.remaining()?;
+            Some(codex::ResumeRequest::with_id(id))
+        }
+    };
+    builder = builder.timeout(run_timeout);
     builder = builder.add_dirs(add_dirs);
 
     let client = builder.build();
@@ -256,7 +278,7 @@ pub(super) async fn spawn_exec_or_resume_flow(
     let suppress_transport_errors = resume_selector.is_some();
     let stream_state = Arc::new(Mutex::new(CodexStreamState::default()));
 
-    let handle = match resume {
+    let handle = match resume_request {
         None => {
             client
                 .stream_exec_with_env_overrides_custody(
@@ -275,22 +297,9 @@ pub(super) async fn spawn_exec_or_resume_flow(
                 )
                 .await
         }
-        Some(super::SessionSelectorV1::Last) => {
+        Some(request) => {
             client
-                .stream_resume_with_env_overrides_custody(
-                    codex::ResumeRequest::last().prompt(prompt),
-                    &env,
-                    &custody,
-                )
-                .await
-        }
-        Some(super::SessionSelectorV1::Id { id }) => {
-            client
-                .stream_resume_with_env_overrides_custody(
-                    codex::ResumeRequest::with_id(id).prompt(prompt),
-                    &env,
-                    &custody,
-                )
+                .stream_resume_with_env_overrides_custody(request.prompt(prompt), &env, &custody)
                 .await
         }
     }

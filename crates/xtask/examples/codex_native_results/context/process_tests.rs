@@ -69,7 +69,18 @@ fn context_process_fixture() {
                 name: format!("test/{interactive}/{step}"),
                 executable_sha256: "a".repeat(64),
             };
-            capture.begin(case, route(interactive, step), true);
+            capture.begin(
+                case,
+                xtask::depth_evidence::native::context::expected::route(
+                    if interactive {
+                        "interactive"
+                    } else {
+                        "unattended"
+                    },
+                    step,
+                ),
+                true,
+            );
             let mut request = AgentWrapperRunRequest {
                 prompt: "synthetic".into(),
                 timeout: Some(Duration::from_secs(3)),

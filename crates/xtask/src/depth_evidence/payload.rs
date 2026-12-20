@@ -54,6 +54,32 @@ pub(super) fn parse<T: DeserializeOwned + Serialize>(raw: &str) -> Result<T, Str
     Ok(typed)
 }
 impl DependencyGraph {
+    /// Files Cargo would silently honour. A build must state each as covered or as absent.
+    pub(crate) fn optional_inputs(&self) -> Vec<String> {
+        let configuration = [
+            ".cargo/config",
+            ".cargo/config.toml",
+            "rust-toolchain",
+            "rust-toolchain.toml",
+        ];
+        let scripts = self.packages.iter().filter_map(|p| match &p.origin {
+            PackageOrigin::Local { directory } => Some(format!("{directory}/build.rs")),
+            _ => None,
+        });
+        configuration
+            .map(str::to_owned)
+            .into_iter()
+            .chain(scripts)
+            .collect()
+    }
+    /// The optional inputs this graph does not cover, which a build must find absent.
+    pub(crate) fn absent_inputs(&self) -> Vec<String> {
+        let mut absent = self.optional_inputs();
+        absent.retain(|path| !self.inputs.iter().any(|f| f.path == *path));
+        absent.sort();
+        absent.dedup();
+        absent
+    }
     pub fn parse(raw: &str) -> Result<Self, String> {
         let graph: Self = parse(raw)?;
         if graph.schema_version != 1 {
@@ -142,5 +168,48 @@ impl Environment {
             }
         }
         Ok(environment)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The verdict refuses a build that leaves one of these unstated, so a fixed list that knows
+    /// one package's build script makes every real attempt unverified.
+    #[test]
+    fn every_local_build_script_and_cargo_configuration_is_covered_or_stated_absent() {
+        let local = |name: &str| Package {
+            id: format!("{name}@1.0.0"),
+            origin: PackageOrigin::Local {
+                directory: format!("crates/{name}"),
+            },
+            dependencies: vec![],
+        };
+        let mut graph = DependencyGraph {
+            schema_version: 1,
+            roots: vec!["xtask@1.0.0".into()],
+            packages: vec![local("xtask"), local("codex"), local("agent_api")],
+            inputs: vec![FileRef {
+                path: "crates/codex/build.rs".into(),
+                sha256: "a".repeat(64),
+            }],
+            scopes: vec![],
+        };
+        assert_eq!(
+            graph.absent_inputs(),
+            [
+                ".cargo/config",
+                ".cargo/config.toml",
+                "crates/agent_api/build.rs",
+                "crates/xtask/build.rs",
+                "rust-toolchain",
+                "rust-toolchain.toml",
+            ]
+        );
+        graph.inputs[0].path = "rust-toolchain.toml".into();
+        let absent = graph.absent_inputs();
+        assert!(absent.contains(&"crates/codex/build.rs".to_owned()));
+        assert!(!absent.contains(&"rust-toolchain.toml".to_owned()));
     }
 }

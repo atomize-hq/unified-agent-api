@@ -157,14 +157,21 @@ fn private_preparation_plans_p_only_and_coherent_o_for_every_adopted_root() {
         let p = build_with_registry(root.path(), &args, &registry).unwrap();
         assert!(record(&p).obligations.is_none());
         assert_eq!(git(root.path(), &["status", "--porcelain=v1"]), before);
-        assert!(
-            build_prepare_plan(root.path(), &args).is_err(),
-            "production dispatch must refuse"
-        );
-        assert!(
-            apply_prepare_plan(root.path(), &p).is_err(),
-            "public direct apply must refuse"
-        );
+        if registry.find(agent).unwrap().depth_maintenance_enabled() {
+            // Codex's enabled production route plans exactly what the private core plans.
+            assert_eq!(agent, "codex");
+            let public = build_prepare_plan(root.path(), &args).unwrap();
+            assert_eq!(public.files, p.files);
+        } else {
+            assert!(
+                build_prepare_plan(root.path(), &args).is_err(),
+                "production dispatch must refuse"
+            );
+            assert!(
+                apply_prepare_plan(root.path(), &p).is_err(),
+                "public direct apply must refuse"
+            );
+        }
         isolated_apply(root.path(), &p, &registry).unwrap();
         git(root.path(), &["add", "."]);
         fixture::acquire(root.path(), agent);

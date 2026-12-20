@@ -43,7 +43,7 @@ fn setup() -> (
     let root_path = f.f.root.path().to_path_buf();
     let root = root_path.as_path();
     let sha = "e".repeat(64);
-    let requested = execution::requested(&sha);
+    let requested = form::cases::synthetic_population(&sha);
     let template = f.claims.mapping.assertions[0].clone();
     let assertions: Vec<_> = requested
         .into_iter()
@@ -53,14 +53,14 @@ fn setup() -> (
         })
         .collect();
     f.p.specs.values_mut().for_each(|v| *v = assertions.clone());
-    f.p.context = form::context::synthetic(&execution::requested(&sha), &f.p.graph.inputs[0]).1;
+    f.p.context = form::context::synthetic(&form::cases::requested(&sha), &f.p.graph.inputs[0]).1;
     let mappings: Vec<_> =
         f.p.specs
             .keys()
             .map(|obligation| AdequacyMapping {
                 obligation: obligation.clone(),
-                reviewer_identity: "reviewer".into(),
-                executor_identity: "github:maintainer:7".into(),
+                reviewer_identity: REVIEWER.into(),
+                executor_identity: EXECUTOR.into(),
                 assertions: assertions.clone(),
             })
             .collect();
@@ -129,11 +129,10 @@ fn built(root: &Path, prefix: &str, f: &NativeFixture) -> crate::depth_ci::nativ
     let graphref = crate::depth_ci::reference(format!("{prefix}/graph.json"), &graph);
     let envref = crate::depth_ci::reference(format!("{prefix}/environment.json"), &env);
     let toolchain = fs::read(root.join(&f.p.toolchain.path)).unwrap();
-    crate::depth_ci::native::Built {
-        _target: tempfile::tempdir().unwrap(),
-        executable: root.join("not-executed-collector"),
-        executable_sha256: "e".repeat(64),
-        build: Build {
+    crate::depth_ci::native::Built::fixture(
+        root.join("not-executed-collector"),
+        "e".repeat(64),
+        Build {
             source_commit: git(root, &["rev-parse", "HEAD"]),
             source_tree: git(root, &["rev-parse", "HEAD^{tree}"]),
             host_target: f.p.environment.target.clone(),
@@ -142,22 +141,17 @@ fn built(root: &Path, prefix: &str, f: &NativeFixture) -> crate::depth_ci::nativ
             environment: envref.clone(),
             dependency_graph: graphref.clone(),
             covered_inputs: f.p.graph.inputs.clone(),
-            absent_inputs: [
-                ".cargo/config",
-                ".cargo/config.toml",
-                "rust-toolchain",
-                "rust-toolchain.toml",
-                "crates/xtask/build.rs",
-            ]
-            .map(str::to_owned)
-            .to_vec(),
+            absent_inputs: f.p.graph.absent_inputs(),
         },
-        payloads: vec![
+        vec![
             (graphref, graph),
             (envref, env),
             (f.p.toolchain.clone(), toolchain),
         ],
-    }
+    )
+}
+fn retained(executed: &[CaseResult], finished: bool) -> execution::Report {
+    serde_json::from_value(report(executed, finished)).unwrap()
 }
 #[test]
 fn no_native_execution_after_failed_ambiguous_or_changed_registration() {
@@ -198,17 +192,18 @@ fn registered_failed_run_keeps_all_due_claims_full_population_and_v2_bundle() {
         |_, _, _, _, plan| {
             assert_eq!(api.posts.get(), 1);
             called.set(true);
+            let executed = vec![CaseResult {
+                case: plan.requested[0].clone(),
+                outcome: CaseOutcome::Failed,
+            }];
             Ok(execution::Execution {
+                observations: retained(&executed, false),
                 cases: Cases {
                     requested: plan.requested.clone(),
-                    executed: vec![CaseResult {
-                        case: plan.requested[0].clone(),
-                        outcome: CaseOutcome::Failed,
-                    }],
+                    executed,
                     raw_output: plan.context.clone(),
                 },
                 context: form::context::Observation::incomplete(),
-                observations: json!({"status":"failed","unrun":&plan.requested[1..]}),
                 complete: false,
             })
         },
@@ -228,19 +223,19 @@ fn registered_failed_run_keeps_all_due_claims_full_population_and_v2_bundle() {
         .any(|f| f.path.ends_with("registration.json")));
     let plan =
         form::Plan::parse(&fs::read_to_string(root.join(bundle.plan.path)).unwrap()).unwrap();
-    assert_eq!(plan.requested.len(), 28);
+    assert_eq!(plan.requested.len(), form::cases::rows().len());
     for file in &bundle.claims {
         let bytes = fs::read(root.join(&file.path)).unwrap();
         assert_eq!(crate::depth_ci::reference(&file.path, &bytes), *file);
         let claim = form::Claim::parse(std::str::from_utf8(&bytes).unwrap()).unwrap();
-        assert_eq!(claim.cases.requested.len(), 28);
+        assert_eq!(claim.cases.requested.len(), plan.requested.len());
         assert_eq!(claim.cases.executed[0].outcome, CaseOutcome::Failed);
     }
 }
 #[test]
 fn committed_producer_bundle_prepares_only_unposted_false_attestation_template() {
     let (mut f, args, mut api) = setup();
-    let cases = execution::requested(&"e".repeat(64));
+    let cases = form::cases::requested(&"e".repeat(64));
     let (context, expected) = form::context::synthetic(&cases, &f.p.graph.inputs[0]);
     f.p.context = expected;
     producer::collect_with(
@@ -250,21 +245,22 @@ fn committed_producer_bundle_prepares_only_unposted_false_attestation_template()
         &api,
         |root, prefix| Ok(built(root, prefix, &f)),
         |_, _, _, _, plan| {
+            let executed: Vec<_> = plan
+                .requested
+                .iter()
+                .map(|c| CaseResult {
+                    case: c.clone(),
+                    outcome: CaseOutcome::Passed,
+                })
+                .collect();
             Ok(execution::Execution {
+                observations: retained(&executed, true),
                 cases: Cases {
                     requested: plan.requested.clone(),
-                    executed: plan
-                        .requested
-                        .iter()
-                        .map(|c| CaseResult {
-                            case: c.clone(),
-                            outcome: CaseOutcome::Passed,
-                        })
-                        .collect(),
+                    executed,
                     raw_output: plan.context.clone(),
                 },
                 context,
-                observations: json!({"fixture_only":true}),
                 complete: true,
             })
         },
@@ -292,14 +288,11 @@ fn committed_producer_bundle_prepares_only_unposted_false_attestation_template()
         &api,
     )
     .unwrap();
-    let raw = body
-        .split_once("```depth-native-finish-v1\n")
-        .unwrap()
-        .1
-        .split_once("\n```")
-        .unwrap()
-        .0;
-    let finish = form::Finish::parse(raw).unwrap();
+    let block = |tag: &str| {
+        let (_, rest) = body.split_once(&format!("```{tag}\n")).unwrap();
+        rest.split_once("\n```").unwrap().0
+    };
+    let finish = form::Finish::parse(block("depth-native-finish-v1")).unwrap();
     assert!(
         !finish.execution_attested
             && !finish.outcomes_attested
@@ -309,5 +302,15 @@ fn committed_producer_bundle_prepares_only_unposted_false_attestation_template()
     assert_eq!(finish.registration.id, 90);
     assert_eq!(finish.registrations, vec![90]);
     assert_eq!(finish.executor_identity, "github:maintainer:7");
+    // The adoption lists every mapping, attests nothing and reads as admission will read it.
+    let adoption: serde_json::Value = serde_json::from_str(block("depth-adequacy-v1")).unwrap();
+    let mappings = adoption["mappings"].as_array().unwrap();
+    assert_eq!(mappings.len(), f.p.specs.len());
+    for mapping in mappings {
+        assert_eq!(mapping["reviewer_identity"], REVIEWER);
+        assert_eq!(mapping["executor_identity"], EXECUTOR);
+        assert_eq!(mapping["independence_attested"], false);
+        assert_eq!(mapping["counterfactual_adopted"], false);
+    }
     assert_eq!(api.posts.get(), 1, "template preparation must never POST");
 }

@@ -589,8 +589,8 @@ The freeze points are unchanged. For a depth-enrolled generation:
 ### Preparatory read-only freeze planning
 
 `xtask::support_depth::plan_freeze` is an isolated library planner for the maintenance path.
-It proposes a request binding and Annex B record; it writes neither, and no production command
-calls it. It MUST NOT be used as write admission, execution readiness, or an actor authorization.
+It proposes a request binding and Annex B record and writes neither.
+`prepare-agent-maintenance` calls it for an agent whose maintenance path is enabled. It MUST NOT be used as write admission, execution readiness, or an actor authorization.
 Its Event input identifies proposed preparation, not permission to perform it.
 
 The planner reads only bound repository inputs: regular stage-0 Git files with working bytes equal
@@ -648,8 +648,8 @@ validating loader core is exercised in isolated fixtures, behind the normal regi
 - Artifact version remains `"2"`; the table carries no extra authority field. The `--from-request`
   reader still transports metadata only, and the renderer adds no table to ordinary request bytes.
 
-Every exported validating loader continues to use `AgentRegistry::load`, whose production refusal
-for depth declarations remains unchanged. No public alternate loader, command flag or environment
+Every exported validating loader continues to use `AgentRegistry::load`, which refuses a production
+depth declaration whose maintenance path is not enabled. No public alternate loader, command flag or environment
 variable selects an unenforced registry. Normal preparation still renders only ordinary requests;
 the private reporting-only preparation core below connects the freeze planner. A matching table certifies only
 what the request/record state, not policy currentness, evidence, actor authority or write admission.
@@ -657,7 +657,8 @@ what the request/record state, not policy currentness, evidence, actor authority
 ### Guarded reporting-only preparation
 
 `prepare-agent-maintenance` and exported `apply_prepare_plan` MUST independently load the normal
-registry and refuse production depth declarations or retained depth records. There is no public
+registry and refuse a production depth declaration whose maintenance path is not enabled, and a
+retained depth record no enabled agent owns. There is no public
 unchecked apply entrypoint. Plans are bound to their original canonical workspace and preparation
 arguments through private in-memory context. Caller-editable request, paths or contents supply no
 permission to write: apply MUST rebuild the owned proposal through the same helpers and reject a
@@ -932,10 +933,11 @@ evaluated evidence. Permitted `not_applicable` results keep their existing polic
 Unresolved classification, due name-level semantic work, or debt corroboration refuses explicitly.
 
 The existing acquisition intake conservatively leaves owned units classification-required, and
-no production-origin evidence or semantic debt/work producer is installed by D5. Positive isolated
+no semantic debt/work producer is installed. Production-origin evidence comes only from the
+[native profile](support-depth-native-evidence-v2.md). Positive isolated
 writer tests use a private fixed producer for current bindings and opaque evidence verdicts; they
 prove guard/batch composition, not production adequacy or the complete maintenance chain. Normal
-registry/request loading continues refusing production depth declarations.
+registry/request loading refuses a production depth declaration whose path is not enabled.
 
 Before applying, the proposal rechecks its observed inputs and supplies expected-before bytes and
 modes to the existing mutation helper. Observed concurrent changes are preserved and refusal leaves

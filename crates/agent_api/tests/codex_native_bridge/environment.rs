@@ -1,4 +1,4 @@
-use super::{request, CodexBackend, CodexBackendConfig};
+use super::{request, Begin, CodexBackend, CodexBackendConfig};
 use agent_api::AgentWrapperBackend;
 use serde_json::json;
 
@@ -45,7 +45,7 @@ async fn ambient_binary_selection_is_tested_in_an_isolated_process() {
                     .collect(),
                 ..Default::default()
             });
-            let mut req = request();
+            let mut req = request(Begin::Initial);
             if let Some(selector) = selector {
                 req.extensions
                     .insert(selector.into(), json!({"selector":"id","id":"source"}));

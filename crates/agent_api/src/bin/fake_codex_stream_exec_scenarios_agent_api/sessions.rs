@@ -1,0 +1,69 @@
+//! `codex app-server` as an unattended resume uses it: initialize, list the sessions, leave.
+use std::{
+    env,
+    io::{self, BufRead, Write},
+    time::Duration,
+};
+
+/// The most recently updated session the list reports.
+pub(super) const LAST_SESSION_ID: &str = "last-session";
+
+pub(super) fn serve(out: &mut impl Write) -> io::Result<()> {
+    let scenario = env::var("FAKE_CODEX_SCENARIO").unwrap_or_default();
+    if let Ok(path) = env::var("FAKE_CODEX_LOOKUP_PID_FILE") {
+        std::fs::write(path, std::process::id().to_string())?;
+    }
+    for line in io::stdin().lock().lines() {
+        let request: serde_json::Value = serde_json::from_str(&line?)?;
+        let (method, params) = (request["method"].as_str(), &request["params"]);
+        if method == Some("exit") {
+            break;
+        }
+        if request["id"].is_null() {
+            continue;
+        }
+        let reply = match method {
+            Some("initialize") => {
+                assert_eq!(params["capabilities"]["experimentalApi"], true);
+                serde_json::json!({"result": {}})
+            }
+            Some("thread/list") => {
+                let cwd = env::current_dir()?;
+                assert_eq!(
+                    std::fs::canonicalize(params["cwd"].as_str().unwrap_or_default())?,
+                    cwd,
+                    "only sessions of the run's own folder count"
+                );
+                assert_eq!(params["archived"], false);
+                match scenario.as_str() {
+                    "resume_last_lookup_hangs" => loop {
+                        std::thread::sleep(Duration::from_secs(1));
+                    },
+                    "resume_last_lookup_fails" => serde_json::json!({
+                        "error": {"code": -32603, "message": "RAW-LOOKUP-SECRET"}
+                    }),
+                    "resume_last_no_session" => {
+                        serde_json::json!({"result": {"data": [], "nextCursor": null}})
+                    }
+                    "resume_last_lookup_names_an_option" => serde_json::json!({"result": {"data": [
+                        {"id": "--last", "cwd": cwd, "createdAt": 1, "updatedAt": 3},
+                    ], "nextCursor": null}}),
+                    _ => serde_json::json!({"result": {"data": [
+                        {"id": "older-session", "cwd": cwd, "createdAt": 1, "updatedAt": 2},
+                        {"id": LAST_SESSION_ID, "cwd": cwd, "createdAt": 1, "updatedAt": 3},
+                    ], "nextCursor": null}}),
+                }
+            }
+            Some("shutdown") => serde_json::json!({"result": {}}),
+            other => panic!("an unattended lookup must not send {other:?}"),
+        };
+        let mut reply = reply;
+        reply["id"] = request["id"].clone();
+        writeln!(out, "{reply}")?;
+        out.flush()?;
+    }
+    if scenario == "resume_last_lookup_exits_badly" {
+        std::process::exit(3);
+    }
+    Ok(())
+}

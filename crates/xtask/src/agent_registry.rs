@@ -76,13 +76,17 @@ impl AgentRegistry {
 
     fn parse_admitting(raw: &str, admitted: Option<&str>) -> Result<Self, AgentRegistryError> {
         let registry = Self::parse_unenforced(raw)?;
-        // No production route enforces depth admission yet, and the support-depth contract
-        // forbids reading a declared version as not depth-enrolled. Remove this refusal with the
-        // change that lands that enforcement (roadmap D).
+        // The support-depth contract forbids reading a declared version as not depth-enrolled, so
+        // a declaration no route enforces is refused. Production enforces enabled maintenance; an
+        // isolated profile admits its own agent and nothing else, whatever production enables.
+        let enforced = |a: &AgentRegistryEntry| match admitted {
+            Some(agent) => a.agent_id == agent,
+            None => a.depth_maintenance_enabled(),
+        };
         if let Some(agent) = registry
             .agents
             .iter()
-            .find(|a| a.support_depth.is_some() && Some(a.agent_id.as_str()) != admitted)
+            .find(|a| a.support_depth.is_some() && !enforced(a))
         {
             return Err(AgentRegistryError::Validation(format!(
                 "agent `{}` carries `support_depth`, which no command enforces yet",

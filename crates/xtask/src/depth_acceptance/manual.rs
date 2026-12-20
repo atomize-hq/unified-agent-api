@@ -101,7 +101,14 @@ pub(super) fn plan_with(
             entry.agent_id
         );
         // Resolve old ownership even when a newer ordinary request replaces the working file.
-        artifacts::maintenance_owner(&old)?;
+        if let Err(unresolved) = artifacts::maintenance_owner(&old) {
+            let tip = integration
+                .get_or_insert(host.integration_tip(root, integration_tip)?)
+                .clone();
+            artifacts::superseded_closeout(root, &tip, &old).map_err(|reason| {
+                format!("{unresolved}; it is not a superseded ordinary closeout either: {reason}")
+            })?;
+        }
         let destination = artifacts::maintenance_owner(&new)?;
         let mut effects = BTreeSet::new();
         artifacts::detect(&old, &new, &mut effects)?;

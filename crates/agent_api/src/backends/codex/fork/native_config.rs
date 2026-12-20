@@ -19,6 +19,7 @@ pub(super) async fn workspace_roots(
             .config_read(cwd.to_path_buf())
             .await
             .map_err(CodexBackendError::AppServer)?,
+        super::SETUP_LIMIT,
     )
     .await?;
     let requirements = super::lifecycle::reply(
@@ -26,6 +27,7 @@ pub(super) async fn workspace_roots(
             .config_requirements_read()
             .await
             .map_err(CodexBackendError::AppServer)?,
+        super::SETUP_LIMIT,
     )
     .await?;
     merge(cwd, add_dirs, &config, &requirements).map(Some)

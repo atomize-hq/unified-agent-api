@@ -13,6 +13,9 @@ use std::{
     process::Stdio,
 };
 
+mod toolchain;
+pub(super) use toolchain::{identity, toolchain};
+
 pub(super) struct BuildEnv {
     profile: profile::Profile,
     rustc: PathBuf,
@@ -25,6 +28,28 @@ pub(super) struct BuildEnv {
 }
 impl BuildEnv {
     pub(super) fn new(root: &Path, profile: profile::Profile) -> Result<Self, String> {
+        let target = tempfile::tempdir().map_err(|e| e.to_string())?;
+        Self::with_target(root, profile, target)
+    }
+    /// A fresh target at one fixed path. Integration tests embed the absolute path of the programs
+    /// they drive, so a random path would give every build a different executable identity.
+    pub(super) fn fixed(root: &Path, profile: profile::Profile) -> Result<Self, String> {
+        let parent = root.join("target");
+        fs::create_dir_all(&parent).map_err(|e| e.to_string())?;
+        let target = tempfile::Builder::new()
+            .prefix("depth-native-build")
+            .rand_bytes(0)
+            .tempdir_in(&parent)
+            .map_err(|_| {
+                "target/depth-native-build already exists; another native build is running, or an interrupted one left it to delete"
+            })?;
+        Self::with_target(root, profile, target)
+    }
+    fn with_target(
+        root: &Path,
+        profile: profile::Profile,
+        target: tempfile::TempDir,
+    ) -> Result<Self, String> {
         let which = |binary: &str| -> Result<PathBuf, String> {
             let bytes =
                 output(Command::new("rustup").args(["which", "--toolchain", TOOLCHAIN, binary]))?;
@@ -56,13 +81,17 @@ impl BuildEnv {
             sysroot,
             cargo_home: fs::canonicalize(cargo_home).map_err(|e| e.to_string())?,
             home: tempfile::tempdir().map_err(|e| e.to_string())?,
-            target: tempfile::tempdir().map_err(|e| e.to_string())?,
+            target,
             root: root.into(),
         })
     }
     pub(super) fn command(&self, program: &Path) -> Command {
+        self.command_within(program, 180)
+    }
+    pub(super) fn command_within(&self, program: &Path, seconds: u32) -> Command {
         let mut c = Command::new("/usr/bin/timeout");
-        c.args(["--kill-after=5", "180"])
+        c.arg("--kill-after=5")
+            .arg(seconds.to_string())
             .arg(program)
             .current_dir(&self.root)
             .env_clear()
@@ -131,95 +160,13 @@ pub(super) fn required(c: &mut Command, limit: u64) -> Result<String, String> {
     }
     Ok(raw)
 }
-pub(super) fn identity(path: &Path) -> Result<String, String> {
-    Ok(reference("", &fs::read(path).map_err(|e| e.to_string())?).sha256)
-}
-fn fingerprint(path: &Path, base: &Path, rows: &mut Vec<(String, String)>) -> Result<(), String> {
-    for entry in fs::read_dir(path).map_err(|e| e.to_string())? {
-        let entry = entry.map_err(|e| e.to_string())?;
-        let kind = entry.file_type().map_err(|e| e.to_string())?;
-        if kind.is_dir() {
-            fingerprint(&entry.path(), base, rows)?
-        } else if kind.is_file() {
-            rows.push((
-                entry
-                    .path()
-                    .strip_prefix(base)
-                    .map_err(|e| e.to_string())?
-                    .to_string_lossy()
-                    .into_owned(),
-                identity(&entry.path())?,
-            ));
-        } else {
-            return Err("unsupported toolchain/output symlink or file type".into());
-        }
-        if rows.len() > 4096 {
-            return Err("toolchain/output inventory bounds exceeded".into());
-        }
-    }
-    Ok(())
-}
-pub(super) fn toolchain(
-    env: &BuildEnv,
-    executable: &Path,
-    scripts: &[Value],
-) -> Result<String, String> {
-    let mut standard = vec![];
-    let stdlib = env.sysroot.join("lib/rustlib").join(TARGET).join("lib");
-    fingerprint(&stdlib, &stdlib, &mut standard)?;
-    standard.sort();
-    let version = required(env.command(&env.rustc).arg("-Vv"), 65536)?;
-    if !version
-        .lines()
-        .any(|l| l == format!("release: {TOOLCHAIN}"))
-    {
-        return Err("unrecognized Rust release".into());
-    }
-    let mut native = BTreeMap::new();
-    for tool in ["cc", "ld"] {
-        let path = PathBuf::from("/usr/bin").join(tool);
-        native.insert(tool.to_owned(),json!({"sha256":identity(&fs::canonicalize(&path).map_err(|e|e.to_string())?)?,"version":required(env.command(&path).arg("--version"),65536)?}));
-    }
-    let libraries = required(
-        env.command(Path::new("/usr/bin/ldd")).arg(executable),
-        65536,
-    )?;
-    let mut linked = BTreeMap::new();
-    for word in libraries.split_whitespace().filter(|s| s.starts_with('/')) {
-        let path = Path::new(word);
-        linked.insert(
-            path.file_name()
-                .ok_or("invalid linked library")?
-                .to_string_lossy()
-                .into_owned(),
-            identity(path)?,
-        );
-    }
-    let mut generated = vec![];
-    for script in scripts {
-        if !script["linked_libs"].as_array().is_some_and(Vec::is_empty)
-            || !script["linked_paths"].as_array().is_some_and(Vec::is_empty)
-        {
-            return Err("native build script linkage is unsupported".into());
-        }
-        let out = Path::new(
-            script["out_dir"]
-                .as_str()
-                .ok_or("missing build script outputs")?,
-        );
-        let mut files = vec![];
-        fingerprint(out, out, &mut files)?;
-        files.sort();
-        generated.push(json!({"package_id":script["package_id"],"cfgs":script["cfgs"],"env":script["env"],"files":files}));
-    }
-    generated.sort_by_key(Value::to_string);
-    serde_json::to_string(&json!({"rustc":version,"rustc_sha256":identity(&env.rustc)?,"cargo":required(env.command(&env.cargo).arg("-Vv"),65536)?,"cargo_sha256":identity(&env.cargo)?,"standard_library":standard,"native_tools":native,"runtime_libraries":linked,"build_scripts":generated})).map_err(|e|e.to_string())
-}
-fn execute(
+/// Run each named test alone and record its own outcome. A process exit never stands for a case.
+pub(super) fn execute(
     env: &BuildEnv,
     executable: &Path,
     names: &[String],
     exact_population: bool,
+    stopped: impl Fn() -> bool,
 ) -> Result<(Cases, String), String> {
     let listed = required(
         env.command(executable)
@@ -245,6 +192,9 @@ fn execute(
     let mut raw = String::new();
     let mut executed = vec![];
     for case in &requested {
+        if stopped() {
+            break;
+        }
         let (success, output) = capture(
             env.command(executable).args([
                 "--exact",
@@ -501,7 +451,7 @@ fn witness(root: &Path, profile: profile::Profile) -> Result<Witness, String> {
             return Err("build inputs differ from source commit".into());
         }
     }
-    let report = toolchain(&env, &executable, &scripts)?;
+    let report = toolchain(&env, &[&executable], &scripts)?;
     let core_cases = view.optional(&format!("{}/cases.json", profile.directory()))?;
     let names = profile.case_names(
         core_cases
@@ -515,6 +465,7 @@ fn witness(root: &Path, profile: profile::Profile) -> Result<Witness, String> {
         &executable,
         &names,
         profile == profile::Profile::Channel,
+        || false,
     )?;
     let prefix = format!("{}/{run_id}-{run_attempt}", profile.evidence());
     cases.raw_output = reference(format!("{prefix}/raw.txt"), raw.as_bytes());
@@ -689,4 +640,54 @@ pub(super) fn collect_synthetic(root: &Path) -> Result<(), String> {
     let source = Source::tip(root, "HEAD")?;
     let profile = profile::Profile::synthetic_in(&source)?;
     collect_profile(root, profile)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// An interruption between two tests keeps what already ran and starts nothing more.
+    #[test]
+    fn a_stopped_test_run_keeps_the_outcomes_it_reached() {
+        let root = tempfile::tempdir().unwrap();
+        let program = root.path().join("program");
+        let log = root.path().join("started");
+        fs::write(
+            &program,
+            format!(
+                "#!/bin/sh\nif [ \"$1\" = --list ]; then printf 'a: test\\nb: test\\nc: test\\n'; exit; fi\n\
+                 echo \"$2\" >> {}\necho \"test $2 ... ok\"\n\
+                 echo 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out'\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        let env = BuildEnv {
+            profile: profile::Profile::Core,
+            rustc: "/never-run".into(),
+            cargo: "/never-run".into(),
+            sysroot: "/never-run".into(),
+            cargo_home: "/never-run".into(),
+            home: tempfile::tempdir().unwrap(),
+            target: tempfile::tempdir().unwrap(),
+            root: root.path().into(),
+        };
+        let names = ["a", "b", "c"].map(str::to_owned);
+        let checks = std::cell::Cell::new(0);
+        let stopped = || checks.replace(checks.get() + 1) == 2;
+        let (cases, _) = execute(&env, &program, &names, true, stopped).unwrap();
+        let reached: Vec<_> = cases
+            .executed
+            .iter()
+            .map(|r| (r.case.name.as_str(), r.outcome.clone()))
+            .collect();
+        assert_eq!(
+            reached,
+            [("a", CaseOutcome::Passed), ("b", CaseOutcome::Passed)]
+        );
+        assert_eq!(cases.requested.len(), 3);
+        assert_eq!(fs::read_to_string(log).unwrap(), "a\nb\n");
+    }
 }

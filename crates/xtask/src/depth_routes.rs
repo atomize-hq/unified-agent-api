@@ -7,7 +7,9 @@ use crate::{
 use std::path::Path;
 
 mod destination;
+mod reporting;
 pub use destination::{refuse_file_destination, write_file_destination};
+pub use reporting::{reporting, Reporting};
 
 #[cfg(all(test, unix))]
 mod tests;

@@ -89,6 +89,18 @@ revisions may have already encountered some of them.
   0.156.1), and register an interaction handler if client interaction is
   expected. See the
   [streaming exec contract](docs/specs/codex-streaming-exec-contract.md).
+- Codex runs that resume the `last` session on the exec route now fail with
+  `no session found` when the working directory has none. Codex itself starts a
+  new session in that case, and 0.3.7 reported it as a successful resume. The
+  adapter now lists the sessions through a short-lived `codex app-server` and
+  resumes the one it finds by id. This adds one process to such a run and to
+  its process observations, and it needs a Codex whose app-server supports
+  `thread/list`; the run fails if the list cannot be read.
+- Resuming or forking a session id that Codex 0.156.1 does not know now fails
+  with `session not found`. Its new wording was reported as a generic error.
+- Interactive and forked Codex runs give each step before the turn up to 60
+  seconds, within the run's own timeout. The limit was 3 seconds for most of
+  them, so a busy machine could fail a healthy run.
 
 #### `unified-agent-api-wrapper-events`
 

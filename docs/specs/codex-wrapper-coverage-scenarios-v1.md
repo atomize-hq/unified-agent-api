@@ -152,6 +152,10 @@ Notes:
 - Arg: `SESSION_ID` (level: `explicit`)  
   Emitted only for `ResumeSelector::Id(...)`.
 
+`--last` belongs to `CodexClient` callers who accept that Codex starts a new session when none
+matches. The unified adapter never emits it: it resumes the last session by id, as
+`codex-streaming-exec-contract.md` states.
+
 ## Scenario 4: `codex apply <TASK_ID>` and `codex cloud diff <TASK_ID>`
 
 Wrapper API family:

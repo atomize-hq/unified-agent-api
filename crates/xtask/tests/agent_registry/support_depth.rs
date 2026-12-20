@@ -61,20 +61,82 @@ fn with_support_depth(edit: impl Fn(&str) -> String) -> Result<AgentRegistry, St
 }
 
 #[test]
-fn seeded_registry_carries_no_support_depth() {
+fn only_a_declared_codex_is_enabled_in_the_checked_in_registry() {
     let registry = AgentRegistry::parse(SEEDED_REGISTRY).expect("parse seeded registry");
     assert!(registry.agents.iter().all(|a| a.support_depth.is_none()));
     assert_eq!(registry.agents.last().unwrap().agent_id, "aider");
     let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let candidate = candidate_registry::registry(&workspace);
     for entry in &candidate.agents {
+        let declared = entry.agent_id == "codex" && entry.support_depth.is_some();
+        assert_eq!(entry.depth_maintenance_enabled(), declared);
         if let Some(depth) = &entry.support_depth {
-            assert_eq!(entry.agent_id, "depth_fixture");
+            assert!(matches!(entry.agent_id.as_str(), "codex" | "depth_fixture"));
             assert!(depth
                 .enabled_paths
                 .as_ref()
                 .is_some_and(|paths| !paths.is_empty()));
         }
+    }
+}
+
+/// Production enforces depth for the reviewed Codex declaration alone, so anything else that would
+/// widen or narrow it is refused instead of being read as an agent without depth.
+#[test]
+fn only_the_exact_reviewed_codex_declaration_enables_maintenance() {
+    let declared = registry_fixture::with_codex_depth(SEEDED_REGISTRY);
+    let registry = AgentRegistry::parse(&declared).expect("the reviewed declaration is enforced");
+    for entry in &registry.agents {
+        assert_eq!(entry.depth_maintenance_enabled(), entry.agent_id == "codex");
+    }
+    let enrollment = &declared[declared
+        .find("[[agents.support_depth.enrollments]]")
+        .unwrap()..];
+    let enrollment = enrollment.split("\n[[agents]]\n").next().unwrap();
+    let second = enrollment.replace("version = \"0.156.1\"", "version = \"0.157.0\"");
+    for (case, from, to) in [
+        ("no enabled path", "enabled_paths = [\"maintenance\"]\n", ""),
+        (
+            "onboarding alone",
+            "enabled_paths = [\"maintenance\"]",
+            "enabled_paths = [\"onboarding\"]",
+        ),
+        (
+            "onboarding as well",
+            "enabled_paths = [\"maintenance\"]",
+            "enabled_paths = [\"maintenance\", \"onboarding\"]",
+        ),
+        (
+            "another version",
+            "version = \"0.156.1\"",
+            "version = \"0.157.0\"",
+        ),
+        (
+            "another target",
+            "version = \"0.156.1\"\ntargets = [\"x86_64-unknown-linux-musl\"]",
+            "version = \"0.156.1\"\ntargets = [\"aarch64-unknown-linux-musl\"]",
+        ),
+        (
+            "a dropped effect",
+            "templates = [\"CORE\", \"ADMIN\", \"MANAGED\"]",
+            "templates = [\"CORE\", \"ADMIN\"]",
+        ),
+        (
+            "a second declaration",
+            enrollment,
+            &format!("{enrollment}\n{second}"),
+        ),
+    ] {
+        assert_eq!(declared.matches(from).count(), 1, "{case}");
+        let changed = declared.replace(from, to);
+        let codex = AgentRegistry::parse_unenforced(&changed)
+            .unwrap_or_else(|error| panic!("{case}: {error}"));
+        assert!(
+            !codex.find("codex").unwrap().depth_maintenance_enabled(),
+            "{case}"
+        );
+        let error = AgentRegistry::parse(&changed).expect_err(case).to_string();
+        assert!(error.contains("no command enforces"), "{case}: {error}");
     }
 }
 

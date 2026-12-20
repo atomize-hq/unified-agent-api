@@ -1,12 +1,12 @@
 # Native support-depth evidence, revision 2
 
-Status: Normative for the approved NE-P1/NE-P2 admission and foreground producer increments.
+Status: Normative for native admission (NE-P1/NE-P2) and the foreground producer.
 The [depth contract](support-depth-contract.md) and revision-1
 [evidence predicates](support-depth-evidence-v1.md) govern adequacy, currentness and reuse.
 The [approved design](../agents/lifecycle/support-depth-native-evidence-design.md) explains the
 trust tradeoff. GitHub authenticates maintainer statements; it does not attest local execution.
 This mechanism trusts honest authorized maintainer execution/completeness attestations for the
-finite isolated Codex profile. The live profile remains uninstalled in this increment.
+finite Codex profile. A profile is installed only by reviewed source on protected staging.
 
 ## Common encoding and authority
 
@@ -26,7 +26,8 @@ producer resolution and target checks remain unchanged.
 Kind is `maintainer_native`. Repository is `{name,id,owner_id}`: name uses revision-1 `owner/name`
 syntax; ids are positive host identities. Registration and completion are each exactly
 `{id,body_sha256}`. Collector is a file reference. All values are claims until independent host
-resolution. The record origin must be isolated to admit native evidence.
+resolution. An isolated record and a production record of an enabled agent may admit native
+evidence, each only through its own profile.
 
 ## Attempt records
 
@@ -37,7 +38,8 @@ from authoritative actors refuse. Body SHA-256 binds the complete UTF-8 host bod
 
 A `depth-native-start-v1` block is exactly:
 
-- `schema_version`: 1; `profile`: `isolated-codex-native-v1`.
+- `schema_version`: 1; `profile`: `codex-native-v1` for a production generation,
+  `isolated-codex-native-v1` for an isolated one.
 - `repository`: repository identity above; `pull_request`: positive packet PR.
 - `packet_head`: full Git commit before native execution.
 - `scope`: revision-1 Scope, naming one due obligation used as the aggregate discovery anchor.
@@ -140,11 +142,9 @@ is unverified. Only internal evaluated results may be sealed to the complete dep
 No public Verdict, parsed receipt or successful diagnostic grants write authority.
 
 Public evaluation recognizes revision 2 but returns unverified without an installed native profile,
-before any host access. The first increment includes strict forms, complete population resolution,
-immutable bundle checks and the private admission adapter, tested with synthetic host records.
-The foreground collector is specified below; actual context closure, complete native adequacy,
-finite public-path selection expansion and host/profile installation remain separate prerequisites. Production and unsupported paths retain
-refusal. No credential fixture, real model execution or extra required CI job is introduced.
+before any host access. A production record is read through the production profile, which is derived
+from the reviewed files named below; an unsupported version, target or path keeps its refusal. No CI
+job runs native evidence, and no test uses a real sign-in.
 
 ## Foreground producer implementation
 
@@ -171,8 +171,14 @@ Two other fixed source inputs must be covered by that graph:
 the profile's intent digest; `crates/xtask/data/depth-native-mappings-v1.json` is an array of existing
 `AdequacyMapping` objects, exactly one for every due obligation and matching its approved assertion
 bindings. Executor attribution is `github:<actual-registration-login>:<actual-registration-user-id>`.
-These files and their approved values are prerequisites of a future profile installation; this
-increment does not install them, select an isolated host or approve a mapping.
+`xtask depth-native-profile --executor-login <login> --executor-id <id> --reviewer <name>` proposes
+all three files and the captured toolchain from the case table and a real closed build. The command
+approves nothing: the files count only once a reviewed change lands them on protected staging, and a
+partial set is an error, never an absent profile.
+
+The reviewer MUST NOT be the executor. The reviewer MAY be an independent AI review lane, named by
+its model, that wrote neither the cases nor the code they cover and does not run the attempt. The
+maintainer who posts the adoption relies on that lane's retained report and needs no second account.
 
 Collection reserves a new existing-parent report directory and retains the canonical plan before
 one start POST. It independently rereads the full host body, actual author and canonical repository
@@ -181,13 +187,17 @@ probe. The exact host reference is retained in `registration.json`, a local atte
 outside the closed bundle index. Source/packet/executable drift or a different executor after
 registration retains an incomplete attempt and starts no native calls.
 
-The closed-built existing `codex_native_results` collector runs once, using the caller's normal
-native environment. Its current supported case population is 28 fixed unattended and
-interactive diagnostics: initial/resume/fork, cancellation for each selector and four no-match controls per variant, with actual built harness digests. A fixed
-profile requesting another population refuses before registration; this population does not assert
-adequacy for all 53 template tuples. The disposable native project must be outside producer source.
+The [case table](#the-case-table) fixes the population. Its reviewed tests run first, each alone in
+the closed build, and the live collector starts only when all of them passed. The closed-built
+`codex_native_results` collector then runs twice: once for the variants that keep native's own
+sandbox, and once for `external`, inside `/usr/bin/bwrap` with everything read-only except the native
+home, the disposable project and the attempt. A host that cannot enclose that run refuses before
+registration. The collector receives only `HOME` (a fresh empty folder in the disposable project),
+`PATH=/usr/bin:/bin` and `LANG`; nothing else of the caller's environment reaches native. A fixed
+profile requesting another population refuses before registration. The disposable native project
+must be outside producer source, and an attempt never reuses one.
 Each completed case is journaled before the next case. The parent owns a Unix process group and a
-900-second deadline, kills that group and reaps the direct child on completion/timeout, retaining finite typed case
+deadline per collector run (`ATTEMPT_TIMEOUT_SECONDS`), kills that group and reaps the direct child on completion/timeout, retaining finite typed case
 observations. A later truncated journal, missing final output or timeout cannot erase earlier valid
 case failures; malformed values and raw child stdout/stderr/error text are never copied into proof.
 The foreground command catches SIGINT/SIGTERM: it stops further dispatch, kills the owned native
@@ -197,19 +207,26 @@ worker or job is created. An active invocation installs process-lifetime signal 
 intended for the standalone command, not an embedding application.
 Unrun cases remain in every applicable requested population. No native attempt is retried to pass.
 
-The observed context is separate from intent and currently states that effective native configuration
-is unresolved and `complete` is false. Successful case collection cannot change that fact or qualify
-it. The producer retains one claim per due obligation and exact shared-case projections, with the
-strict canonical v2 index, existing size bounds, safe regular files and no overwrite. Context closure,
-complete adequacy, an installed profile and owning-path integration remain separate prerequisites.
+The observed context is separate from intent. The collector cannot call its own context complete:
+the producer attaches the reviewed sources and sets `complete` only when the whole set validates
+exactly as admission will validate it. The producer retains one claim per due obligation and exact shared-case projections, with the
+strict canonical v2 index, existing size bounds, safe regular files and no overwrite.
 
 `xtask depth-native-prepare-finish --attempt <leaf> --evidence-commit <full-commit>` independently
 reads the registered plan and complete bundle from authenticated immutable proof, reruns shared
 content checks, snapshots applicable authoritative starts and rechecks closing host state. It prints
-an **unposted template** with all four human attestation booleans false. An authorized maintainer
-must review and explicitly attest the concrete execution, outcomes, registration ordering and
-completeness before an exact completion statement can be posted. This command never POSTs, creates
-an adoption, signs for the maintainer or turns its content inspection into an admitted verdict.
+one **unposted comment template** with two statements: the completion statement with its four human
+attestation booleans false, and the `depth-adequacy-v1` adoption that lists every mapping the attempt
+used with both of its attestations false. An authorized maintainer must review and explicitly attest
+the concrete execution, outcomes, registration ordering and completeness, and that the named
+reviewer's report covers every listed mapping, before the exact comment can be posted. This command
+never POSTs, signs for the maintainer or turns its content inspection into an admitted verdict.
+
+The executor of every mapping MUST be the account that posted the registration. Passed outcomes count
+only when the retained report shows that both collector runs finished with matching final identities
+and valid journals, and the complete observed context validates. A stopped attempt can still be
+signed off. It then shows its failed cases, when each live case it reached has its own valid context,
+and leaves everything else unverified.
 
 ## Finite native context observations
 
@@ -229,10 +246,13 @@ contexts MAY be retained in an incomplete attempt, but cannot qualify. Each `Cas
 
 - `case`: existing actual `CaseIdentity`; `route`: `initial_exec`, `resume_exec` or `app_server`.
 - `local_before`, `local_after`, `diagnostics_valid`: booleans; all MUST be true for qualification.
-- `launches`: exactly two qualifying entries, attempted then spawned, each exactly `{route, spawned,
-  binary_matches, cwd_matches, home_matches, environment_known}`. Both routes MUST match the
-  approved case, the first `spawned` is false, the second true, and all matching/known predicates
-  MUST hold. Missing, extra, malformed or duplicate diagnostics cannot supply positive evidence.
+- `launches`: two entries for each program the case starts, attempted then spawned, each exactly
+  `{route, spawned, binary_matches, cwd_matches, home_matches, environment_known}`. A case starts
+  one program, on its approved route. An unattended resume of the last session starts two: first an
+  `app_server` that lists the sessions, then the `resume_exec`; with no session to resume it starts
+  only the first. In each pair the first `spawned` is false, the second true, and all matching/known
+  predicates MUST hold. Each program's diagnostics MUST carry their own owner. Missing, extra,
+  reordered, malformed or duplicate diagnostics cannot supply positive evidence.
 - `config`: null or exactly `{model_gpt5, provider_openai, approval, sandbox, origins_present,
   layers_complete, requirements_empty}`. The four named predicates and `layers_complete` are
   booleans; `approval` is null or `never|on_request|untrusted|on_failure|granular`, `sandbox` null or
@@ -253,6 +273,17 @@ contexts MAY be retained in an incomplete attempt, but cannot qualify. Each `Cas
 - `turn_accepted`: explicitly null or boolean from the owning native `turn/start` response,
   after that case's thread response. Missing, duplicate, foreign-owner or reordered diagnostics
   cannot supply this observation. Acceptance is distinct from completion and effective-turn proof.
+- `authentication`: explicitly null, `file` or `environment`: which sign-in channel exists. Its
+  content is never read. `self_contained`: whether the selected program links nothing at run time,
+  so that its digest covers its code.
+- `turn`: explicitly null, or exactly `{version_matches, provider_openai, model_gpt5, approval,
+  reviewer_user, sandbox_mode, sandbox_narrow, cwd_matches, roots_match, source_matches}`, projected
+  from the record native itself wrote for this case's own turn. It is the effective-turn observation;
+  a turn that an earlier session already had never supplies it. A value native always writes is
+  unknown when it is missing, never a default. `source_matches`: a first run names no parent session
+  and a fork names the one its request selected. `runtime_roots_match` above compares the reply with
+  the roots the request named, so it is false for a fork, which names none; `roots_match` states the
+  effective roots.
 - `project_unchanged`: explicitly null or boolean from bounded metadata-only comparison of the
   disposable project, including each fresh no-match project. No file contents or native-home/auth
   inventory are read by this comparison. Relevant additions, removals, type/identity/mode/time/size
@@ -294,33 +325,94 @@ The fixed guard's protocol/config and bundled-asset inputs are the existing pinn
 `pilot-protocol-facts.json` and `pilot-runtime-context.json` under the version's report directory;
 both MUST be in the independently approved build/source closure before compilation.
 
-This increment does not install positive context bindings or default derivations: unresolved layer,
-resolver, runtime, turn, loader and mutation facts are explicitly retained and completeness remains
-false. A separate config-only process, old offline trace, intent or actual child launch MUST NOT
-clear them. Existing complete-attempt retention, authenticated adoption, private profile installation
-and independently sealed consumer authority remain required. No live model call or background job
-is part of this implementation.
+The dedicated native home holds exactly the reviewed `config.toml` and a file sign-in. No request asks
+for its pair of approval policy and sandbox, so a turn that ran with the home's settings instead of
+the request's cannot match. A separate config-only process, an old offline trace, an intent or an
+actual child launch never supplies a missing fact.
 
-### Fixed case population and negative controls
+What establishes each required fact, at the pinned revision:
 
-The shared source-owned case inventory is `native/cases.rs`. Both variants retain initial,
-resume-last/id and fork-last/id continuity, cancellation of a request for each of those five
-selectors, and no-match resume-last/id and fork-last/id controls. The producer plan, collector and
-journal recovery MUST use the same 28 identities and actual collector digest. Per-request timeout
-is 30 seconds; the attempt bound is the fixed population times that budget plus 60 seconds.
-These individual cases are not the 53 due tuples or an adequacy mapping.
+- `layer_inputs`: every settings source in `ConfigLayerSource` is closed on its own, before and after
+  each case. Packaged defaults are compiled into the program, so its digest covers them. The system
+  and legacy managed files need `/etc/codex`, which must be absent or empty; managed preferences exist
+  on macOS only. Cloud-managed settings reach company accounts only, and native then writes
+  `cloud-config-bundle-cache.json` into its home, which refuses the case. The user file must equal the
+  reviewed one. No ancestor of the project or the home may hold `.codex`. Session flags are the
+  request's own, and their effect is the `turn` record. Native must also report origins and empty
+  managed requirements. The adapter does not ask native for its layer list, so `layers_complete` is
+  always false: it is a statement about that reply, and nothing here rests on it.
+- `authentication_resolver`: the reviewed home selects the file store, that file exists and no sign-in
+  variable does. Native then has one place to sign in from, and the corroborating case completed a
+  turn of the real provider. Which account signed in is neither read nor claimed.
+- `transitive_runtime`: the program is the pinned digest and links nothing at run time.
+- `effective_turn`: the `turn` record above, compared with the reviewed value.
+- `loader_effects`: every file native loads instructions, skills, hooks, plugins or servers from is
+  absent before and after each case, or is a bundled asset with its pinned digest. On routes that
+  report instruction sources, the list is empty. This shows that nothing foreign could load.
+  What the bundled assets do is bounded by `mutation_scope` and by the rule that only an effect case
+  may run a tool.
+- `mutation_scope`: the project is unchanged, or changed only by the effect the case asked for.
+
+### The case table
+
+`crates/xtask/data/depth-native-cases-v1.toml` states, for each case, the obligations it proves, the
+production code it covers and what the case would report if that code were removed. It holds reviewed
+tests and live cases. The shared live inventory is `native/cases.rs`; the producer plan, collector and
+journal recovery MUST use the same identities and the actual collector digest. A due obligation
+without every approved case family fails the table's own tests, so the table cannot shrink what is
+proven.
+
+Live variants and their cases:
+
+- `unattended` (23): initial, resume-last/id and fork-last/id; cancellation of each of those five;
+  no-match resume-last/id and fork-last/id; and, for each of initial, resume-id and fork-id, one
+  `strict` case with the narrowest sandbox and policy, one `refuse` case and one write case.
+- `interactive` (35): the same 20 cases without the writes, and for initial, resume-id and fork-id a
+  `reject` case, an allowed and a denied command and an allowed and a denied file change.
+- `external` (3): the three write cases without native's own sandbox.
+
+A request may take 30 seconds and an effect case 90; the bound of one collector run is derived from
+the fixed population. Each variant has its own continuity folder, and effect cases their own folder
+and session.
 
 No-match controls own fresh empty disposable projects and generated fresh UUIDs; they copy no
 sessions or credentials and do not delete caller sessions. Only the exact backend `no session found`
 or `session not found` result, with no observed session or successful completion, passes. A generic
 spawn, policy, protocol, timeout or provider error is not that result. Normal continuity keeps the
 initial seed. Last-selector cancellation requires a known project session; it MUST NOT infer native
-metadata ordering from observation order or claim to prove that ordering. Cancellation of resume/fork
-cannot be replaced by initial cancellation. These cases observe owned request cancellation, not a claim
-that every cancellation occurred after native turn acceptance.
+metadata ordering from observation order or claim to prove that ordering. A cancelled initial or
+fork owns a session no earlier case had. Cancellation of resume/fork cannot be replaced by initial
+cancellation. These cases observe owned request cancellation, not a claim that every cancellation
+occurred after native turn acceptance.
+
+Every run that starts must announce its session exactly once, keep the published event limits, name
+no other session in its tool events, and have the exit of each program it owned read. A completed run
+must also stream the requested reply and end with a plain status. A cancelled run needs the same exit:
+its `cancelled` completion alone does not show that the program stopped.
+
+A `refuse` case sends several requests, each one change away from a valid one: unknown or malformed
+policy and sandbox values, conflicting selectors, an unopened sandbox mode, an unknown extension and,
+for a fork, a model or extra folders. The wrapper must refuse each in its own way, and the case's
+context must show no program at all. A `reject` case asks for an approval policy that this native
+version does not have: the caller must be told so, and no other policy may take its place.
+
+An effect case asks for one exactly named file. Its observation is exactly `{command_approvals,
+file_approvals, inside_written, outside_written, other_change}`:
+
+- A write case asks for one file inside the project and one outside it. Under native's sandbox only
+  the inside file may appear; under `external` both must. Nobody is asked.
+- A decision case asks for one file outside the project, under granular approvals, so native must ask
+  first. The collector's application accepts only that exact command or that exact added file and
+  refuses everything else. The file exists if and only if the application allowed it.
+- Any other change, or any other request, fails the case.
 
 Original context/config/environment/project checks remain bound while an empty-project control is
 running; creating a fresh case guard MUST NOT reset the original baseline. Each finite outcome is
-still journaled before its context and before the next case. Unknown contexts remain incomplete.
-No new external-sandbox execution, native tool approval, classification/mapping installation or
-positive evidence is authorized by these additions.
+journaled before its context and before the next case. A failed case stops the attempt.
+
+### Rehearsal
+
+The ignored test `rehearsal::a_whole_attempt_completes_against_a_stand_in_service` runs a complete
+attempt with the pinned native program against a local scripted service, without a network or a
+sign-in. It SHOULD pass before a live attempt is registered. Its replies are scripted, so a rehearsal
+is never evidence.

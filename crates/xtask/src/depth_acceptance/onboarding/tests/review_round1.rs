@@ -1,6 +1,6 @@
 use super::*;
 
-// Both sources are independently well formed; codex is registered but has no depth record.
+// Both sources are independently well formed; opencode is registered but has no depth record.
 pub(super) fn foreign_additions(files: &mut BTreeMap<String, String>, runtime: bool) {
     let path = if runtime {
         "crates/agent_api/Cargo.toml"
@@ -13,13 +13,13 @@ pub(super) fn foreign_additions(files: &mut BTreeMap<String, String>, runtime: b
         .unwrap_or_else(|| std::fs::read_to_string(repo().join(path)).unwrap());
     let changed = if runtime {
         assert!(raw.contains("default = []"));
-        raw.replace("default = []", "default = [\"codex\"]")
+        raw.replace("default = []", "default = [\"opencode\"]")
     } else if !raw
         .lines()
         .any(|line| line.starts_with("| capability id |"))
     {
         // The connected wrapper-only ON3 fixture has an empty capability inventory.
-        format!("{raw}\n## `agent_api.core`\n\n| capability id | `codex` |\n|---|---|\n| `agent_api.run` | ✅ |\n")
+        format!("{raw}\n## `agent_api.core`\n\n| capability id | `opencode` |\n|---|---|\n| `agent_api.run` | ✅ |\n")
     } else {
         let header = raw
             .lines()
@@ -31,10 +31,10 @@ pub(super) fn foreign_additions(files: &mut BTreeMap<String, String>, runtime: b
             .map(str::trim)
             .skip(1)
             .collect();
-        assert!(columns.contains(&"`codex`"));
+        assert!(columns.contains(&"`opencode`"));
         let column = columns
             .iter()
-            .position(|column| *column == "`codex`")
+            .position(|column| *column == "`opencode`")
             .unwrap()
             + 1;
         let row = raw
@@ -61,7 +61,7 @@ fn foreign_advertising_without_records_refuses_raw_additions() {
             f.after.insert(path.into(), empty);
         }
         let registry = f.view().registry;
-        assert!(View::with_registry(source(&f.after), &registry, "codex")
+        assert!(View::with_registry(source(&f.after), &registry, "opencode")
             .unwrap()
             .records
             .is_empty());
@@ -74,8 +74,8 @@ fn foreign_advertising_without_records_refuses_raw_additions() {
         // Maintenance deliberately retains record-scoped output, even for these raw additions.
         let mut maintenance_effects = std::collections::BTreeSet::new();
         super::super::super::publication::detect(
-            &View::with_registry(source(&f.before), &registry, "codex").unwrap(),
-            &View::with_registry(source(&f.after), &registry, "codex").unwrap(),
+            &View::with_registry(source(&f.before), &registry, "opencode").unwrap(),
+            &View::with_registry(source(&f.after), &registry, "opencode").unwrap(),
             &mut maintenance_effects,
         )
         .unwrap();

@@ -8,6 +8,9 @@ pub(super) struct Comment {
     pub authorized: bool,
 }
 impl Comment {
+    pub fn account(&self) -> String {
+        format!("github:{}:{}", self.login, self.author_id)
+    }
     pub fn reference(&self) -> form::CommentRef {
         form::CommentRef {
             id: self.id,
@@ -17,6 +20,8 @@ impl Comment {
 }
 pub(super) struct Attempt {
     pub start: form::Start,
+    /// The account that posted the registration.
+    pub executor: String,
     pub registration: form::CommentRef,
     pub finish: form::Finish,
     pub completion: form::CommentRef,
@@ -110,7 +115,7 @@ fn scan(
             if !same_generation(&s.scope, scope) {
                 continue;
             }
-            if s.profile != "isolated-codex-native-v1"
+            if s.profile != profile_name(&scope.enrollment_origin)
                 || s.repository != *repo
                 || s.pull_request != pr
             {
@@ -174,6 +179,7 @@ fn scan(
         used.extend([*id, completion.id]);
         attempts.push(Attempt {
             start: start.clone(),
+            executor: registration.account(),
             registration: registration.reference(),
             finish: finish.clone(),
             completion: completion.reference(),
