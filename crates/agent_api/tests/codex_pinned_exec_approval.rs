@@ -13,7 +13,7 @@ async fn never_intent_overrides_auto_review_config_for_initial_and_resume() {
     for selector in [
         None,
         Some(json!({"selector":"last"})),
-        Some(json!({"selector":"id","id":"thread-1"})),
+        Some(json!({"selector":"id","id":"owned"})),
     ] {
         for mode in ["default", "never", "absent", "external"] {
             let backend = CodexBackend::new(CodexBackendConfig {
@@ -36,19 +36,7 @@ async fn never_intent_overrides_auto_review_config_for_initial_and_resume() {
                         }
                         .into(),
                     ),
-                    (
-                        "NATIVE_SOURCE".into(),
-                        if selector
-                            .as_ref()
-                            .and_then(|value| value.get("id"))
-                            .is_some()
-                        {
-                            "thread-1"
-                        } else {
-                            "source"
-                        }
-                        .into(),
-                    ),
+                    ("NATIVE_SOURCE".into(), "owned".into()),
                     ("FAKE_CODEX_AUTOREVIEW_APPROVAL".into(), "on-request".into()),
                     (
                         "FAKE_CODEX_EXPECT_EFFECTIVE_APPROVAL".into(),

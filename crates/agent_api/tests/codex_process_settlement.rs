@@ -182,6 +182,7 @@ async fn managed_start_and_resume_observe_the_app_server_not_an_empty_exec_attem
     };
     let backend = CodexBackend::new(CodexBackendConfig {
         binary: Some(env!("CARGO_BIN_EXE_fake_codex_native_bridge").into()),
+        env: [("NATIVE_SOURCE".into(), "owned".into())].into(),
         ..Default::default()
     });
     for resume in [false, true] {
@@ -200,7 +201,7 @@ async fn managed_start_and_resume_observe_the_app_server_not_an_empty_exec_attem
         if resume {
             request.extensions.insert(
                 "agent_api.session.resume.v1".into(),
-                serde_json::json!({"selector":"id","id":"source"}),
+                serde_json::json!({"selector":"id","id":"owned"}),
             );
         }
         let run = backend.run_control(request).await.unwrap();

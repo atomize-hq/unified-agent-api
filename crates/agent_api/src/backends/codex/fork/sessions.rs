@@ -20,6 +20,23 @@ const SOURCES: [&str; 10] = [
     "unknown",
 ];
 
+/// The 32 digits of a session id. Codex names every session by a UUID and reports it one way, but takes
+/// it in any case, without hyphens, in braces or as a URN. A name a user gave has none.
+pub(in crate::backends::codex) fn thread_digits(id: &str) -> Option<String> {
+    let id = id.strip_prefix("urn:uuid:").unwrap_or(id);
+    let bare = id.strip_prefix('{').and_then(|id| id.strip_suffix('}'));
+    let mut digits = bare.unwrap_or(id).replace('-', "");
+    digits.make_ascii_lowercase();
+    let whole = digits.len() == 32 && digits.bytes().all(|digit| digit.is_ascii_hexdigit());
+    whole.then_some(digits)
+}
+
+/// Whether Codex answered for the session it was asked for, in whichever spelling.
+pub(in crate::backends::codex) fn same_thread(asked: &str, answered: &str) -> bool {
+    let digits = thread_digits(asked);
+    asked == answered || (digits.is_some() && digits == thread_digits(answered))
+}
+
 /// Reads every page of `thread/list` for `cwd`. Codex filters by folder itself; a session it
 /// reports for another folder, or for none, is never selected.
 pub(super) async fn select_last(

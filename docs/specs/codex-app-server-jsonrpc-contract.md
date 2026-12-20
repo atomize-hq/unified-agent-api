@@ -136,6 +136,12 @@ Response shape (see generated `ThreadForkResponse`):
   Passing it to the server fails safely as an RPC error; it MUST NOT be replaced with another policy.
 
 Session identity (pinned):
+- A resume MUST end in the session it asked for, by id or as the one `last` resolved to. Codex names
+  a session by a UUID, takes it in any case, without hyphens, in braces or as `urn:uuid:`, and
+  reports one spelling; those are the same session. Any other id fails the run with
+  `"codex resumed a different session"` before it is remembered, reported or used for interactions,
+  and before `turn/start`. No other selection is tried. A fork compares its child to its source the
+  same way.
 - The agent API reports the session as soon as the server names it in its answer to `thread/start`,
   `thread/resume` or `thread/fork`: one handle event, before `turn/start` is sent and before any
   other event of the run except the external sandbox warning. It waits for no notification.

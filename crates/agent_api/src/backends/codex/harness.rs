@@ -123,6 +123,7 @@ pub(super) enum CodexBackendError {
     AddDirsRejectedByRuntime,
     ForkSelectionEmpty,
     ForkSessionNotFound,
+    ResumedOtherSession,
     CompletionTaskDropped,
     WorkingDirectoryUnresolved,
 }
@@ -263,6 +264,7 @@ pub(super) fn render_backend_error_message(err: &CodexBackendError) -> String {
         }
         CodexBackendError::ForkSelectionEmpty => PINNED_NO_SESSION_FOUND.to_string(),
         CodexBackendError::ForkSessionNotFound => PINNED_SESSION_NOT_FOUND.to_string(),
+        CodexBackendError::ResumedOtherSession => super::PINNED_OTHER_SESSION.to_string(),
         CodexBackendError::CompletionTaskDropped => "codex completion task dropped".to_string(),
         CodexBackendError::WorkingDirectoryUnresolved => {
             "codex backend failed to resolve working directory".to_string()

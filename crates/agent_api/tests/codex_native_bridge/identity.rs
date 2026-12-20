@@ -205,3 +205,102 @@ async fn an_id_over_the_limit_is_left_out_with_one_warning() {
         }
     }
 }
+
+fn select(begin: Begin, id: &str) -> AgentWrapperRunRequest {
+    let mut request = request(begin);
+    let key = match begin.is_fork() {
+        true => "agent_api.session.fork.v1",
+        false => "agent_api.session.resume.v1",
+    };
+    let by_id = json!({"selector":"id","id":id});
+    request.extensions.entry(key.into()).and_modify(|selector| {
+        if selector["selector"] == "id" {
+            *selector = by_id;
+        }
+    });
+    request
+}
+
+/// The caller asked for one session and native opened another. Nothing of the other one is used, not
+/// even the question it already asked, and nothing else is tried.
+#[tokio::test]
+async fn a_resume_that_opens_another_session_stops_before_using_it() {
+    for begin in [Begin::ResumeId, Begin::ResumeLast] {
+        for scenario in ["", "mcp_early_absent"] {
+            let dir = tempfile::tempdir().unwrap();
+            let log = dir.path().join("methods");
+            let vars = [
+                ("NATIVE_SOURCE", "asked-for"),
+                ("NATIVE_METHOD_LOG", log.to_str().unwrap()),
+            ];
+            let asked = Arc::new(AtomicUsize::new(0));
+            let count = asked.clone();
+            let run = CodexBackend::new(env(config(begin, scenario), &vars))
+                .with_interaction_handler(move |_| {
+                    count.fetch_add(1, Ordering::SeqCst);
+                    async { Ok(CodexInteractionReply::Result(json!({"action":"decline"}))) }
+                })
+                .run_control(select(begin, "asked-for"))
+                .await
+                .unwrap()
+                .handle;
+            let (events, completion) = tokio::join!(run.events.collect::<Vec<_>>(), run.completion);
+            let Err(AgentWrapperError::Backend { message }) = completion else {
+                panic!("{begin:?} {scenario}: {completion:?}");
+            };
+            assert_eq!(message, "codex resumed a different session", "{begin:?}");
+            assert_eq!(events.len(), 1, "{begin:?}: {events:?}");
+            assert_eq!(events[0].kind, AgentWrapperEventKind::Error);
+            assert_eq!(events[0].message.as_ref(), Some(&message));
+            assert_eq!(asked.load(Ordering::SeqCst), 0, "{begin:?} {scenario}");
+            let methods = std::fs::read_to_string(log).unwrap();
+            let mut steps = begin.steps();
+            steps.pop();
+            assert_eq!(
+                methods.lines().collect::<Vec<_>>(),
+                steps,
+                "{begin:?}: no turn follows"
+            );
+        }
+    }
+}
+
+/// Native takes a session id in several spellings and reports one. Another id is another session.
+#[tokio::test]
+async fn one_session_is_recognised_in_every_spelling_native_takes() {
+    let id = "0199aaaa-1111-7111-8111-11111111111f";
+    let other = "0199aaaa-1111-7111-8111-11111111111e";
+    for asked in [
+        id.to_string(),
+        id.to_uppercase(),
+        id.replace('-', ""),
+        format!("{{{id}}}"),
+        format!("urn:uuid:{id}"),
+    ] {
+        for (begin, answer, expected) in [
+            (Begin::ResumeId, id, None),
+            (
+                Begin::ResumeId,
+                other,
+                Some("codex resumed a different session"),
+            ),
+            // A fork that names its source is no new session, however the source was written.
+            (Begin::ForkId, id, Some("codex app-server rpc error")),
+            (Begin::ForkId, other, None),
+        ] {
+            let config = env(answers_as(begin, answer), &[("NATIVE_SOURCE", &asked)]);
+            let (events, completion) = finish(config, select(begin, &asked)).await;
+            let what = format!("{begin:?} {asked} {answer}");
+            let failure = completion.as_ref().err().map(ToString::to_string);
+            let expected_error = expected.map(|message| format!("backend error: {message}"));
+            assert_eq!(failure, expected_error, "{what}");
+            let reported = handle(answer).filter(|_| expected.is_none());
+            assert_eq!(
+                handles(&events).len(),
+                usize::from(expected.is_none()),
+                "{what}"
+            );
+            assert_eq!(completion.ok().and_then(|run| run.data), reported, "{what}");
+        }
+    }
+}

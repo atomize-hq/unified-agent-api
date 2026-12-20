@@ -160,6 +160,7 @@ mod notifications;
 mod sessions;
 mod turn;
 pub(super) use notifications::{is_approval_request_notification, map_app_server_notification};
+pub(super) use sessions::{same_thread, thread_digits};
 
 pub(super) async fn spawn_fork_v1_flow(
     req: ForkFlowRequest,

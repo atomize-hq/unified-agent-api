@@ -128,7 +128,7 @@ pub(super) async fn run(
             } else {
                 std::collections::BTreeMap::new()
             };
-            let fork_parent = if req.is_fork { source.clone() } else { None };
+            let asked = source.clone();
             let call = if req.is_fork {
                 server
                     .thread_fork_v2(codex::mcp::ThreadForkParamsV2 {
@@ -189,10 +189,18 @@ pub(super) async fn run(
                     CodexBackendError::AppServer(McpError::Server("invalid thread identity".into()))
                 })?
                 .to_string();
-            if fork_parent.as_ref() == Some(&selected) {
-                return Err(CodexBackendError::AppServer(McpError::Server(
-                    "thread/fork did not return a distinct child".into(),
-                )));
+            // A fork is a new session and a resume is the one asked for. Anything else is not this run,
+            // so nothing is remembered, reported or sent for it.
+            if let Some(asked) = asked {
+                match (req.is_fork, super::same_thread(&asked, &selected)) {
+                    (true, true) => {
+                        return Err(CodexBackendError::AppServer(McpError::Server(
+                            "thread/fork did not return a distinct child".into(),
+                        )));
+                    }
+                    (false, false) => return Err(CodexBackendError::ResumedOtherSession),
+                    _ => {}
+                }
             }
             // Reported at once: the turn may be refused, and Codex may say nothing more. The run
             // sends nothing before this, so there is room.

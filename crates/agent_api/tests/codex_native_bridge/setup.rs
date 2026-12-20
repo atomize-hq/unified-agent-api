@@ -7,10 +7,19 @@ use std::time::Duration;
 
 #[tokio::test]
 async fn a_slow_start_is_waited_for_but_a_turn_is_accepted_promptly() {
+    // A resumed session keeps its identity. A fork takes a new one.
     let run = |slow: &'static str, selector: Option<&'static str>| async move {
+        let source = match selector {
+            Some("agent_api.session.resume.v1") => "owned",
+            _ => "source",
+        };
         let backend = CodexBackend::new(CodexBackendConfig {
             binary: Some(env!("CARGO_BIN_EXE_fake_codex_native_bridge").into()),
-            env: [("NATIVE_SLOW_METHOD".into(), slow.into())].into(),
+            env: [
+                ("NATIVE_SLOW_METHOD".into(), slow.into()),
+                ("NATIVE_SOURCE".into(), source.into()),
+            ]
+            .into(),
             ..Default::default()
         });
         let mut request = request(Begin::Initial);
@@ -18,7 +27,7 @@ async fn a_slow_start_is_waited_for_but_a_turn_is_accepted_promptly() {
         if let Some(selector) = selector {
             request
                 .extensions
-                .insert(selector.into(), json!({"selector":"id","id":"source"}));
+                .insert(selector.into(), json!({"selector":"id","id":source}));
         }
         let run = backend.run(request).await.unwrap();
         let (_, completion) = tokio::join!(run.events.collect::<Vec<_>>(), run.completion);

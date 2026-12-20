@@ -100,7 +100,9 @@ async fn resuming_another_session_than_the_one_found_fails_the_run() {
 #[tokio::test]
 async fn resuming_another_session_than_the_one_named_fails_the_run() {
     let id = "0199aaaa-1111-7111-8111-111111111111";
-    refuses_another_session(json!({"selector": "id", "id": id}), 1).await;
+    for id in [id.to_string(), id.replace('-', ""), format!("{{{id}}}")] {
+        refuses_another_session(json!({"selector": "id", "id": id}), 1).await;
+    }
 }
 
 async fn refuses_another_session(selector: serde_json::Value, programs: usize) {

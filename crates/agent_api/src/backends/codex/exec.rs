@@ -51,8 +51,6 @@ struct CodexStreamState {
     last_transport_error_message: Option<String>,
 }
 
-const OTHER_SESSION: &str = "codex resumed a different session";
-
 #[derive(Debug)]
 enum CodexTailEvent {
     NonZeroExit { status: ExitStatus },
@@ -284,8 +282,9 @@ pub(super) async fn spawn_exec_or_resume_flow(
 
     let client = builder.build();
 
+    // Codex also resumes by a name a user gave, and then reports an id the caller never asked for.
     let expected_id = match &resume {
-        Some(super::SessionSelectorV1::Id { id }) if last_session::is_thread_id(id) => {
+        Some(super::SessionSelectorV1::Id { id }) if super::fork::thread_digits(id).is_some() => {
             Some(id.clone())
         }
         _ => found_id.clone(),
@@ -478,11 +477,12 @@ pub(super) async fn spawn_exec_or_resume_flow(
                     if expected.is_some_and(|id| {
                         thread_ev
                             .thread_id()
-                            .is_some_and(|got| !got.eq_ignore_ascii_case(id))
+                            .is_some_and(|got| !super::fork::same_thread(id, got))
                     }) {
                         if let Ok(mut snapshot) = stream_state.lock() {
                             snapshot.saw_thread_id = true;
-                            snapshot.backend_error_message = Some(OTHER_SESSION.to_string());
+                            snapshot.backend_error_message =
+                                Some(super::PINNED_OTHER_SESSION.to_string());
                         }
                         stop.request_termination();
                         continue;

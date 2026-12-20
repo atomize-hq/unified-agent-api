@@ -70,16 +70,6 @@ pub(super) fn is_session_id(id: &str) -> bool {
     !id.trim().is_empty() && !id.starts_with('-')
 }
 
-/// Codex names every session by a UUID and reports exactly that. It also resumes by a name a user
-/// gave, and then reports an id the caller never asked for.
-pub(super) fn is_thread_id(id: &str) -> bool {
-    id.len() == 36
-        && id.bytes().enumerate().all(|(at, byte)| match at {
-            8 | 13 | 18 | 23 => byte == b'-',
-            _ => byte.is_ascii_hexdigit(),
-        })
-}
-
 /// What the server answered counts only if it also ended well. If it did neither, both are reported.
 fn answered<T>(
     found: Result<T, McpError>,

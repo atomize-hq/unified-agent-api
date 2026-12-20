@@ -62,6 +62,7 @@ const PINNED_STREAM_ERROR: &str = "codex stream error (details redacted)";
 const PINNED_TIMEOUT: &str = "codex backend error: timeout (details redacted when unsafe)";
 const PINNED_NO_SESSION_FOUND: &str = "no session found";
 const PINNED_SESSION_NOT_FOUND: &str = "session not found";
+const PINNED_OTHER_SESSION: &str = "codex resumed a different session";
 const PINNED_EXTERNAL_SANDBOX_WARNING: &str =
     "DANGEROUS: external sandbox exec policy enabled (agent_api.exec.external_sandbox.v1=true)";
 const PINNED_EXTERNAL_SANDBOX_FLAG_UNSUPPORTED: &str =

@@ -152,7 +152,9 @@ else:
   elif method=='config/read': result={'origins':{},'config':{'model':'sk-sentinel-model','model_provider':'sk-sentinel-provider','approval_policy':'sk-sentinel-policy','sandbox_mode':'sk-sentinel-sandbox','private_secret':'sk-sentinel-layer'}}
   elif method=='thread/list': result={'data':[{'id':'source','cwd':req['params']['cwd'],'createdAt':1,'updatedAt':2}],'nextCursor':None}
   elif method in ['thread/start','thread/resume','thread/fork']:
-   result={'thread':{'id':'aaaaaaaa-1111-4111-8111-111111111111'},'model':'gpt-5','modelProvider':'openai','serviceTier':None,'approvalPolicy':'on-request','approvalsReviewer':'user','sandbox':{'type':'workspaceWrite'},'cwd':req['params']['cwd'],'runtimeWorkspaceRoots':req['params'].get('runtimeWorkspaceRoots',[]),'instructionSources':[]}
+   # Native resumes the session it was asked for, and gives a new or forked one its own id.
+   own=req['params']['threadId'] if method=='thread/resume' else 'aaaaaaaa-1111-4111-8111-111111111111'
+   result={'thread':{'id':own},'model':'gpt-5','modelProvider':'openai','serviceTier':None,'approvalPolicy':'on-request','approvalsReviewer':'user','sandbox':{'type':'workspaceWrite'},'cwd':req['params']['cwd'],'runtimeWorkspaceRoots':req['params'].get('runtimeWorkspaceRoots',[]),'instructionSources':[]}
    if (p/'mode').read_text()=='foreign': result.update({'model':'sk-native-model','modelProvider':'sk-native-provider','serviceTier':'sk-native-tier','approvalPolicy':'sk-native-policy','approvalsReviewer':'sk-native-reviewer','sandbox':{'type':'sk-native-sandbox'},'cwd':'/sk-native-cwd','runtimeWorkspaceRoots':['/sk-native-root'],'instructionSources':['/sk-native-instruction']})
    if (p/'mode').read_text()=='missing': result={'thread':result['thread']}
    if (p/'mode').read_text().startswith('switches-'):
@@ -169,7 +171,7 @@ else:
    print(json.dumps({'id':req['id'],'error':{'code':-1,'message':'sk-sentinel-error'}}),flush=True)
    continue
   print(json.dumps({'id':req['id'],'result':result}),flush=True)
-  if method=='turn/start': print(json.dumps({'method':'turn/completed','params':{'threadId':'aaaaaaaa-1111-4111-8111-111111111111','turn':{'id':'native-turn','status':'completed','items':[]}}}),flush=True)
+  if method=='turn/start': print(json.dumps({'method':'turn/completed','params':{'threadId':req['params']['threadId'],'turn':{'id':'native-turn','status':'completed','items':[]}}}),flush=True)
 "##;
     fs::write(tmp.path().join("fake"), script).unwrap();
     fs::set_permissions(tmp.path().join("fake"), fs::Permissions::from_mode(0o700)).unwrap();
