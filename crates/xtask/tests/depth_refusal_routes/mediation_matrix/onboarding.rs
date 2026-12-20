@@ -1,9 +1,9 @@
 use super::*;
 
 const APPROVAL: &str =
-    "docs/agents/lifecycle/opencode-cli-onboarding/governance/approved-agent.toml";
+    "docs/agents/lifecycle/claude-code-cli-onboarding/governance/approved-agent.toml";
 const CLOSEOUT: &str =
-    "docs/agents/lifecycle/opencode-cli-onboarding/governance/proving-run-closeout.json";
+    "docs/agents/lifecycle/claude-code-cli-onboarding/governance/proving-run-closeout.json";
 
 #[test]
 fn every_on_entry_refuses_onboarding_carriers_without_scope_authority() {
@@ -89,8 +89,8 @@ fn ordinary_runtime_ready(ws: &Workspace) {
     use sha2::{Digest, Sha256};
     let state = serde_json::json!({
         "schema_version": "1",
-        "agent_id": "opencode",
-        "onboarding_pack_prefix": "opencode-cli-onboarding",
+        "agent_id": "claude_code",
+        "onboarding_pack_prefix": "claude-code-cli-onboarding",
         "approval_artifact_path": APPROVAL,
         "approval_artifact_sha256": hex::encode(Sha256::digest(fs::read(ws.root().join(APPROVAL)).unwrap())),
         "lifecycle_stage": "enrolled",
@@ -112,7 +112,7 @@ fn ordinary_runtime_ready(ws: &Workspace) {
     });
     write(
         ws.root(),
-        "docs/agents/lifecycle/opencode-cli-onboarding/governance/lifecycle-state.json",
+        "docs/agents/lifecycle/claude-code-cli-onboarding/governance/lifecycle-state.json",
         serde_json::to_vec_pretty(&state).unwrap(),
     );
 }

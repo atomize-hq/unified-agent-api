@@ -67,7 +67,7 @@ pub fn automated_maintenance_request_toml(agent_id: &str, basis_ref: &str) -> St
             "latest_stable = \"1.14.48\"\n",
             "version_policy = \"latest_stable_minus_one\"\n",
             "source_kind = \"github_releases\"\n",
-            "source_ref = \"anomalyco/opencode\"\n",
+            "source_ref = \"orchid-org/orchid\"\n",
             "dispatch_kind = \"packet_pr\"\n",
             "dispatch_workflow = \"agent-maintenance-open-pr.yml\"\n",
             "branch_name = \"automation/{agent_id}-maintenance-1.14.47\"\n",
@@ -96,7 +96,7 @@ pub fn automated_maintenance_request_with_execution_contract_toml(
     basis_ref: &str,
 ) -> String {
     let registry =
-        xtask::agent_registry::AgentRegistry::parse(registry_fixture::undeclared_registry())
+        xtask::agent_registry::AgentRegistry::parse(registry_fixture::stand_in_registry())
             .expect("parse seeded registry");
     let entry = registry
         .find(agent_id)
@@ -189,8 +189,8 @@ pub fn valid_closeout(request_ref: &str, request_sha256: &str) -> serde_json::Va
             "governance_doc_drift",
             "SEAM-2 closeout now matches the landed capability advertisement boundary.",
             &[
-                "docs/integrations/opencode/governance/seam-2-closeout.md",
-                "docs/agents/lifecycle/opencode-maintenance/HANDOFF.md"
+                "docs/integrations/orchid/governance/seam-2-closeout.md",
+                "docs/agents/lifecycle/orchid-maintenance/HANDOFF.md"
             ],
         )],
         "explicit_none_reason": "No deferred maintenance findings remain after publication and packet refresh.",
@@ -212,17 +212,15 @@ pub fn valid_closeout_struct(
             summary: "SEAM-2 closeout now matches the landed capability advertisement boundary."
                 .to_string(),
             surfaces: vec![
-                "docs/integrations/opencode/governance/seam-2-closeout.md".to_string(),
-                "docs/agents/lifecycle/opencode-maintenance/HANDOFF.md".to_string(),
+                "docs/integrations/orchid/governance/seam-2-closeout.md".to_string(),
+                "docs/agents/lifecycle/orchid-maintenance/HANDOFF.md".to_string(),
             ],
         }],
         deferred_findings: closeout::DeferredFindingsTruth::Findings(vec![
             closeout::MaintenanceFinding {
                 category_id: closeout::MaintenanceDriftCategory::GovernanceDoc,
                 summary: "Governance drift remains deferred.".to_string(),
-                surfaces: vec![
-                    "docs/integrations/opencode/governance/seam-2-closeout.md".to_string()
-                ],
+                surfaces: vec!["docs/integrations/orchid/governance/seam-2-closeout.md".to_string()],
             },
         ]),
         // This packet's request carries no detected release, so no wrapper-only baseline is bound
@@ -243,9 +241,7 @@ pub fn closeout_with_deferred(
             closeout::MaintenanceFinding {
                 category_id: closeout::MaintenanceDriftCategory::GovernanceDoc,
                 summary: "Governance drift remains deferred.".to_string(),
-                surfaces: vec![
-                    "docs/integrations/opencode/governance/seam-2-closeout.md".to_string()
-                ],
+                surfaces: vec!["docs/integrations/orchid/governance/seam-2-closeout.md".to_string()],
             },
         ]),
         ..closeout

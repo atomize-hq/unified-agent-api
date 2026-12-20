@@ -47,7 +47,7 @@ def metadata_fixture() -> dict:
         "path+file:///repo/crates/agent_api#0.2.3",
         "path+file:///repo/crates/codex#0.2.3",
         "path+file:///repo/crates/claude_code#0.2.3",
-        "path+file:///repo/crates/opencode#0.2.3",
+        "path+file:///repo/crates/acme#0.2.3",
         "path+file:///repo/crates/explicit_crates_io#0.2.3",
         "path+file:///repo/crates/internal_registry#0.2.3",
         "path+file:///repo/crates/wrapper_events#0.2.3",
@@ -62,7 +62,7 @@ def metadata_fixture() -> dict:
             dependencies=[
                 dep_fixture("unified-agent-api-codex"),
                 dep_fixture("unified-agent-api-claude-code"),
-                dep_fixture("unified-agent-api-opencode"),
+                dep_fixture("unified-agent-api-acme"),
                 dep_fixture("unified-agent-api-explicit-crates-io"),
                 dep_fixture("unified-agent-api-internal-registry"),
                 dep_fixture("serde", internal=False),
@@ -84,9 +84,9 @@ def metadata_fixture() -> dict:
         ),
         package_fixture(
             package_id=workspace_members[3],
-            name="unified-agent-api-opencode",
+            name="unified-agent-api-acme",
             version="0.2.3",
-            manifest_path="/repo/crates/opencode/Cargo.toml",
+            manifest_path="/repo/crates/acme/Cargo.toml",
             dependencies=[dep_fixture("serde", internal=False)],
         ),
         package_fixture(
@@ -113,7 +113,7 @@ def metadata_fixture() -> dict:
             dependencies=[
                 dep_fixture("unified-agent-api-codex"),
                 dep_fixture("unified-agent-api-claude-code"),
-                dep_fixture("unified-agent-api-opencode"),
+                dep_fixture("unified-agent-api-acme"),
                 dep_fixture("unified-agent-api-explicit-crates-io"),
                 dep_fixture("serde", internal=False),
             ],
@@ -158,7 +158,7 @@ class PublishPlannerTests(unittest.TestCase):
             [
                 "unified-agent-api-codex",
                 "unified-agent-api-claude-code",
-                "unified-agent-api-opencode",
+                "unified-agent-api-acme",
                 "unified-agent-api-explicit-crates-io",
                 "unified-agent-api-wrapper-events",
                 "unified-agent-api",
@@ -172,7 +172,7 @@ class PublishPlannerTests(unittest.TestCase):
                 "unified-agent-api",
                 "unified-agent-api-codex",
                 "unified-agent-api-claude-code",
-                "unified-agent-api-opencode",
+                "unified-agent-api-acme",
                 "unified-agent-api-explicit-crates-io",
                 "unified-agent-api-wrapper-events",
             ],
@@ -185,7 +185,7 @@ class PublishPlannerTests(unittest.TestCase):
             (
                 "unified-agent-api-codex",
                 "unified-agent-api-claude-code",
-                "unified-agent-api-opencode",
+                "unified-agent-api-acme",
                 "unified-agent-api-explicit-crates-io",
             ),
         )
@@ -227,7 +227,7 @@ class PublishPlannerTests(unittest.TestCase):
         )
         strategies = {item.package.name: item.strategy for item in planned}
         self.assertEqual(
-            strategies["unified-agent-api-opencode"],
+            strategies["unified-agent-api-acme"],
             PublishStrategy.PUBLISH_WITH_TOKEN,
         )
         self.assertEqual(
@@ -244,14 +244,14 @@ class PublishPlannerTests(unittest.TestCase):
             existing_crates={
                 "unified-agent-api-codex",
                 "unified-agent-api-claude-code",
-                "unified-agent-api-opencode",
+                "unified-agent-api-acme",
                 "unified-agent-api-explicit-crates-io",
                 "unified-agent-api-wrapper-events",
             },
             existing_versions={
                 ("unified-agent-api-codex", "0.2.3"),
                 ("unified-agent-api-claude-code", "0.2.3"),
-                ("unified-agent-api-opencode", "0.2.3"),
+                ("unified-agent-api-acme", "0.2.3"),
                 ("unified-agent-api-explicit-crates-io", "0.2.3"),
                 ("unified-agent-api-wrapper-events", "0.2.3"),
             },
@@ -287,7 +287,7 @@ class PublishPlannerTests(unittest.TestCase):
             existing_crates={
                 package.name
                 for package in self.packages
-                if package.name != "unified-agent-api-opencode"
+                if package.name != "unified-agent-api-acme"
             },
             existing_versions={
                 ("unified-agent-api-codex", "0.2.3"),

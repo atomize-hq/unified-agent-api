@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
-const SEEDED_REGISTRY: &str = registry_fixture::undeclared_registry();
+const SEEDED_REGISTRY: &str = registry_fixture::stand_in_registry();
 
 fn make_temp_dir(prefix: &str) -> PathBuf {
     let now = SystemTime::now()
@@ -183,7 +183,7 @@ fn support_matrix_entrypoint_publishes_json_and_hybrid_markdown() {
     );
 
     materialize_root(
-        &fixture_root.join("cli_manifests/opencode"),
+        &fixture_root.join("cli_manifests/orchid"),
         &["linux-x64"],
         "3.0.0",
         &["linux-x64"],
@@ -194,7 +194,7 @@ fn support_matrix_entrypoint_publishes_json_and_hybrid_markdown() {
     );
 
     materialize_root(
-        &fixture_root.join("cli_manifests/gemini_cli"),
+        &fixture_root.join("cli_manifests/hazel_cli"),
         &["darwin-arm64"],
         "0.38.2",
         &["darwin-arm64"],
@@ -205,7 +205,7 @@ fn support_matrix_entrypoint_publishes_json_and_hybrid_markdown() {
     );
 
     materialize_root(
-        &fixture_root.join("cli_manifests/aider"),
+        &fixture_root.join("cli_manifests/acorn"),
         &["darwin-arm64"],
         "0.0.0",
         &["darwin-arm64"],
@@ -298,11 +298,11 @@ fn support_matrix_entrypoint_publishes_json_and_hybrid_markdown() {
     assert!(markdown_text.contains("## Change control\nManual footer."));
     assert!(markdown_text.contains("## Published support matrix"));
     assert!(markdown_text.contains("<!-- support-matrix-published:start -->"));
-    assert!(markdown_text.contains("| `aider` | `0.0.0` | `darwin-arm64` |"));
+    assert!(markdown_text.contains("| `acorn` | `0.0.0` | `darwin-arm64` |"));
     assert!(markdown_text.contains("| `codex` | `1.0.0` | `linux-x64` |"));
     assert!(markdown_text.contains("| `claude_code` | `2.0.0` | `linux-x64` |"));
-    assert!(markdown_text.contains("| `gemini_cli` | `0.38.2` | `darwin-arm64` |"));
-    assert!(markdown_text.contains("| `opencode` | `3.0.0` | `linux-x64` |"));
+    assert!(markdown_text.contains("| `hazel_cli` | `0.38.2` | `darwin-arm64` |"));
+    assert!(markdown_text.contains("| `orchid` | `3.0.0` | `linux-x64` |"));
     assert!(runtime_support_data.contains("const CODEX_RUNTIME_SUPPORT"));
     assert!(runtime_support_data.contains("latest_validated: Some(\"1.0.0\")"));
 

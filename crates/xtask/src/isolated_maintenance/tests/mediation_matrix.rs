@@ -141,10 +141,10 @@ pub(super) fn on4_aggregate(root: &Path) {
 fn onboarding_retained_and_proposed_lower_writer_matrix() {
     let record = guard_record::record();
     let state = super::unsupported_routes::repo_json(
-        "docs/agents/lifecycle/opencode-cli-onboarding/governance/lifecycle-state.json",
+        "docs/agents/lifecycle/orchid-cli-onboarding/governance/lifecycle-state.json",
     );
     let packet = super::unsupported_routes::repo_json(
-        "docs/agents/lifecycle/opencode-cli-onboarding/governance/publication-ready.json",
+        "docs/agents/lifecycle/orchid-cli-onboarding/governance/publication-ready.json",
     );
     let parsed = crate::depth_record::DepthRecord::parse(
         std::str::from_utf8(&record).unwrap(),

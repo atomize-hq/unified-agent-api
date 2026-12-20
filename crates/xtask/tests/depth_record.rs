@@ -8,8 +8,8 @@ mod bindings;
 
 fn debt_row(row_id: &str, version: &str) -> Value {
     json!({
-        "row_id": row_id, "agent_id": "aider", "surface_kind": "flags",
-        "command_path": "aider run", "surface_id": "--watch", "current_reason": "r",
+        "row_id": row_id, "agent_id": "acorn", "surface_kind": "flags",
+        "command_path": "acorn run", "surface_id": "--watch", "current_reason": "r",
         "blocker_class": "b", "owner": "o", "milestone": "m", "follow_on": "f",
         "evidence_ref": "e", "scope_target_triples": ["darwin-arm64", "linux-x64"],
         "authorized_at_version": version, "authorization_evidence_ref": "a"
@@ -17,7 +17,7 @@ fn debt_row(row_id: &str, version: &str) -> Value {
 }
 
 fn surface() -> Value {
-    json!({ "surface_kind": "flags", "command_path": "aider run", "surface_id": "--output-format" })
+    json!({ "surface_kind": "flags", "command_path": "acorn run", "surface_id": "--output-format" })
 }
 
 fn obligation(id: &str, target: &str) -> Value {
@@ -35,14 +35,14 @@ fn record() -> Value {
         },
         "policy": {
             "identity": SHA,
-            "selection": { "agent_id": "aider", "enrollment": {
+            "selection": { "agent_id": "acorn", "enrollment": {
                 "lifecycle_path": "maintenance",
                 "version": "1.2.3",
                 "targets": ["linux-x64", "darwin-arm64"],
                 "modes": [
-                    { "selector": "run-json", "command_path": "aider run", "mode": "headless",
+                    { "selector": "run-json", "command_path": "acorn run", "mode": "headless",
                       "predicates": [{ "flag": "--output-format", "value": "json" }] },
-                    { "selector": "tui", "command_path": "aider", "mode": "interactive",
+                    { "selector": "tui", "command_path": "acorn", "mode": "interactive",
                       "predicates": [], "targets": ["linux-x64"] }
                 ],
                 "operations": [
@@ -68,7 +68,7 @@ fn record() -> Value {
             "identity": SHA,
             "policy_identity": SHA,
             "targets": ["darwin-arm64", "linux-x64"],
-            "acquired_inputs": [{ "path": "cli_manifests/aider/snapshots/1.2.3/union.json",
+            "acquired_inputs": [{ "path": "cli_manifests/acorn/snapshots/1.2.3/union.json",
                                   "sha256": SHA }],
             "operations": [{ "id": "run", "surfaces": [surface()],
                              "obligations": ["LC2", "OUT3", "R1"] }],
@@ -86,7 +86,7 @@ fn record() -> Value {
                 { "obligation": obligation("X1", "linux-x64"), "result": "not_applicable",
                   "rationale": "no credential is read", "evidence": [] },
                 { "obligation": obligation("R1", "linux-x64"), "result": "verified",
-                  "evidence": [{ "path": "crates/aider/tests/run.rs", "sha256": SHA }] }
+                  "evidence": [{ "path": "crates/acorn/tests/run.rs", "sha256": SHA }] }
             ],
             "reuse_bindings": [{ "obligation": obligation("R1", "linux-x64"),
                                  "policy_identity": SHA, "obligations_identity": SHA }],
@@ -96,9 +96,9 @@ fn record() -> Value {
         "acceptance_entries": [
             { "backs": "promotion", "targets": ["linux-x64"], "record_sha256": SHA },
             { "backs": "publication", "record_sha256": SHA,
-              "packet": { "path": "docs/agents/lifecycle/aider/publication.json", "sha256": SHA } },
+              "packet": { "path": "docs/agents/lifecycle/acorn/publication.json", "sha256": SHA } },
             { "backs": "maintenance_closeout", "record_sha256": SHA,
-              "closeout": { "path": "docs/agents/lifecycle/aider/c.json", "sha256": SHA } }
+              "closeout": { "path": "docs/agents/lifecycle/acorn/c.json", "sha256": SHA } }
         ]
     })
 }
@@ -113,7 +113,7 @@ fn sealed(mut record: Value) -> String {
 }
 
 fn parse(raw: &str) -> Result<DepthRecord, String> {
-    DepthRecord::parse(raw, "aider", "1.2.3")
+    DepthRecord::parse(raw, "acorn", "1.2.3")
 }
 
 #[test]
@@ -204,10 +204,10 @@ fn depth_record_rejects_what_the_annex_refuses() {
         ("must be left out", |r| {
             r["policy"]["debt_baseline"][0]["scope_target_triples"] = json!(["b", "a"]);
         }),
-        ("must name agent `aider` and version `1.2.3`", |r| {
+        ("must name agent `acorn` and version `1.2.3`", |r| {
             r["policy"]["selection"]["agent_id"] = json!("codex");
         }),
-        ("must name agent `aider` and version `1.2.3`", |r| {
+        ("must name agent `acorn` and version `1.2.3`", |r| {
             r["policy"]["selection"]["enrollment"]["version"] = json!("1.2.4");
         }),
         ("policy.selection.enrollment:", |r| {
@@ -248,7 +248,7 @@ fn depth_record_rejects_what_the_annex_refuses() {
             r["execution"]["debt_grants"][0]["scope_target_triples"] = json!(["a\\b"]);
         }),
         (
-            "policy.debt_baseline must hold rows of agent `aider` only",
+            "policy.debt_baseline must hold rows of agent `acorn` only",
             |r| {
                 r["policy"]["debt_baseline"][0]["agent_id"] = json!("codex");
             },
@@ -256,22 +256,22 @@ fn depth_record_rejects_what_the_annex_refuses() {
         // A grant's surface identity names no agent, so only this keeps another agent's
         // grant from authorizing this agent's debt.
         (
-            "execution.debt_grants must hold rows of agent `aider` only",
+            "execution.debt_grants must hold rows of agent `acorn` only",
             |r| {
                 r["execution"]["debt_grants"][0]["agent_id"] = json!("codex");
             },
         ),
         // The agent is named a second time by the root of the command path.
         (
-            "policy.debt_baseline must hold rows of agent `aider` only",
+            "policy.debt_baseline must hold rows of agent `acorn` only",
             |r| {
                 r["policy"]["debt_baseline"][0]["command_path"] = json!("codex exec");
             },
         ),
         (
-            "execution.debt_grants must hold rows of agent `aider` only",
+            "execution.debt_grants must hold rows of agent `acorn` only",
             |r| {
-                r["execution"]["debt_grants"][0]["command_path"] = json!("aiderx run");
+                r["execution"]["debt_grants"][0]["command_path"] = json!("acornx run");
             },
         ),
         (
@@ -368,7 +368,7 @@ fn depth_record_rejects_what_the_annex_refuses() {
         ("only a `verified` result binds evidence", |r| {
             r["execution"]["results"][2]["result"] = json!("failed");
         }),
-        ("sha256 of `crates/aider/tests/run.rs`", |r| {
+        ("sha256 of `crates/acorn/tests/run.rs`", |r| {
             r["execution"]["results"][2]["evidence"][0]["sha256"] = json!("x");
         }),
         ("execution.reuse_bindings must not repeat", |r| {
@@ -444,7 +444,7 @@ fn depth_record_rejects_what_the_annex_refuses() {
     let twice = sealed(record()).replacen('{', r#"{"schema_version":2,"#, 1);
     let err = parse(&twice).unwrap_err();
     assert!(err.contains("duplicate field `schema_version`"), "{err}");
-    let err = DepthRecord::parse(&sealed(record()), "aider", "1.2.4").unwrap_err();
+    let err = DepthRecord::parse(&sealed(record()), "acorn", "1.2.4").unwrap_err();
     assert!(err.contains("must name agent"), "{err}");
 }
 
@@ -627,7 +627,7 @@ fn a_repeated_template_when_every_selected_template_is_stated() {
 fn lacking_from_compares_all_four_parts_of_a_mode_and_the_capability_id() {
     let earlier = parse(&sealed(record())).unwrap();
     assert_eq!(
-        rec_with(|e| e["modes"][0]["command_path"] = json!("aider exec")).lacking_from(&earlier),
+        rec_with(|e| e["modes"][0]["command_path"] = json!("acorn exec")).lacking_from(&earlier),
         ["mode `run-json`"]
     );
     assert_eq!(

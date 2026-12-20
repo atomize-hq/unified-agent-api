@@ -19,7 +19,7 @@ use xtask::support_matrix::{
     BackendSupportState, ManifestSupportState, PointerPromotionState, SupportRow, UaaSupportState,
 };
 
-const SEEDED_REGISTRY: &str = registry_fixture::undeclared_registry();
+const SEEDED_REGISTRY: &str = registry_fixture::stand_in_registry();
 const CODEX_TARGET_TRIPLES: &[&str] = &[
     "aarch64-apple-darwin",
     "aarch64-unknown-linux-musl",
@@ -162,9 +162,9 @@ fn find_row<'a>(
         .unwrap_or_else(|| panic!("missing row {agent} {version} {target}"))
 }
 
-fn materialize_gemini_root(workspace: &Path) {
+fn materialize_hazel_root(workspace: &Path) {
     materialize_root(
-        &workspace.join("cli_manifests/gemini_cli"),
+        &workspace.join("cli_manifests/hazel_cli"),
         &["darwin-arm64"],
         "0.38.2",
         &["darwin-arm64"],
@@ -175,9 +175,9 @@ fn materialize_gemini_root(workspace: &Path) {
     );
 }
 
-fn materialize_aider_root(workspace: &Path) {
+fn materialize_acorn_root(workspace: &Path) {
     materialize_root(
-        &workspace.join("cli_manifests/aider"),
+        &workspace.join("cli_manifests/acorn"),
         &["darwin-arm64"],
         "0.0.0",
         &["darwin-arm64"],
@@ -373,7 +373,7 @@ fn derives_target_scoped_rows_with_sparse_caveats_and_pointer_state() {
     );
 
     materialize_root(
-        &workspace.join("cli_manifests/opencode"),
+        &workspace.join("cli_manifests/orchid"),
         &["linux-x64"],
         "3.0.0",
         &["linux-x64"],
@@ -383,8 +383,8 @@ fn derives_target_scoped_rows_with_sparse_caveats_and_pointer_state() {
         &[],
     );
 
-    materialize_gemini_root(&workspace);
-    materialize_aider_root(&workspace);
+    materialize_hazel_root(&workspace);
+    materialize_acorn_root(&workspace);
 
     let rows = derive_rows(&workspace).expect("derive rows");
     validate_publication_consistency(&workspace, &rows)
@@ -392,18 +392,18 @@ fn derives_target_scoped_rows_with_sparse_caveats_and_pointer_state() {
     assert_eq!(
         rows.len(),
         8,
-        "expected aider + two codex versions x two targets + one claude row + one opencode row + one gemini row"
+        "expected acorn + two codex versions x two targets + one claude row + one orchid row + one hazel row"
     );
 
-    let aider_row = find_row(&rows, "aider", "0.0.0", "darwin-arm64");
-    assert_eq!(aider_row.manifest_support, ManifestSupportState::Supported);
-    assert_eq!(aider_row.backend_support, BackendSupportState::Unsupported);
-    assert_eq!(aider_row.uaa_support, UaaSupportState::Unsupported);
+    let acorn_row = find_row(&rows, "acorn", "0.0.0", "darwin-arm64");
+    assert_eq!(acorn_row.manifest_support, ManifestSupportState::Supported);
+    assert_eq!(acorn_row.backend_support, BackendSupportState::Unsupported);
+    assert_eq!(acorn_row.uaa_support, UaaSupportState::Unsupported);
     assert_eq!(
-        aider_row.pointer_promotion,
+        acorn_row.pointer_promotion,
         PointerPromotionState::LatestSupportedAndValidated
     );
-    assert!(aider_row.evidence_notes.is_empty());
+    assert!(acorn_row.evidence_notes.is_empty());
 
     let claude_row = find_row(&rows, "claude_code", "2.0.0", "linux-x64");
     assert_eq!(claude_row.manifest_support, ManifestSupportState::Supported);
@@ -475,37 +475,31 @@ fn derives_target_scoped_rows_with_sparse_caveats_and_pointer_state() {
         ]
     );
 
-    let opencode_row = find_row(&rows, "opencode", "3.0.0", "linux-x64");
-    assert_eq!(
-        opencode_row.manifest_support,
-        ManifestSupportState::Supported
-    );
-    assert_eq!(
-        opencode_row.backend_support,
-        BackendSupportState::Unsupported
-    );
-    assert_eq!(opencode_row.uaa_support, UaaSupportState::Unsupported);
-    assert_eq!(opencode_row.pointer_promotion, PointerPromotionState::None);
-    assert!(opencode_row.evidence_notes.is_empty());
+    let orchid_row = find_row(&rows, "orchid", "3.0.0", "linux-x64");
+    assert_eq!(orchid_row.manifest_support, ManifestSupportState::Supported);
+    assert_eq!(orchid_row.backend_support, BackendSupportState::Unsupported);
+    assert_eq!(orchid_row.uaa_support, UaaSupportState::Unsupported);
+    assert_eq!(orchid_row.pointer_promotion, PointerPromotionState::None);
+    assert!(orchid_row.evidence_notes.is_empty());
 
-    let gemini_row = find_row(&rows, "gemini_cli", "0.38.2", "darwin-arm64");
+    let hazel_row = find_row(&rows, "hazel_cli", "0.38.2", "darwin-arm64");
     assert_eq!(
-        gemini_row.manifest_support,
+        hazel_row.manifest_support,
         ManifestSupportState::Unsupported
     );
-    assert_eq!(gemini_row.backend_support, BackendSupportState::Unsupported);
-    assert_eq!(gemini_row.uaa_support, UaaSupportState::Unsupported);
-    assert_eq!(gemini_row.pointer_promotion, PointerPromotionState::None);
-    assert!(gemini_row.evidence_notes.is_empty());
+    assert_eq!(hazel_row.backend_support, BackendSupportState::Unsupported);
+    assert_eq!(hazel_row.uaa_support, UaaSupportState::Unsupported);
+    assert_eq!(hazel_row.pointer_promotion, PointerPromotionState::None);
+    assert!(hazel_row.evidence_notes.is_empty());
 
-    assert_eq!(rows[0].agent, "aider");
+    assert_eq!(rows[0].agent, "acorn");
     assert_eq!(rows[1].agent, "claude_code");
     assert_eq!(rows[2].agent, "codex");
     assert_eq!(rows[2].target, "linux-x64");
     assert_eq!(rows[2].version, "1.0.0");
     assert_eq!(rows[3].version, "0.9.0");
-    assert_eq!(rows[6].agent, "gemini_cli");
-    assert_eq!(rows[7].agent, "opencode");
+    assert_eq!(rows[6].agent, "hazel_cli");
+    assert_eq!(rows[7].agent, "orchid");
 }
 
 #[test]
@@ -633,7 +627,7 @@ fn missing_version_coverage_defaults_to_manifest_unsupported() {
     let workspace = make_temp_dir("support-matrix-derivation-missing-coverage");
 
     materialize_root(
-        &workspace.join("cli_manifests/opencode"),
+        &workspace.join("cli_manifests/orchid"),
         &["linux-x64"],
         "1.4.9",
         &["linux-x64"],
@@ -643,16 +637,16 @@ fn missing_version_coverage_defaults_to_manifest_unsupported() {
         &[],
     );
     write_json(
-        &workspace.join("cli_manifests/opencode/versions/1.4.9.json"),
+        &workspace.join("cli_manifests/orchid/versions/1.4.9.json"),
         &json!({
             "semantic_version": "1.4.9",
             "status": "snapshotted",
         }),
     );
 
-    let rows = derive_rows_for_test_roots(&workspace, &[("opencode", "cli_manifests/opencode")])
-        .expect("derive rows for opencode root without coverage block");
-    let row = find_row(&rows, "opencode", "1.4.9", "linux-x64");
+    let rows = derive_rows_for_test_roots(&workspace, &[("orchid", "cli_manifests/orchid")])
+        .expect("derive rows for orchid root without coverage block");
+    let row = find_row(&rows, "orchid", "1.4.9", "linux-x64");
 
     assert_eq!(row.manifest_support, ManifestSupportState::Unsupported);
     assert_eq!(row.backend_support, BackendSupportState::Unsupported);

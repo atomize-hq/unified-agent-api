@@ -12,7 +12,7 @@ use xtask::support_matrix::{
     ManifestSupportState, PointerPromotionState, UaaSupportState,
 };
 
-const SEEDED_REGISTRY: &str = registry_fixture::undeclared_registry();
+const SEEDED_REGISTRY: &str = registry_fixture::stand_in_registry();
 
 fn make_temp_dir(prefix: &str) -> PathBuf {
     let now = SystemTime::now()
@@ -172,7 +172,7 @@ fn materialize_baseline_workspace(workspace: &Path) {
     );
 
     materialize_root(
-        &workspace.join("cli_manifests/opencode"),
+        &workspace.join("cli_manifests/orchid"),
         &["linux-x64"],
         "3.0.0",
         &["linux-x64"],
@@ -182,13 +182,13 @@ fn materialize_baseline_workspace(workspace: &Path) {
         &[],
     );
 
-    materialize_gemini_root(workspace);
-    materialize_aider_root(workspace);
+    materialize_hazel_root(workspace);
+    materialize_acorn_root(workspace);
 }
 
-fn materialize_opencode_root(workspace: &Path) {
+fn materialize_orchid_root(workspace: &Path) {
     materialize_root(
-        &workspace.join("cli_manifests/opencode"),
+        &workspace.join("cli_manifests/orchid"),
         &["linux-x64"],
         "3.0.0",
         &["linux-x64"],
@@ -199,9 +199,9 @@ fn materialize_opencode_root(workspace: &Path) {
     );
 }
 
-fn materialize_gemini_root(workspace: &Path) {
+fn materialize_hazel_root(workspace: &Path) {
     materialize_root(
-        &workspace.join("cli_manifests/gemini_cli"),
+        &workspace.join("cli_manifests/hazel_cli"),
         &["darwin-arm64"],
         "0.38.2",
         &["darwin-arm64"],
@@ -212,9 +212,9 @@ fn materialize_gemini_root(workspace: &Path) {
     );
 }
 
-fn materialize_aider_root(workspace: &Path) {
+fn materialize_acorn_root(workspace: &Path) {
     materialize_root(
-        &workspace.join("cli_manifests/aider"),
+        &workspace.join("cli_manifests/acorn"),
         &["darwin-arm64"],
         "0.0.0",
         &["darwin-arm64"],
@@ -317,7 +317,7 @@ fn publication_consistency_rejects_uaa_support_drift() {
 fn manifest_support_without_wrapper_reports_stays_backend_unsupported() {
     let workspace = make_temp_dir("support-matrix-manifest-only");
     materialize_root(
-        &workspace.join("cli_manifests/opencode"),
+        &workspace.join("cli_manifests/orchid"),
         &["linux-x64"],
         "1.0.0",
         &["linux-x64"],
@@ -327,12 +327,12 @@ fn manifest_support_without_wrapper_reports_stays_backend_unsupported() {
         &[],
     );
 
-    let rows = derive_rows_for_test_roots(&workspace, &[("opencode", "cli_manifests/opencode")])
+    let rows = derive_rows_for_test_roots(&workspace, &[("orchid", "cli_manifests/orchid")])
         .expect("derive rows");
     let row = rows
         .iter()
-        .find(|row| row.agent == "opencode" && row.version == "1.0.0" && row.target == "linux-x64")
-        .expect("expected opencode row");
+        .find(|row| row.agent == "orchid" && row.version == "1.0.0" && row.target == "linux-x64")
+        .expect("expected orchid row");
 
     assert_eq!(row.manifest_support, ManifestSupportState::Supported);
     assert_eq!(row.backend_support, BackendSupportState::Unsupported);
@@ -386,9 +386,9 @@ fn publication_consistency_rejects_missing_committed_row() {
         &[("linux-x64", "2.0.0")],
         &[("2.0.0", "coverage.linux-x64.json", empty_report())],
     );
-    materialize_opencode_root(&workspace);
-    materialize_gemini_root(&workspace);
-    materialize_aider_root(&workspace);
+    materialize_orchid_root(&workspace);
+    materialize_hazel_root(&workspace);
+    materialize_acorn_root(&workspace);
 
     let mut rows = derive_rows(&workspace).expect("derive rows");
     rows.retain(|row| {
@@ -454,9 +454,9 @@ fn publication_consistency_rejects_duplicate_row() {
         &[("linux-x64", "2.0.0")],
         &[("2.0.0", "coverage.linux-x64.json", empty_report())],
     );
-    materialize_opencode_root(&workspace);
-    materialize_gemini_root(&workspace);
-    materialize_aider_root(&workspace);
+    materialize_orchid_root(&workspace);
+    materialize_hazel_root(&workspace);
+    materialize_acorn_root(&workspace);
 
     let mut rows = derive_rows(&workspace).expect("derive rows");
     let duplicate = rows
@@ -505,9 +505,9 @@ fn publication_consistency_rejects_unexpected_row() {
         &[("linux-x64", "2.0.0")],
         &[("2.0.0", "coverage.linux-x64.json", empty_report())],
     );
-    materialize_opencode_root(&workspace);
-    materialize_gemini_root(&workspace);
-    materialize_aider_root(&workspace);
+    materialize_orchid_root(&workspace);
+    materialize_hazel_root(&workspace);
+    materialize_acorn_root(&workspace);
 
     let mut rows = derive_rows(&workspace).expect("derive rows");
     let unexpected = rows
@@ -559,9 +559,9 @@ fn publication_consistency_rejects_pointer_promotion_drift() {
         &[("linux-x64", "2.0.0")],
         &[("2.0.0", "coverage.linux-x64.json", empty_report())],
     );
-    materialize_opencode_root(&workspace);
-    materialize_gemini_root(&workspace);
-    materialize_aider_root(&workspace);
+    materialize_orchid_root(&workspace);
+    materialize_hazel_root(&workspace);
+    materialize_acorn_root(&workspace);
 
     let mut rows = derive_rows(&workspace).expect("derive rows");
     let row = rows
@@ -609,9 +609,9 @@ fn publication_consistency_allows_supported_omitted_current_targets_when_committ
         &[("linux-x64", "2.0.0")],
         &[("2.0.0", "coverage.linux-x64.json", empty_report())],
     );
-    materialize_opencode_root(&workspace);
-    materialize_gemini_root(&workspace);
-    materialize_aider_root(&workspace);
+    materialize_orchid_root(&workspace);
+    materialize_hazel_root(&workspace);
+    materialize_acorn_root(&workspace);
 
     let rows = derive_rows(&workspace).expect("derive rows");
     let row = rows
@@ -660,9 +660,9 @@ fn publication_consistency_rejects_note_and_state_drift_for_omitted_targets() {
         &[("linux-x64", "2.0.0")],
         &[("2.0.0", "coverage.linux-x64.json", empty_report())],
     );
-    materialize_opencode_root(&workspace);
-    materialize_gemini_root(&workspace);
-    materialize_aider_root(&workspace);
+    materialize_orchid_root(&workspace);
+    materialize_hazel_root(&workspace);
+    materialize_acorn_root(&workspace);
 
     let mut rows = derive_rows(&workspace).expect("derive rows");
     let row = rows
@@ -730,9 +730,9 @@ fn publication_consistency_rejects_status_drift_for_latest_validated_rows() {
         &[("linux-x64", "2.0.0")],
         &[("2.0.0", "coverage.linux-x64.json", empty_report())],
     );
-    materialize_opencode_root(&workspace);
-    materialize_gemini_root(&workspace);
-    materialize_aider_root(&workspace);
+    materialize_orchid_root(&workspace);
+    materialize_hazel_root(&workspace);
+    materialize_acorn_root(&workspace);
 
     let rows = derive_rows(&workspace).expect("derive rows");
     let issues = validate_publication_consistency(&workspace, &rows)

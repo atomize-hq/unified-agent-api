@@ -41,12 +41,12 @@ edition = "2021"
 default = []
 codex = ["dep:codex"]
 claude_code = ["dep:claude_code"]
-opencode = ["dep:opencode"]
+orchid = ["dep:orchid"]
 
 [dependencies]
 codex = { path = "../codex", optional = true }
 claude_code = { path = "../claude_code", optional = true }
-opencode = { path = "../opencode", optional = true }
+orchid = { path = "../orchid", optional = true }
 serde = "1"
 "#,
     );
@@ -62,7 +62,7 @@ fn backend_type_leak_guard_passes_when_public_api_is_clean() {
         r#"
 pub struct PublicType;
 
-fn internal() -> opencode::Client {
+fn internal() -> orchid::Client {
     todo!()
 }
 "#,
@@ -89,7 +89,7 @@ fn backend_type_leak_guard_fails_for_public_signature_leak() {
     fixture_workspace(
         &root,
         r#"
-pub fn leaked() -> opencode::Client {
+pub fn leaked() -> orchid::Client {
     todo!()
 }
 "#,
@@ -103,9 +103,9 @@ pub fn leaked() -> opencode::Client {
 
     assert!(!output.status.success(), "signature leak should fail");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("derived backend ids: [claude_code, codex, opencode]"));
+    assert!(stderr.contains("derived backend ids: [claude_code, codex, orchid]"));
     assert!(stderr.contains("pub signature"));
-    assert!(stderr.contains("opencode::Client"));
+    assert!(stderr.contains("orchid::Client"));
 }
 
 #[test]
@@ -115,7 +115,7 @@ fn backend_type_leak_guard_fails_for_public_reexport_leak() {
     fixture_workspace(
         &root,
         r#"
-pub use opencode::Client;
+pub use orchid::Client;
 "#,
     );
 
@@ -128,5 +128,5 @@ pub use opencode::Client;
     assert!(!output.status.success(), "re-export leak should fail");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("pub re-export"));
-    assert!(stderr.contains("pub use opencode::Client;"));
+    assert!(stderr.contains("pub use orchid::Client;"));
 }

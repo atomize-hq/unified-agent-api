@@ -6,14 +6,14 @@ fn release_doc_refresh_uses_registry_order_instead_of_workspace_member_order() {
     seed_publication_inputs(&fixture);
     write_text(
         &fixture.join("Cargo.toml"),
-        "[workspace]\nmembers = [\n  \"crates/agent_api\",\n  \"crates/opencode\",\n  \"crates/codex\",\n  \"crates/claude_code\",\n  \"crates/gemini_cli\",\n  \"crates/aider\",\n  \"crates/wrapper_events\",\n  \"crates/xtask\",\n]\n",
+        "[workspace]\nmembers = [\n  \"crates/agent_api\",\n  \"crates/orchid\",\n  \"crates/codex\",\n  \"crates/claude_code\",\n  \"crates/hazel_cli\",\n  \"crates/acorn\",\n  \"crates/wrapper_events\",\n  \"crates/xtask\",\n]\n",
     );
 
     let request_path =
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml";
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml";
     write_text(
         &fixture.join(request_path),
-        &request_toml("opencode", &["release_doc_refresh"], false, &[]),
+        &request_toml("orchid", &["release_doc_refresh"], false, &[]),
     );
 
     let plan = build_refresh_plan(&fixture, Path::new(request_path)).expect("build refresh plan");
@@ -27,10 +27,10 @@ fn release_doc_refresh_uses_registry_order_instead_of_workspace_member_order() {
     let codex_position = markdown
         .find("1. `unified-agent-api-codex`")
         .expect("codex order");
-    let opencode_position = markdown
-        .find("3. `unified-agent-api-opencode`")
-        .expect("opencode order");
-    assert!(codex_position < opencode_position);
+    let orchid_position = markdown
+        .find("3. `unified-agent-api-orchid`")
+        .expect("orchid order");
+    assert!(codex_position < orchid_position);
 }
 
 #[test]
@@ -44,11 +44,11 @@ fn dry_run_write_plan_identity_and_no_write_vs_write_parity() {
     seed_publication_inputs(&fixture);
 
     let request_path =
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml";
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml";
     write_text(
         &fixture.join(request_path),
         &request_toml(
-            "opencode",
+            "orchid",
             &[
                 "packet_doc_refresh",
                 "capability_matrix_refresh",
@@ -95,9 +95,9 @@ fn onboarding_and_implementation_historical_roots_untouched() {
     let fixture = fixture_root("agent-maintenance-historical-roots");
     seed_publication_inputs(&fixture);
 
-    let onboarding_root = fixture.join("docs/agents/lifecycle/opencode-cli-onboarding");
+    let onboarding_root = fixture.join("docs/agents/lifecycle/orchid-cli-onboarding");
     let implementation_closeout =
-        fixture.join("docs/integrations/opencode/governance/seam-2-closeout.md");
+        fixture.join("docs/integrations/orchid/governance/seam-2-closeout.md");
     write_text(
         &onboarding_root.join("README.md"),
         "# Historical onboarding packet\n",
@@ -113,11 +113,11 @@ fn onboarding_and_implementation_historical_roots_untouched() {
         fs::read_to_string(&implementation_closeout).expect("read implementation");
 
     let request_path =
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml";
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml";
     write_text(
         &fixture.join(request_path),
         &request_toml(
-            "opencode",
+            "orchid",
             &["packet_doc_refresh", "capability_matrix_refresh"],
             false,
             &[],
@@ -152,11 +152,11 @@ fn identical_replay_is_noop() {
     seed_publication_inputs(&fixture);
 
     let request_path =
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml";
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml";
     write_text(
         &fixture.join(request_path),
         &request_toml(
-            "opencode",
+            "orchid",
             &[
                 "packet_doc_refresh",
                 "capability_matrix_refresh",
@@ -208,10 +208,10 @@ fn publication_refresh_actions_match_shared_publication_planner_bytes() {
         ),
     ] {
         let request_path =
-            "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml";
+            "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml";
         write_text(
             &fixture.join(request_path),
-            &request_toml("opencode", actions, false, &[]),
+            &request_toml("orchid", actions, false, &[]),
         );
 
         let plan =

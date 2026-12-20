@@ -27,8 +27,8 @@ pub(super) fn docs_to_read(agent_id: &str) -> Vec<String> {
             "docs/agents/lifecycle/{}-onboarding/HANDOFF.md",
             agent_id.replace('_', "-")
         ),
-        "crates/agent_api/src/backends/opencode".to_string(),
-        "crates/opencode".to_string(),
+        "crates/agent_api/src/backends/claude_code".to_string(),
+        "crates/claude_code".to_string(),
     ]
 }
 

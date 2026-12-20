@@ -17,7 +17,6 @@ pub use xtask::manifest_snapshot_schema;
 pub use xtask::manifest_union;
 pub use xtask::manifest_validate;
 pub use xtask::manifest_version_metadata;
-mod opencode_snapshot;
 mod release_constraint;
 mod version_bump;
 mod wrapper_coverage_shared;
@@ -93,8 +92,6 @@ enum Command {
     CodexSnapshot(codex_snapshot::Args),
     /// Generate a Claude Code CLI snapshot manifest under `cli_manifests/claude_code/`.
     ClaudeSnapshot(claude_snapshot::Args),
-    /// Generate an OpenCode CLI snapshot manifest under `cli_manifests/opencode/`.
-    OpencodeSnapshot(opencode_snapshot::Args),
     /// Snapshot the synthetic `depth_fixture` CLI (isolated support-depth machinery proof only).
     DepthFixtureSnapshot(depth_fixture_snapshot::Args),
     /// Validate a proving-run closeout artifact and refresh the onboarding packet docs.
@@ -335,13 +332,6 @@ fn main() {
             }
         },
         Command::ClaudeSnapshot(args) => match claude_snapshot::run(args) {
-            Ok(()) => 0,
-            Err(err) => {
-                eprintln!("{err}");
-                1
-            }
-        },
-        Command::OpencodeSnapshot(args) => match opencode_snapshot::run(args) {
             Ok(()) => 0,
             Err(err) => {
                 eprintln!("{err}");

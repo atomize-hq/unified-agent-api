@@ -27,19 +27,18 @@ const PACKET: &str =
 
 fn lifecycle_state() -> LifecycleState {
     let raw = fs::read(
-        repo()
-            .join("docs/agents/lifecycle/opencode-cli-onboarding/governance/lifecycle-state.json"),
+        repo().join("crates/xtask/tests/fixtures/stand-in/orchid/governance/lifecycle-state.json"),
     )
     .unwrap();
     serde_json::from_slice(&raw).unwrap()
 }
 
 fn publication_packet() -> PublicationReadyPacket {
-    let raw =
-        fs::read(repo().join(
-            "docs/agents/lifecycle/opencode-cli-onboarding/governance/publication-ready.json",
-        ))
-        .unwrap();
+    let raw = fs::read(
+        repo()
+            .join("crates/xtask/tests/fixtures/stand-in/orchid/governance/publication-ready.json"),
+    )
+    .unwrap();
     let packet: PublicationReadyPacket = serde_json::from_slice(&raw).unwrap();
     packet.validate().unwrap();
     packet

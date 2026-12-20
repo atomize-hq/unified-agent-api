@@ -281,9 +281,8 @@ class RulesetTests(unittest.TestCase):
         contexts = rules["required_status_checks"]["required_status_checks"]
         self.assertEqual({c["context"] for c in contexts}, {
             "Staging integration gate", "Preflight", "Capability matrix (fresh + audit)",
-            "Validate Codex committed artifacts", "Validate Claude Code committed artifacts",
-            "Validate OpenCode committed artifacts"})
-        self.assertEqual([c["integration_id"] for c in contexts], [15368] * 6)
+            "Validate Codex committed artifacts", "Validate Claude Code committed artifacts"})
+        self.assertEqual([c["integration_id"] for c in contexts], [15368] * 5)
         self.assertEqual(rules["merge_queue"], {
             "check_response_timeout_minutes": 180, "grouping_strategy": "ALLGREEN",
             "max_entries_to_build": 1, "max_entries_to_merge": 1, "merge_method": "MERGE",

@@ -98,8 +98,8 @@ Exact v2 shape:
   "preferred_licenses": ["oss", "commercial_ok"],
   "avoid_account_gated": false,
   "prefer_observable_cli": true,
-  "include_candidates": ["aider"],
-  "exclude_candidates": ["opencode"],
+  "include_candidates": ["example_cli"],
+  "exclude_candidates": ["other_cli"],
   "notes": "short optional maintainer guidance"
 }
 ```

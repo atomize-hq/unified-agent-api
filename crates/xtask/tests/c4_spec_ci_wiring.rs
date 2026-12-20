@@ -208,7 +208,7 @@ fn c4_spec_reusable_acquisition_is_agent_parameterized_with_no_per_agent_branchi
     for forbidden in [
         "cli_manifests/codex",
         "cli_manifests/claude_code",
-        "cli_manifests/opencode",
+        "cli_manifests/orchid",
         "openai/codex",
         "storage.googleapis",
         "codex-union",

@@ -4,10 +4,9 @@
 
 use super::support::{Depth, Workspace};
 
-const APPROVAL: &str =
-    "docs/agents/lifecycle/opencode-cli-onboarding/governance/approved-agent.toml";
+const APPROVAL: &str = "docs/agents/lifecycle/orchid-cli-onboarding/governance/approved-agent.toml";
 const CLOSEOUT: &str =
-    "docs/agents/lifecycle/opencode-cli-onboarding/governance/proving-run-closeout.json";
+    "docs/agents/lifecycle/orchid-cli-onboarding/governance/proving-run-closeout.json";
 
 fn refuses(invocations: &[(&str, &[&str])]) {
     for depth in Depth::ALL {

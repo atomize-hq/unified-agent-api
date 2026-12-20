@@ -288,9 +288,6 @@ fn witness(root: &Path, profile: profile::Profile) -> Result<Witness, String> {
                 "crates/codex/build.rs",
                 "crates/wrapper_events/build.rs",
                 "crates/claude_code/build.rs",
-                "crates/aider/build.rs",
-                "crates/gemini_cli/build.rs",
-                "crates/opencode/build.rs",
             ]
             .map(str::to_owned),
         );

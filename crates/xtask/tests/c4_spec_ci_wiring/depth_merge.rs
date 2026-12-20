@@ -12,12 +12,7 @@ fn integration_depth_validation_checks_candidate_context_for_every_root_without_
             "claude-validate-artifacts",
             "codex",
         ),
-        (
-            "claude-validate-artifacts",
-            "opencode-validate-artifacts",
-            "claude_code",
-        ),
-        ("opencode-validate-artifacts", "versions", "opencode"),
+        ("claude-validate-artifacts", "versions", "claude_code"),
     ] {
         let block = section_between(
             &yml,
@@ -57,7 +52,7 @@ fn staging_push_checks_the_event_transition_with_only_the_light_checks() {
         "ref: ${{ github.sha }}",
         "TIP_SHA: ${{ github.event.before }}",
         "git fetch --no-tags --depth=1 origin \"$TIP_SHA\"",
-        "for agent in codex claude_code opencode; do",
+        "for agent in codex claude_code; do",
         "cargo run -p xtask -- manifest-validate --root \"cli_manifests/$agent\" --tip \"$TIP_SHA\"",
         "cargo run -p xtask -- support-matrix --check",
     ] {
@@ -163,8 +158,8 @@ fn push_shell_fetches_a_multicommit_before_object_and_refuses_missing_baselines(
     assert!(result.status.success(), "{result:?}");
     git(&candidate, &["cat-file", "-e", &before]);
     let calls = fs::read_to_string(&trace).unwrap();
-    assert_eq!(calls.lines().count(), 4);
-    for agent in ["codex", "claude_code", "opencode"] {
+    assert_eq!(calls.lines().count(), 3);
+    for agent in ["codex", "claude_code"] {
         assert!(calls.contains(&format!(
             "manifest-validate --root cli_manifests/{agent} --tip {before}"
         )));

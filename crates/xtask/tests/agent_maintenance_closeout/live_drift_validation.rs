@@ -2,26 +2,25 @@ use super::*;
 
 #[test]
 fn close_agent_maintenance_rejects_resolved_findings_that_still_match_live_drift() {
-    let closeout_path = Path::new(
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-closeout.json",
-    );
+    let closeout_path =
+        Path::new("docs/agents/lifecycle/orchid-maintenance/governance/maintenance-closeout.json");
     let closeout = valid_closeout_struct(
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml",
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml",
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     );
 
     let err = validate_live_drift_report(
         closeout_path,
-        "opencode",
+        "orchid",
         &closeout,
         Ok(drift::AgentDriftReport {
-            agent_id: "opencode".to_string(),
+            agent_id: "orchid".to_string(),
             findings: vec![drift::DriftFinding {
                 category: drift::DriftCategory::GovernanceDoc,
                 summary: "Live governance drift is still present.".to_string(),
                 surfaces: vec![
-                    "docs/integrations/opencode/governance/seam-2-closeout.md".to_string(),
-                    "docs/agents/lifecycle/opencode-maintenance/HANDOFF.md".to_string(),
+                    "docs/integrations/orchid/governance/seam-2-closeout.md".to_string(),
+                    "docs/agents/lifecycle/orchid-maintenance/HANDOFF.md".to_string(),
                 ],
             }],
         }),
@@ -35,21 +34,20 @@ fn close_agent_maintenance_rejects_resolved_findings_that_still_match_live_drift
 #[test]
 fn close_agent_maintenance_rejects_explicit_none_when_live_drift_exists() {
     let fixture = fixture_root("close-agent-maintenance-live-explicit-none");
-    seed_opencode_basis(&fixture);
-    maintenance_harness::overwrite_opencode_governance_with_stale_claim(&fixture);
+    seed_orchid_basis(&fixture);
+    maintenance_harness::overwrite_orchid_governance_with_stale_claim(&fixture);
     let request_path =
-        Path::new("docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml");
+        Path::new("docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml");
     let request_absolute = fixture.join(request_path);
     write_text(
         &request_absolute,
         &maintenance_request_toml(
-            "opencode",
-            "docs/integrations/opencode/governance/seam-2-closeout.md",
+            "orchid",
+            "docs/integrations/orchid/governance/seam-2-closeout.md",
         ),
     );
-    let closeout_path = Path::new(
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-closeout.json",
-    );
+    let closeout_path =
+        Path::new("docs/agents/lifecycle/orchid-maintenance/governance/maintenance-closeout.json");
     write_text(
         &fixture.join(closeout_path),
         &valid_closeout_json(&request_absolute, request_path),
@@ -65,21 +63,20 @@ fn close_agent_maintenance_rejects_explicit_none_when_live_drift_exists() {
 #[test]
 fn close_agent_maintenance_rejects_unaccounted_live_deferred_drift() {
     let fixture = fixture_root("close-agent-maintenance-live-deferred-missing");
-    seed_opencode_basis(&fixture);
-    maintenance_harness::overwrite_opencode_governance_with_stale_claim(&fixture);
+    seed_orchid_basis(&fixture);
+    maintenance_harness::overwrite_orchid_governance_with_stale_claim(&fixture);
     let request_path =
-        Path::new("docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml");
+        Path::new("docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml");
     let request_absolute = fixture.join(request_path);
     write_text(
         &request_absolute,
         &maintenance_request_toml(
-            "opencode",
-            "docs/integrations/opencode/governance/seam-2-closeout.md",
+            "orchid",
+            "docs/integrations/orchid/governance/seam-2-closeout.md",
         ),
     );
-    let closeout_path = Path::new(
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-closeout.json",
-    );
+    let closeout_path =
+        Path::new("docs/agents/lifecycle/orchid-maintenance/governance/maintenance-closeout.json");
     write_text(
         &fixture.join(closeout_path),
         &serde_json::to_string_pretty(&json!({
@@ -112,19 +109,18 @@ fn close_agent_maintenance_rejects_unaccounted_live_deferred_drift() {
 #[test]
 fn close_agent_maintenance_rejects_deferred_findings_when_live_report_is_clean() {
     let fixture = fixture_root("close-agent-maintenance-clean-deferred");
-    seed_opencode_basis(&fixture);
-    let closeout_path = Path::new(
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-closeout.json",
-    );
+    seed_orchid_basis(&fixture);
+    let closeout_path =
+        Path::new("docs/agents/lifecycle/orchid-maintenance/governance/maintenance-closeout.json");
     let closeout = valid_closeout_struct(
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml",
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml",
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     );
 
     let err = validate_live_drift_truth(
         &fixture,
         closeout_path,
-        "opencode",
+        "orchid",
         &closeout_with_deferred(closeout),
     )
     .expect_err("clean live report cannot keep deferred findings");
@@ -135,17 +131,16 @@ fn close_agent_maintenance_rejects_deferred_findings_when_live_report_is_clean()
 
 #[test]
 fn close_agent_maintenance_blocks_when_live_drift_recheck_returns_error() {
-    let closeout_path = Path::new(
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-closeout.json",
-    );
+    let closeout_path =
+        Path::new("docs/agents/lifecycle/orchid-maintenance/governance/maintenance-closeout.json");
     let closeout = valid_closeout_struct(
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml",
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml",
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     );
 
     let err = validate_live_drift_report(
         closeout_path,
-        "opencode",
+        "orchid",
         &closeout,
         Err(drift::DriftCheckError::Internal(
             "synthetic live re-check failure".to_string(),
@@ -154,5 +149,5 @@ fn close_agent_maintenance_blocks_when_live_drift_recheck_returns_error() {
     .expect_err("live drift re-check errors must block closeout");
     assert!(err
         .to_string()
-        .contains("live drift re-check failed for `opencode`"));
+        .contains("live drift re-check failed for `orchid`"));
 }

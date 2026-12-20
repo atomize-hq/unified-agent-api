@@ -5,7 +5,7 @@ use xtask::support_matrix;
 
 use super::{
     harness::{
-        fixture_root, seed_gemini_approval_artifact, seed_release_touchpoints, sha256_hex,
+        fixture_root, seed_hazel_approval_artifact, seed_release_touchpoints, sha256_hex,
         write_text,
     },
     run_cli,
@@ -134,11 +134,11 @@ fn seed_green_publication_surfaces(root: &std::path::Path) {
     );
     seed_cli_manifest_root(
         root,
-        "cli_manifests/opencode",
+        "cli_manifests/orchid",
         &["linux-x64", "darwin-arm64", "win32-x64"],
     );
-    seed_cli_manifest_root(root, "cli_manifests/gemini_cli", &["darwin-arm64"]);
-    seed_cli_manifest_root(root, "cli_manifests/aider", &["darwin-arm64"]);
+    seed_cli_manifest_root(root, "cli_manifests/hazel_cli", &["darwin-arm64"]);
+    seed_cli_manifest_root(root, "cli_manifests/acorn", &["darwin-arm64"]);
 
     let bundle =
         support_matrix::generate_publication_artifacts(root).expect("generate support publication");
@@ -156,7 +156,7 @@ fn seed_green_publication_surfaces(root: &std::path::Path) {
     );
     write_text(
         &root.join("docs/specs/unified-agent-api/capability-matrix.md"),
-        include_str!("../../../../docs/specs/unified-agent-api/capability-matrix.md"),
+        include_str!("../fixtures/stand-in/capability-matrix.md"),
     );
     seed_lifecycle_eligible_audit_peers(root);
 }
@@ -164,24 +164,23 @@ fn seed_green_publication_surfaces(root: &std::path::Path) {
 fn seed_published_baseline(root: &std::path::Path, approval_path: &str) {
     let approval_sha256 = sha256_hex(&root.join(approval_path));
     let lifecycle_path =
-        root.join("docs/agents/lifecycle/gemini-cli-onboarding/governance/lifecycle-state.json");
+        root.join("docs/agents/lifecycle/hazel-cli-onboarding/governance/lifecycle-state.json");
     let packet_path =
-        root.join("docs/agents/lifecycle/gemini-cli-onboarding/governance/publication-ready.json");
-    let packet_rel =
-        "docs/agents/lifecycle/gemini-cli-onboarding/governance/publication-ready.json";
+        root.join("docs/agents/lifecycle/hazel-cli-onboarding/governance/publication-ready.json");
+    let packet_rel = "docs/agents/lifecycle/hazel-cli-onboarding/governance/publication-ready.json";
     let lifecycle_rel =
-        "docs/agents/lifecycle/gemini-cli-onboarding/governance/lifecycle-state.json";
+        "docs/agents/lifecycle/hazel-cli-onboarding/governance/lifecycle-state.json";
     let packet_json = |lifecycle_sha256: &str| {
         json!({
             "schema_version": "1",
-            "agent_id": "gemini_cli",
+            "agent_id": "hazel_cli",
             "approval_artifact_path": approval_path,
             "approval_artifact_sha256": approval_sha256,
             "lifecycle_state_path": lifecycle_rel,
             "lifecycle_state_sha256": lifecycle_sha256,
             "lifecycle_stage": "publication_ready",
             "support_tier_at_emit": "baseline_runtime",
-            "manifest_root": "cli_manifests/gemini_cli",
+            "manifest_root": "cli_manifests/hazel_cli",
             "expected_targets": ["darwin-arm64"],
             "capability_publication_enabled": true,
             "support_publication_enabled": true,
@@ -214,8 +213,8 @@ fn seed_published_baseline(root: &std::path::Path, approval_path: &str) {
             "implementation_summary": {
                 "requested_runtime_profile": "default",
                 "achieved_runtime_profile": "default",
-                "primary_template": "gemini_cli",
-                "template_lineage": ["gemini_cli"],
+                "primary_template": "claude_code",
+                "template_lineage": ["claude_code"],
                 "landed_surfaces": [
                     "wrapper_runtime",
                     "backend_harness",
@@ -229,8 +228,8 @@ fn seed_published_baseline(root: &std::path::Path, approval_path: &str) {
     let lifecycle_json = |packet_sha256: &str| {
         json!({
             "schema_version": "1",
-            "agent_id": "gemini_cli",
-            "onboarding_pack_prefix": "gemini-cli-onboarding",
+            "agent_id": "hazel_cli",
+            "onboarding_pack_prefix": "hazel-cli-onboarding",
             "approval_artifact_path": approval_path,
             "approval_artifact_sha256": approval_sha256,
             "lifecycle_stage": "published",
@@ -272,8 +271,8 @@ fn seed_published_baseline(root: &std::path::Path, approval_path: &str) {
             "implementation_summary": {
                 "requested_runtime_profile": "default",
                 "achieved_runtime_profile": "default",
-                "primary_template": "gemini_cli",
-                "template_lineage": ["gemini_cli"],
+                "primary_template": "claude_code",
+                "template_lineage": ["claude_code"],
                 "landed_surfaces": [
                     "wrapper_runtime",
                     "backend_harness",
@@ -320,12 +319,12 @@ fn close_proving_run_accepts_absolute_closeout_path_inside_workspace() {
     let fixture = fixture_root("close-proving-run-absolute-inside");
     seed_release_touchpoints(&fixture);
     seed_green_publication_surfaces(&fixture);
-    let approval_rel = "docs/agents/lifecycle/gemini-cli-onboarding/governance/approved-agent.toml";
+    let approval_rel = "docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml";
     let approval_path =
-        seed_gemini_approval_artifact(&fixture, approval_rel, "gemini-cli-onboarding");
+        seed_hazel_approval_artifact(&fixture, approval_rel, "hazel-cli-onboarding");
     seed_published_baseline(&fixture, &approval_path);
     let closeout_path = fixture
-        .join("docs/agents/lifecycle/gemini-cli-onboarding/governance/proving-run-closeout.json");
+        .join("docs/agents/lifecycle/hazel-cli-onboarding/governance/proving-run-closeout.json");
     let approval_sha256 = sha256_hex(&fixture.join(&approval_path));
     write_text(
         &closeout_path,
@@ -377,8 +376,7 @@ fn close_proving_run_rejects_absolute_closeout_path_outside_workspace() {
             "xtask".to_string(),
             "close-proving-run".to_string(),
             "--approval".to_string(),
-            "docs/agents/lifecycle/gemini-cli-onboarding/governance/approved-agent.toml"
-                .to_string(),
+            "docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml".to_string(),
             "--closeout".to_string(),
             outside_closeout.display().to_string(),
         ],
@@ -396,9 +394,9 @@ fn close_proving_run_rejects_symlinked_closeout_path() {
 
     let fixture = fixture_root("close-proving-run-symlinked-closeout");
     seed_release_touchpoints(&fixture);
-    let approval_rel = "docs/agents/lifecycle/gemini-cli-onboarding/governance/approved-agent.toml";
+    let approval_rel = "docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml";
     let approval_path =
-        seed_gemini_approval_artifact(&fixture, approval_rel, "gemini-cli-onboarding");
+        seed_hazel_approval_artifact(&fixture, approval_rel, "hazel-cli-onboarding");
     let approval_sha256 = sha256_hex(&fixture.join(&approval_path));
     let outside = fixture_root("close-proving-run-symlinked-closeout-target");
     let outside_closeout = outside.join("proving-run-closeout.json");
@@ -421,7 +419,7 @@ fn close_proving_run_rejects_symlinked_closeout_path() {
         .expect("serialize closeout"),
     );
     let closeout_path = fixture
-        .join("docs/agents/lifecycle/gemini-cli-onboarding/governance/proving-run-closeout.json");
+        .join("docs/agents/lifecycle/hazel-cli-onboarding/governance/proving-run-closeout.json");
     if let Some(parent) = closeout_path.parent() {
         fs::create_dir_all(parent).expect("create governance dir");
     }
@@ -434,7 +432,7 @@ fn close_proving_run_rejects_symlinked_closeout_path() {
             "--approval".to_string(),
             approval_path,
             "--closeout".to_string(),
-            "docs/agents/lifecycle/gemini-cli-onboarding/governance/proving-run-closeout.json"
+            "docs/agents/lifecycle/hazel-cli-onboarding/governance/proving-run-closeout.json"
                 .to_string(),
         ],
         &fixture,
@@ -443,7 +441,7 @@ fn close_proving_run_rejects_symlinked_closeout_path() {
     assert_eq!(output.exit_code, 2, "stdout:\n{}", output.stdout);
     assert!(output.stderr.contains("symlinked component"));
     assert!(!fixture
-        .join("docs/agents/lifecycle/gemini-cli-onboarding/README.md")
+        .join("docs/agents/lifecycle/hazel-cli-onboarding/README.md")
         .exists());
 }
 
@@ -455,13 +453,13 @@ fn close_proving_run_rejects_symlinked_output_target_without_partial_refresh() {
     let fixture = fixture_root("close-proving-run-symlinked-output");
     seed_release_touchpoints(&fixture);
     seed_green_publication_surfaces(&fixture);
-    let approval_rel = "docs/agents/lifecycle/gemini-cli-onboarding/governance/approved-agent.toml";
+    let approval_rel = "docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml";
     let approval_path =
-        seed_gemini_approval_artifact(&fixture, approval_rel, "gemini-cli-onboarding");
+        seed_hazel_approval_artifact(&fixture, approval_rel, "hazel-cli-onboarding");
     seed_published_baseline(&fixture, &approval_path);
     let approval_sha256 = sha256_hex(&fixture.join(&approval_path));
     let closeout_path = fixture
-        .join("docs/agents/lifecycle/gemini-cli-onboarding/governance/proving-run-closeout.json");
+        .join("docs/agents/lifecycle/hazel-cli-onboarding/governance/proving-run-closeout.json");
     write_text(
         &closeout_path,
         &serde_json::to_string_pretty(&json!({
@@ -481,7 +479,7 @@ fn close_proving_run_rejects_symlinked_output_target_without_partial_refresh() {
         .expect("serialize closeout"),
     );
 
-    let packet_root = fixture.join("docs/agents/lifecycle/gemini-cli-onboarding");
+    let packet_root = fixture.join("docs/agents/lifecycle/hazel-cli-onboarding");
     let readme_path = packet_root.join("README.md");
     write_text(&readme_path, "before refresh\n");
     let outside = fixture_root("close-proving-run-symlinked-output-target");
@@ -499,7 +497,7 @@ fn close_proving_run_rejects_symlinked_output_target_without_partial_refresh() {
             "--approval".to_string(),
             approval_path,
             "--closeout".to_string(),
-            "docs/agents/lifecycle/gemini-cli-onboarding/governance/proving-run-closeout.json"
+            "docs/agents/lifecycle/hazel-cli-onboarding/governance/proving-run-closeout.json"
                 .to_string(),
         ],
         &fixture,

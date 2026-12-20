@@ -117,7 +117,7 @@ fn unchanged_closeout_in_unrelated_depth_agent_is_not_reaccepted() {
         .plan(
             f.root.path(),
             vec![(
-                "docs/agents/lifecycle/opencode-maintenance/HANDOFF.md".into(),
+                "docs/agents/lifecycle/claude_code-maintenance/HANDOFF.md".into(),
                 b"ordinary closeout docs".to_vec(),
             )],
         )

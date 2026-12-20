@@ -9,10 +9,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
-const SEEDED_REGISTRY: &str = registry_fixture::undeclared_registry();
+const SEEDED_REGISTRY: &str = registry_fixture::stand_in_registry();
 
-const OPENCODE_REQUIRED_TARGET: &str = "linux-x64";
-const OPENCODE_TARGETS: [&str; 3] = ["linux-x64", "darwin-arm64", "win32-x64"];
+const ORCHID_REQUIRED_TARGET: &str = "linux-x64";
+const ORCHID_TARGETS: [&str; 3] = ["linux-x64", "darwin-arm64", "win32-x64"];
 
 fn make_temp_dir(prefix: &str) -> PathBuf {
     let now = SystemTime::now()
@@ -153,15 +153,15 @@ fn overwrite_runtime_support_data_with_stale_text(path: &Path) {
     write_text(path, "// stale runtime support projection\n");
 }
 
-fn materialize_minimal_valid_opencode_root(fixture_root: &Path) {
+fn materialize_minimal_valid_orchid_root(fixture_root: &Path) {
     materialize_root(
-        &fixture_root.join("cli_manifests/opencode"),
-        &OPENCODE_TARGETS,
+        &fixture_root.join("cli_manifests/orchid"),
+        &ORCHID_TARGETS,
         "1.4.11",
-        &[OPENCODE_REQUIRED_TARGET],
-        &[("1.4.11", &[OPENCODE_REQUIRED_TARGET])],
-        &[(OPENCODE_REQUIRED_TARGET, "1.4.11")],
-        &[(OPENCODE_REQUIRED_TARGET, "1.4.11")],
+        &[ORCHID_REQUIRED_TARGET],
+        &[("1.4.11", &[ORCHID_REQUIRED_TARGET])],
+        &[(ORCHID_REQUIRED_TARGET, "1.4.11")],
+        &[(ORCHID_REQUIRED_TARGET, "1.4.11")],
         &[(
             "1.4.11",
             "coverage.linux-x64.json",
@@ -180,9 +180,9 @@ fn materialize_minimal_valid_opencode_root(fixture_root: &Path) {
     );
 }
 
-fn materialize_minimal_gemini_root(fixture_root: &Path) {
+fn materialize_minimal_hazel_root(fixture_root: &Path) {
     materialize_root(
-        &fixture_root.join("cli_manifests/gemini_cli"),
+        &fixture_root.join("cli_manifests/hazel_cli"),
         &["darwin-arm64"],
         "0.38.2",
         &["darwin-arm64"],
@@ -193,9 +193,9 @@ fn materialize_minimal_gemini_root(fixture_root: &Path) {
     );
 }
 
-fn materialize_minimal_aider_root(fixture_root: &Path) {
+fn materialize_minimal_acorn_root(fixture_root: &Path) {
     materialize_root(
-        &fixture_root.join("cli_manifests/aider"),
+        &fixture_root.join("cli_manifests/acorn"),
         &["darwin-arm64"],
         "0.0.0",
         &["darwin-arm64"],
@@ -270,9 +270,9 @@ fn support_matrix_check_rejects_stale_generated_markdown_block() {
             }),
         )],
     );
-    materialize_minimal_valid_opencode_root(&fixture_root);
-    materialize_minimal_gemini_root(&fixture_root);
-    materialize_minimal_aider_root(&fixture_root);
+    materialize_minimal_valid_orchid_root(&fixture_root);
+    materialize_minimal_hazel_root(&fixture_root);
+    materialize_minimal_acorn_root(&fixture_root);
 
     let generate = Command::new(&xtask_bin)
         .arg("support-matrix")
@@ -372,9 +372,9 @@ fn support_matrix_check_rejects_stale_generated_json_row_order() {
             }),
         )],
     );
-    materialize_minimal_valid_opencode_root(&fixture_root);
-    materialize_minimal_gemini_root(&fixture_root);
-    materialize_minimal_aider_root(&fixture_root);
+    materialize_minimal_valid_orchid_root(&fixture_root);
+    materialize_minimal_hazel_root(&fixture_root);
+    materialize_minimal_acorn_root(&fixture_root);
 
     let generate = Command::new(&xtask_bin)
         .arg("support-matrix")
@@ -471,9 +471,9 @@ fn support_matrix_check_rejects_stale_runtime_support_data() {
             }),
         )],
     );
-    materialize_minimal_valid_opencode_root(&fixture_root);
-    materialize_minimal_gemini_root(&fixture_root);
-    materialize_minimal_aider_root(&fixture_root);
+    materialize_minimal_valid_orchid_root(&fixture_root);
+    materialize_minimal_hazel_root(&fixture_root);
+    materialize_minimal_acorn_root(&fixture_root);
 
     let generate = Command::new(&xtask_bin)
         .arg("support-matrix")

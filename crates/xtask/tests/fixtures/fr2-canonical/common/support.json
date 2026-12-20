@@ -2,7 +2,7 @@
   "schema_version": 2,
   "rows": [
     {
-      "agent": "aider",
+      "agent": "acorn",
       "version": "0.0.0",
       "target": "darwin-arm64",
       "manifest_support": "supported",
@@ -521,7 +521,7 @@
       ]
     },
 {{DEPTH_FIXTURE_ROWS}}    {
-      "agent": "gemini_cli",
+      "agent": "hazel_cli",
       "version": "0.38.2",
       "target": "darwin-arm64",
       "manifest_support": "unsupported",
@@ -531,7 +531,7 @@
       "evidence_notes": []
     },
     {
-      "agent": "opencode",
+      "agent": "orchid",
       "version": "1.14.47",
       "target": "darwin-arm64",
       "manifest_support": "unsupported",
@@ -541,7 +541,7 @@
       "evidence_notes": []
     },
     {
-      "agent": "opencode",
+      "agent": "orchid",
       "version": "1.4.11",
       "target": "darwin-arm64",
       "manifest_support": "unsupported",
@@ -553,7 +553,7 @@
       ]
     },
     {
-      "agent": "opencode",
+      "agent": "orchid",
       "version": "1.4.9",
       "target": "darwin-arm64",
       "manifest_support": "unsupported",
@@ -563,7 +563,7 @@
       "evidence_notes": []
     },
     {
-      "agent": "opencode",
+      "agent": "orchid",
       "version": "1.14.47",
       "target": "darwin-x64",
       "manifest_support": "unsupported",
@@ -573,7 +573,7 @@
       "evidence_notes": []
     },
     {
-      "agent": "opencode",
+      "agent": "orchid",
       "version": "1.4.11",
       "target": "darwin-x64",
       "manifest_support": "unsupported",
@@ -585,7 +585,7 @@
       ]
     },
     {
-      "agent": "opencode",
+      "agent": "orchid",
       "version": "1.4.9",
       "target": "darwin-x64",
       "manifest_support": "unsupported",
@@ -595,7 +595,7 @@
       "evidence_notes": []
     },
     {
-      "agent": "opencode",
+      "agent": "orchid",
       "version": "1.14.47",
       "target": "linux-arm64",
       "manifest_support": "unsupported",
@@ -605,7 +605,7 @@
       "evidence_notes": []
     },
     {
-      "agent": "opencode",
+      "agent": "orchid",
       "version": "1.4.11",
       "target": "linux-arm64",
       "manifest_support": "unsupported",
@@ -617,7 +617,7 @@
       ]
     },
     {
-      "agent": "opencode",
+      "agent": "orchid",
       "version": "1.4.9",
       "target": "linux-arm64",
       "manifest_support": "unsupported",
@@ -627,7 +627,7 @@
       "evidence_notes": []
     },
     {
-      "agent": "opencode",
+      "agent": "orchid",
       "version": "1.14.47",
       "target": "linux-x64",
       "manifest_support": "unsupported",
@@ -637,7 +637,7 @@
       "evidence_notes": []
     },
     {
-      "agent": "opencode",
+      "agent": "orchid",
       "version": "1.4.11",
       "target": "linux-x64",
       "manifest_support": "supported",
@@ -647,7 +647,7 @@
       "evidence_notes": []
     },
     {
-      "agent": "opencode",
+      "agent": "orchid",
       "version": "1.4.9",
       "target": "linux-x64",
       "manifest_support": "unsupported",
@@ -657,7 +657,7 @@
       "evidence_notes": []
     },
     {
-      "agent": "opencode",
+      "agent": "orchid",
       "version": "1.14.47",
       "target": "win32-arm64",
       "manifest_support": "unsupported",
@@ -667,7 +667,7 @@
       "evidence_notes": []
     },
     {
-      "agent": "opencode",
+      "agent": "orchid",
       "version": "1.4.11",
       "target": "win32-arm64",
       "manifest_support": "unsupported",
@@ -679,7 +679,7 @@
       ]
     },
     {
-      "agent": "opencode",
+      "agent": "orchid",
       "version": "1.4.9",
       "target": "win32-arm64",
       "manifest_support": "unsupported",
@@ -689,7 +689,7 @@
       "evidence_notes": []
     },
     {
-      "agent": "opencode",
+      "agent": "orchid",
       "version": "1.14.47",
       "target": "win32-x64",
       "manifest_support": "unsupported",
@@ -699,7 +699,7 @@
       "evidence_notes": []
     },
     {
-      "agent": "opencode",
+      "agent": "orchid",
       "version": "1.4.11",
       "target": "win32-x64",
       "manifest_support": "unsupported",
@@ -711,7 +711,7 @@
       ]
     },
     {
-      "agent": "opencode",
+      "agent": "orchid",
       "version": "1.4.9",
       "target": "win32-x64",
       "manifest_support": "unsupported",

@@ -187,7 +187,7 @@ jobs:
           SIZE="$(jq -r --arg key "$VERSION_KEY" --arg v "$VERSION" --arg t "$TARGET" --arg a "$ASSET" "${SELECT} | .size_bytes" "$LOCK")"
 
           # Versions acquired before the reusable lane existed carry the old per-agent asset names
-          # (e.g. `claude`, `bin/.opencode`) and, for claude, GCS download URLs. Those rows cannot
+          # (e.g. `claude`) and, for claude, GCS download URLs. Those rows cannot
           # be matched or re-verified, so say exactly that instead of failing on an empty variable.
           if [ -z "$SHA" ] || [ "$SHA" = "null" ] || [ -z "$SIZE" ] || [ "$SIZE" = "null" ]; then
             echo "::error title=No usable lockfile pin::${LOCK} has no row for ${VERSION_KEY}=${VERSION} target_triple=${TARGET} asset_name=${ASSET}. Versions acquired before parity-acquire.yml existed used different asset names; re-run parity-acquire for this version before promoting it." >&2

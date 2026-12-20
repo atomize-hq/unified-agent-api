@@ -31,7 +31,7 @@ const BACKEND_MODULE_PREFIX: &str = "crates/agent_api/src/backends/";
 const CRATE_PATH_PREFIX: &str = "crates/";
 const MANIFEST_ROOT_PREFIX: &str = "cli_manifests/";
 /// The compiled `agent_api` built-in backend inventory. Membership is fixed here, never by an entry.
-pub const BUILT_IN_AGENTS: [&str; 5] = ["aider", "claude_code", "codex", "gemini_cli", "opencode"];
+pub const BUILT_IN_AGENTS: [&str; 2] = ["claude_code", "codex"];
 
 /// Admission of one agent's `support_depth` table to [`AgentRegistry::parse_isolated`]. Its only
 /// implementation is `isolated_maintenance::DepthTables`, which only an installed isolated profile

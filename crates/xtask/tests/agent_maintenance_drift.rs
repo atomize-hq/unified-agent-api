@@ -44,10 +44,10 @@ mod support_matrix {
 use drift::{check_agent_drift, DriftCategory, DriftCheckError};
 use drift_harness::{
     release_doc_with_packages, run_xtask_check_agent_drift, seed_cli_manifest_root,
-    seed_closed_governance_maintenance, seed_gemini_lifecycle_baseline,
-    seed_gemini_published_baseline, seed_gemini_runtime_integrated_state,
-    seed_governance_closeouts, seed_publication_inputs, seed_runtime_evidence_run,
-    set_support_matrix_enabled, LifecycleBaselineGap, RuntimeEvidenceTruth,
+    seed_closed_governance_maintenance, seed_governance_closeouts, seed_hazel_lifecycle_baseline,
+    seed_hazel_published_baseline, seed_hazel_runtime_integrated_state, seed_publication_inputs,
+    seed_runtime_evidence_run, set_support_matrix_enabled, LifecycleBaselineGap,
+    RuntimeEvidenceTruth,
 };
 use harness::{fixture_root, write_text};
 
@@ -56,7 +56,7 @@ fn check_agent_drift_reports_clean_agent() {
     let fixture = fixture_root("agent-maintenance-drift-clean");
     seed_publication_inputs(&fixture);
 
-    let report = check_agent_drift(&fixture, "gemini_cli").expect("clean report");
+    let report = check_agent_drift(&fixture, "hazel_cli").expect("clean report");
     assert!(report.is_clean(), "{}", report.render());
 }
 
@@ -64,9 +64,9 @@ fn check_agent_drift_reports_clean_agent() {
 fn check_agent_drift_reports_missing_lifecycle_publication_packet_path() {
     let fixture = fixture_root("agent-maintenance-drift-missing-packet-path");
     seed_publication_inputs(&fixture);
-    seed_gemini_lifecycle_baseline(&fixture, LifecycleBaselineGap::MissingPublicationPacketPath);
+    seed_hazel_lifecycle_baseline(&fixture, LifecycleBaselineGap::MissingPublicationPacketPath);
 
-    let report = check_agent_drift(&fixture, "gemini_cli").expect("drift report");
+    let report = check_agent_drift(&fixture, "hazel_cli").expect("drift report");
     let finding = report
         .findings
         .iter()
@@ -86,9 +86,9 @@ fn check_agent_drift_reports_missing_lifecycle_publication_packet_path() {
 fn check_agent_drift_reports_missing_lifecycle_publication_packet_sha() {
     let fixture = fixture_root("agent-maintenance-drift-missing-packet-sha");
     seed_publication_inputs(&fixture);
-    seed_gemini_lifecycle_baseline(&fixture, LifecycleBaselineGap::MissingPublicationPacketSha);
+    seed_hazel_lifecycle_baseline(&fixture, LifecycleBaselineGap::MissingPublicationPacketSha);
 
-    let report = check_agent_drift(&fixture, "gemini_cli").expect("drift report");
+    let report = check_agent_drift(&fixture, "hazel_cli").expect("drift report");
     let finding = report
         .findings
         .iter()
@@ -101,9 +101,9 @@ fn check_agent_drift_reports_missing_lifecycle_publication_packet_sha() {
 fn check_agent_drift_reports_missing_lifecycle_closeout_path() {
     let fixture = fixture_root("agent-maintenance-drift-missing-closeout-path");
     seed_publication_inputs(&fixture);
-    seed_gemini_lifecycle_baseline(&fixture, LifecycleBaselineGap::MissingCloseoutBaselinePath);
+    seed_hazel_lifecycle_baseline(&fixture, LifecycleBaselineGap::MissingCloseoutBaselinePath);
 
-    let report = check_agent_drift(&fixture, "gemini_cli").expect("drift report");
+    let report = check_agent_drift(&fixture, "hazel_cli").expect("drift report");
     let finding = report
         .findings
         .iter()
@@ -116,9 +116,9 @@ fn check_agent_drift_reports_missing_lifecycle_closeout_path() {
 fn check_agent_drift_accepts_published_without_closeout_path() {
     let fixture = fixture_root("agent-maintenance-drift-published-no-closeout");
     seed_publication_inputs(&fixture);
-    seed_gemini_published_baseline(&fixture);
+    seed_hazel_published_baseline(&fixture);
 
-    let report = check_agent_drift(&fixture, "gemini_cli").expect("published report");
+    let report = check_agent_drift(&fixture, "hazel_cli").expect("published report");
     assert!(report.is_clean(), "{}", report.render());
 }
 
@@ -126,17 +126,17 @@ fn check_agent_drift_accepts_published_without_closeout_path() {
 fn check_agent_drift_entrypoint_recovers_after_lifecycle_baseline_repair() {
     let fixture = fixture_root("agent-maintenance-drift-lifecycle-repair");
     seed_publication_inputs(&fixture);
-    seed_gemini_lifecycle_baseline(&fixture, LifecycleBaselineGap::MissingPublicationPacketPath);
+    seed_hazel_lifecycle_baseline(&fixture, LifecycleBaselineGap::MissingPublicationPacketPath);
 
-    let before = run_xtask_check_agent_drift(&fixture, "gemini_cli");
+    let before = run_xtask_check_agent_drift(&fixture, "hazel_cli");
     assert_eq!(before.status.code(), Some(2));
     let before_stdout = String::from_utf8_lossy(&before.stdout);
     assert!(before_stdout.contains("status: drift_detected"));
     assert!(before_stdout.contains("publication_packet_path"));
 
-    seed_gemini_lifecycle_baseline(&fixture, LifecycleBaselineGap::None);
+    seed_hazel_lifecycle_baseline(&fixture, LifecycleBaselineGap::None);
 
-    let after = run_xtask_check_agent_drift(&fixture, "gemini_cli");
+    let after = run_xtask_check_agent_drift(&fixture, "hazel_cli");
     assert!(
         after.status.success(),
         "stdout:\n{}\nstderr:\n{}",
@@ -174,13 +174,13 @@ fn check_agent_drift_treats_absent_approval_publication_target_as_unasserted() {
     write_text(
         &registry_path,
         &registry.replacen(
-            "capability_matrix_enabled = true\n\n[agents.release]\ndocs_release_track = \"crates-io\"\n\n[agents.scaffold]\nonboarding_pack_prefix = \"gemini-cli-onboarding\"\n",
-            "capability_matrix_enabled = true\ncapability_matrix_target = \"darwin-arm64\"\n\n[agents.release]\ndocs_release_track = \"crates-io\"\n\n[agents.scaffold]\nonboarding_pack_prefix = \"gemini-cli-onboarding\"\n",
+            "capability_matrix_enabled = true\n\n[agents.release]\ndocs_release_track = \"crates-io\"\n\n[agents.scaffold]\nonboarding_pack_prefix = \"hazel-cli-onboarding\"\n",
+            "capability_matrix_enabled = true\ncapability_matrix_target = \"darwin-arm64\"\n\n[agents.release]\ndocs_release_track = \"crates-io\"\n\n[agents.scaffold]\nonboarding_pack_prefix = \"hazel-cli-onboarding\"\n",
             1,
         ),
     );
 
-    let report = check_agent_drift(&fixture, "gemini_cli").expect("clean report");
+    let report = check_agent_drift(&fixture, "hazel_cli").expect("clean report");
     assert!(report.is_clean(), "{}", report.render());
 }
 
@@ -217,7 +217,7 @@ fn check_agent_drift_reports_support_publication_mismatch() {
         "# Support matrix\n\nCorrupted support publication.\n",
     );
 
-    let report = check_agent_drift(&fixture, "opencode").expect("drift report");
+    let report = check_agent_drift(&fixture, "orchid").expect("drift report");
     assert!(report
         .findings
         .iter()
@@ -266,10 +266,10 @@ fn check_agent_drift_reports_capability_truth_mismatch() {
 
     write_text(
         &fixture.join("docs/specs/unified-agent-api/capability-matrix.md"),
-        "# Capability matrix\n\nThis file is generated by `cargo run -p xtask -- capability-matrix`.\n\n## `agent_api.core`\n\n| capability id | `opencode` |\n|---|---|\n| `agent_api.run` | ✅ |\n",
+        "# Capability matrix\n\nThis file is generated by `cargo run -p xtask -- capability-matrix`.\n\n## `agent_api.core`\n\n| capability id | `orchid` |\n|---|---|\n| `agent_api.run` | ✅ |\n",
     );
 
-    let report = check_agent_drift(&fixture, "opencode").expect("drift report");
+    let report = check_agent_drift(&fixture, "orchid").expect("drift report");
     assert!(report
         .findings
         .iter()
@@ -286,7 +286,7 @@ fn check_agent_drift_reports_governance_doc_mismatch() {
         true,
     );
 
-    let report = check_agent_drift(&fixture, "opencode").expect("drift report");
+    let report = check_agent_drift(&fixture, "orchid").expect("drift report");
     let finding = report
         .findings
         .iter()
@@ -294,7 +294,7 @@ fn check_agent_drift_reports_governance_doc_mismatch() {
         .expect("governance finding");
     assert!(finding
         .surfaces
-        .contains(&"docs/integrations/opencode/governance/seam-2-closeout.md".to_string()));
+        .contains(&"docs/integrations/orchid/governance/seam-2-closeout.md".to_string()));
     assert!(finding
         .surfaces
         .contains(&"docs/specs/unified-agent-api/capability-matrix.md".to_string()));
@@ -305,11 +305,11 @@ fn check_agent_drift_ignores_unrelated_broken_manifest_roots() {
     let fixture = fixture_root("agent-maintenance-drift-unrelated-root");
     seed_publication_inputs(&fixture);
 
-    fs::remove_file(fixture.join("cli_manifests/gemini_cli/current.json"))
+    fs::remove_file(fixture.join("cli_manifests/hazel_cli/current.json"))
         .expect("remove unrelated manifest root");
 
-    let report = check_agent_drift(&fixture, "opencode").expect("opencode report");
-    assert_eq!(report.agent_id, "opencode");
+    let report = check_agent_drift(&fixture, "orchid").expect("orchid report");
+    assert_eq!(report.agent_id, "orchid");
     assert!(
         report
             .findings
@@ -324,11 +324,11 @@ fn check_agent_drift_ignores_unrelated_broken_manifest_roots() {
 fn check_agent_drift_skips_support_derivation_when_agent_is_not_support_enrolled() {
     let fixture = fixture_root("agent-maintenance-drift-support-disabled");
     seed_publication_inputs(&fixture);
-    set_support_matrix_enabled(&fixture, "opencode", false);
-    fs::remove_file(fixture.join("cli_manifests/opencode/versions/1.0.0.json"))
+    set_support_matrix_enabled(&fixture, "orchid", false);
+    fs::remove_file(fixture.join("cli_manifests/orchid/versions/1.0.0.json"))
         .expect("remove selected agent version metadata");
 
-    let report = check_agent_drift(&fixture, "opencode").expect("opencode report");
+    let report = check_agent_drift(&fixture, "orchid").expect("orchid report");
     assert!(
         report
             .findings
@@ -340,47 +340,47 @@ fn check_agent_drift_skips_support_derivation_when_agent_is_not_support_enrolled
 }
 
 #[test]
-fn check_agent_drift_reports_gemini_approval_descriptor_mismatch() {
-    let fixture = fixture_root("agent-maintenance-drift-gemini-approval");
+fn check_agent_drift_reports_hazel_approval_descriptor_mismatch() {
+    let fixture = fixture_root("agent-maintenance-drift-hazel-approval");
     seed_publication_inputs(&fixture);
 
     write_text(
-        &fixture.join("docs/agents/lifecycle/gemini-cli-onboarding/governance/approved-agent.toml"),
+        &fixture.join("docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml"),
         concat!(
             "artifact_version = \"1\"\n",
             "comparison_ref = \"docs/agents/selection/cli-agent-selection-packet.md\"\n",
             "selection_mode = \"factory_validation\"\n",
-            "recommended_agent_id = \"gemini_cli\"\n",
-            "approved_agent_id = \"gemini_cli\"\n",
+            "recommended_agent_id = \"hazel_cli\"\n",
+            "approved_agent_id = \"hazel_cli\"\n",
             "approval_commit = \"deadbeef\"\n",
             "approval_recorded_at = \"2026-04-21T11:23:09Z\"\n\n",
             "[descriptor]\n",
-            "agent_id = \"gemini_cli\"\n",
-            "display_name = \"Gemini CLI\"\n",
-            "crate_path = \"crates/gemini_cli\"\n",
-            "backend_module = \"crates/agent_api/src/backends/gemini_cli\"\n",
-            "manifest_root = \"cli_manifests/gemini_cli\"\n",
-            "package_name = \"unified-agent-api-gemini-cli\"\n",
+            "agent_id = \"hazel_cli\"\n",
+            "display_name = \"Hazel CLI\"\n",
+            "crate_path = \"crates/hazel_cli\"\n",
+            "backend_module = \"crates/agent_api/src/backends/hazel_cli\"\n",
+            "manifest_root = \"cli_manifests/hazel_cli\"\n",
+            "package_name = \"unified-agent-api-hazel-cli\"\n",
             "canonical_targets = [\"darwin-arm64\"]\n",
             "wrapper_coverage_binding_kind = \"generated_from_wrapper_crate\"\n",
-            "wrapper_coverage_source_path = \"crates/gemini_cli\"\n",
+            "wrapper_coverage_source_path = \"crates/hazel_cli\"\n",
             "always_on_capabilities = [\"agent_api.run\"]\n",
             "backend_extensions = []\n",
             "support_matrix_enabled = true\n",
             "capability_matrix_enabled = true\n",
             "docs_release_track = \"crates-io\"\n",
-            "onboarding_pack_prefix = \"gemini-cli-onboarding\"\n",
+            "onboarding_pack_prefix = \"hazel-cli-onboarding\"\n",
         ),
     );
 
-    let report = check_agent_drift(&fixture, "gemini_cli").expect("drift report");
+    let report = check_agent_drift(&fixture, "hazel_cli").expect("drift report");
     let finding = report
         .findings
         .iter()
         .find(|finding| finding.category == DriftCategory::GovernanceDoc)
         .expect("governance finding");
     assert!(finding.surfaces.contains(
-        &"docs/agents/lifecycle/gemini-cli-onboarding/governance/approved-agent.toml".to_string()
+        &"docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml".to_string()
     ));
     assert!(finding
         .surfaces
@@ -391,10 +391,10 @@ fn check_agent_drift_reports_gemini_approval_descriptor_mismatch() {
 fn check_agent_drift_reports_stale_runtime_evidence_for_runtime_integrated_agent() {
     let fixture = fixture_root("agent-maintenance-drift-runtime-evidence-stale");
     seed_publication_inputs(&fixture);
-    seed_gemini_runtime_integrated_state(&fixture);
+    seed_hazel_runtime_integrated_state(&fixture);
     seed_runtime_evidence_run(&fixture, RuntimeEvidenceTruth::Stale);
 
-    let report = check_agent_drift(&fixture, "gemini_cli").expect("drift report");
+    let report = check_agent_drift(&fixture, "hazel_cli").expect("drift report");
     let finding = report
         .findings
         .iter()
@@ -403,7 +403,7 @@ fn check_agent_drift_reports_stale_runtime_evidence_for_runtime_integrated_agent
     assert!(finding.summary.contains("repair-runtime-evidence"));
     assert!(finding.summary.contains("runtime evidence run"));
     assert!(finding.surfaces.contains(
-        &"docs/agents/.uaa-temp/runtime-follow-on/runs/repair-gemini_cli-runtime-follow-on"
+        &"docs/agents/.uaa-temp/runtime-follow-on/runs/repair-hazel_cli-runtime-follow-on"
             .to_string()
     ));
     assert!(
@@ -420,10 +420,10 @@ fn check_agent_drift_reports_stale_runtime_evidence_for_runtime_integrated_agent
 fn check_agent_drift_clears_runtime_evidence_finding_after_truthful_repair() {
     let fixture = fixture_root("agent-maintenance-drift-runtime-evidence-repaired");
     seed_publication_inputs(&fixture);
-    seed_gemini_runtime_integrated_state(&fixture);
+    seed_hazel_runtime_integrated_state(&fixture);
     seed_runtime_evidence_run(&fixture, RuntimeEvidenceTruth::Stale);
 
-    let before = check_agent_drift(&fixture, "gemini_cli").expect("stale drift report");
+    let before = check_agent_drift(&fixture, "hazel_cli").expect("stale drift report");
     assert!(before
         .findings
         .iter()
@@ -431,7 +431,7 @@ fn check_agent_drift_clears_runtime_evidence_finding_after_truthful_repair() {
 
     seed_runtime_evidence_run(&fixture, RuntimeEvidenceTruth::Truthful);
 
-    let after = check_agent_drift(&fixture, "gemini_cli").expect("repaired report");
+    let after = check_agent_drift(&fixture, "hazel_cli").expect("repaired report");
     assert!(
         after
             .findings
@@ -454,16 +454,16 @@ fn check_agent_drift_reports_recurring_closed_governance_surface() {
     );
     seed_cli_manifest_root(
         &fixture,
-        "cli_manifests/opencode",
+        "cli_manifests/orchid",
         &["linux-x64", "darwin-arm64", "win32-x64"],
         &[],
     );
     seed_closed_governance_maintenance(
         &fixture,
-        "docs/integrations/opencode/governance/seam-2-closeout.md",
+        "docs/integrations/orchid/governance/seam-2-closeout.md",
     );
 
-    let report = check_agent_drift(&fixture, "opencode").expect("drift report");
+    let report = check_agent_drift(&fixture, "orchid").expect("drift report");
     assert!(
         report
             .findings
@@ -479,10 +479,10 @@ fn check_agent_drift_reports_support_derivation_failure_as_categorized_drift() {
     let fixture = fixture_root("agent-maintenance-drift-support-derivation-error");
     seed_publication_inputs(&fixture);
 
-    fs::remove_file(fixture.join("cli_manifests/opencode/pointers/latest_supported/linux-x64.txt"))
+    fs::remove_file(fixture.join("cli_manifests/orchid/pointers/latest_supported/linux-x64.txt"))
         .expect("remove selected agent support pointer");
 
-    let report = check_agent_drift(&fixture, "opencode").expect("drift report");
+    let report = check_agent_drift(&fixture, "orchid").expect("drift report");
     let finding = report
         .findings
         .iter()
@@ -491,7 +491,7 @@ fn check_agent_drift_reports_support_derivation_failure_as_categorized_drift() {
     assert!(finding.summary.contains("derive support rows"));
     assert!(finding
         .surfaces
-        .contains(&"cli_manifests/opencode".to_string()));
+        .contains(&"cli_manifests/orchid".to_string()));
     assert!(finding
         .surfaces
         .contains(&"cli_manifests/support_matrix/current.json".to_string()));
@@ -502,10 +502,10 @@ fn check_agent_drift_entrypoint_exits_two_for_support_derivation_drift() {
     let fixture = fixture_root("agent-maintenance-drift-exit-support-derivation-error");
     seed_publication_inputs(&fixture);
 
-    fs::remove_file(fixture.join("cli_manifests/opencode/pointers/latest_supported/linux-x64.txt"))
+    fs::remove_file(fixture.join("cli_manifests/orchid/pointers/latest_supported/linux-x64.txt"))
         .expect("remove selected agent support pointer");
 
-    let output = run_xtask_check_agent_drift(&fixture, "opencode");
+    let output = run_xtask_check_agent_drift(&fixture, "orchid");
     assert_eq!(output.status.code(), Some(2));
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("status: drift_detected"));
@@ -523,12 +523,12 @@ fn check_agent_drift_reports_release_doc_missing_tail_packages() {
         &release_doc_with_packages(&[
             "unified-agent-api-codex",
             "unified-agent-api-claude-code",
-            "unified-agent-api-opencode",
-            "unified-agent-api-gemini-cli",
+            "unified-agent-api-orchid",
+            "unified-agent-api-hazel-cli",
         ]),
     );
 
-    let report = check_agent_drift(&fixture, "opencode").expect("drift report");
+    let report = check_agent_drift(&fixture, "orchid").expect("drift report");
     let finding = report
         .findings
         .iter()
@@ -548,21 +548,21 @@ fn check_agent_drift_reports_release_doc_duplicate_package_entries() {
         &release_doc_with_packages(&[
             "unified-agent-api-codex",
             "unified-agent-api-claude-code",
-            "unified-agent-api-opencode",
-            "unified-agent-api-opencode",
+            "unified-agent-api-orchid",
+            "unified-agent-api-orchid",
             "unified-agent-api-wrapper-events",
             "unified-agent-api",
         ]),
     );
 
-    let report = check_agent_drift(&fixture, "opencode").expect("drift report");
+    let report = check_agent_drift(&fixture, "orchid").expect("drift report");
     let finding = report
         .findings
         .iter()
         .find(|finding| finding.category == DriftCategory::ReleaseDoc)
         .expect("release doc finding");
     assert!(finding.summary.contains("duplicate package"));
-    assert!(finding.summary.contains("unified-agent-api-opencode"));
+    assert!(finding.summary.contains("unified-agent-api-orchid"));
 }
 
 #[test]
@@ -570,7 +570,7 @@ fn check_agent_drift_entrypoint_exits_zero_for_clean_agent() {
     let fixture = fixture_root("agent-maintenance-drift-exit-clean");
     seed_publication_inputs(&fixture);
 
-    let output = run_xtask_check_agent_drift(&fixture, "gemini_cli");
+    let output = run_xtask_check_agent_drift(&fixture, "hazel_cli");
     assert!(
         output.status.success(),
         "stdout:\n{}\nstderr:\n{}",
@@ -590,7 +590,7 @@ fn check_agent_drift_entrypoint_exits_two_for_drift() {
         true,
     );
 
-    let output = run_xtask_check_agent_drift(&fixture, "opencode");
+    let output = run_xtask_check_agent_drift(&fixture, "orchid");
     assert_eq!(output.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&output.stdout).contains("status: drift_detected"));
 }
@@ -621,7 +621,7 @@ fn check_agent_drift_entrypoint_exits_one_when_workspace_root_is_missing() {
     let output = Command::new(xtask_bin)
         .arg("check-agent-drift")
         .arg("--agent")
-        .arg("opencode")
+        .arg("orchid")
         .current_dir(&dir)
         .output()
         .expect("spawn xtask check-agent-drift");
@@ -630,11 +630,11 @@ fn check_agent_drift_entrypoint_exits_one_when_workspace_root_is_missing() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("could not resolve workspace root"));
 }
 
-/// A depth record that holds only its event and policy, for opencode `1.0.0` on linux-x64, in a
+/// A depth record that holds only its event and policy, for orchid `1.0.0` on linux-x64, in a
 /// root that adopts Annex B, with the support artifacts republished from the rows it implies, as
 /// the change that adds a record republishes them.
-fn seed_opencode_depth_record(fixture: &std::path::Path) {
-    let root = fixture.join("cli_manifests/opencode");
+fn seed_orchid_depth_record(fixture: &std::path::Path) {
+    let root = fixture.join("cli_manifests/orchid");
     let mut record = serde_json::json!({
         "schema_version": 1,
         "event": { "lifecycle_path": "maintenance",
@@ -644,9 +644,9 @@ fn seed_opencode_depth_record(fixture: &std::path::Path) {
                    "trigger_kind": "upstream_release_detected" },
         "policy": {
             "identity": "",
-            "selection": { "agent_id": "opencode", "enrollment": {
+            "selection": { "agent_id": "orchid", "enrollment": {
                 "lifecycle_path": "maintenance", "version": "1.0.0", "targets": ["linux-x64"],
-                "modes": [{ "selector": "run-json", "command_path": "opencode run",
+                "modes": [{ "selector": "run-json", "command_path": "orchid run",
                             "mode": "headless",
                             "predicates": [{ "flag": "--output-format", "value": "json" }] }],
                 "operations": [{ "id": "run", "serves": ["run-json"], "templates": ["CORE"],
@@ -674,7 +674,7 @@ fn seed_opencode_depth_record(fixture: &std::path::Path) {
         &record.to_string(),
     );
     let rules = serde_json::json!({ "storage": { "committed": { "reports": {
-        "depth_record": "cli_manifests/opencode/reports/<version>/depth-record.json" } } } });
+        "depth_record": "cli_manifests/orchid/reports/<version>/depth-record.json" } } } });
     write_text(&root.join("RULES.json"), &rules.to_string());
 
     let bundle = xtask::support_matrix::generate_publication_artifacts(fixture)
@@ -694,7 +694,7 @@ fn seed_opencode_depth_record(fixture: &std::path::Path) {
 }
 
 fn support_publication_finding(fixture: &std::path::Path) -> Result<(), String> {
-    let report = check_agent_drift(fixture, "opencode").expect("drift report");
+    let report = check_agent_drift(fixture, "orchid").expect("drift report");
     match report
         .findings
         .iter()
@@ -709,7 +709,7 @@ fn support_publication_finding(fixture: &std::path::Path) -> Result<(), String> 
 fn check_agent_drift_accepts_support_artifacts_that_publish_depth_facts() {
     let fixture = fixture_root("agent-maintenance-drift-depth-facts");
     seed_publication_inputs(&fixture);
-    seed_opencode_depth_record(&fixture);
+    seed_orchid_depth_record(&fixture);
 
     let published: serde_json::Value = serde_json::from_str(
         &fs::read_to_string(fixture.join("cli_manifests/support_matrix/current.json")).unwrap(),
@@ -723,7 +723,7 @@ fn check_agent_drift_accepts_support_artifacts_that_publish_depth_facts() {
 fn check_agent_drift_reports_a_support_artifact_revision_its_rows_do_not_call_for() {
     let fixture = fixture_root("agent-maintenance-drift-depth-revision");
     seed_publication_inputs(&fixture);
-    seed_opencode_depth_record(&fixture);
+    seed_orchid_depth_record(&fixture);
 
     // Revision 1 over rows that carry depth facts.
     let path = fixture.join("cli_manifests/support_matrix/current.json");

@@ -315,20 +315,20 @@ mod tests {
         let manifest = parse_manifest(
             r#"[features]
 default = []
-opencode = ["dep:opencode"]
+orchid = ["dep:orchid"]
 codex = ["dep:codex"]
 claude_code = ["dep:claude_code"]
 
 [dependencies]
 serde = "1"
-opencode = { path = "../opencode", optional = true }
+orchid = { path = "../orchid", optional = true }
 codex = { path = "../codex", optional = true }
 claude_code = { path = "../claude_code", optional = true }
 "#,
         );
 
         let backend_ids = derive_backend_ids(&manifest).expect("derive backend ids");
-        assert_eq!(backend_ids, vec!["claude_code", "codex", "opencode"]);
+        assert_eq!(backend_ids, vec!["claude_code", "codex", "orchid"]);
     }
 
     #[test]
@@ -354,11 +354,11 @@ nested = { path = "../../not-a-sibling", optional = true }
 
     #[test]
     fn detects_pub_signature_and_reexport_leaks() {
-        let backend_ids = vec!["codex".to_string(), "opencode".to_string()];
+        let backend_ids = vec!["codex".to_string(), "orchid".to_string()];
         let signature_pattern = build_signature_regex(&backend_ids).expect("signature regex");
         let reexport_pattern = build_reexport_regex(&backend_ids).expect("reexport regex");
         let contents = r#"
-pub fn leaked() -> opencode::Client {
+pub fn leaked() -> orchid::Client {
     todo!()
 }
 
@@ -380,7 +380,7 @@ pub use codex::Thing;
 
         assert_eq!(signature_matches.len(), 1);
         assert_eq!(signature_matches[0].line_number, 2);
-        assert!(signature_matches[0].line.contains("opencode::Client"));
+        assert!(signature_matches[0].line.contains("orchid::Client"));
 
         assert_eq!(reexport_matches.len(), 1);
         assert_eq!(reexport_matches[0].line_number, 6);
@@ -389,11 +389,11 @@ pub use codex::Thing;
 
     #[test]
     fn ignores_private_backend_references() {
-        let backend_ids = vec!["codex".to_string(), "opencode".to_string()];
+        let backend_ids = vec!["codex".to_string(), "orchid".to_string()];
         let signature_pattern = build_signature_regex(&backend_ids).expect("signature regex");
         let reexport_pattern = build_reexport_regex(&backend_ids).expect("reexport regex");
         let contents = r#"
-fn private_helper() -> opencode::Client {
+fn private_helper() -> orchid::Client {
     todo!()
 }
 

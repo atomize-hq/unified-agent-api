@@ -80,14 +80,11 @@ fn non_runtime_entry_parses_without_backend_module() {
     let entry = registry.find("depth_fixture").expect("entry");
     assert_eq!(entry.backend_module, None);
     assert_eq!(entry.backend_module_or_empty(), "");
-    assert_eq!(
-        registry
-            .agents
-            .iter()
-            .filter(|a| a.backend_module.is_some())
-            .count(),
-        agent_registry::BUILT_IN_AGENTS.len()
-    );
+    let without_backend = registry
+        .agents
+        .iter()
+        .filter(|a| a.backend_module.is_none());
+    assert_eq!(without_backend.count(), 1);
 }
 
 #[test]

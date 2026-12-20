@@ -19,17 +19,17 @@ mod harness;
 mod lifecycle_depth;
 
 use drift_harness::{
-    seed_gemini_runtime_integrated_state, seed_publication_inputs, seed_runtime_evidence_run,
+    seed_hazel_runtime_integrated_state, seed_publication_inputs, seed_runtime_evidence_run,
     RuntimeEvidenceTruth,
 };
 use harness::{fixture_root, replace_text_once, sha256_hex, HarnessOutput};
 
 const APPROVAL_PATH: &str =
-    "docs/agents/lifecycle/gemini-cli-onboarding/governance/approved-agent.toml";
+    "docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml";
 const LIFECYCLE_STATE_PATH: &str =
-    "docs/agents/lifecycle/gemini-cli-onboarding/governance/lifecycle-state.json";
+    "docs/agents/lifecycle/hazel-cli-onboarding/governance/lifecycle-state.json";
 const PUBLICATION_PACKET_PATH: &str =
-    "docs/agents/lifecycle/gemini-cli-onboarding/governance/publication-ready.json";
+    "docs/agents/lifecycle/hazel-cli-onboarding/governance/publication-ready.json";
 const REGISTRY_PATH: &str = "crates/xtask/data/agent_registry.toml";
 
 #[derive(Debug, Parser)]
@@ -118,7 +118,7 @@ fn prepare_publication_ready_fixture(prefix: &str, flags: PublicationFlags) -> P
     seed_publication_inputs(&fixture);
     write_fixture_workspace_manifest(&fixture);
     apply_publication_flags(&fixture, flags);
-    seed_gemini_runtime_integrated_state(&fixture);
+    seed_hazel_runtime_integrated_state(&fixture);
     seed_runtime_evidence_run(&fixture, RuntimeEvidenceTruth::Truthful);
 
     let prepare_output = run_cli(
@@ -149,8 +149,8 @@ fn write_fixture_workspace_manifest(fixture: &Path) {
             "  \"crates/agent_api\",\n",
             "  \"crates/codex\",\n",
             "  \"crates/claude_code\",\n",
-            "  \"crates/opencode\",\n",
-            "  \"crates/gemini_cli\",\n",
+            "  \"crates/orchid\",\n",
+            "  \"crates/hazel_cli\",\n",
             "  \"crates/wrapper_events\",\n",
             "  \"crates/xtask\",\n",
             "]\n",
@@ -183,18 +183,18 @@ fn apply_publication_flags(fixture: &Path, flags: PublicationFlags) {
 
     let registry_path = fixture.join(REGISTRY_PATH);
     let registry = fs::read_to_string(&registry_path).expect("read registry");
-    let gemini_block = concat!(
-        "agent_id = \"gemini_cli\"\n",
-        "display_name = \"Gemini CLI\"\n",
-        "crate_path = \"crates/gemini_cli\"\n",
-        "backend_module = \"crates/agent_api/src/backends/gemini_cli\"\n",
-        "manifest_root = \"cli_manifests/gemini_cli\"\n",
-        "package_name = \"unified-agent-api-gemini-cli\"\n",
+    let hazel_block = concat!(
+        "agent_id = \"hazel_cli\"\n",
+        "display_name = \"Hazel CLI\"\n",
+        "crate_path = \"crates/hazel_cli\"\n",
+        "backend_module = \"crates/agent_api/src/backends/hazel_cli\"\n",
+        "manifest_root = \"cli_manifests/hazel_cli\"\n",
+        "package_name = \"unified-agent-api-hazel-cli\"\n",
         "canonical_targets = [\"darwin-arm64\"]\n",
         "\n",
         "[agents.wrapper_coverage]\n",
         "binding_kind = \"generated_from_wrapper_crate\"\n",
-        "source_path = \"crates/gemini_cli\"\n",
+        "source_path = \"crates/hazel_cli\"\n",
         "\n",
         "[agents.capability_declaration]\n",
         "always_on = [\"agent_api.config.model.v1\", \"agent_api.events\", \"agent_api.events.live\", \"agent_api.run\"]\n",
@@ -205,17 +205,17 @@ fn apply_publication_flags(fixture: &Path, flags: PublicationFlags) {
     );
     let replacement = format!(
         concat!(
-            "agent_id = \"gemini_cli\"\n",
-            "display_name = \"Gemini CLI\"\n",
-            "crate_path = \"crates/gemini_cli\"\n",
-            "backend_module = \"crates/agent_api/src/backends/gemini_cli\"\n",
-            "manifest_root = \"cli_manifests/gemini_cli\"\n",
-            "package_name = \"unified-agent-api-gemini-cli\"\n",
+            "agent_id = \"hazel_cli\"\n",
+            "display_name = \"Hazel CLI\"\n",
+            "crate_path = \"crates/hazel_cli\"\n",
+            "backend_module = \"crates/agent_api/src/backends/hazel_cli\"\n",
+            "manifest_root = \"cli_manifests/hazel_cli\"\n",
+            "package_name = \"unified-agent-api-hazel-cli\"\n",
             "canonical_targets = [\"darwin-arm64\"]\n",
             "\n",
             "[agents.wrapper_coverage]\n",
             "binding_kind = \"generated_from_wrapper_crate\"\n",
-            "source_path = \"crates/gemini_cli\"\n",
+            "source_path = \"crates/hazel_cli\"\n",
             "\n",
             "[agents.capability_declaration]\n",
             "always_on = [\"agent_api.config.model.v1\", \"agent_api.events\", \"agent_api.events.live\", \"agent_api.run\"]\n",
@@ -227,11 +227,11 @@ fn apply_publication_flags(fixture: &Path, flags: PublicationFlags) {
         support = flags.support_enabled,
         capability = flags.capability_enabled,
     );
-    let matches = registry.matches(gemini_block).count();
-    assert_eq!(matches, 1, "expected one gemini publication block");
+    let matches = registry.matches(hazel_block).count();
+    assert_eq!(matches, 1, "expected one hazel publication block");
     fs::write(
         &registry_path,
-        registry.replacen(gemini_block, &replacement, 1),
+        registry.replacen(hazel_block, &replacement, 1),
     )
     .expect("write registry");
 }

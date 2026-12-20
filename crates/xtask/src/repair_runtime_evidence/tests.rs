@@ -22,21 +22,21 @@ fn promote_repair_bundle_restores_backup_when_canonical_validation_fails() {
 
     let approval = ApprovalArtifact {
         support_depth_version: None,
-        relative_path: "docs/agents/lifecycle/gemini-cli-onboarding/governance/approved-agent.toml"
+        relative_path: "docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml"
             .to_string(),
         canonical_path: workspace_root
-            .join("docs/agents/lifecycle/gemini-cli-onboarding/governance/approved-agent.toml"),
+            .join("docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml"),
         sha256: "approval-sha".to_string(),
         descriptor: ApprovalDescriptor {
-            agent_id: "gemini_cli".to_string(),
-            display_name: "Gemini CLI".to_string(),
-            crate_path: "crates/gemini_cli".to_string(),
-            backend_module: "crates/agent_api/src/backends/gemini_cli".to_string(),
-            manifest_root: "cli_manifests/gemini_cli".to_string(),
-            package_name: "unified-agent-api-gemini-cli".to_string(),
+            agent_id: "hazel_cli".to_string(),
+            display_name: "Hazel CLI".to_string(),
+            crate_path: "crates/hazel_cli".to_string(),
+            backend_module: "crates/agent_api/src/backends/hazel_cli".to_string(),
+            manifest_root: "cli_manifests/hazel_cli".to_string(),
+            package_name: "unified-agent-api-hazel-cli".to_string(),
             canonical_targets: vec!["darwin-arm64".to_string()],
             wrapper_coverage_binding_kind: "generated_from_wrapper_crate".to_string(),
-            wrapper_coverage_source_path: "crates/gemini_cli".to_string(),
+            wrapper_coverage_source_path: "crates/hazel_cli".to_string(),
             always_on_capabilities: vec![],
             target_gated_capabilities: vec![],
             config_gated_capabilities: vec![],
@@ -45,7 +45,7 @@ fn promote_repair_bundle_restores_backup_when_canonical_validation_fails() {
             capability_matrix_enabled: true,
             capability_matrix_target: None,
             docs_release_track: "crates-io".to_string(),
-            onboarding_pack_prefix: "gemini-cli-onboarding".to_string(),
+            onboarding_pack_prefix: "hazel-cli-onboarding".to_string(),
         },
         maintenance: ApprovalMaintenance {
             mode: ApprovalMaintenanceMode::ExplicitlyDeferred {

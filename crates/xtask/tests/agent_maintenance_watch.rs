@@ -41,7 +41,7 @@ mod github_releases;
 use harness::{fixture_root, write_text};
 use watch::{build_watch_queue_with_resolver, run_in_workspace_with_resolver, Args, Error};
 
-const SEEDED_REGISTRY: &str = crate::registry_fixture::undeclared_registry();
+const SEEDED_REGISTRY: &str = crate::registry_fixture::stand_in_registry();
 const CLAUDE_NPM_RELEASE_WATCH_UPSTREAM: &str =
     "source_kind = \"npm_dist_tag\"\npackage = \"@anthropic-ai/claude-code\"\ndist_tag = \"stable\"";
 const CLAUDE_GCS_RELEASE_WATCH_UPSTREAM: &str = "source_kind = \"gcs_object_listing\"\nbucket = \"claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819\"\nprefix = \"claude-code-releases\"\nversion_marker = \"manifest.json\"";
@@ -52,7 +52,7 @@ fn build_watch_queue_emits_frozen_fields_for_stale_agents() {
     seed_registry(&fixture);
     seed_latest_validated(&fixture, "cli_manifests/codex", "0.97.0");
     seed_latest_validated(&fixture, "cli_manifests/claude_code", "1.2.3");
-    seed_latest_validated(&fixture, "cli_manifests/opencode", "1.4.9");
+    seed_latest_validated(&fixture, "cli_manifests/orchid", "1.4.9");
 
     let queue = build_watch_queue_with_resolver(&fixture, resolver_for_queue).expect("queue");
 
@@ -97,21 +97,21 @@ fn build_watch_queue_emits_frozen_fields_for_stale_agents() {
                 branch_name: "automation/claude_code-maintenance-1.2.5".to_string(),
             },
             watch::MaintenanceWatchQueueEntry {
-                agent_id: "opencode".to_string(),
-                manifest_root: "cli_manifests/opencode".to_string(),
+                agent_id: "orchid".to_string(),
+                manifest_root: "cli_manifests/orchid".to_string(),
                 current_validated: "1.4.9".to_string(),
                 latest_stable: "1.4.12".to_string(),
                 target_version: "1.4.11".to_string(),
                 version_policy: "latest_stable_minus_one".to_string(),
                 dispatch_kind: "packet_pr".to_string(),
                 dispatch_workflow: "agent-maintenance-open-pr.yml".to_string(),
-                maintenance_root: "docs/agents/lifecycle/opencode-maintenance".to_string(),
+                maintenance_root: "docs/agents/lifecycle/orchid-maintenance".to_string(),
                 request_path:
-                    "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml"
+                    "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml"
                         .to_string(),
                 opened_from: ".github/workflows/agent-maintenance-open-pr.yml".to_string(),
                 detected_by: ".github/workflows/agent-maintenance-release-watch.yml".to_string(),
-                branch_name: "automation/opencode-maintenance-1.4.11".to_string(),
+                branch_name: "automation/orchid-maintenance-1.4.11".to_string(),
             },
         ]
     );
@@ -123,7 +123,7 @@ fn run_in_workspace_emits_json_queue_file() {
     seed_registry(&fixture);
     seed_latest_validated(&fixture, "cli_manifests/codex", "0.97.0");
     seed_latest_validated(&fixture, "cli_manifests/claude_code", "1.2.3");
-    seed_latest_validated(&fixture, "cli_manifests/opencode", "1.4.9");
+    seed_latest_validated(&fixture, "cli_manifests/orchid", "1.4.9");
 
     let mut stdout = Vec::new();
     run_in_workspace_with_resolver(
@@ -158,7 +158,7 @@ fn run_in_workspace_check_fails_when_stale_agents_are_present() {
     seed_registry(&fixture);
     seed_latest_validated(&fixture, "cli_manifests/codex", "0.97.0");
     seed_latest_validated(&fixture, "cli_manifests/claude_code", "1.2.3");
-    seed_latest_validated(&fixture, "cli_manifests/opencode", "1.4.9");
+    seed_latest_validated(&fixture, "cli_manifests/orchid", "1.4.9");
 
     let mut stdout = Vec::new();
     let err = run_in_workspace_with_resolver(
@@ -187,7 +187,7 @@ fn clean_or_not_newer_agents_are_not_emitted() {
     seed_registry(&fixture);
     seed_latest_validated(&fixture, "cli_manifests/codex", "0.98.0");
     seed_latest_validated(&fixture, "cli_manifests/claude_code", "1.2.5");
-    seed_latest_validated(&fixture, "cli_manifests/opencode", "1.4.11");
+    seed_latest_validated(&fixture, "cli_manifests/orchid", "1.4.11");
 
     let queue = build_watch_queue_with_resolver(&fixture, resolver_for_queue).expect("queue");
     assert!(queue.stale_agents.is_empty());
@@ -200,12 +200,12 @@ fn partial_upstream_failures_are_isolated_into_failed_agents() {
     seed_registry(&fixture);
     seed_latest_validated(&fixture, "cli_manifests/codex", "0.97.0");
     seed_latest_validated(&fixture, "cli_manifests/claude_code", "1.2.3");
-    seed_latest_validated(&fixture, "cli_manifests/opencode", "1.4.9");
+    seed_latest_validated(&fixture, "cli_manifests/orchid", "1.4.9");
 
     let queue = build_watch_queue_with_resolver(&fixture, |entry, _| {
         if entry.agent_id == "codex" {
             Err(Error::Validation("synthetic upstream failure".to_string()))
-        } else if entry.agent_id == "opencode" {
+        } else if entry.agent_id == "orchid" {
             Ok(vec!["1.4.12".parse().unwrap(), "1.4.11".parse().unwrap()])
         } else {
             Ok(vec!["1.2.5".parse().unwrap()])
@@ -219,7 +219,7 @@ fn partial_upstream_failures_are_isolated_into_failed_agents() {
             .iter()
             .map(|entry| entry.agent_id.as_str())
             .collect::<Vec<_>>(),
-        vec!["claude_code", "opencode"]
+        vec!["claude_code", "orchid"]
     );
     assert_eq!(
         queue.failed_agents,
@@ -236,11 +236,11 @@ fn enrolled_agents_use_generic_open_pr_workflow() {
     seed_registry(&fixture);
     seed_latest_validated(&fixture, "cli_manifests/codex", "0.97.0");
     seed_latest_validated(&fixture, "cli_manifests/claude_code", "1.2.3");
-    seed_latest_validated(&fixture, "cli_manifests/opencode", "1.4.9");
+    seed_latest_validated(&fixture, "cli_manifests/orchid", "1.4.9");
 
     let queue = build_watch_queue_with_resolver(&fixture, resolver_for_queue).expect("queue");
     assert!(queue.failed_agents.is_empty());
-    for agent_id in ["codex", "claude_code", "opencode"] {
+    for agent_id in ["codex", "claude_code", "orchid"] {
         let entry = queue
             .stale_agents
             .iter()
@@ -308,7 +308,7 @@ fn agent_filter_scopes_queue_to_single_enrolled_agent() {
     seed_registry(&fixture);
     seed_latest_validated(&fixture, "cli_manifests/codex", "0.97.0");
     seed_latest_validated(&fixture, "cli_manifests/claude_code", "1.2.3");
-    seed_latest_validated(&fixture, "cli_manifests/opencode", "1.4.9");
+    seed_latest_validated(&fixture, "cli_manifests/orchid", "1.4.9");
 
     let mut stdout = Vec::new();
     run_in_workspace_with_resolver(
@@ -331,7 +331,7 @@ fn agent_filter_scopes_queue_to_single_enrolled_agent() {
     assert!(output.contains("failed_agents: 0"));
     assert!(output.contains("claude_code -> 1.2.5"));
     assert!(!output.contains("codex ->"));
-    assert!(!output.contains("opencode ->"));
+    assert!(!output.contains("orchid ->"));
 }
 
 /// A retried transfer captured from stdout appends the retried body to the partial
@@ -755,7 +755,7 @@ fn resolver_for_queue(
     let versions = match entry.agent_id.as_str() {
         "codex" => vec!["0.99.0", "0.98.0", "0.97.0"],
         "claude_code" => vec!["1.2.5"],
-        "opencode" => vec!["1.4.12", "1.4.11", "1.4.9"],
+        "orchid" => vec!["1.4.12", "1.4.11", "1.4.9"],
         other => panic!("unexpected agent {other}"),
     };
     Ok(versions

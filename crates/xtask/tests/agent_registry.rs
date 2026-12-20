@@ -25,7 +25,7 @@ use agent_registry::{
     REGISTRY_RELATIVE_PATH,
 };
 
-const SEEDED_REGISTRY: &str = crate::registry_fixture::undeclared_registry();
+const SEEDED_REGISTRY: &str = crate::registry_fixture::stand_in_registry();
 const CLAUDE_NPM_RELEASE_WATCH_UPSTREAM: &str =
     "source_kind = \"npm_dist_tag\"\npackage = \"@anthropic-ai/claude-code\"\ndist_tag = \"stable\"";
 const CLAUDE_GCS_RELEASE_WATCH_UPSTREAM: &str = "source_kind = \"gcs_object_listing\"\nbucket = \"claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819\"\nprefix = \"claude-code-releases\"\nversion_marker = \"manifest.json\"";
@@ -55,7 +55,7 @@ fn seeded_registry_parses_successfully() {
         .collect();
     assert_eq!(
         agent_ids,
-        vec!["codex", "claude_code", "opencode", "gemini_cli", "aider"]
+        vec!["codex", "claude_code", "orchid", "hazel_cli", "acorn"]
     );
 
     let support_ids: Vec<&str> = registry
@@ -64,7 +64,7 @@ fn seeded_registry_parses_successfully() {
         .collect();
     assert_eq!(
         support_ids,
-        vec!["codex", "claude_code", "opencode", "gemini_cli", "aider"]
+        vec!["codex", "claude_code", "orchid", "hazel_cli", "acorn"]
     );
 
     let capability_ids: Vec<&str> = registry
@@ -73,7 +73,7 @@ fn seeded_registry_parses_successfully() {
         .collect();
     assert_eq!(
         capability_ids,
-        vec!["codex", "claude_code", "opencode", "gemini_cli", "aider"]
+        vec!["codex", "claude_code", "orchid", "hazel_cli", "acorn"]
     );
 
     let codex = registry.find("codex").expect("seeded codex entry");
@@ -158,76 +158,71 @@ fn seeded_registry_parses_successfully() {
         .collect();
     assert_eq!(
         release_watch_ids,
-        vec!["codex", "claude_code", "opencode"],
-        "current committed release_watch enrollment includes opencode alongside codex and claude_code"
+        vec!["codex", "claude_code", "orchid"],
+        "current committed release_watch enrollment includes orchid alongside codex and claude_code"
     );
 
-    let opencode = registry.find("opencode").expect("seeded opencode entry");
+    let orchid = registry.find("orchid").expect("seeded orchid entry");
     assert!(
-        opencode.capability_declaration.target_gated.is_empty(),
-        "opencode defaults absent target-gated bucket to empty"
+        orchid.capability_declaration.target_gated.is_empty(),
+        "orchid defaults absent target-gated bucket to empty"
     );
     assert!(
-        opencode.capability_declaration.config_gated.is_empty(),
-        "opencode defaults absent config-gated bucket to empty"
+        orchid.capability_declaration.config_gated.is_empty(),
+        "orchid defaults absent config-gated bucket to empty"
     );
     assert_eq!(
-        opencode.maintenance.governance_checks.len(),
+        orchid.maintenance.governance_checks.len(),
         2,
-        "opencode seeds explicit governance checks"
+        "orchid seeds explicit governance checks"
     );
-    let opencode_watch = opencode
+    let orchid_watch = orchid
         .maintenance
         .release_watch
         .as_ref()
-        .expect("opencode seeded release_watch enrollment");
-    assert!(
-        opencode_watch.enabled,
-        "opencode release watch stays enabled"
-    );
+        .expect("orchid seeded release_watch enrollment");
+    assert!(orchid_watch.enabled, "orchid release watch stays enabled");
     assert_eq!(
-        opencode_watch.version_policy,
+        orchid_watch.version_policy,
         ReleaseWatchVersionPolicy::LatestStableMinusOne
     );
     assert_eq!(
-        opencode_watch.dispatch_kind,
+        orchid_watch.dispatch_kind,
         ReleaseWatchDispatchKind::PacketPr
     );
-    assert_eq!(opencode_watch.dispatch_workflow, None);
+    assert_eq!(orchid_watch.dispatch_workflow, None);
     assert_eq!(
-        opencode_watch.upstream.source_kind,
+        orchid_watch.upstream.source_kind,
         ReleaseWatchSourceKind::GithubReleases
     );
-    assert_eq!(opencode_watch.upstream.owner.as_deref(), Some("anomalyco"));
-    assert_eq!(opencode_watch.upstream.repo.as_deref(), Some("opencode"));
-    assert_eq!(opencode_watch.upstream.tag_prefix.as_deref(), Some("v"));
+    assert_eq!(orchid_watch.upstream.owner.as_deref(), Some("orchid-org"));
+    assert_eq!(orchid_watch.upstream.repo.as_deref(), Some("orchid"));
+    assert_eq!(orchid_watch.upstream.tag_prefix.as_deref(), Some("v"));
 
-    let gemini = registry
-        .find("gemini_cli")
-        .expect("seeded gemini_cli entry");
+    let hazel = registry.find("hazel_cli").expect("seeded hazel_cli entry");
     assert!(
-        gemini.capability_declaration.target_gated.is_empty(),
-        "gemini_cli defaults absent target-gated bucket to empty"
+        hazel.capability_declaration.target_gated.is_empty(),
+        "hazel_cli defaults absent target-gated bucket to empty"
     );
     assert!(
-        gemini.capability_declaration.config_gated.is_empty(),
-        "gemini_cli defaults absent config-gated bucket to empty"
+        hazel.capability_declaration.config_gated.is_empty(),
+        "hazel_cli defaults absent config-gated bucket to empty"
     );
     assert_eq!(
-        gemini.maintenance.governance_checks.len(),
+        hazel.maintenance.governance_checks.len(),
         1,
-        "gemini_cli seeds approval-artifact governance checks"
+        "hazel_cli seeds approval-artifact governance checks"
     );
-    assert_eq!(gemini.publication.capability_matrix_target, None);
+    assert_eq!(hazel.publication.capability_matrix_target, None);
     assert!(
-        gemini.maintenance.release_watch.is_none(),
-        "gemini_cli remains unenrolled"
+        hazel.maintenance.release_watch.is_none(),
+        "hazel_cli remains unenrolled"
     );
 
-    let aider = registry.find("aider").expect("seeded aider entry");
+    let acorn = registry.find("acorn").expect("seeded acorn entry");
     assert!(
-        aider.maintenance.release_watch.is_none(),
-        "aider remains unenrolled"
+        acorn.maintenance.release_watch.is_none(),
+        "acorn remains unenrolled"
     );
 }
 
@@ -258,20 +253,20 @@ fn malformed_toml_fails_closed() {
 #[test]
 fn hyphenated_crate_path_basename_normalizes_into_scaffold_lib_name() {
     let raw = SEEDED_REGISTRY.replacen(
-        "crate_path = \"crates/gemini_cli\"",
-        "crate_path = \"crates/gemini-cli\"",
+        "crate_path = \"crates/hazel_cli\"",
+        "crate_path = \"crates/hazel-cli\"",
         1,
     );
 
     let registry = AgentRegistry::parse(&raw).expect("parse registry with hyphenated crate path");
-    let gemini = registry
-        .find("gemini_cli")
-        .expect("seeded gemini_cli entry should still exist");
+    let hazel = registry
+        .find("hazel_cli")
+        .expect("seeded hazel_cli entry should still exist");
 
-    assert_eq!(gemini.crate_path, "crates/gemini-cli");
+    assert_eq!(hazel.crate_path, "crates/hazel-cli");
     assert_eq!(
-        gemini.scaffold_lib_name().expect("normalize lib name"),
-        "gemini_cli"
+        hazel.scaffold_lib_name().expect("normalize lib name"),
+        "hazel_cli"
     );
 }
 
@@ -334,20 +329,20 @@ fn unsupported_crate_path_basenames_fail_closed() {
         (
             "dot basename",
             SEEDED_REGISTRY.replacen(
-                "crate_path = \"crates/gemini_cli\"",
-                "crate_path = \"crates/gemini.cli\"",
+                "crate_path = \"crates/hazel_cli\"",
+                "crate_path = \"crates/hazel.cli\"",
                 1,
             ),
-            "crate_path `crates/gemini.cli`",
+            "crate_path `crates/hazel.cli`",
         ),
         (
             "space basename",
             SEEDED_REGISTRY.replacen(
-                "crate_path = \"crates/gemini_cli\"",
-                "crate_path = \"crates/gemini cli\"",
+                "crate_path = \"crates/hazel_cli\"",
+                "crate_path = \"crates/hazel cli\"",
                 1,
             ),
-            "crate_path `crates/gemini cli`",
+            "crate_path `crates/hazel cli`",
         ),
     ];
 
@@ -493,8 +488,8 @@ fn malformed_governance_checks_fail_closed() {
         (
             "duplicate governance path",
             SEEDED_REGISTRY.replacen(
-                "path = \"docs/integrations/opencode/governance/seam-3-closeout.md\"",
-                "path = \"docs/integrations/opencode/governance/seam-2-closeout.md\"",
+                "path = \"docs/integrations/orchid/governance/seam-3-closeout.md\"",
+                "path = \"docs/integrations/orchid/governance/seam-2-closeout.md\"",
                 1,
             ),
             "maintenance.governance_checks contains duplicate path",
@@ -502,7 +497,7 @@ fn malformed_governance_checks_fail_closed() {
         (
             "missing markdown start marker",
             SEEDED_REGISTRY.replacen(
-                "start_marker = \"<!-- xtask-governance-check:opencode-capabilities:start -->\"\n",
+                "start_marker = \"<!-- xtask-governance-check:orchid-capabilities:start -->\"\n",
                 "",
                 1,
             ),
@@ -644,8 +639,8 @@ fn release_watch_normalization_skips_npm_fields_and_preserves_legacy_sha() {
             "72aa6a74149f62301a30bd787bad3fbd635b04dfe4b093248413d5a6d63452d7",
         ),
         (
-            "opencode",
-            "8b1e76a30fb3a900b0e42b76cf3b1343cb22270abbac2556d57584a515c308df",
+            "orchid",
+            "d32116758dc94aef7a39c5f47ff6106eac503cd6113099d63be5c9a730598cdc",
         ),
     ] {
         let agent = registry
@@ -714,8 +709,8 @@ fn generic_packet_pr_release_watch_schema_remains_valid() {
     );
 
     let registry = AgentRegistry::parse(&raw).expect("packet_pr release_watch should parse");
-    let opencode = registry.find("opencode").expect("seeded opencode entry");
-    let release_watch = opencode
+    let orchid = registry.find("orchid").expect("seeded orchid entry");
+    let release_watch = orchid
         .maintenance
         .release_watch
         .as_ref()

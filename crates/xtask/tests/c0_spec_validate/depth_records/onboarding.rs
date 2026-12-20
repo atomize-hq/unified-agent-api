@@ -299,7 +299,7 @@ fn c0_validate_refuses_another_agents_approval_and_lifecycle_identity() {
 
     // The lifecycle state points at another agent's approval, with that approval's digest, and the
     // record copies that approval's Event and version.
-    let foreign = "docs/agents/lifecycle/aider-onboarding/governance/approved-agent.toml";
+    let foreign = "docs/agents/lifecycle/claude-code-cli-onboarding/governance/approved-agent.toml";
     let text = fs::read_to_string(workspace_root().join(foreign)).unwrap();
     write_text(
         &temp.join(foreign),
@@ -325,7 +325,7 @@ fn c0_validate_refuses_another_agents_approval_and_lifecycle_identity() {
     edit_state(&lifecycle_path, |lifecycle| {
         lifecycle["approval_artifact_path"] = json!(format!("{GOVERNANCE}/approved-agent.toml"));
         lifecycle["approval_artifact_sha256"] = json!(sha);
-        lifecycle["agent_id"] = json!("aider");
+        lifecycle["agent_id"] = json!("claude_code");
     });
     assert_fails_at(
         &codex_dir,

@@ -12,6 +12,14 @@ When upgrading from the published `0.3.7` crates (commit `416c0949`), review
 the following source and behavior changes. Consumers of intermediate Git
 revisions may have already encountered some of them.
 
+#### Removed backends
+
+- The OpenCode, Gemini CLI and Aider backends are gone, with their
+  `opencode`, `gemini_cli` and `aider` features of `unified-agent-api`.
+  `unified-agent-api-opencode`, `unified-agent-api-gemini-cli` and
+  `unified-agent-api-aider` get no further releases; 0.3.7 stays on crates.io.
+  This release publishes four packages instead of seven.
+
 #### `unified-agent-api-codex`
 
 - `CodexError` is now `#[non_exhaustive]`. Downstream matches require a

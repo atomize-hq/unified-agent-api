@@ -128,9 +128,6 @@ fn type_name(agent: &str) -> &'static str {
     match agent {
         "codex" => "CodexBackend",
         "claude_code" => "ClaudeCodeBackend",
-        "aider" => "AiderBackend",
-        "gemini_cli" => "GeminiCliBackend",
-        "opencode" => "OpencodeBackend",
         _ => unreachable!(),
     }
 }

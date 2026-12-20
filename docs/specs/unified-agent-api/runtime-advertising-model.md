@@ -2,8 +2,8 @@
 
 Status: Approved, preparatory revision 1 (2026-10-20).
 
-This contract governs the restricted advertising implementation for the five registry-owned
-built-ins: `aider`, `claude_code`, `codex`, `gemini_cli` and `opencode`. It uses RFC 2119 keywords.
+This contract governs the restricted advertising implementation for the registry-owned
+built-ins, `claude_code` and `codex`. It uses RFC 2119 keywords.
 The [capability schema](capabilities-schema-spec.md) owns capability semantics; the
 [support-depth contract](../support-depth-contract.md) owns depth admission. This preparation
 does not itself implement route admission or production depth enrollment. Its additions feed
@@ -13,7 +13,7 @@ the integrated check 9 comparison.
 
 `crates/xtask/data/agent_registry.toml` MUST remain the only authored capability inventory.
 `runtime-advertising-model` projects its declarations into the private generated Rust table
-`crates/agent_api/src/runtime_advertising/data.rs`. All five agents MUST be represented,
+`crates/agent_api/src/runtime_advertising/data.rs`. Every built-in MUST be represented,
 independently of lifecycle publication eligibility and enabled features. Generation MUST NOT
 import manifest command filters, publication targets or depth results into runtime advertising.
 

@@ -1,6 +1,6 @@
 use super::*;
 
-// Both sources are independently well formed; opencode is registered but has no depth record.
+// Both sources are independently well formed; Claude Code is registered but has no depth record.
 pub(super) fn foreign_additions(files: &mut BTreeMap<String, String>, runtime: bool) {
     let path = if runtime {
         "crates/agent_api/Cargo.toml"
@@ -13,13 +13,13 @@ pub(super) fn foreign_additions(files: &mut BTreeMap<String, String>, runtime: b
         .unwrap_or_else(|| std::fs::read_to_string(repo().join(path)).unwrap());
     let changed = if runtime {
         assert!(raw.contains("default = []"));
-        raw.replace("default = []", "default = [\"opencode\"]")
+        raw.replace("default = []", "default = [\"claude_code\"]")
     } else if !raw
         .lines()
         .any(|line| line.starts_with("| capability id |"))
     {
         // The connected wrapper-only ON3 fixture has an empty capability inventory.
-        format!("{raw}\n## `agent_api.core`\n\n| capability id | `opencode` |\n|---|---|\n| `agent_api.run` | ✅ |\n")
+        format!("{raw}\n## `agent_api.core`\n\n| capability id | `claude_code` |\n|---|---|\n| `agent_api.run` | ✅ |\n")
     } else {
         let header = raw
             .lines()
@@ -31,15 +31,15 @@ pub(super) fn foreign_additions(files: &mut BTreeMap<String, String>, runtime: b
             .map(str::trim)
             .skip(1)
             .collect();
-        assert!(columns.contains(&"`opencode`"));
+        assert!(columns.contains(&"`claude_code`"));
         let column = columns
             .iter()
-            .position(|column| *column == "`opencode`")
+            .position(|column| *column == "`claude_code`")
             .unwrap()
             + 1;
         let row = raw
             .lines()
-            .find(|line| line.starts_with("| `backend.claude_code.print_stream_json` |"))
+            .find(|line| line.starts_with("| `backend.codex.exec_stream` |"))
             .unwrap();
         let mut cells: Vec<_> = row.trim_matches('|').split('|').map(str::trim).collect();
         assert_eq!(cells[column], "—");
@@ -61,10 +61,12 @@ fn foreign_advertising_without_records_refuses_raw_additions() {
             f.after.insert(path.into(), empty);
         }
         let registry = f.view().registry;
-        assert!(View::with_registry(source(&f.after), &registry, "opencode")
-            .unwrap()
-            .records
-            .is_empty());
+        assert!(
+            View::with_registry(source(&f.after), &registry, "claude_code")
+                .unwrap()
+                .records
+                .is_empty()
+        );
         if case != "runtime" {
             foreign_additions(&mut f.after, false);
         }
@@ -74,8 +76,8 @@ fn foreign_advertising_without_records_refuses_raw_additions() {
         // Maintenance deliberately retains record-scoped output, even for these raw additions.
         let mut maintenance_effects = std::collections::BTreeSet::new();
         super::super::super::publication::detect(
-            &View::with_registry(source(&f.before), &registry, "opencode").unwrap(),
-            &View::with_registry(source(&f.after), &registry, "opencode").unwrap(),
+            &View::with_registry(source(&f.before), &registry, "claude_code").unwrap(),
+            &View::with_registry(source(&f.after), &registry, "claude_code").unwrap(),
             &mut maintenance_effects,
         )
         .unwrap();

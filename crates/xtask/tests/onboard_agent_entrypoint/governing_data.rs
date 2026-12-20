@@ -118,10 +118,10 @@ fn write_scaffolds_deterministic_governing_data_and_leaves_other_roots_alone() {
     // An existing agent's committed governing data, which onboarding must leave alone.
     let repo_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     for name in GOVERNING_FILES {
-        let committed =
-            fs::read_to_string(repo_root.join("cli_manifests/opencode").join(name)).expect("read");
+        let committed = fs::read_to_string(repo_root.join("cli_manifests/claude_code").join(name))
+            .expect("read");
         write_text(
-            &first_fixture.join("cli_manifests/opencode").join(name),
+            &first_fixture.join("cli_manifests/claude_code").join(name),
             &committed,
         );
     }

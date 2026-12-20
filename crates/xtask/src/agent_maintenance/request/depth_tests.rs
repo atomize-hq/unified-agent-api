@@ -155,7 +155,7 @@ fn validate(
 
 #[test]
 fn depth_bindings_round_trip_p_only_and_p_o_for_all_adopted_roots() {
-    for agent in ["codex", "claude_code", "opencode"] {
+    for agent in ["codex", "claude_code"] {
         for with_o in [false, true] {
             let (root, registry, record) = fixture(agent, with_o);
             let binding = table(&record);

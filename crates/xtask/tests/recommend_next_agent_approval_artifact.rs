@@ -91,7 +91,7 @@ fn enrolled_maintenance() -> &'static str {
         "[descriptor.maintenance.release_watch.upstream]\n",
         "source_kind = \"github_releases\"\n",
         "owner = \"atomize-hq\"\n",
-        "repo = \"opencode\"\n",
+        "repo = \"orchid\"\n",
         "tag_prefix = \"v\"\n",
     )
 }
@@ -116,13 +116,13 @@ fn deferred_maintenance(reason: &str, follow_up: &str) -> String {
 fn generated_recommendation_approval_is_accepted_by_the_real_loader() {
     let fixture = fixture_root("recommend-approval-valid");
     seed_canonical_packet(&fixture);
-    let approval_rel = "docs/agents/lifecycle/opencode-onboarding/governance/approved-agent.toml";
+    let approval_rel = "docs/agents/lifecycle/orchid-onboarding/governance/approved-agent.toml";
     write_text(
         &fixture.join(approval_rel),
         &recommendation_approval(
-            "opencode",
-            "opencode",
-            "opencode-onboarding",
+            "orchid",
+            "orchid",
+            "orchid-onboarding",
             None,
             "docs/agents/selection/cli-agent-selection-packet.md",
             enrolled_maintenance(),
@@ -130,10 +130,10 @@ fn generated_recommendation_approval_is_accepted_by_the_real_loader() {
     );
 
     let artifact = load_approval_artifact(&fixture, approval_rel).expect("artifact should load");
-    assert_eq!(artifact.descriptor.agent_id, "opencode");
+    assert_eq!(artifact.descriptor.agent_id, "orchid");
     assert_eq!(
         artifact.descriptor.onboarding_pack_prefix,
-        "opencode-onboarding"
+        "orchid-onboarding"
     );
     match artifact.maintenance.mode {
         ApprovalMaintenanceMode::ReleaseWatchEnrolled {
@@ -153,13 +153,13 @@ fn generated_recommendation_approval_is_accepted_by_the_real_loader() {
 fn override_artifact_without_override_reason_is_rejected() {
     let fixture = fixture_root("recommend-approval-override-missing");
     seed_canonical_packet(&fixture);
-    let approval_rel = "docs/agents/lifecycle/gemini-cli-onboarding/governance/approved-agent.toml";
+    let approval_rel = "docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml";
     write_text(
         &fixture.join(approval_rel),
         &recommendation_approval(
-            "opencode",
-            "gemini_cli",
-            "gemini-cli-onboarding",
+            "orchid",
+            "hazel_cli",
+            "hazel-cli-onboarding",
             None,
             "docs/agents/selection/cli-agent-selection-packet.md",
             enrolled_maintenance(),
@@ -176,13 +176,13 @@ fn override_artifact_without_override_reason_is_rejected() {
 fn noncanonical_comparison_ref_is_rejected() {
     let fixture = fixture_root("recommend-approval-bad-comparison");
     seed_canonical_packet(&fixture);
-    let approval_rel = "docs/agents/lifecycle/opencode-onboarding/governance/approved-agent.toml";
+    let approval_rel = "docs/agents/lifecycle/orchid-onboarding/governance/approved-agent.toml";
     write_text(
         &fixture.join(approval_rel),
         &recommendation_approval(
-            "opencode",
-            "opencode",
-            "opencode-onboarding",
+            "orchid",
+            "orchid",
+            "orchid-onboarding",
             None,
             "docs/agents/selection/generated-packet.md",
             enrolled_maintenance(),
@@ -200,12 +200,12 @@ fn noncanonical_comparison_ref_is_rejected() {
 fn path_prefix_mismatch_is_rejected() {
     let fixture = fixture_root("recommend-approval-pack-prefix");
     seed_canonical_packet(&fixture);
-    let approval_rel = "docs/agents/lifecycle/opencode-onboarding/governance/approved-agent.toml";
+    let approval_rel = "docs/agents/lifecycle/orchid-onboarding/governance/approved-agent.toml";
     write_text(
         &fixture.join(approval_rel),
         &recommendation_approval(
-            "opencode",
-            "opencode",
+            "orchid",
+            "orchid",
             "different-pack",
             None,
             "docs/agents/selection/cli-agent-selection-packet.md",
@@ -224,13 +224,13 @@ fn staged_path_is_rejected_by_default_loader() {
     let fixture = fixture_root("recommend-approval-staged-default-reject");
     seed_canonical_packet(&fixture);
     let approval_rel =
-        "docs/agents/lifecycle/.staging/20260427-opencode/opencode-onboarding/governance/approved-agent.toml";
+        "docs/agents/lifecycle/.staging/20260427-orchid/orchid-onboarding/governance/approved-agent.toml";
     write_text(
         &fixture.join(approval_rel),
         &recommendation_approval(
-            "opencode",
-            "opencode",
-            "opencode-onboarding",
+            "orchid",
+            "orchid",
+            "orchid-onboarding",
             None,
             "docs/agents/selection/cli-agent-selection-packet.md",
             enrolled_maintenance(),
@@ -249,13 +249,13 @@ fn staged_path_is_accepted_for_validation_only() {
     let fixture = fixture_root("recommend-approval-staged-validation");
     seed_canonical_packet(&fixture);
     let approval_rel =
-        "docs/agents/lifecycle/.staging/20260427-opencode/opencode-onboarding/governance/approved-agent.toml";
+        "docs/agents/lifecycle/.staging/20260427-orchid/orchid-onboarding/governance/approved-agent.toml";
     write_text(
         &fixture.join(approval_rel),
         &recommendation_approval(
-            "opencode",
-            "opencode",
-            "opencode-onboarding",
+            "orchid",
+            "orchid",
+            "orchid-onboarding",
             None,
             "docs/agents/selection/cli-agent-selection-packet.md",
             enrolled_maintenance(),
@@ -266,7 +266,7 @@ fn staged_path_is_accepted_for_validation_only() {
         .expect("validation-only loader should accept staged path");
     assert_eq!(
         artifact.descriptor.onboarding_pack_prefix,
-        "opencode-onboarding"
+        "orchid-onboarding"
     );
     assert_eq!(artifact.relative_path, approval_rel);
 }
@@ -275,13 +275,13 @@ fn staged_path_is_accepted_for_validation_only() {
 fn missing_maintenance_table_is_rejected() {
     let fixture = fixture_root("recommend-approval-missing-maintenance");
     seed_canonical_packet(&fixture);
-    let approval_rel = "docs/agents/lifecycle/opencode-onboarding/governance/approved-agent.toml";
+    let approval_rel = "docs/agents/lifecycle/orchid-onboarding/governance/approved-agent.toml";
     write_text(
         &fixture.join(approval_rel),
         &recommendation_approval(
-            "opencode",
-            "opencode",
-            "opencode-onboarding",
+            "orchid",
+            "orchid",
+            "orchid-onboarding",
             None,
             "docs/agents/selection/cli-agent-selection-packet.md",
             "",
@@ -299,7 +299,7 @@ fn missing_maintenance_table_is_rejected() {
 fn deferred_maintenance_requires_fixed_scope() {
     let fixture = fixture_root("recommend-approval-bad-maintenance-scope");
     seed_canonical_packet(&fixture);
-    let approval_rel = "docs/agents/lifecycle/gemini-cli-onboarding/governance/approved-agent.toml";
+    let approval_rel = "docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml";
     let maintenance = concat!(
         "[descriptor.maintenance]\n",
         "mode = \"explicitly_deferred\"\n",
@@ -312,9 +312,9 @@ fn deferred_maintenance_requires_fixed_scope() {
     write_text(
         &fixture.join(approval_rel),
         &recommendation_approval(
-            "gemini_cli",
-            "gemini_cli",
-            "gemini-cli-onboarding",
+            "hazel_cli",
+            "hazel_cli",
+            "hazel-cli-onboarding",
             None,
             "docs/agents/selection/cli-agent-selection-packet.md",
             maintenance,
@@ -332,7 +332,7 @@ fn deferred_maintenance_requires_fixed_scope() {
 fn mixed_maintenance_branches_are_rejected() {
     let fixture = fixture_root("recommend-approval-mixed-maintenance");
     seed_canonical_packet(&fixture);
-    let approval_rel = "docs/agents/lifecycle/opencode-onboarding/governance/approved-agent.toml";
+    let approval_rel = "docs/agents/lifecycle/orchid-onboarding/governance/approved-agent.toml";
     let maintenance = concat!(
         "[descriptor.maintenance]\n",
         "mode = \"release_watch_enrolled\"\n",
@@ -345,7 +345,7 @@ fn mixed_maintenance_branches_are_rejected() {
         "[descriptor.maintenance.release_watch.upstream]\n",
         "source_kind = \"github_releases\"\n",
         "owner = \"atomize-hq\"\n",
-        "repo = \"opencode\"\n",
+        "repo = \"orchid\"\n",
         "tag_prefix = \"v\"\n",
         "\n",
         "[descriptor.maintenance.deferral]\n",
@@ -356,9 +356,9 @@ fn mixed_maintenance_branches_are_rejected() {
     write_text(
         &fixture.join(approval_rel),
         &recommendation_approval(
-            "opencode",
-            "opencode",
-            "opencode-onboarding",
+            "orchid",
+            "orchid",
+            "orchid-onboarding",
             None,
             "docs/agents/selection/cli-agent-selection-packet.md",
             maintenance,
@@ -376,14 +376,14 @@ fn mixed_maintenance_branches_are_rejected() {
 fn deferred_maintenance_hashes_are_whitespace_stable() {
     let fixture = fixture_root("recommend-approval-deferred-hash-stable");
     seed_canonical_packet(&fixture);
-    let approval_a = "docs/agents/lifecycle/opencode-onboarding/governance/approved-agent.toml";
-    let approval_b = "docs/agents/lifecycle/gemini-cli-onboarding/governance/approved-agent.toml";
+    let approval_a = "docs/agents/lifecycle/orchid-onboarding/governance/approved-agent.toml";
+    let approval_b = "docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml";
     write_text(
         &fixture.join(approval_a),
         &recommendation_approval(
-            "opencode",
-            "opencode",
-            "opencode-onboarding",
+            "orchid",
+            "orchid",
+            "orchid-onboarding",
             None,
             "docs/agents/selection/cli-agent-selection-packet.md",
             &deferred_maintenance(
@@ -395,9 +395,9 @@ fn deferred_maintenance_hashes_are_whitespace_stable() {
     write_text(
         &fixture.join(approval_b),
         &recommendation_approval(
-            "gemini_cli",
-            "gemini_cli",
-            "gemini-cli-onboarding",
+            "hazel_cli",
+            "hazel_cli",
+            "hazel-cli-onboarding",
             None,
             "docs/agents/selection/cli-agent-selection-packet.md",
             &deferred_maintenance(
@@ -449,11 +449,11 @@ fn load_edited(
 ) -> Result<Option<String>, String> {
     let fixture = fixture_root(fixture_name);
     seed_canonical_packet(&fixture);
-    let approval_rel = "docs/agents/lifecycle/opencode-onboarding/governance/approved-agent.toml";
+    let approval_rel = "docs/agents/lifecycle/orchid-onboarding/governance/approved-agent.toml";
     let contents = recommendation_approval(
-        "opencode",
-        "opencode",
-        "opencode-onboarding",
+        "orchid",
+        "orchid",
+        "orchid-onboarding",
         None,
         "docs/agents/selection/cli-agent-selection-packet.md",
         enrolled_maintenance(),

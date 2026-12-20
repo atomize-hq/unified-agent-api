@@ -1,0 +1,68 @@
+{
+  "schema_version": "1",
+  "agent_id": "orchid",
+  "onboarding_pack_prefix": "orchid-cli-onboarding",
+  "approval_artifact_path": "docs/agents/lifecycle/orchid-cli-onboarding/governance/approved-agent.toml",
+  "approval_artifact_sha256": "7608fa77747fbdbbb3ce3fa0c21f93a79465eab5c604c544a37728832b0aa6a6",
+  "lifecycle_stage": "closed_baseline",
+  "support_tier": "publication_backed",
+  "side_states": [],
+  "current_owner_command": "close-proving-run --write",
+  "expected_next_command": "check-agent-drift --agent orchid",
+  "last_transition_at": "2026-04-18T19:31:24-05:00",
+  "last_transition_by": "historical-lifecycle-backfill",
+  "required_evidence": [
+    "registry_entry",
+    "docs_pack",
+    "manifest_root_skeleton",
+    "runtime_write_complete",
+    "implementation_summary_present",
+    "publication_packet_written",
+    "support_matrix_check_green",
+    "capability_matrix_check_green",
+    "capability_matrix_audit_green",
+    "preflight_green",
+    "proving_run_closeout_written",
+    "maintenance_readiness_settled",
+    "maintenance_closeout_written"
+  ],
+  "satisfied_evidence": [
+    "registry_entry",
+    "docs_pack",
+    "manifest_root_skeleton",
+    "runtime_write_complete",
+    "implementation_summary_present",
+    "publication_packet_written",
+    "support_matrix_check_green",
+    "capability_matrix_check_green",
+    "capability_matrix_audit_green",
+    "preflight_green",
+    "proving_run_closeout_written",
+    "maintenance_readiness_settled",
+    "maintenance_closeout_written"
+  ],
+  "blocking_issues": [],
+  "retryable_failures": [],
+  "active_runtime_evidence_run_id": null,
+  "implementation_summary": {
+    "requested_runtime_profile": "default",
+    "achieved_runtime_profile": "default",
+    "primary_template": "claude_code",
+    "template_lineage": [
+      "claude_code"
+    ],
+    "landed_surfaces": [
+      "wrapper_runtime",
+      "backend_harness",
+      "wrapper_coverage_source",
+      "runtime_manifest_evidence",
+      "session_resume",
+      "session_fork"
+    ],
+    "deferred_surfaces": [],
+    "minimal_profile_justification": null
+  },
+  "publication_packet_path": "docs/agents/lifecycle/orchid-cli-onboarding/governance/publication-ready.json",
+  "publication_packet_sha256": "f7572dd20ee93b7b7e4a4b032ac3e7d66d8f5fdbccefdeca912d2506489c15ba",
+  "closeout_baseline_path": "docs/agents/lifecycle/orchid-cli-onboarding/governance/proving-run-closeout.json"
+}

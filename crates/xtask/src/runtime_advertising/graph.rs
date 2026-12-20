@@ -4,17 +4,11 @@ use quote::ToTokens;
 use std::{collections::BTreeSet, path::PathBuf};
 use syn::{visit::Visit, Attribute, Item};
 
-const TYPES: [&str; 10] = [
-    "AiderBackend",
-    "AiderBackendConfig",
+const TYPES: [&str; 4] = [
     "ClaudeCodeBackend",
     "ClaudeCodeBackendConfig",
     "CodexBackend",
     "CodexBackendConfig",
-    "GeminiCliBackend",
-    "GeminiCliBackendConfig",
-    "OpencodeBackend",
-    "OpencodeBackendConfig",
 ];
 const MACROS: &[&str] = &[
     "assert",
@@ -197,11 +191,8 @@ impl<'ast> Visit<'ast> for Graph<'_> {
         if contains_type(item.self_ty.to_token_stream()) {
             let name = item.self_ty.to_token_stream().to_string();
             let agent = match name.as_str() {
-                "AiderBackend" => "aider",
                 "ClaudeCodeBackend" => "claude_code",
                 "CodexBackend" => "codex",
-                "GeminiCliBackend" => "gemini_cli",
-                "OpencodeBackend" => "opencode",
                 _ => "",
             };
             let stem = format!("crates/agent_api/src/backends/{agent}");
@@ -214,10 +205,6 @@ impl<'ast> Visit<'ast> for Graph<'_> {
                 && match trait_name.as_deref() {
                     None => self.path == format!("{stem}/mod.rs"),
                     Some("AgentWrapperBackend") => self.path == format!("{stem}/backend.rs"),
-                    Some("BackendHarnessAdapter") => {
-                        ["aider", "gemini_cli", "opencode"].contains(&agent)
-                            && self.path == format!("{stem}/harness.rs")
-                    }
                     _ => false,
                 };
             if !accepted {

@@ -14,8 +14,7 @@ const REFUSED: [&str; 2] = [
     "unsupported depth write (declared enrollment)",
     "unsupported depth write (retained record)",
 ];
-const APPROVAL: &str =
-    "docs/agents/lifecycle/opencode-cli-onboarding/governance/approved-agent.toml";
+const APPROVAL: &str = "docs/agents/lifecycle/orchid-cli-onboarding/governance/approved-agent.toml";
 const RECORD: &str = "cli_manifests/depth_fixture/reports/0.2.0/depth-record.json";
 
 /// Each path's type, mode and digest of its bytes (or link target), as the integration helper.
@@ -183,15 +182,14 @@ fn an_installed_route_grants_unsupported_writers_no_depth_authority() {
         crate::workspace_mutation::apply_mutations(root, &[pointer]).unwrap_err(),
     );
     let state: crate::agent_lifecycle::LifecycleState =
-        repo_json("docs/agents/lifecycle/opencode-cli-onboarding/governance/lifecycle-state.json");
+        repo_json("docs/agents/lifecycle/orchid-cli-onboarding/governance/lifecycle-state.json");
     let lifecycle = "docs/agents/lifecycle/depth-fixture-cli-onboarding/governance/state.json";
     refused(
         "LW1 lifecycle",
         crate::agent_lifecycle::write_lifecycle_state(root, lifecycle, &state).unwrap_err(),
     );
-    let packet: crate::agent_lifecycle::PublicationReadyPacket = repo_json(
-        "docs/agents/lifecycle/opencode-cli-onboarding/governance/publication-ready.json",
-    );
+    let packet: crate::agent_lifecycle::PublicationReadyPacket =
+        repo_json("docs/agents/lifecycle/orchid-cli-onboarding/governance/publication-ready.json");
     refused(
         "LW1 packet",
         crate::agent_lifecycle::write_publication_ready_packet(root, lifecycle, &packet)

@@ -136,8 +136,8 @@ fn rules_authorize_targets_current_snapshot_cannot_widen_them() {
 }
 
 #[test]
-fn three_adopted_roots_share_the_same_resolver() {
-    for agent in ["codex", "claude_code", "opencode"] {
+fn every_adopted_root_shares_the_same_resolver() {
+    for agent in ["codex", "claude_code"] {
         let policy = resolve_policy(
             &registry(agent, declaration()),
             agent,
@@ -416,10 +416,6 @@ fn actual_adopted_rules_contracts_resolve_and_roundtrip_policies() {
         (
             "claude_code",
             include_str!("../../../cli_manifests/claude_code/RULES.json"),
-        ),
-        (
-            "opencode",
-            include_str!("../../../cli_manifests/opencode/RULES.json"),
         ),
     ];
     for (agent, rules_text) in cases {

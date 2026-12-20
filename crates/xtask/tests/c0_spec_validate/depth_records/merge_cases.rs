@@ -105,9 +105,9 @@ fn onboarding_creation_requires_a_loadable_agent_root_and_version_approval() {
         text.replace(&format!("version = \"{VERSION}\""), "version = \"0.62.0\""),
         text.replace(
             "manifest_root = \"cli_manifests/codex\"",
-            "manifest_root = \"cli_manifests/aider\"",
+            "manifest_root = \"cli_manifests/acorn\"",
         ),
-        text.replace("agent_id = \"codex\"", "agent_id = \"aider\""),
+        text.replace("agent_id = \"codex\"", "agent_id = \"acorn\""),
     ] {
         write_text(&path, &bad);
         fails(&root, &tip, "DEPTH_RECORD_WITHOUT_FREEZE");

@@ -104,9 +104,7 @@ impl Profile {
     pub(crate) fn features(self) -> Vec<String> {
         match self {
             Self::Channel | Self::Synthetic | Self::SyntheticOnboarding => vec![],
-            Self::Core => ["aider", "claude_code", "codex", "gemini_cli", "opencode"]
-                .map(str::to_owned)
-                .to_vec(),
+            Self::Core => ["claude_code", "codex"].map(str::to_owned).to_vec(),
         }
     }
     pub(crate) fn artifact(self) -> &'static str {

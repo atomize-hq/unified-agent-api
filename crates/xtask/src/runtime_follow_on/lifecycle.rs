@@ -317,26 +317,19 @@ fn primary_template(
     requested_runtime_profile: RuntimeProfile,
 ) -> TemplateId {
     match context.approval.descriptor.agent_id.as_str() {
-        "opencode" => TemplateId::Opencode,
-        "gemini_cli" => TemplateId::GeminiCli,
         "codex" => TemplateId::Codex,
         "claude_code" => TemplateId::ClaudeCode,
-        "aider" => TemplateId::Aider,
         _ => match requested_runtime_profile {
-            RuntimeProfile::Minimal => TemplateId::GeminiCli,
             RuntimeProfile::FeatureRich => TemplateId::Codex,
-            RuntimeProfile::Default => TemplateId::Opencode,
+            RuntimeProfile::Minimal | RuntimeProfile::Default => TemplateId::ClaudeCode,
         },
     }
 }
 
 fn template_name(template: TemplateId) -> &'static str {
     match template {
-        TemplateId::Opencode => "opencode",
-        TemplateId::GeminiCli => "gemini_cli",
         TemplateId::Codex => "codex",
         TemplateId::ClaudeCode => "claude_code",
-        TemplateId::Aider => "aider",
     }
 }
 

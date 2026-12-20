@@ -1,15 +1,15 @@
 //! Independently pinned delivery bytes, including pretty formatting and the terminal newline.
 pub(super) const STATE: &str = r#"{
   "schema_version": "1",
-  "agent_id": "opencode",
-  "onboarding_pack_prefix": "opencode-cli-onboarding",
-  "approval_artifact_path": "docs/agents/lifecycle/opencode-cli-onboarding/governance/approved-agent.toml",
+  "agent_id": "orchid",
+  "onboarding_pack_prefix": "orchid-cli-onboarding",
+  "approval_artifact_path": "docs/agents/lifecycle/orchid-cli-onboarding/governance/approved-agent.toml",
   "approval_artifact_sha256": "905bdfd0cd7ee72169fb36c546c8448619ecd5e72c98b59421c584386b1feb1f",
   "lifecycle_stage": "closed_baseline",
   "support_tier": "publication_backed",
   "side_states": [],
   "current_owner_command": "close-proving-run --write",
-  "expected_next_command": "check-agent-drift --agent opencode",
+  "expected_next_command": "check-agent-drift --agent orchid",
   "last_transition_at": "2026-04-18T19:31:24-05:00",
   "last_transition_by": "historical-lifecycle-backfill",
   "required_evidence": [
@@ -48,9 +48,9 @@ pub(super) const STATE: &str = r#"{
   "implementation_summary": {
     "requested_runtime_profile": "default",
     "achieved_runtime_profile": "default",
-    "primary_template": "opencode",
+    "primary_template": "claude_code",
     "template_lineage": [
-      "opencode"
+      "claude_code"
     ],
     "landed_surfaces": [
       "wrapper_runtime",
@@ -63,22 +63,22 @@ pub(super) const STATE: &str = r#"{
     "deferred_surfaces": [],
     "minimal_profile_justification": null
   },
-  "publication_packet_path": "docs/agents/lifecycle/opencode-cli-onboarding/governance/publication-ready.json",
+  "publication_packet_path": "docs/agents/lifecycle/orchid-cli-onboarding/governance/publication-ready.json",
   "publication_packet_sha256": "bfaa4b191a8dc832c5891c5bf4b74646b1085e06737fe1fcf37fc012018f0f95",
-  "closeout_baseline_path": "docs/agents/lifecycle/opencode-cli-onboarding/governance/proving-run-closeout.json"
+  "closeout_baseline_path": "docs/agents/lifecycle/orchid-cli-onboarding/governance/proving-run-closeout.json"
 }
 "#;
 
 pub(super) const PACKET: &str = r#"{
   "schema_version": "1",
-  "agent_id": "opencode",
-  "approval_artifact_path": "docs/agents/lifecycle/opencode-cli-onboarding/governance/approved-agent.toml",
+  "agent_id": "orchid",
+  "approval_artifact_path": "docs/agents/lifecycle/orchid-cli-onboarding/governance/approved-agent.toml",
   "approval_artifact_sha256": "905bdfd0cd7ee72169fb36c546c8448619ecd5e72c98b59421c584386b1feb1f",
-  "lifecycle_state_path": "docs/agents/lifecycle/opencode-cli-onboarding/governance/lifecycle-state.json",
+  "lifecycle_state_path": "docs/agents/lifecycle/orchid-cli-onboarding/governance/lifecycle-state.json",
   "lifecycle_state_sha256": "51f2e4dc373ccccb5cd528bd0d573cc170e715f6947dfa0b0202322eedd8aa36",
   "lifecycle_stage": "publication_ready",
   "support_tier_at_emit": "baseline_runtime",
-  "manifest_root": "cli_manifests/opencode",
+  "manifest_root": "cli_manifests/orchid",
   "expected_targets": [
     "linux-x64",
     "darwin-arm64",
@@ -100,24 +100,24 @@ pub(super) const PACKET: &str = r#"{
     "docs/specs/unified-agent-api/capability-matrix.md"
   ],
   "runtime_evidence_paths": [
-    "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-opencode-runtime-follow-on/input-contract.json",
-    "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-opencode-runtime-follow-on/run-status.json",
-    "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-opencode-runtime-follow-on/run-summary.md",
-    "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-opencode-runtime-follow-on/validation-report.json",
-    "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-opencode-runtime-follow-on/written-paths.json",
-    "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-opencode-runtime-follow-on/handoff.json"
+    "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-orchid-runtime-follow-on/input-contract.json",
+    "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-orchid-runtime-follow-on/run-status.json",
+    "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-orchid-runtime-follow-on/run-summary.md",
+    "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-orchid-runtime-follow-on/validation-report.json",
+    "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-orchid-runtime-follow-on/written-paths.json",
+    "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-orchid-runtime-follow-on/handoff.json"
   ],
   "publication_owned_paths": [
-    "docs/agents/lifecycle/opencode-cli-onboarding/governance/lifecycle-state.json",
-    "docs/agents/lifecycle/opencode-cli-onboarding/governance/publication-ready.json"
+    "docs/agents/lifecycle/orchid-cli-onboarding/governance/lifecycle-state.json",
+    "docs/agents/lifecycle/orchid-cli-onboarding/governance/publication-ready.json"
   ],
   "blocking_issues": [],
   "implementation_summary": {
     "requested_runtime_profile": "default",
     "achieved_runtime_profile": "default",
-    "primary_template": "opencode",
+    "primary_template": "claude_code",
     "template_lineage": [
-      "opencode"
+      "claude_code"
     ],
     "landed_surfaces": [
       "wrapper_runtime",

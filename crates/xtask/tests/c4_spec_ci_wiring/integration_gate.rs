@@ -36,7 +36,7 @@ fn inventory_recognizes_every_valid_job_identifier() {
         );
         let (actual, declared) = inventory(&added);
         assert!(actual.contains(id), "unrecognized valid job ID {id}");
-        assert_eq!(actual.len(), 19);
+        assert_eq!(actual.len(), 18);
         assert_ne!(declared.into_iter().collect::<BTreeSet<_>>(), actual);
 
         let declared_too = added.replacen(
@@ -56,7 +56,7 @@ fn terminal_gate_covers_all_existing_jobs_without_duplicate_test_runs() {
     let yml = read_repo_file(".github/workflows/ci.yml");
     let (actual, declared) = inventory(&yml);
     let block = yml.split_once("\n  staging-integration-gate:\n").unwrap().1;
-    assert_eq!(actual.len(), 18);
+    assert_eq!(actual.len(), 17);
     assert!(actual.contains("rust-workspace-shards"));
     assert_eq!(declared.len(), actual.len());
     assert_eq!(declared.into_iter().collect::<BTreeSet<_>>(), actual);
@@ -252,11 +252,7 @@ fn queue_validation_passes_the_supplied_base_to_every_manifest_root() {
     fs::write(&cargo, "#!/bin/bash\nprintf '%s\\n' \"$*\" >> \"$TRACE\"\n").unwrap();
     fs::set_permissions(&cargo, fs::Permissions::from_mode(0o755)).unwrap();
     let yml = read_repo_file(".github/workflows/ci.yml");
-    for (job, root) in [
-        ("codex", "codex"),
-        ("claude", "claude_code"),
-        ("opencode", "opencode"),
-    ] {
+    for (job, root) in [("codex", "codex"), ("claude", "claude_code")] {
         let tail = yml
             .split_once(&format!("\n  {job}-validate-artifacts:\n"))
             .unwrap()

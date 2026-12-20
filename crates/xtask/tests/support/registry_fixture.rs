@@ -1,7 +1,21 @@
-//! Fixed ordinary registry for production-parser and ordinary behavior controls.
+//! Fixed ordinary registries for production-parser and ordinary behavior controls.
 //! Candidate invariants must read their actual workspace through the authenticated route.
+
+/// The committed agents, before any of them enabled support depth.
+#[allow(dead_code)]
 pub const fn undeclared_registry() -> &'static str {
     include_str!("../fixtures/undeclared_registry.toml")
+}
+
+/// The committed agents and three made-up ones, `orchid`, `hazel_cli` and `acorn`, which keep the
+/// tools honest about agents they were never written for. They have no compiled backend, so the
+/// runtime advertising projection refuses this registry.
+#[allow(dead_code)]
+pub const fn stand_in_registry() -> &'static str {
+    concat!(
+        include_str!("../fixtures/undeclared_registry.toml"),
+        include_str!("../fixtures/stand_in_agents.toml")
+    )
 }
 
 /// `registry` with the reviewed Codex declaration, exactly as enabling depth maintenance installs
@@ -49,16 +63,25 @@ pub fn ordinary_workspace() -> &'static std::path::Path {
             let root = directory.path();
             let registry_path = root.join("crates/xtask/data/agent_registry.toml");
             std::fs::create_dir_all(registry_path.parent().unwrap()).unwrap();
-            std::fs::write(registry_path, undeclared_registry()).unwrap();
+            std::fs::write(registry_path, stand_in_registry()).unwrap();
             std::fs::write(root.join("Cargo.toml"), "[workspace]\nmembers = []\n").unwrap();
-            let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            let package = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
             let registry =
-                xtask::agent_registry::AgentRegistry::parse(undeclared_registry()).unwrap();
+                xtask::agent_registry::AgentRegistry::parse(stand_in_registry()).unwrap();
             for entry in &registry.agents {
                 let relative = format!("{}/current.json", entry.manifest_root);
                 let destination = root.join(&relative);
                 std::fs::create_dir_all(destination.parent().unwrap()).unwrap();
-                std::fs::copy(source.join(relative), destination).unwrap();
+                let stand_in = package
+                    .join("tests/fixtures/stand-in")
+                    .join(&entry.agent_id)
+                    .join("current.json");
+                let source = if stand_in.is_file() {
+                    stand_in
+                } else {
+                    package.join("../..").join(relative)
+                };
+                std::fs::copy(source, destination).unwrap();
             }
             let states: Vec<serde_json::Value> =
                 serde_json::from_str(include_str!("../fixtures/undeclared_lifecycle_states.json"))

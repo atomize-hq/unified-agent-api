@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use xtask::agent_maintenance::execute;
 
 use crate::{
-    harness::{fixture_root, seed_gemini_approval_artifact, seed_release_touchpoints, write_text},
+    harness::{fixture_root, seed_hazel_approval_artifact, seed_release_touchpoints, write_text},
     release_doc, support_matrix,
 };
 
@@ -39,7 +39,7 @@ pub enum Command {
     ExecuteAgentMaintenance(execute::Args),
 }
 
-pub fn seed_opencode_basis(root: &Path) {
+pub fn seed_orchid_basis(root: &Path) {
     seed_release_touchpoints(root);
     write_text(
         &root.join("docs/specs/unified-agent-api/support-matrix.md"),
@@ -49,7 +49,7 @@ pub fn seed_opencode_basis(root: &Path) {
         &root.join("docs/specs/unified-agent-api/non-tui-support-debt.md"),
         "# Non-TUI Support Debt Inventory\n\n## Inventory\n",
     );
-    seed_publishable_workspace_member(root, "crates/gemini_cli", "unified-agent-api-gemini-cli");
+    seed_publishable_workspace_member(root, "crates/hazel_cli", "unified-agent-api-hazel-cli");
     seed_cli_manifest_root(
         root,
         "cli_manifests/codex",
@@ -64,32 +64,32 @@ pub fn seed_opencode_basis(root: &Path) {
     );
     seed_cli_manifest_root(
         root,
-        "cli_manifests/opencode",
+        "cli_manifests/orchid",
         &["linux-x64", "darwin-arm64", "win32-x64"],
         &[],
     );
     write_text(
-        &root.join("cli_manifests/opencode/latest_validated.txt"),
+        &root.join("cli_manifests/orchid/latest_validated.txt"),
         "1.4.11\n",
     );
     write_text(
-        &root.join("cli_manifests/opencode/artifacts.lock.json"),
+        &root.join("cli_manifests/orchid/artifacts.lock.json"),
         "{\n  \"schema_version\": 1\n}\n",
     );
     write_text(
-        &root.join("cli_manifests/opencode/wrapper_coverage.json"),
+        &root.join("cli_manifests/orchid/wrapper_coverage.json"),
         "{\n  \"schema_version\": 1\n}\n",
     );
     write_text(
-        &root.join("cli_manifests/opencode/versions/1.14.47.json"),
+        &root.join("cli_manifests/orchid/versions/1.14.47.json"),
         "{\n  \"semantic_version\": \"1.14.47\"\n}\n",
     );
     write_text(
-        &root.join("cli_manifests/opencode/reports/1.14.47/coverage.any.json"),
+        &root.join("cli_manifests/orchid/reports/1.14.47/coverage.any.json"),
         "{\n  \"deltas\": {\n    \"missing_commands\": [],\n    \"missing_flags\": [],\n    \"missing_args\": [],\n    \"intentionally_unsupported\": []\n  }\n}\n",
     );
-    seed_cli_manifest_root(root, "cli_manifests/gemini_cli", &["darwin-arm64"], &[]);
-    seed_cli_manifest_root(root, "cli_manifests/aider", &["darwin-arm64"], &[]);
+    seed_cli_manifest_root(root, "cli_manifests/hazel_cli", &["darwin-arm64"], &[]);
+    seed_cli_manifest_root(root, "cli_manifests/acorn", &["darwin-arm64"], &[]);
 
     let support_bundle =
         support_matrix::generate_publication_artifacts(root).expect("generate support publication");
@@ -110,10 +110,10 @@ pub fn seed_opencode_basis(root: &Path) {
         &default_capability_matrix_markdown(),
     );
 
-    seed_gemini_approval_artifact(
+    seed_hazel_approval_artifact(
         root,
-        "docs/agents/lifecycle/gemini-cli-onboarding/governance/approved-agent.toml",
-        "gemini-cli-onboarding",
+        "docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml",
+        "hazel-cli-onboarding",
     );
     seed_clean_governance_closeouts(root);
 
@@ -121,27 +121,27 @@ pub fn seed_opencode_basis(root: &Path) {
     write_text(&root.join(release_doc::RELEASE_DOC_PATH), &release_doc);
 }
 
-pub fn overwrite_opencode_governance_with_stale_claim(root: &Path) {
+pub fn overwrite_orchid_governance_with_stale_claim(root: &Path) {
     write_text(
         &root.join(
-            "docs/integrations/opencode/governance/seam-2-closeout.md",
+            "docs/integrations/orchid/governance/seam-2-closeout.md",
         ),
-        "# Closeout\n\n- capability advertisement is intentionally conservative and now matches the landed backend contract and generated capability inventory:\n  <!-- xtask-governance-check:opencode-capabilities:start -->\n  `agent_api.events`, `agent_api.events.live`, `agent_api.run`\n  <!-- xtask-governance-check:opencode-capabilities:end -->\n  are the claimed OpenCode v1 capability ids under the current runtime evidence\n",
+        "# Closeout\n\n- capability advertisement is intentionally conservative and now matches the landed backend contract and generated capability inventory:\n  <!-- xtask-governance-check:orchid-capabilities:start -->\n  `agent_api.events`, `agent_api.events.live`, `agent_api.run`\n  <!-- xtask-governance-check:orchid-capabilities:end -->\n  are the claimed Orchid v1 capability ids under the current runtime evidence\n",
     );
 }
 
 fn seed_clean_governance_closeouts(root: &Path) {
     write_text(
         &root.join(
-            "docs/integrations/opencode/governance/seam-2-closeout.md",
+            "docs/integrations/orchid/governance/seam-2-closeout.md",
         ),
-        "# Closeout\n\n- capability advertisement is intentionally conservative and now matches the landed backend contract and generated capability inventory:\n  <!-- xtask-governance-check:opencode-capabilities:start -->\n  `agent_api.config.model.v1`, `agent_api.events`, `agent_api.events.live`, `agent_api.run`, `agent_api.session.fork.v1`, `agent_api.session.resume.v1`\n  <!-- xtask-governance-check:opencode-capabilities:end -->\n  are the claimed OpenCode v1 capability ids under the current runtime evidence\n",
+        "# Closeout\n\n- capability advertisement is intentionally conservative and now matches the landed backend contract and generated capability inventory:\n  <!-- xtask-governance-check:orchid-capabilities:start -->\n  `agent_api.config.model.v1`, `agent_api.events`, `agent_api.events.live`, `agent_api.run`, `agent_api.session.fork.v1`, `agent_api.session.resume.v1`\n  <!-- xtask-governance-check:orchid-capabilities:end -->\n  are the claimed Orchid v1 capability ids under the current runtime evidence\n",
     );
     write_text(
         &root.join(
-            "docs/integrations/opencode/governance/seam-3-closeout.md",
+            "docs/integrations/orchid/governance/seam-3-closeout.md",
         ),
-        "# Closeout\n\n- the support publication artifacts now show OpenCode as manifest-supported only where committed root evidence justifies it, while\n  <!-- xtask-governance-check:opencode-support:start -->\n  backend_support = supported\n  uaa_support = supported\n  <!-- xtask-governance-check:opencode-support:end -->\n  under the current backend evidence and pointer posture\n",
+        "# Closeout\n\n- the support publication artifacts now show Orchid as manifest-supported only where committed root evidence justifies it, while\n  <!-- xtask-governance-check:orchid-support:start -->\n  backend_support = supported\n  uaa_support = supported\n  <!-- xtask-governance-check:orchid-support:end -->\n  under the current backend evidence and pointer posture\n",
     );
 }
 
@@ -234,7 +234,7 @@ fn seed_cli_manifest_root(
 }
 
 fn default_capability_matrix_markdown() -> String {
-    include_str!("../../../../docs/specs/unified-agent-api/capability-matrix.md").to_string()
+    include_str!("../fixtures/stand-in/capability-matrix.md").to_string()
 }
 
 pub fn run_execute_cli<I, S>(argv: I, workspace_root: &Path) -> crate::harness::CandidateOutput
@@ -315,13 +315,13 @@ pub fn snapshot_without_execute_runs(root: &Path) -> BTreeMap<String, Vec<u8>> {
 fn seed_registry(root: &Path) {
     write_text(
         &root.join("crates/xtask/data/agent_registry.toml"),
-        registry_fixture::undeclared_registry(),
+        registry_fixture::stand_in_registry(),
     );
 }
 
 fn seed_execute_support_files(root: &Path) {
     let registry =
-        xtask::agent_registry::AgentRegistry::parse(registry_fixture::undeclared_registry())
+        xtask::agent_registry::AgentRegistry::parse(registry_fixture::stand_in_registry())
             .expect("parse seeded registry");
     let entry = registry.find("codex").expect("codex registry entry");
     write_text(
@@ -371,7 +371,7 @@ fn seed_execute_support_files(root: &Path) {
 
 fn execution_request_toml(run_id: &str) -> String {
     let registry =
-        xtask::agent_registry::AgentRegistry::parse(registry_fixture::undeclared_registry())
+        xtask::agent_registry::AgentRegistry::parse(registry_fixture::stand_in_registry())
             .expect("parse seeded registry");
     let entry = registry.find("codex").expect("codex registry entry");
     let prompt = xtask::agent_maintenance::contract_policy::packet_pr_prompt_template(

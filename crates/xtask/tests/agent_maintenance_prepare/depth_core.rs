@@ -151,7 +151,7 @@ fn record(plan: &PreparePlan) -> DepthRecord {
 
 #[test]
 fn private_preparation_plans_p_only_and_coherent_o_for_every_adopted_root() {
-    for agent in ["codex", "claude_code", "opencode"] {
+    for agent in ["codex", "claude_code"] {
         let (root, registry, args) = workspace(agent);
         let before = git(root.path(), &["status", "--porcelain=v1"]);
         let p = build_with_registry(root.path(), &args, &registry).unwrap();

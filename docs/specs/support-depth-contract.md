@@ -1023,7 +1023,7 @@ Codex metadata/retention/validation aliases.
 | NE3 | `manifest-version-metadata`, `codex-version-metadata` | Version status/target outcomes | `xtask/manifest_version_metadata.rs:194` refuses depth before write. Beside an enabled agent it delivers [reporting output only](#neutral-writers-beside-an-enabled-agent). Pre-declaration ordinary snapshotted metadata and owning promotion retain their boundaries | Same binary neutral matrix, [S11](../agents/lifecycle/s11-mediation-matrix-report.md), pre-declaration positive in public ON1 chain, S10 |
 | NE4 | `manifest-validate --mode fix`, `codex-validate` alias | Pointer formatting/defaults and current projection | `xtask/manifest_validate/fix_mode.rs:5` refuses depth. Read-only check remains available, `--tip` also invokes all-root IN1 | Same binary neutral matrix, [S11](../agents/lifecycle/s11-mediation-matrix-report.md) |
 | NE5 | `manifest-retain --apply`, `codex-retain` | Snapshot/report directory removals | `xtask/manifest_retain.rs:68` refuses depth before pruning retained records | Same binary neutral matrix, [S11](../agents/lifecycle/s11-mediation-matrix-report.md) |
-| NE6 | Codex/Claude/OpenCode snapshots, legacy `--out-dir` | Snapshot/current output | `xtask/codex_snapshot.rs:82`, `claude_snapshot.rs:86`, `opencode_snapshot.rs:92` guard enclosing destination before upstream execution. Versioned acquisition is input-only | Same binary neutral matrix over all three commands, [S11](../agents/lifecycle/s11-mediation-matrix-report.md) |
+| NE6 | Codex/Claude snapshots, legacy `--out-dir` | Snapshot/current output | `xtask/codex_snapshot.rs:82`, `claude_snapshot.rs:86` guard enclosing destination before upstream execution. Versioned acquisition is input-only | Same binary neutral matrix over both commands, [S11](../agents/lifecycle/s11-mediation-matrix-report.md) |
 | NE7 | `historical-lifecycle-backfill --all/--agent` | Lifecycle/packet/proving artifacts and docs | `xtask/historical_lifecycle_backfill.rs:218` and public lower storage refuse depth | Same binary neutral matrix, [S11](../agents/lifecycle/s11-mediation-matrix-report.md) |
 | NE8 | `runtime-advertising-model` write | Generated runtime advertising Rust data | `xtask/runtime_advertising/mod.rs:86` refuses depth writes. Beside an enabled agent it delivers [reporting output only](#neutral-writers-beside-an-enabled-agent). Both check-mode registry readers authenticate their route | Same binary neutral matrix, [S11](../agents/lifecycle/s11-mediation-matrix-report.md), `readonly_gates_generation_and_neutral_writers_keep_their_controls`, [S10](../agents/lifecycle/s10-readonly-gates-report.md) |
 | LW1 | Public batch and lifecycle/packet storage, every caller | Arbitrary proposed files/removals, lifecycle and packets | `xtask/workspace_mutation/delivery.rs:4`, `agent_lifecycle/storage.rs:54` scan workspace, enclosing/nested scopes and proposed records/registry destinations before mechanics | `onboarding_retained_and_proposed_lower_writer_matrix`, `outer_callers_refuse_enclosed_depth_destinations`, `ordinary_lower_writers_deliver_literal_bytes`, [S11](../agents/lifecycle/s11-mediation-matrix-report.md) |
@@ -1233,8 +1233,7 @@ checks inside slice 7's borrowed fresh evaluation and requires the exact expecte
 entries. `support-matrix --check` establishes fresh committed evaluation independently. Capability
 check/audit and runtime-advertising check establish their own routed registry boundary and closing
 observations. The shared validator adapter runs complete check mode for required registry roots, including
-roots whose prerequisites disappeared. Only the exact unadopted aider/Gemini root pairs retain
-schema-free exemptions, and depth or partial prerequisites require full validation there too
+roots whose prerequisites disappeared. No root is exempt
 (`xtask/readonly_gates.rs:86`).
 Ordinary validator invocation without `--tip` retains its production verdict behavior. Explicit
 per-root `--tip` validation and all-root IN1 retain their existing owning admission dispatch.
@@ -1339,10 +1338,9 @@ records existing Windows test-compilation failures outside its new platform-gate
 Neither gap is counted as a passing result. Every newly cited test name was checked against the
 current source during slice 13, as recorded in its report.
 
-Only `codex`, `claude_code` and `opencode` currently have Annex-B-adopting validator specs and
-the fixed per-root CI loop. `aider` and `gemini_cli` do not: their validator specs state the
-shared depth checks, but neither root has a `RULES.json` naming the record path, so neither
-adopts Annex B. D7's all-root admission is not a
+`codex` and `claude_code` have Annex-B-adopting validator specs and the fixed per-root CI loop. A
+freshly onboarded root does not: its validator spec states the shared depth checks, but its
+`RULES.json` names no record path, so it does not adopt Annex B. D7's all-root admission is not a
 substitute for adding a root's canonical validator adoption and complete manifest validation
 before that root may hold a depth record. The isolated refusal matrix must include this boundary.
 
@@ -1473,7 +1471,7 @@ encodings of the record, the form in which an operation, its promise and an invo
 stated, and the serialization the digests in B.3 and B.5 are taken over. It is among the
 revisions that [Path enablement](#path-enablement) item 1 requires.
 
-The validator specs of the `codex`, `claude_code` and `opencode` roots adopt this annex and state
+The validator specs of the `codex` and `claude_code` roots adopt this annex and state
 the executable depth-record checks; `--tip` additionally establishes repository-wide admission. A manifest root MUST NOT hold a depth record until its validator spec
 states the checks that [Complete mediation](#complete-mediation) rule 7 requires.
 

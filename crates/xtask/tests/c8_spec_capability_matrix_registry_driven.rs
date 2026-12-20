@@ -23,7 +23,7 @@ use xtask::{
 };
 
 const NEW_AGENT: &str = "zeta_cli";
-const TEMPLATE_AGENT: &str = "aider";
+const TEMPLATE_AGENT: &str = "acorn";
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -47,7 +47,7 @@ fn seed(dir: &Path, registry_text: &str, registry: &AgentRegistry) {
         let lifecycle = lifecycle_state_path_for_entry(entry);
         let manifest = format!("{}/current.json", entry.manifest_root);
         for relative in [lifecycle, manifest] {
-            let source = repo_root().join(&relative);
+            let source = registry_fixture::ordinary_workspace().join(&relative);
             if source.is_file() {
                 write(&dir.join(&relative), &read(&source));
             }
@@ -85,14 +85,14 @@ fn header_backends(markdown: &str) -> Vec<String> {
 
 #[test]
 fn registry_inputs_alone_reproduce_the_checked_in_matrix() {
-    let registry_text = registry_fixture::undeclared_registry();
+    let registry_text = registry_fixture::stand_in_registry();
     let parsed = AgentRegistry::parse(registry_text).unwrap();
     let temp = tempfile::tempdir().unwrap();
     seed(temp.path(), registry_text, &parsed);
     let generated = generate(temp.path());
     assert_eq!(
         generated,
-        read(&repo_root().join(DEFAULT_OUT_PATH)),
+        include_str!("fixtures/stand-in/capability-matrix.md"),
         "only registry-named inputs in a minimal ordinary workspace must reproduce the matrix"
     );
     let mut enrolled: Vec<String> = parsed
@@ -128,7 +128,7 @@ fn authenticated_actual_candidate_reproduces_the_checked_in_matrix() {
 #[test]
 fn an_enrolled_agent_outside_the_built_in_inventory_gets_a_column() {
     assert!(!BUILT_IN_AGENTS.contains(&NEW_AGENT));
-    let canonical = registry_fixture::undeclared_registry();
+    let canonical = registry_fixture::stand_in_registry();
     let template = canonical
         .split("[[agents]]")
         .find(|block| block.contains(&format!("agent_id = \"{TEMPLATE_AGENT}\"")))
@@ -152,7 +152,7 @@ fn an_enrolled_agent_outside_the_built_in_inventory_gets_a_column() {
         ),
     ] {
         let mut json: serde_json::Value =
-            serde_json::from_str(&read(&repo_root().join(from))).unwrap();
+            serde_json::from_str(&read(&temp.path().join(from))).unwrap();
         // The runtime template lineage names a compiled template, not this agent, so it keeps
         // the template's id; every other mention of the template agent is renamed.
         let summary = json.get("implementation_summary").cloned();

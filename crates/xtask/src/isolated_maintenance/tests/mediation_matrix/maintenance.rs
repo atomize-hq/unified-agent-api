@@ -197,7 +197,7 @@ fn on2_dry_run_depth_approval_cannot_borrow_a_maintenance_route() {
     use clap::Parser;
     let (f, _) = super::super::prepare::workspace();
     let root = f.root.path();
-    let approval = "docs/agents/lifecycle/opencode-cli-onboarding/governance/approved-agent.toml";
+    let approval = "docs/agents/lifecycle/orchid-cli-onboarding/governance/approved-agent.toml";
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .join(approval);

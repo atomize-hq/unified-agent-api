@@ -77,40 +77,11 @@ pub(crate) fn check_shared(root: &Path) -> Result<(), String> {
     crate::capability_matrix::check_publication(root)?;
     crate::capability_publication::audit_current_capability_publication(root)?;
     let registry = crate::isolated_maintenance::registry(root).map_err(|e| e.to_string())?;
-    let source = crate::runtime_advertising::source::Source::workspace(root)?;
     let inputs = crate::git_inputs::GitInputs::for_bound_evidence(root)?;
-    let baseline = inputs.provenance("HEAD")?;
+    // The registry inventory decides which roots are checked. A root with missing prerequisites
+    // fails its own validation; nothing is exempt.
     for entry in &registry.agents {
-        // Applicability comes from the registry inventory, independent of candidate presence.
-        // These two reviewed exemptions match cli_manifests/{aider,gemini_cli}/VALIDATOR_SPEC.md
-        // and support-depth-contract.md's Annex B adoption inventory. Any declaration, retained
-        // record or partial prerequisite still requires full validation of an exempt root.
-        let schema_free = matches!(
-            (entry.agent_id.as_str(), entry.manifest_root.as_str()),
-            ("aider", "cli_manifests/aider") | ("gemini_cli", "cli_manifests/gemini_cli")
-        );
-        let reports = format!("{}/reports", entry.manifest_root);
-        let records = source.paths(&reports)?;
-        let prior_records = baseline.paths(&reports)?;
-        let mut validate = !schema_free
-            || entry.support_depth.is_some()
-            || records
-                .iter()
-                .chain(&prior_records)
-                .any(|p| p.ends_with("/depth-record.json"));
-        for name in ["RULES.json", "SCHEMA.json", "VERSION_METADATA_SCHEMA.json"] {
-            // Pin the prerequisite selection to the captured committed source too. Deleting
-            // every prerequisite from scratch cannot turn a required check into absence.
-            validate |= baseline
-                .optional_bytes(&format!("{}/{name}", entry.manifest_root))?
-                .is_some();
-            validate |= source
-                .optional_bytes(&format!("{}/{name}", entry.manifest_root))?
-                .is_some();
-        }
-        if validate {
-            crate::manifest_validate::check_root(root.join(&entry.manifest_root))?;
-        }
+        crate::manifest_validate::check_root(root.join(&entry.manifest_root))?;
     }
     inputs.verify()?;
     crate::support_matrix::check_publication(root)?;

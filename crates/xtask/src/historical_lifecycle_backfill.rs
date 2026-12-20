@@ -33,7 +33,6 @@ use xtask::{
     runtime_evidence_run,
 };
 
-const HISTORICAL_AGENTS: [&str; 4] = ["codex", "claude_code", "opencode", "gemini_cli"];
 const APPROVAL_SOURCE: &str = "historical-lifecycle-backfill";
 const DURATION_MISSING_REASON: &str = "Exact duration not recoverable from committed evidence.";
 const EXPLICIT_NONE_REASON: &str =
@@ -41,7 +40,7 @@ const EXPLICIT_NONE_REASON: &str =
 
 #[derive(Debug, Parser, Clone)]
 pub struct Args {
-    /// Agent ids to backfill. Omit with --all to backfill the known malformed closed baselines.
+    /// Agent ids to backfill. Omit with --all to backfill every registered agent.
     #[arg(long)]
     pub agent: Vec<String>,
 
@@ -115,9 +114,9 @@ pub(crate) fn prepare_backfill(
     args: &Args,
     scratch_parent: &Path,
 ) -> Result<Vec<PreparedBackfill>, Error> {
-    let agents = select_agents(args)?;
     let registry = AgentRegistry::load(workspace_root)
         .map_err(|err| Error::Internal(format!("load agent registry: {err}")))?;
+    let agents = select_agents(args, &registry)?;
     let scratch = scratch_dir(workspace_root, scratch_parent)?;
     agents
         .into_iter()
@@ -163,27 +162,26 @@ fn scratch_dir(workspace_root: &Path, parent: &Path) -> Result<tempfile::TempDir
         .map_err(|err| Error::Internal(format!("create scratch in {}: {err}", parent.display())))
 }
 
-fn select_agents(args: &Args) -> Result<Vec<&str>, Error> {
+fn select_agents<'a>(args: &Args, registry: &'a AgentRegistry) -> Result<Vec<&'a str>, Error> {
     if (args.all && !args.agent.is_empty()) || (!args.all && args.agent.is_empty()) {
         return Err(Error::Validation(
             "provide either --all or one or more --agent values".to_string(),
         ));
     }
 
+    let registered = || registry.agents.iter().map(|entry| entry.agent_id.as_str());
     if args.all {
-        return Ok(HISTORICAL_AGENTS.to_vec());
+        return Ok(registered().collect());
     }
 
     let mut selected = Vec::new();
     for agent in &args.agent {
-        let canonical = HISTORICAL_AGENTS
-            .iter()
-            .copied()
+        let canonical = registered()
             .find(|candidate| candidate == agent)
             .ok_or_else(|| {
                 Error::Validation(format!(
-                    "historical lifecycle backfill only supports: {}",
-                    HISTORICAL_AGENTS.join(", ")
+                    "historical lifecycle backfill only supports registered agents: {}",
+                    registered().collect::<Vec<_>>().join(", ")
                 ))
             })?;
         if !selected.contains(&canonical) {

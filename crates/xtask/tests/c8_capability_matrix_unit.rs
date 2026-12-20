@@ -23,7 +23,7 @@ mod capability_matrix {
 
     use crate::agent_registry::AgentRegistry;
 
-    const SEEDED_REGISTRY: &str = crate::registry_fixture::undeclared_registry();
+    const SEEDED_REGISTRY: &str = crate::registry_fixture::stand_in_registry();
 
     fn manifest_with_commands(commands: &[(&[&str], &[&str])]) -> UnionManifest {
         let expected_targets = commands
@@ -130,17 +130,17 @@ mod capability_matrix {
     }
 
     #[test]
-    fn collect_builtin_backend_capabilities_includes_opencode() {
+    fn collect_builtin_backend_capabilities_includes_orchid() {
         if crate::registry_fixture::run_in_ordinary_workspace(
-            "capability_matrix::collect_builtin_backend_capabilities_includes_opencode",
+            "capability_matrix::collect_builtin_backend_capabilities_includes_orchid",
         ) {
             return;
         }
         let backends = collect_builtin_backend_capabilities().expect("collect backends");
 
-        assert!(backends.contains_key("opencode"));
+        assert!(backends.contains_key("orchid"));
         assert_eq!(
-            backends["opencode"].ids,
+            backends["orchid"].ids,
             [
                 "agent_api.run".to_string(),
                 "agent_api.events".to_string(),
@@ -163,9 +163,9 @@ mod capability_matrix {
             vec![
                 "codex".to_string(),
                 "claude_code".to_string(),
-                "opencode".to_string(),
-                "gemini_cli".to_string(),
-                "aider".to_string()
+                "orchid".to_string(),
+                "hazel_cli".to_string(),
+                "acorn".to_string()
             ]
         );
     }
@@ -193,7 +193,7 @@ mod capability_matrix {
 
         assert_eq!(
             render_canonical_target_header(&entries).expect("render header"),
-            "Canonical publication target profile: `codex=x86_64-unknown-linux-musl`, `claude_code=linux-x64`; `opencode`, `gemini_cli`, `aider` use their default lifecycle-backed target profile.\n"
+            "Canonical publication target profile: `codex=x86_64-unknown-linux-musl`, `claude_code=linux-x64`; `orchid`, `hazel_cli`, `acorn` use their default lifecycle-backed target profile.\n"
         );
     }
 

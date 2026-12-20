@@ -19,9 +19,6 @@ pub(super) fn normalize(id: &str) -> String {
                 "unified-agent-api-codex" => "codex",
                 "unified-agent-api-wrapper-events" => "wrapper_events",
                 "unified-agent-api-claude-code" => "claude_code",
-                "unified-agent-api-aider" => "aider",
-                "unified-agent-api-gemini-cli" => "gemini_cli",
-                "unified-agent-api-opencode" => "opencode",
                 "unified-agent-api-depth-fixture" => "depth_fixture",
                 other => other,
             }

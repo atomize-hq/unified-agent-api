@@ -32,7 +32,7 @@ mod capability_matrix {
             canonical_target_header: String,
         }
 
-        const SEEDED_REGISTRY: &str = crate::registry_fixture::undeclared_registry();
+        const SEEDED_REGISTRY: &str = crate::registry_fixture::stand_in_registry();
 
         fn seeded_registry() -> AgentRegistry {
             AgentRegistry::parse(SEEDED_REGISTRY).expect("parse seeded registry")
@@ -166,7 +166,7 @@ mod capability_matrix {
 
             assert_eq!(
                 inventory.canonical_target_header,
-                "Canonical publication target profile: `codex=x86_64-unknown-linux-musl`, `claude_code=linux-x64`; `opencode`, `gemini_cli`, `aider` use their default lifecycle-backed target profile.\n"
+                "Canonical publication target profile: `codex=x86_64-unknown-linux-musl`, `claude_code=linux-x64`; `orchid`, `hazel_cli`, `acorn` use their default lifecycle-backed target profile.\n"
             );
         }
     }

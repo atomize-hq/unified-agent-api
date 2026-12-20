@@ -143,7 +143,7 @@ fn c0_validate_rejects_a_dedupe_key_the_merger_would_refuse() {
 fn c0_validate_rejects_the_flags_model_when_the_root_command_is_parity_excluded() {
     // `uaa-0052`: the two policies cancel. The model relocates a global flag's coverage delta to
     // the root path; a root-command parity exclusion removes it there; and the union has already
-    // dropped the subcommand copies. opencode shipped that way and 345 surfaces were reported
+    // dropped the subcommand copies. orchid shipped that way and 345 surfaces were reported
     // under no delta list at all, so the descriptor must not be able to hold both.
     let temp = make_temp_dir("ccm-c0-validate-root-excluded-flags-model");
     let codex_dir = materialize_minimal_valid_workspace(&temp);

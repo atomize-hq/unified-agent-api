@@ -138,7 +138,7 @@ fn one_foreign_baseline_row_among_the_agents_rows_is_refused() {
             .push(other);
     })
     .unwrap_err();
-    assert!(err.contains("rows of agent `aider` only"), "{err}");
+    assert!(err.contains("rows of agent `acorn` only"), "{err}");
 }
 
 #[test]
@@ -163,12 +163,12 @@ fn a_debt_row_that_is_not_the_records_is_refused_wherever_it_stands() {
     type Edit = fn(&mut Value);
     let rows: [(&str, Edit); 5] = [
         ("agent", |row| row["agent_id"] = json!("codex")),
-        ("case", |row| row["agent_id"] = json!("Aider")),
-        ("path", |row| row["command_path"] = json!("aiderx run")),
+        ("case", |row| row["agent_id"] = json!("Acorn")),
+        ("path", |row| row["command_path"] = json!("acornx run")),
         ("blank root", |row| {
-            row["command_path"] = json!(" aider run")
+            row["command_path"] = json!(" acorn run")
         }),
-        ("tab", |row| row["command_path"] = json!("aider\trun")),
+        ("tab", |row| row["command_path"] = json!("acorn\trun")),
     ];
     for (part, list) in [("policy", "debt_baseline"), ("execution", "debt_grants")] {
         for (what, edit) in rows {
@@ -180,7 +180,7 @@ fn a_debt_row_that_is_not_the_records_is_refused_wherever_it_stands() {
                     r[part][list].as_array_mut().unwrap().insert(at, other);
                 })
                 .unwrap_err();
-                let expected = format!("{part}.{list} must hold rows of agent `aider` only");
+                let expected = format!("{part}.{list} must hold rows of agent `acorn` only");
                 assert!(err.contains(&expected), "{list}, {what}, at {at}: {err}");
             }
         }

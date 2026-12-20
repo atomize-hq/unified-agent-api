@@ -17,7 +17,6 @@ DEFAULT_REGISTRY_URL = "https://crates.io"
 KNOWN_PUBLISH_ORDER = [
     "unified-agent-api-codex",
     "unified-agent-api-claude-code",
-    "unified-agent-api-opencode",
     "unified-agent-api-wrapper-events",
     "unified-agent-api",
 ]

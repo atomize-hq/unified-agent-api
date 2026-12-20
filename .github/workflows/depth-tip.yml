@@ -34,7 +34,7 @@ jobs:
             exit 1
           fi
           git fetch --no-tags --depth=1 origin "$TIP_SHA"
-          for agent in codex claude_code opencode; do
+          for agent in codex claude_code; do
             cargo run -p xtask -- manifest-validate --root "cli_manifests/$agent" --tip "$TIP_SHA"
           done
           cargo run -p xtask -- support-matrix --check

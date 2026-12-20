@@ -453,28 +453,6 @@ jobs:
           if [ -n "$DEPTH_TIP" ]; then ARGS+=(--tip "$DEPTH_TIP"); fi
           cargo run -p xtask -- manifest-validate "${ARGS[@]}"
 
-  opencode-validate-artifacts:
-    name: Validate OpenCode committed artifacts
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.100.1"
-          components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@v2
-
-      - name: xtask manifest-validate (opencode root)
-        shell: bash
-        run: |
-          set -euo pipefail
-          DEPTH_TIP="$(python3 scripts/check_staging_integration.py tip)"
-          ARGS=(--root cli_manifests/opencode)
-          if [ -n "$DEPTH_TIP" ]; then ARGS+=(--tip "$DEPTH_TIP"); fi
-          cargo run -p xtask -- manifest-validate "${ARGS[@]}"
-
       # `manifest-validate` covers the committed artifacts; the acquisition descriptors are a
       # separate surface that is only exercised at CI-dispatch time. Resolve every enrolled
       # agent's descriptor here so a malformed block fails on the PR that introduces it rather
@@ -483,7 +461,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for agent in codex claude_code opencode; do
+          for agent in codex claude_code; do
             echo "::group::${agent}"
             cargo run -p xtask -- manifest-acquisition-plan --agent "$agent" --version 1.2.3 > /dev/null
             echo "::endgroup::"
@@ -735,7 +713,6 @@ jobs:
       - capability-matrix
       - codex-validate-artifacts
       - claude-validate-artifacts
-      - opencode-validate-artifacts
       - versions
       - claude-versions
       - linux-latest-validated

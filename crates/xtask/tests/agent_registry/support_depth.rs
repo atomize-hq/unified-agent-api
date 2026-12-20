@@ -1,6 +1,6 @@
 use super::*;
 
-// Appended to the seeded registry, this table belongs to its last agent entry, `aider`.
+// Appended to the seeded registry, this table belongs to its last agent entry, `acorn`.
 const SUPPORT_DEPTH: &str = r#"
 [agents.support_depth]
 enabled_paths = ["maintenance"]
@@ -12,13 +12,13 @@ targets = ["linux-x64", "darwin-arm64"]
 
 [[agents.support_depth.enrollments.modes]]
 selector = "run-json"
-command_path = "aider run"
+command_path = "acorn run"
 mode = "headless"
 predicates = [{ flag = "--output-format", value = "json" }]
 
 [[agents.support_depth.enrollments.modes]]
 selector = "tui"
-command_path = "aider"
+command_path = "acorn"
 mode = "interactive"
 targets = ["linux-x64"]
 
@@ -53,7 +53,7 @@ operations = ["run"]
 "#;
 
 const EXTRA_MODE: &str = "\n[[agents.support_depth.enrollments.modes]]\nselector = \"extra\"\n\
-                          command_path = \"aider extra\"\nmode = \"headless\"\n";
+                          command_path = \"acorn extra\"\nmode = \"headless\"\n";
 
 fn with_support_depth(edit: impl Fn(&str) -> String) -> Result<AgentRegistry, String> {
     AgentRegistry::parse_unenforced(&format!("{SEEDED_REGISTRY}{}", edit(SUPPORT_DEPTH)))
@@ -64,7 +64,7 @@ fn with_support_depth(edit: impl Fn(&str) -> String) -> Result<AgentRegistry, St
 fn only_a_declared_codex_is_enabled_in_the_checked_in_registry() {
     let registry = AgentRegistry::parse(SEEDED_REGISTRY).expect("parse seeded registry");
     assert!(registry.agents.iter().all(|a| a.support_depth.is_none()));
-    assert_eq!(registry.agents.last().unwrap().agent_id, "aider");
+    assert_eq!(registry.agents.last().unwrap().agent_id, "acorn");
     let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let candidate = candidate_registry::registry(&workspace);
     for entry in &candidate.agents {
@@ -201,7 +201,7 @@ fn support_depth_accepts_what_the_registry_alone_does_not_decide() {
         ),
         ("enabled_paths = [\"maintenance\"]\n", ""),
         // One command path under two mode names.
-        ("command_path = \"aider\"", "command_path = \"aider run\""),
+        ("command_path = \"acorn\"", "command_path = \"acorn run\""),
         (
             "targets = [\"linux-x64\"]",
             "targets = [\"linux-x64\", \"darwin-arm64\"]",
@@ -269,11 +269,11 @@ fn support_depth_rejects_invalid_tables() {
         ("selector = \"tui\"", "selector = \"t ui\"", "lowercase"),
         ("selector = \"tui\"", "selector = \"run-json\"", "declared more than once"),
         ("mode = \"interactive\"", "mode = \"Interactive\"", "lowercase"),
-        ("command_path = \"aider\"", "command_path = \"aider \"", "single spaces"),
-        ("command_path = \"aider\"", "command_path = \"aider\\trun\"", "single spaces"),
-        ("command_path = \"aider\"", "command_path = \"aider run\\tx\"", "single spaces"),
-        ("command_path = \"aider\"", "command_path = \"claude\"", "must be `aider`"),
-        ("command_path = \"aider\"", "command_path = \"aider --json\"", "none of them a flag"),
+        ("command_path = \"acorn\"", "command_path = \"acorn \"", "single spaces"),
+        ("command_path = \"acorn\"", "command_path = \"acorn\\trun\"", "single spaces"),
+        ("command_path = \"acorn\"", "command_path = \"acorn run\\tx\"", "single spaces"),
+        ("command_path = \"acorn\"", "command_path = \"claude\"", "must be `acorn`"),
+        ("command_path = \"acorn\"", "command_path = \"acorn --json\"", "none of them a flag"),
         (PREDICATES, "predicates = [{ flag = \"output-format\" }]", "start with `-`"),
         (PREDICATES, "predicates = [{ flag = \"--\" }]", "name a flag"),
         (PREDICATES, "predicates = [{ flag = \"--a=b\" }]", "whitespace or `=`"),
@@ -355,7 +355,7 @@ fn support_depth_rejects_invalid_tables() {
                 failures.push(format!("`{to}`: expected `{expected}` in `{err}`"))
             }
             Err(err) => assert!(
-                err.contains("agent `aider`") || err.contains("TOML"),
+                err.contains("agent `acorn`") || err.contains("TOML"),
                 "{err}"
             ),
         }
@@ -397,7 +397,7 @@ fn support_depth_rejects_invalid_tables() {
         ),
         (
             SUPPORT_DEPTH
-                .replace("command_path = \"aider\"", "command_path = \"aider run\"")
+                .replace("command_path = \"acorn\"", "command_path = \"acorn run\"")
                 .replace("mode = \"interactive\"", "mode = \"headless\""),
             "overlaps another selector",
         ),

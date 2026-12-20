@@ -40,7 +40,7 @@ fn gap_targets_come_from_exact_reports_not_the_any_row_availability_mask() {
         .expect("write report");
     }
     let targets = TEST_TARGETS.iter().map(ToString::to_string).collect();
-    let gaps = load_targeted_gaps(&version_dir, "opencode", "1.18.30", &targets)
+    let gaps = load_targeted_gaps(&version_dir, "orchid", "1.18.30", &targets)
         .expect("load exact-target gaps");
     assert_eq!(gaps.len(), 1);
     assert_eq!(
@@ -51,11 +51,11 @@ fn gap_targets_come_from_exact_reports_not_the_any_row_availability_mask() {
 
 #[test]
 fn authorization_requires_the_exact_identity_version_and_every_gap_target() {
-    let evidence = "cli_manifests/opencode/reports/1.18.30/coverage.authorization.json";
+    let evidence = "cli_manifests/orchid/reports/1.18.30/coverage.authorization.json";
     let exact = debt_inventory(&scoped_debt_row(
         "grant",
         "commands",
-        "opencode acp",
+        "orchid acp",
         "acp",
         "linux-x64, darwin-arm64",
         "1.18.30",
@@ -63,7 +63,7 @@ fn authorization_requires_the_exact_identity_version_and_every_gap_target() {
     ));
     let report = gap_report(&["acp"], None, &TEST_TARGETS);
     let audit = derive_audit(
-        "opencode",
+        "orchid",
         "1.18.30",
         Some(&exact),
         &report,
@@ -76,14 +76,14 @@ fn authorization_requires_the_exact_identity_version_and_every_gap_target() {
     let wrong_identity = debt_inventory(&scoped_debt_row(
         "grant",
         "flags",
-        "opencode other",
+        "orchid other",
         "acp",
         "linux-x64, darwin-arm64",
         "1.18.30",
         evidence,
     ));
     let audit = derive_audit(
-        "opencode",
+        "orchid",
         "1.18.30",
         Some(&wrong_identity),
         &report,
@@ -95,14 +95,14 @@ fn authorization_requires_the_exact_identity_version_and_every_gap_target() {
     let old_version = debt_inventory(&scoped_debt_row(
         "grant",
         "commands",
-        "opencode acp",
+        "orchid acp",
         "acp",
         "linux-x64, darwin-arm64",
         "1.18.29",
-        "cli_manifests/opencode/reports/1.18.29/coverage.authorization.json",
+        "cli_manifests/orchid/reports/1.18.29/coverage.authorization.json",
     ));
     let audit = derive_audit(
-        "opencode",
+        "orchid",
         "1.18.30",
         Some(&old_version),
         &report,
@@ -117,14 +117,14 @@ fn a_single_target_grant_does_not_authorize_a_new_target() {
     let debt = debt_inventory(&scoped_debt_row(
         "linux-only",
         "commands",
-        "opencode acp",
+        "orchid acp",
         "acp",
         "linux-x64",
         "1.18.30",
-        "cli_manifests/opencode/reports/1.18.30/coverage.authorization.json",
+        "cli_manifests/orchid/reports/1.18.30/coverage.authorization.json",
     ));
     let audit = derive_audit(
-        "opencode",
+        "orchid",
         "1.18.30",
         Some(&debt),
         &gap_report(&["acp"], None, &TEST_TARGETS),
@@ -140,25 +140,25 @@ fn disjoint_grants_contribute_independently_and_order_does_not_change_the_verdic
     let linux = scoped_debt_row(
         "linux",
         "commands",
-        "opencode acp",
+        "orchid acp",
         "acp",
         "linux-x64",
         "1.18.30",
-        "cli_manifests/opencode/reports/1.18.30/coverage.authorization.json",
+        "cli_manifests/orchid/reports/1.18.30/coverage.authorization.json",
     );
     let darwin = scoped_debt_row(
         "darwin",
         "commands",
-        "opencode acp",
+        "orchid acp",
         "acp",
         "darwin-arm64",
         "1.18.30",
-        "cli_manifests/opencode/reports/1.18.30/coverage.authorization.json",
+        "cli_manifests/orchid/reports/1.18.30/coverage.authorization.json",
     );
     let report = gap_report(&["acp"], None, &TEST_TARGETS);
     for rows in [format!("{linux}{darwin}"), format!("{darwin}{linux}")] {
         let audit = derive_audit(
-            "opencode",
+            "orchid",
             "1.18.30",
             Some(&debt_inventory(&rows)),
             &report,
@@ -179,23 +179,23 @@ fn overlapping_grants_are_rejected() {
     let first = scoped_debt_row(
         "first",
         "commands",
-        "opencode acp",
+        "orchid acp",
         "acp",
         "linux-x64",
         "1.18.30",
-        "cli_manifests/opencode/reports/1.18.30/coverage.authorization.json",
+        "cli_manifests/orchid/reports/1.18.30/coverage.authorization.json",
     );
     let second = scoped_debt_row(
         "second",
         "commands",
-        "opencode acp",
+        "orchid acp",
         "acp",
         "linux-x64, darwin-arm64",
         "1.18.30",
-        "cli_manifests/opencode/reports/1.18.30/coverage.authorization.json",
+        "cli_manifests/orchid/reports/1.18.30/coverage.authorization.json",
     );
     let error = try_derive_audit(
-        "opencode",
+        "orchid",
         "1.18.30",
         Some(&debt_inventory(&format!("{first}{second}"))),
         &gap_report(&["acp"], None, &TEST_TARGETS),
@@ -211,15 +211,15 @@ fn authorization_scope_cannot_exceed_its_evidence_observations() {
     let debt = debt_inventory(&scoped_debt_row(
         "too-wide",
         "commands",
-        "opencode acp",
+        "orchid acp",
         "acp",
         "linux-x64, darwin-arm64",
         "1.18.30",
-        "cli_manifests/opencode/reports/1.18.30/coverage.authorization.json",
+        "cli_manifests/orchid/reports/1.18.30/coverage.authorization.json",
     ));
     let report = gap_report(&["acp"], None, &TEST_TARGETS);
     let error = try_derive_audit(
-        "opencode",
+        "orchid",
         "1.18.30",
         Some(&debt),
         &report,
@@ -235,14 +235,14 @@ fn authorization_evidence_must_be_a_direct_child_of_the_version_directory() {
     let canonical = debt_inventory(&scoped_debt_row(
         "canonical",
         "commands",
-        "opencode acp",
+        "orchid acp",
         "acp",
         "linux-x64, darwin-arm64",
         "1.18.30",
-        "cli_manifests/opencode/reports/1.18.30/coverage.authorization.json",
+        "cli_manifests/orchid/reports/1.18.30/coverage.authorization.json",
     ));
     derive_audit(
-        "opencode",
+        "orchid",
         "1.18.30",
         Some(&canonical),
         &gap_report(&["acp"], None, &TEST_TARGETS),
@@ -255,7 +255,7 @@ fn authorization_evidence_must_be_a_direct_child_of_the_version_directory() {
         "reports/1.18.30/authorization/coverage.authorization.json",
     );
     let error = try_derive_audit(
-        "opencode",
+        "orchid",
         "1.18.30",
         Some(&nested),
         &gap_report(&["acp"], None, &TEST_TARGETS),
@@ -271,14 +271,14 @@ fn authorization_evidence_keeps_the_coverage_filename_guard() {
     let debt = debt_inventory(&scoped_debt_row(
         "bad-filename",
         "commands",
-        "opencode acp",
+        "orchid acp",
         "acp",
         "linux-x64, darwin-arm64",
         "1.18.30",
-        "cli_manifests/opencode/reports/1.18.30/authorization.json",
+        "cli_manifests/orchid/reports/1.18.30/authorization.json",
     ));
     let error = try_derive_audit(
-        "opencode",
+        "orchid",
         "1.18.30",
         Some(&debt),
         &gap_report(&["acp"], None, &TEST_TARGETS),
@@ -291,7 +291,7 @@ fn authorization_evidence_keeps_the_coverage_filename_guard() {
 
 #[test]
 fn debt_schema_rejects_missing_empty_or_malformed_authorization_fields() {
-    let valid = debt_inventory(&debt_row("row", "commands", "opencode acp", "acp"));
+    let valid = debt_inventory(&debt_row("row", "commands", "orchid acp", "acp"));
     let cases = [
         valid.replace("- `scope_target_triples`: `linux-x64, darwin-arm64`\n", ""),
         valid.replace(
@@ -316,7 +316,7 @@ fn debt_schema_rejects_missing_empty_or_malformed_authorization_fields() {
 
 #[test]
 fn debt_schema_requires_the_contract_marker_and_rejects_unknown_keys() {
-    let valid = debt_inventory(&debt_row("row", "commands", "opencode acp", "acp"));
+    let valid = debt_inventory(&debt_row("row", "commands", "orchid acp", "acp"));
     let cases = [
         valid.replace(
             "### `support-debt-authorization-contract-target-version-v1`\n\n",

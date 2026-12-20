@@ -43,9 +43,9 @@ fn many() -> Value {
     let mut r = record();
     let e = &mut r["policy"]["selection"]["enrollment"];
     e["modes"] = json!([
-        { "selector": "run-json", "command_path": "aider run", "mode": "headless", "predicates": [] },
-        { "selector": "tui-b", "command_path": "aider b", "mode": "interactive", "predicates": [] },
-        { "selector": "tui-a", "command_path": "aider a", "mode": "interactive", "predicates": [] }
+        { "selector": "run-json", "command_path": "acorn run", "mode": "headless", "predicates": [] },
+        { "selector": "tui-b", "command_path": "acorn b", "mode": "interactive", "predicates": [] },
+        { "selector": "tui-a", "command_path": "acorn a", "mode": "interactive", "predicates": [] }
     ]);
     e["operations"] = json!([
         promise_op("zeta", json!(["run-json"]), json!(["SESSION", "CORE"])),
@@ -187,7 +187,7 @@ fn an_operation_is_on_a_target_where_any_mode_it_serves_is_selected() {
     let mut r = record();
     let e = &mut r["policy"]["selection"]["enrollment"];
     e["modes"].as_array_mut().unwrap().push(json!({
-        "selector": "q-json", "command_path": "aider q", "mode": "headless",
+        "selector": "q-json", "command_path": "acorn q", "mode": "headless",
         "predicates": [], "targets": [LINUX]
     }));
     e["operations"][0]["serves"] = json!(["run-json", "q-json"]);
@@ -205,11 +205,11 @@ fn any_acceptance_entry_made_for_the_present_state_qualifies() {
     let stale = json!({ "backs": "promotion", "targets": [LINUX], "record_sha256": sha('a') });
     for entries in [json!([stale, present]), json!([present, stale])] {
         v["acceptance_entries"] = entries;
-        let record = DepthRecord::parse(&v.to_string(), "aider", "1.2.3").unwrap();
+        let record = DepthRecord::parse(&v.to_string(), "acorn", "1.2.3").unwrap();
         assert!(facts(&record, LINUX).promises[0].qualified);
     }
     v["acceptance_entries"] = json!([stale]);
-    let record = DepthRecord::parse(&v.to_string(), "aider", "1.2.3").unwrap();
+    let record = DepthRecord::parse(&v.to_string(), "acorn", "1.2.3").unwrap();
     assert!(!facts(&record, LINUX).promises[0].qualified);
 }
 
@@ -220,16 +220,16 @@ fn finished(mut v: Value) -> DepthRecord {
     let mut e = v["execution"].clone();
     e.as_object_mut().unwrap().remove("identity");
     v["execution"]["identity"] = json!(part_identity(&e).unwrap());
-    let parsed = DepthRecord::parse(&v.to_string(), "aider", "1.2.3").unwrap();
+    let parsed = DepthRecord::parse(&v.to_string(), "acorn", "1.2.3").unwrap();
     v["acceptance_entries"] = json!([{ "backs": "promotion", "targets": [LINUX],
                                        "record_sha256": parsed.stated_sha256().unwrap() }]);
-    DepthRecord::parse(&v.to_string(), "aider", "1.2.3").unwrap()
+    DepthRecord::parse(&v.to_string(), "acorn", "1.2.3").unwrap()
 }
 
 fn grant(version: &str, target: &str, surface_id: &str) -> Value {
     json!({
-        "row_id": "row-1", "agent_id": "aider", "surface_kind": "flags",
-        "command_path": "aider run", "surface_id": surface_id, "current_reason": "r",
+        "row_id": "row-1", "agent_id": "acorn", "surface_kind": "flags",
+        "command_path": "acorn run", "surface_id": surface_id, "current_reason": "r",
         "blocker_class": "b", "owner": "o", "milestone": "m", "follow_on": "f",
         "evidence_ref": "e", "scope_target_triples": [target],
         "authorized_at_version": version, "authorization_evidence_ref": "a"
@@ -240,7 +240,7 @@ fn grant(version: &str, target: &str, surface_id: &str) -> Value {
 fn authorized_debt_needs_a_current_e_and_a_grant_for_this_version_target_and_surface() {
     let outcomes = |mut r: Value, grants: Vec<Value>| {
         r["obligations"]["operations"][0]["surfaces"] = json!([surface(), {
-            "surface_kind": "flags", "command_path": "aider run", "surface_id": "--other" }]);
+            "surface_kind": "flags", "command_path": "acorn run", "surface_id": "--other" }]);
         for (i, g) in grants.iter().enumerate() {
             r["execution"]["debt_grants"]
                 .as_array_mut()
@@ -289,7 +289,7 @@ fn authorized_debt_needs_a_current_e_and_a_grant_for_this_version_target_and_sur
 fn every_file_a_verified_result_binds_must_be_in_the_revision_with_its_identity() {
     let mut r = record();
     let first = r["execution"]["results"][0]["obligation"].clone();
-    r["execution"]["results"][0]["evidence"] = json!([{ "path": EVIDENCE, "sha256": sha('e') }, { "path": "crates/aider/tests/other.rs", "sha256": sha('e') }]);
+    r["execution"]["results"][0]["evidence"] = json!([{ "path": EVIDENCE, "sha256": sha('e') }, { "path": "crates/acorn/tests/other.rs", "sha256": sha('e') }]);
     let record = sealed(r, true);
     let state = |files: &BTreeMap<&str, String>| {
         let linux = facts_with(&record, LINUX, files).unwrap();
@@ -302,12 +302,12 @@ fn every_file_a_verified_result_binds_must_be_in_the_revision_with_its_identity(
     };
     let both = BTreeMap::from([
         (EVIDENCE, sha('e')),
-        ("crates/aider/tests/other.rs", sha('e')),
+        ("crates/acorn/tests/other.rs", sha('e')),
     ]);
     assert_eq!(state(&both), "verified");
     let one = BTreeMap::from([(EVIDENCE, sha('e'))]);
     assert_eq!(state(&one), "unverified");
-    let other = BTreeMap::from([("crates/aider/tests/other.rs", sha('e'))]);
+    let other = BTreeMap::from([("crates/acorn/tests/other.rs", sha('e'))]);
     assert_eq!(state(&other), "unverified");
 }
 
@@ -351,11 +351,11 @@ fn markdown_for_rows_of_several_agents_and_rows_without_depth() {
         .unwrap()
         .unwrap();
     let rows = vec![
-        row("aider", DARWIN, Some(not_frozen)),
-        row("aider", LINUX, Some(full.clone())),
-        row("aider", "win32-x64", None),
+        row("acorn", DARWIN, Some(not_frozen)),
+        row("acorn", LINUX, Some(full.clone())),
+        row("acorn", "win32-x64", None),
         row("codex", LINUX, None),
-        row("opencode", LINUX, Some(full)),
+        row("orchid", LINUX, Some(full)),
     ];
     let markdown = render_publication_bundle(&rows, String::new())
         .unwrap()
@@ -375,12 +375,12 @@ fn markdown_for_rows_of_several_agents_and_rows_without_depth() {
         \n| mode exclusion | operation | `EX1` |\n|---|---|---|\n| `tui` | `tui-excluded` | verified |\n\
         \n| capability | depth_qualified |\n|---|---|\n| `agent_api.run` | yes |\n";
     let expected = format!(
-        "{}\n#### Depth facts: `aider` `1.2.3` `darwin-arm64`\n\nObligations frozen: no\n{}\n{}\n{}{}",
-        table("aider", &[DARWIN, LINUX, "win32-x64"]),
-        facts_block.replace("AGENT", "aider"),
+        "{}\n#### Depth facts: `acorn` `1.2.3` `darwin-arm64`\n\nObligations frozen: no\n{}\n{}\n{}{}",
+        table("acorn", &[DARWIN, LINUX, "win32-x64"]),
+        facts_block.replace("AGENT", "acorn"),
         table("codex", &[LINUX]),
-        table("opencode", &[LINUX]),
-        facts_block.replace("AGENT", "opencode"),
+        table("orchid", &[LINUX]),
+        facts_block.replace("AGENT", "orchid"),
     );
     assert_eq!(markdown, expected);
 }
@@ -408,7 +408,7 @@ fn outcomes_are_listed_in_the_order_the_spec_states() {
 fn markdown_lists_a_promises_templates_in_declaration_order() {
     let facts = facts(&sealed(many(), true), LINUX);
     let row = SupportRow {
-        agent: "aider".to_string(),
+        agent: "acorn".to_string(),
         version: "1.2.3".to_string(),
         target: LINUX.to_string(),
         manifest_support: ManifestSupportState::Supported,
@@ -488,14 +488,14 @@ fn the_artifact_is_revision_2_when_any_row_carries_depth_facts() {
         serde_json::from_str::<Value>(&json).unwrap()["schema_version"].clone()
     };
     assert_eq!(
-        schema(&[row("aider", Some(linux.clone())), row("codex", None)]),
+        schema(&[row("acorn", Some(linux.clone())), row("codex", None)]),
         json!(2)
     );
     assert_eq!(
-        schema(&[row("aider", None), row("codex", Some(linux))]),
+        schema(&[row("acorn", None), row("codex", Some(linux))]),
         json!(2)
     );
-    assert_eq!(schema(&[row("aider", None), row("codex", None)]), json!(1));
+    assert_eq!(schema(&[row("acorn", None), row("codex", None)]), json!(1));
 }
 
 #[test]
@@ -536,7 +536,7 @@ fn the_qualified_forwarding_outcome_is_published_under_its_spec_name() {
     let mut r = record();
     opaque(&mut r, true);
     let row = SupportRow {
-        agent: "aider".to_string(),
+        agent: "acorn".to_string(),
         version: "1.2.3".to_string(),
         target: LINUX.to_string(),
         manifest_support: ManifestSupportState::Supported,

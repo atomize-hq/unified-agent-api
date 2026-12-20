@@ -183,9 +183,9 @@ Upstream rules:
   - `dist_tag`
 - Source-specific fields from the non-selected source kind MUST NOT be present.
 
-Current committed registry truth enables release-watch metadata for `codex`, `claude_code`, and
-`opencode`. Enrolled automated maintenance is expected to converge on `dispatch_kind = "packet_pr"`
-for each of those agents. Any temporary or historical `workflow_dispatch` entry exists only as a
+Current committed registry truth enables release-watch metadata for `codex` and `claude_code`.
+Enrolled automated maintenance is expected to converge on `dispatch_kind = "packet_pr"` for every
+enrolled agent. Any temporary or historical `workflow_dispatch` entry exists only as a
 compatibility state in the committed registry content, not as a permanent schema-level expectation
 for future agents.
 

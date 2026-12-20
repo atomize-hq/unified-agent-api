@@ -9,7 +9,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
-const SEEDED_REGISTRY: &str = crate::registry_fixture::undeclared_registry();
 const VERSION: &str = "0.61.0";
 const REPORTED_VERSION: &str = "0.60.0";
 const TS: &str = "1970-01-01T00:00:00Z";
@@ -60,7 +59,7 @@ fn write_workspace_manifest(workspace_root: &Path) {
     );
     write_text(
         &workspace_root.join("crates/xtask/data/agent_registry.toml"),
-        SEEDED_REGISTRY,
+        registry_fixture::undeclared_registry(),
     );
 }
 
@@ -93,41 +92,6 @@ fn copy_dir_recursive(src: &Path, dst: &Path) {
                 .unwrap_or_else(|e| panic!("copy {:?} -> {:?}: {}", src_path, dst_path, e));
         }
     }
-}
-
-fn materialize_committed_opencode_dir(opencode_dir: &Path) {
-    let src = workspace_root().join("cli_manifests").join("opencode");
-    copy_dir_recursive(&src, opencode_dir);
-}
-
-fn materialize_committed_gemini_dir(gemini_dir: &Path) {
-    let src = workspace_root().join("cli_manifests").join("gemini_cli");
-    copy_dir_recursive(&src, gemini_dir);
-}
-
-fn materialize_committed_aider_dir(aider_dir: &Path) {
-    let src = workspace_root().join("cli_manifests").join("aider");
-    copy_dir_recursive(&src, aider_dir);
-}
-
-fn support_rows_for_agent_from_repo(agent: &str) -> Vec<Value> {
-    let artifact_path = workspace_root()
-        .join("cli_manifests")
-        .join("support_matrix")
-        .join("current.json");
-    let artifact: Value = serde_json::from_str(
-        &fs::read_to_string(&artifact_path)
-            .unwrap_or_else(|e| panic!("read {:?}: {}", artifact_path, e)),
-    )
-    .unwrap_or_else(|e| panic!("parse {:?}: {}", artifact_path, e));
-
-    artifact["rows"]
-        .as_array()
-        .expect("support_matrix/current.json rows array")
-        .iter()
-        .filter(|row| row["agent"] == agent)
-        .cloned()
-        .collect()
 }
 
 fn target_platform(target: &str) -> (&'static str, &'static str) {
@@ -408,9 +372,8 @@ fn codex_report_exists(codex_dir: &Path, version: &str, target: &str) -> bool {
 
 fn write_support_matrix_artifact(workspace_root: &Path) {
     let codex_dir = workspace_root.join("cli_manifests").join("codex");
-    let mut rows = support_rows_for_agent_from_repo("aider");
     let codex_non_required_order = [TARGETS[2], TARGETS[1], TARGETS[3]];
-    rows.extend([support_row(SupportRowSpec {
+    let mut rows = vec![support_row(SupportRowSpec {
         agent: "claude_code",
         version: VERSION,
         target: REQUIRED_TARGET,
@@ -419,7 +382,7 @@ fn write_support_matrix_artifact(workspace_root: &Path) {
         uaa_support: "supported",
         pointer_promotion: "latest_supported_and_validated",
         evidence_notes: &[],
-    })]);
+    })];
     for target in codex_non_required_order {
         rows.push(support_row(SupportRowSpec {
             agent: "codex",
@@ -485,14 +448,11 @@ fn write_support_matrix_artifact(workspace_root: &Path) {
             pointer_promotion: "none",
             evidence_notes: &[],
         }));
-        rows.insert(3, reported_rows[0].clone());
-        rows.insert(5, reported_rows[1].clone());
-        rows.insert(7, reported_rows[2].clone());
-        rows.insert(9, reported_rows[3].clone());
+        rows.insert(2, reported_rows[0].clone());
+        rows.insert(4, reported_rows[1].clone());
+        rows.insert(6, reported_rows[2].clone());
+        rows.insert(8, reported_rows[3].clone());
     }
-
-    rows.extend(support_rows_for_agent_from_repo("gemini_cli"));
-    rows.extend(support_rows_for_agent_from_repo("opencode"));
 
     write_json(
         &workspace_root
@@ -509,16 +469,10 @@ fn write_support_matrix_artifact(workspace_root: &Path) {
 fn materialize_minimal_valid_workspace(workspace_root: &Path) -> PathBuf {
     let codex_dir = workspace_root.join("cli_manifests").join("codex");
     let claude_dir = workspace_root.join("cli_manifests").join("claude_code");
-    let gemini_dir = workspace_root.join("cli_manifests").join("gemini_cli");
-    let opencode_dir = workspace_root.join("cli_manifests").join("opencode");
-    let aider_dir = workspace_root.join("cli_manifests").join("aider");
 
     write_workspace_manifest(workspace_root);
     materialize_minimal_valid_codex_dir(&codex_dir);
     materialize_minimal_valid_claude_dir(&claude_dir);
-    materialize_committed_gemini_dir(&gemini_dir);
-    materialize_committed_opencode_dir(&opencode_dir);
-    materialize_committed_aider_dir(&aider_dir);
     write_support_matrix_artifact(workspace_root);
 
     codex_dir

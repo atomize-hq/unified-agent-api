@@ -1,0 +1,121 @@
+
+[[agents]]
+agent_id = "orchid"
+display_name = "Orchid"
+crate_path = "crates/orchid"
+backend_module = "crates/agent_api/src/backends/orchid"
+manifest_root = "cli_manifests/orchid"
+package_name = "unified-agent-api-orchid"
+canonical_targets = ["linux-x64", "darwin-arm64", "win32-x64"]
+
+[agents.wrapper_coverage]
+binding_kind = "generated_from_wrapper_crate"
+source_path = "crates/orchid"
+
+[agents.capability_declaration]
+always_on = [
+  "agent_api.run",
+  "agent_api.events",
+  "agent_api.events.live",
+  "agent_api.config.model.v1",
+  "agent_api.session.resume.v1",
+  "agent_api.session.fork.v1",
+]
+backend_extensions = []
+
+[agents.publication]
+support_matrix_enabled = true
+capability_matrix_enabled = true
+
+[agents.release]
+docs_release_track = "crates-io"
+
+[agents.scaffold]
+onboarding_pack_prefix = "orchid-cli-onboarding"
+
+[agents.maintenance]
+[agents.maintenance.release_watch]
+enabled = true
+version_policy = "latest_stable_minus_one"
+dispatch_kind = "packet_pr"
+
+[agents.maintenance.release_watch.upstream]
+source_kind = "github_releases"
+owner = "orchid-org"
+repo = "orchid"
+tag_prefix = "v"
+
+[[agents.maintenance.governance_checks]]
+path = "docs/integrations/orchid/governance/seam-2-closeout.md"
+required = true
+comparison_kind = "markdown_capability_claim"
+start_marker = "<!-- xtask-governance-check:orchid-capabilities:start -->"
+end_marker = "<!-- xtask-governance-check:orchid-capabilities:end -->"
+extraction_mode = "inline_code_ids"
+
+[[agents.maintenance.governance_checks]]
+path = "docs/integrations/orchid/governance/seam-3-closeout.md"
+required = true
+comparison_kind = "markdown_support_claim"
+start_marker = "<!-- xtask-governance-check:orchid-support:start -->"
+end_marker = "<!-- xtask-governance-check:orchid-support:end -->"
+extraction_mode = "support_state_lines"
+
+[[agents]]
+agent_id = "hazel_cli"
+display_name = "Hazel CLI"
+crate_path = "crates/hazel_cli"
+backend_module = "crates/agent_api/src/backends/hazel_cli"
+manifest_root = "cli_manifests/hazel_cli"
+package_name = "unified-agent-api-hazel-cli"
+canonical_targets = ["darwin-arm64"]
+
+[agents.wrapper_coverage]
+binding_kind = "generated_from_wrapper_crate"
+source_path = "crates/hazel_cli"
+
+[agents.capability_declaration]
+always_on = ["agent_api.config.model.v1", "agent_api.events", "agent_api.events.live", "agent_api.run"]
+backend_extensions = []
+[agents.publication]
+support_matrix_enabled = true
+capability_matrix_enabled = true
+
+[agents.release]
+docs_release_track = "crates-io"
+
+[agents.scaffold]
+onboarding_pack_prefix = "hazel-cli-onboarding"
+
+[agents.maintenance]
+
+[[agents.maintenance.governance_checks]]
+path = "docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml"
+required = true
+comparison_kind = "approved_agent_descriptor"
+
+[[agents]]
+agent_id = "acorn"
+display_name = "acorn"
+crate_path = "crates/acorn"
+backend_module = "crates/agent_api/src/backends/acorn"
+manifest_root = "cli_manifests/acorn"
+package_name = "unified-agent-api-acorn"
+canonical_targets = ["darwin-arm64"]
+
+[agents.wrapper_coverage]
+binding_kind = "generated_from_wrapper_crate"
+source_path = "crates/acorn"
+
+[agents.capability_declaration]
+always_on = ["agent_api.config.model.v1", "agent_api.events", "agent_api.events.live", "agent_api.run"]
+backend_extensions = []
+[agents.publication]
+support_matrix_enabled = true
+capability_matrix_enabled = true
+
+[agents.release]
+docs_release_track = "crates-io"
+
+[agents.scaffold]
+onboarding_pack_prefix = "acorn-onboarding"

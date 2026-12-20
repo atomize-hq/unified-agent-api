@@ -242,8 +242,8 @@ The three fields together are the name identity; a consumer MUST NOT match surfa
 `command_path` is rooted at the registry `agent_id` (for example `claude_code install`), never at
 the upstream binary name, and debt inventory rows MUST use the same form so they match
 report-derived surfaces. Identity is name-only: it does not compare accepted values, arity, or
-output shape, so a flag the wrapper supports for only some values (opencode `run --format` accepts
-only `json` through the wrapper) counts as covered (`uaa-0041`).
+output shape, so a flag the wrapper supports for only some values (an output format flag the
+wrapper always sets to `json`) counts as covered (`uaa-0041`).
 
 Authorization is narrower than identity. The normative debt inventory MUST carry the contract
 marker `support-debt-authorization-contract-target-version-v1`; a reader MUST reject an inventory

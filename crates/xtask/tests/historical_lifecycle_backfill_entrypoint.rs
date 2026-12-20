@@ -25,7 +25,7 @@ mod lifecycle_depth;
 #[path = "support/onboard_agent_harness.rs"]
 mod harness;
 
-use harness::{fixture_root, seed_gemini_approval_artifact, sha256_hex, HarnessOutput};
+use harness::{fixture_root, seed_hazel_approval_artifact, sha256_hex, HarnessOutput};
 
 #[derive(Debug, Parser)]
 #[command(name = "xtask")]
@@ -85,20 +85,19 @@ where
 
 fn prepare_fixture(prefix: &str) -> (PathBuf, String) {
     let fixture = fixture_root(prefix);
-    let approval_path = seed_gemini_approval_artifact(
+    let approval_path = seed_hazel_approval_artifact(
         &fixture,
-        "docs/agents/lifecycle/gemini-cli-onboarding/governance/approved-agent.toml",
-        "gemini-cli-onboarding",
+        "docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml",
+        "hazel-cli-onboarding",
     );
     let approval_sha = sha256_hex(&fixture.join(&approval_path));
 
     write_json(
-        &fixture
-            .join("docs/agents/lifecycle/gemini-cli-onboarding/governance/lifecycle-state.json"),
+        &fixture.join("docs/agents/lifecycle/hazel-cli-onboarding/governance/lifecycle-state.json"),
         &serde_json::json!({
             "schema_version": "1",
-            "agent_id": "gemini_cli",
-            "onboarding_pack_prefix": "gemini-cli-onboarding",
+            "agent_id": "hazel_cli",
+            "onboarding_pack_prefix": "hazel-cli-onboarding",
             "approval_artifact_path": approval_path,
             "approval_artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "lifecycle_stage": "closed_baseline",
@@ -132,8 +131,8 @@ fn prepare_fixture(prefix: &str) -> (PathBuf, String) {
             "implementation_summary": {
                 "requested_runtime_profile": "default",
                 "achieved_runtime_profile": "default",
-                "primary_template": "gemini_cli",
-                "template_lineage": ["gemini_cli"],
+                "primary_template": "claude_code",
+                "template_lineage": ["claude_code"],
                 "landed_surfaces": [
                     "wrapper_runtime",
                     "backend_harness",
@@ -142,14 +141,14 @@ fn prepare_fixture(prefix: &str) -> (PathBuf, String) {
                 "deferred_surfaces": [],
                 "minimal_profile_justification": Value::Null
             },
-            "publication_packet_path": "docs/agents/lifecycle/gemini-cli-onboarding/governance/publication-ready.json",
+            "publication_packet_path": "docs/agents/lifecycle/hazel-cli-onboarding/governance/publication-ready.json",
             "publication_packet_sha256": "deadbeef",
-            "closeout_baseline_path": "docs/agents/lifecycle/gemini-cli-onboarding/governance/proving-run-closeout.json"
+            "closeout_baseline_path": "docs/agents/lifecycle/hazel-cli-onboarding/governance/proving-run-closeout.json"
         }),
     );
     write_json(
         &fixture.join(
-            "docs/agents/lifecycle/gemini-cli-onboarding/governance/proving-run-closeout.json",
+            "docs/agents/lifecycle/hazel-cli-onboarding/governance/proving-run-closeout.json",
         ),
         &serde_json::json!({
             "state": "closed",
@@ -171,51 +170,51 @@ fn prepare_fixture(prefix: &str) -> (PathBuf, String) {
     );
 
     write_text(
-        &fixture.join("crates/gemini_cli/src/lib.rs"),
+        &fixture.join("crates/hazel_cli/src/lib.rs"),
         "#![forbid(unsafe_code)]\n",
     );
     write_text(
-        &fixture.join("crates/agent_api/src/backends/gemini_cli/backend.rs"),
+        &fixture.join("crates/agent_api/src/backends/hazel_cli/backend.rs"),
         "#![forbid(unsafe_code)]\n",
     );
     write_text(
-        &fixture.join("crates/agent_api/src/backends/gemini_cli/mod.rs"),
+        &fixture.join("crates/agent_api/src/backends/hazel_cli/mod.rs"),
         "#![forbid(unsafe_code)]\n",
     );
     write_text(
-        &fixture.join("crates/agent_api/src/backends/gemini_cli/harness.rs"),
+        &fixture.join("crates/agent_api/src/backends/hazel_cli/harness.rs"),
         "#![forbid(unsafe_code)]\n",
     );
     write_text(
-        &fixture.join("crates/agent_api/src/backends/gemini_cli/mapping.rs"),
+        &fixture.join("crates/agent_api/src/backends/hazel_cli/mapping.rs"),
         "#![forbid(unsafe_code)]\n",
     );
     write_text(
-        &fixture.join("crates/agent_api/src/backends/gemini_cli/util.rs"),
+        &fixture.join("crates/agent_api/src/backends/hazel_cli/util.rs"),
         "#![forbid(unsafe_code)]\n",
     );
     write_text(
-        &fixture.join("crates/agent_api/src/backends/gemini_cli/internal/ignored.rs"),
+        &fixture.join("crates/agent_api/src/backends/hazel_cli/internal/ignored.rs"),
         "#![forbid(unsafe_code)]\n",
     );
     write_text(
-        &fixture.join("crates/gemini_cli/src/wrapper_coverage_manifest.rs"),
+        &fixture.join("crates/hazel_cli/src/wrapper_coverage_manifest.rs"),
         "#![forbid(unsafe_code)]\n",
     );
     write_text(
-        &fixture.join("cli_manifests/gemini_cli/snapshots/default.json"),
+        &fixture.join("cli_manifests/hazel_cli/snapshots/default.json"),
         "{}\n",
     );
     write_text(
-        &fixture.join("cli_manifests/gemini_cli/snapshots/union.json"),
+        &fixture.join("cli_manifests/hazel_cli/snapshots/union.json"),
         "{}\n",
     );
     write_text(
-        &fixture.join("cli_manifests/gemini_cli/supplement/notes.md"),
+        &fixture.join("cli_manifests/hazel_cli/supplement/notes.md"),
         "# Notes\n",
     );
     write_text(
-        &fixture.join("cli_manifests/gemini_cli/supplement/commands.md"),
+        &fixture.join("cli_manifests/hazel_cli/supplement/commands.md"),
         "# Commands\n",
     );
 
@@ -230,7 +229,7 @@ fn historical_lifecycle_backfill_rebuilds_multi_file_runtime_evidence_and_downst
             "xtask",
             "historical-lifecycle-backfill",
             "--agent",
-            "gemini_cli",
+            "hazel_cli",
         ],
         &fixture,
     );
@@ -241,39 +240,39 @@ fn historical_lifecycle_backfill_rebuilds_multi_file_runtime_evidence_and_downst
     let runtime = validate_runtime_evidence_run_for_approval(
         &fixture,
         &approval,
-        "historical-gemini_cli-runtime-follow-on",
+        "historical-hazel_cli-runtime-follow-on",
     )
     .expect("validate rebuilt runtime evidence");
-    assert_eq!(runtime.run_id, "historical-gemini_cli-runtime-follow-on");
+    assert_eq!(runtime.run_id, "historical-hazel_cli-runtime-follow-on");
 
     let run_root = fixture.join(
-        "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-gemini_cli-runtime-follow-on",
+        "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-hazel_cli-runtime-follow-on",
     );
     let written_paths: Vec<String> = serde_json::from_slice(
         &fs::read(run_root.join("written-paths.json")).expect("read written paths"),
     )
     .expect("parse written paths");
     assert!(
-        written_paths.contains(&"crates/agent_api/src/backends/gemini_cli/backend.rs".to_string())
+        written_paths.contains(&"crates/agent_api/src/backends/hazel_cli/backend.rs".to_string())
     );
-    assert!(written_paths.contains(&"crates/agent_api/src/backends/gemini_cli/mod.rs".to_string()));
+    assert!(written_paths.contains(&"crates/agent_api/src/backends/hazel_cli/mod.rs".to_string()));
     assert!(
-        written_paths.contains(&"crates/agent_api/src/backends/gemini_cli/harness.rs".to_string())
+        written_paths.contains(&"crates/agent_api/src/backends/hazel_cli/harness.rs".to_string())
     );
     assert!(
-        written_paths.contains(&"crates/agent_api/src/backends/gemini_cli/mapping.rs".to_string())
+        written_paths.contains(&"crates/agent_api/src/backends/hazel_cli/mapping.rs".to_string())
     );
-    assert!(written_paths.contains(&"crates/agent_api/src/backends/gemini_cli/util.rs".to_string()));
+    assert!(written_paths.contains(&"crates/agent_api/src/backends/hazel_cli/util.rs".to_string()));
     assert!(!written_paths
-        .contains(&"crates/agent_api/src/backends/gemini_cli/internal/ignored.rs".to_string()));
-    assert!(written_paths.contains(&"cli_manifests/gemini_cli/snapshots/default.json".to_string()));
-    assert!(written_paths.contains(&"cli_manifests/gemini_cli/snapshots/union.json".to_string()));
-    assert!(written_paths.contains(&"cli_manifests/gemini_cli/supplement/notes.md".to_string()));
-    assert!(written_paths.contains(&"cli_manifests/gemini_cli/supplement/commands.md".to_string()));
+        .contains(&"crates/agent_api/src/backends/hazel_cli/internal/ignored.rs".to_string()));
+    assert!(written_paths.contains(&"cli_manifests/hazel_cli/snapshots/default.json".to_string()));
+    assert!(written_paths.contains(&"cli_manifests/hazel_cli/snapshots/union.json".to_string()));
+    assert!(written_paths.contains(&"cli_manifests/hazel_cli/supplement/notes.md".to_string()));
+    assert!(written_paths.contains(&"cli_manifests/hazel_cli/supplement/commands.md".to_string()));
 
     let lifecycle = load_lifecycle_state(
         &fixture,
-        "docs/agents/lifecycle/gemini-cli-onboarding/governance/lifecycle-state.json",
+        "docs/agents/lifecycle/hazel-cli-onboarding/governance/lifecycle-state.json",
     )
     .expect("load lifecycle");
     assert_eq!(lifecycle.lifecycle_stage, LifecycleStage::ClosedBaseline);
@@ -281,7 +280,7 @@ fn historical_lifecycle_backfill_rebuilds_multi_file_runtime_evidence_and_downst
 
     let packet_bytes = fs::read(
         fixture
-            .join("docs/agents/lifecycle/gemini-cli-onboarding/governance/publication-ready.json"),
+            .join("docs/agents/lifecycle/hazel-cli-onboarding/governance/publication-ready.json"),
     )
     .expect("read publication packet");
     let packet: PublicationReadyPacket =
@@ -306,10 +305,10 @@ fn historical_lifecycle_backfill_rebuilds_multi_file_runtime_evidence_and_downst
     );
     assert_eq!(
         lifecycle.publication_packet_path.as_deref(),
-        Some("docs/agents/lifecycle/gemini-cli-onboarding/governance/publication-ready.json")
+        Some("docs/agents/lifecycle/hazel-cli-onboarding/governance/publication-ready.json")
     );
     let closeout_rel =
-        "docs/agents/lifecycle/gemini-cli-onboarding/governance/proving-run-closeout.json";
+        "docs/agents/lifecycle/hazel-cli-onboarding/governance/proving-run-closeout.json";
     let closeout_path = fixture.join(closeout_rel);
     let closeout = proving_run_closeout::load_validated_closeout_with_states(
         &fixture,
@@ -317,7 +316,7 @@ fn historical_lifecycle_backfill_rebuilds_multi_file_runtime_evidence_and_downst
         &closeout_path,
         proving_run_closeout::ProvingRunCloseoutExpected {
             approval_path: Some(Path::new(&approval_path)),
-            onboarding_pack_prefix: "gemini-cli-onboarding",
+            onboarding_pack_prefix: "hazel-cli-onboarding",
         },
         proving_run_closeout::ProvingRunCloseoutState::all(),
     )
@@ -378,14 +377,14 @@ fn sha256_pretty_json<T: serde::Serialize>(value: &T) -> String {
 fn historical_lifecycle_backfill_preserves_the_lifecycle_depth_object() {
     let (fixture, _) = prepare_fixture("historical-lifecycle-backfill-depth-object");
     let lifecycle_path =
-        fixture.join("docs/agents/lifecycle/gemini-cli-onboarding/governance/lifecycle-state.json");
+        fixture.join("docs/agents/lifecycle/hazel-cli-onboarding/governance/lifecycle-state.json");
     let object = lifecycle_depth::inject_noncanonical_depth_object(&lifecycle_path);
     let output = run_cli(
         [
             "xtask",
             "historical-lifecycle-backfill",
             "--agent",
-            "gemini_cli",
+            "hazel_cli",
         ],
         &fixture,
     );
@@ -399,7 +398,7 @@ fn historical_lifecycle_backfill_preserves_the_lifecycle_depth_object() {
 fn historical_lifecycle_backfill_refuses_an_unreadable_depth_object_before_writing() {
     let (fixture, _) = prepare_fixture("historical-lifecycle-backfill-depth-refused");
     let lifecycle_path =
-        fixture.join("docs/agents/lifecycle/gemini-cli-onboarding/governance/lifecycle-state.json");
+        fixture.join("docs/agents/lifecycle/hazel-cli-onboarding/governance/lifecycle-state.json");
     let object = lifecycle_depth::inject_noncanonical_depth_object(&lifecycle_path);
     let text = fs::read_to_string(&lifecycle_path).expect("read lifecycle state");
     let repeated = text.replacen(
@@ -414,7 +413,7 @@ fn historical_lifecycle_backfill_refuses_an_unreadable_depth_object_before_writi
             "xtask",
             "historical-lifecycle-backfill",
             "--agent",
-            "gemini_cli",
+            "hazel_cli",
         ],
         &fixture,
     );
@@ -434,7 +433,7 @@ fn historical_lifecycle_backfill_refuses_an_unreadable_depth_object_before_writi
 fn historical_lifecycle_backfill_refuses_an_invalid_depth_digest_before_writing() {
     let (fixture, _) = prepare_fixture("historical-lifecycle-backfill-depth-invalid");
     let lifecycle_path =
-        fixture.join("docs/agents/lifecycle/gemini-cli-onboarding/governance/lifecycle-state.json");
+        fixture.join("docs/agents/lifecycle/hazel-cli-onboarding/governance/lifecycle-state.json");
     lifecycle_depth::inject_depth_object(&lifecycle_path);
     let text = fs::read_to_string(&lifecycle_path).expect("read lifecycle state");
     let invalid = text.replacen(
@@ -450,7 +449,7 @@ fn historical_lifecycle_backfill_refuses_an_invalid_depth_digest_before_writing(
             "xtask",
             "historical-lifecycle-backfill",
             "--agent",
-            "gemini_cli",
+            "hazel_cli",
         ],
         &fixture,
     );
@@ -471,7 +470,7 @@ fn historical_lifecycle_backfill_writes_no_agent_until_every_agent_is_prepared()
     // A directory of the caller's at the name an earlier scratch check used, with this process's
     // id, is not backfill's to create, change or remove.
     let foreign = fixture.join(format!(
-        "docs/agents/.uaa-temp/runtime-follow-on/runs/.check-historical-gemini_cli-runtime-follow-on-{}",
+        "docs/agents/.uaa-temp/runtime-follow-on/runs/.check-historical-hazel_cli-runtime-follow-on-{}",
         std::process::id()
     ));
     fs::create_dir_all(&foreign).expect("create caller directory");
@@ -482,14 +481,14 @@ fn historical_lifecycle_backfill_writes_no_agent_until_every_agent_is_prepared()
             "xtask",
             "historical-lifecycle-backfill",
             "--agent",
-            "gemini_cli",
+            "hazel_cli",
             "--agent",
             "codex",
         ],
         &fixture,
     );
     assert_ne!(output.exit_code, 0, "stdout:\n{}", output.stdout);
-    assert!(!output.stdout.contains("gemini_cli"), "{}", output.stdout);
+    assert!(!output.stdout.contains("hazel_cli"), "{}", output.stdout);
     assert_eq!(lifecycle_depth::snapshot(&fixture), before);
 
     // Alone, the valid agent backfills, and the caller's directory is still untouched.
@@ -498,7 +497,7 @@ fn historical_lifecycle_backfill_writes_no_agent_until_every_agent_is_prepared()
             "xtask",
             "historical-lifecycle-backfill",
             "--agent",
-            "gemini_cli",
+            "hazel_cli",
         ],
         &fixture,
     );
@@ -509,8 +508,8 @@ fn historical_lifecycle_backfill_writes_no_agent_until_every_agent_is_prepared()
     );
 }
 
-fn gemini_args() -> historical_lifecycle_backfill::Args {
-    historical_lifecycle_backfill::Args::try_parse_from(["backfill", "--agent", "gemini_cli"])
+fn hazel_args() -> historical_lifecycle_backfill::Args {
+    historical_lifecycle_backfill::Args::try_parse_from(["backfill", "--agent", "hazel_cli"])
         .expect("args")
 }
 
@@ -525,7 +524,7 @@ fn historical_lifecycle_backfill_refuses_a_scratch_parent_inside_the_workspace()
     let mut stdout = Vec::new();
     let err = historical_lifecycle_backfill::run_in_workspace_with_scratch(
         &fixture,
-        gemini_args(),
+        hazel_args(),
         &mut stdout,
         &inside,
     )
@@ -537,7 +536,7 @@ fn historical_lifecycle_backfill_refuses_a_scratch_parent_inside_the_workspace()
     let outside = tempfile::tempdir().expect("outside parent");
     historical_lifecycle_backfill::run_in_workspace_with_scratch(
         &fixture,
-        gemini_args(),
+        hazel_args(),
         &mut stdout,
         outside.path(),
     )
@@ -552,16 +551,16 @@ fn historical_lifecycle_backfill_writes_the_bundle_it_prepared() {
     let (fixture, _) = prepare_fixture("historical-lifecycle-backfill-retained");
     let scratch = tempfile::tempdir().expect("scratch parent");
     let prepared =
-        historical_lifecycle_backfill::prepare_backfill(&fixture, &gemini_args(), scratch.path())
+        historical_lifecycle_backfill::prepare_backfill(&fixture, &hazel_args(), scratch.path())
             .expect("prepare");
 
     // A runtime-owned output appears after preparing; deriving the bundle now would list it.
-    let late = "crates/agent_api/src/backends/gemini_cli/late.rs";
+    let late = "crates/agent_api/src/backends/hazel_cli/late.rs";
     fs::write(fixture.join(late), "// late\n").expect("write late output");
     let mut stdout = Vec::new();
     historical_lifecycle_backfill::write_prepared(&fixture, prepared, &mut stdout).expect("write");
     let written_paths = fixture.join(
-        "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-gemini_cli-runtime-follow-on/written-paths.json",
+        "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-hazel_cli-runtime-follow-on/written-paths.json",
     );
     let written = fs::read_to_string(&written_paths).expect("read written paths");
     assert!(!written.contains("late.rs"), "{written}");
@@ -572,7 +571,7 @@ fn historical_lifecycle_backfill_writes_the_bundle_it_prepared() {
             "xtask",
             "historical-lifecycle-backfill",
             "--agent",
-            "gemini_cli",
+            "hazel_cli",
         ],
         &fixture,
     );

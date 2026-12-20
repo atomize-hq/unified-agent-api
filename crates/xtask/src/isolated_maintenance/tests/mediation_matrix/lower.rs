@@ -156,10 +156,10 @@ pub(super) fn proposed(state: &LifecycleState, packet: &PublicationReadyPacket, 
 fn ordinary_lower_writers_deliver_literal_bytes() {
     let dir = tempfile::tempdir().unwrap();
     let state = super::super::unsupported_routes::repo_json(
-        "docs/agents/lifecycle/opencode-cli-onboarding/governance/lifecycle-state.json",
+        "crates/xtask/tests/fixtures/stand-in/orchid/governance/lifecycle-state.json",
     );
     let packet = super::super::unsupported_routes::repo_json(
-        "docs/agents/lifecycle/opencode-cli-onboarding/governance/publication-ready.json",
+        "crates/xtask/tests/fixtures/stand-in/orchid/governance/publication-ready.json",
     );
     ordinary_delivery(dir.path(), &state, &packet);
 }
@@ -206,10 +206,10 @@ fn ordinary_delivery(root: &Path, state: &LifecycleState, packet: &PublicationRe
 #[test]
 fn outer_callers_refuse_enclosed_depth_destinations() {
     let state = super::super::unsupported_routes::repo_json(
-        "docs/agents/lifecycle/opencode-cli-onboarding/governance/lifecycle-state.json",
+        "crates/xtask/tests/fixtures/stand-in/orchid/governance/lifecycle-state.json",
     );
     let packet = super::super::unsupported_routes::repo_json(
-        "docs/agents/lifecycle/opencode-cli-onboarding/governance/publication-ready.json",
+        "crates/xtask/tests/fixtures/stand-in/orchid/governance/publication-ready.json",
     );
     for (carrier, reason) in [
         ("declared", "unsupported depth write (declared enrollment)"),
