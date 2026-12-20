@@ -6,6 +6,9 @@ on:
 
 permissions:
   contents: read
+  # Accepted depth results are confirmed in the comments of their packet PR. Nothing is written.
+  issues: read
+  pull-requests: read
 
 # Detection after a push. Required PR checks and tip-conditional integration are prerequisites
 # for path enablement, not supplied by this job; see uaa-0073 in docs/backlog.json.
@@ -18,6 +21,8 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.sha }}
+          # The evidence names older commits, which are compared with GitHub's answer.
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.100.1"
@@ -27,13 +32,14 @@ jobs:
         shell: bash
         env:
           TIP_SHA: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if [[ ! "$TIP_SHA" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ || "$TIP_SHA" =~ ^0+$ ]]; then
             echo "::error::The staging update has no usable prior tip; refusing to skip comparison." >&2
             exit 1
           fi
-          git fetch --no-tags --depth=1 origin "$TIP_SHA"
+          git fetch --no-tags origin "$TIP_SHA"
           for agent in codex claude_code; do
             cargo run -p xtask -- manifest-validate --root "cli_manifests/$agent" --tip "$TIP_SHA"
           done

@@ -504,4 +504,18 @@ Do not edit this section by hand.
 | `codex` | `0.92.0` | `x86_64-unknown-linux-musl` | `supported` | `partial` | `partial` | `none` | backend report includes intentionally unsupported surface outside unified support; backend report includes backend-only surface outside unified support |
 | `codex` | `0.91.0` | `x86_64-unknown-linux-musl` | `unsupported` | `unsupported` | `unsupported` | `none` | backend report includes intentionally unsupported surface outside unified support; backend report includes backend-only surface outside unified support |
 | `codex` | `0.61.0` | `x86_64-unknown-linux-musl` | `supported` | `partial` | `partial` | `none` | backend report includes intentionally unsupported surface outside unified support; backend report includes backend-only surface outside unified support |
+
+#### Depth facts: `codex` `0.156.1` `x86_64-unknown-linux-musl`
+
+Obligations frozen: yes
+
+| promise | templates | qualified | outcomes | obligations |
+|---|---|---|---|---|
+| `run-fork` | `CORE`, `SESSION`, `MANAGED`, `ADMIN` | no | insufficient_depth | `R1` unverified; `V1` unverified; `G1` unverified; `E1` unverified; `A1` unverified; `X1` unverified; `X2` unverified; `X3` unverified; `X4` unverified; `OUT1` unverified; `OUT3` unverified; `OUT4` unverified; `LC1` unverified; `LC2` unverified; `LC4` unverified; `FX1` unverified; `S1` unverified; `M agent_api.run` unverified |
+| `run-initial` | `CORE`, `ADMIN`, `MANAGED` | no | insufficient_depth | `R1` unverified; `V1` unverified; `G1` unverified; `E1` unverified; `A1` unverified; `X1` unverified; `X2` unverified; `X3` unverified; `X4` unverified; `OUT1` unverified; `OUT3` unverified; `OUT4` unverified; `LC1` unverified; `LC2` unverified; `LC4` unverified; `FX1` unverified; `M agent_api.run` unverified |
+| `run-resume` | `CORE`, `SESSION`, `ADMIN`, `MANAGED` | no | insufficient_depth | `R1` unverified; `V1` unverified; `G1` unverified; `E1` unverified; `A1` unverified; `X1` unverified; `X2` unverified; `X3` unverified; `X4` unverified; `OUT1` unverified; `OUT3` unverified; `OUT4` unverified; `LC1` unverified; `LC2` unverified; `LC4` unverified; `FX1` unverified; `S1` unverified; `M agent_api.run` unverified |
+
+| capability | depth_qualified |
+|---|---|
+| `agent_api.run` | no |
 <!-- support-matrix-published:end -->

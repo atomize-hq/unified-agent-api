@@ -2494,6 +2494,79 @@
       "notes": [
         "Approved 2026-10-20: slice 2a implements checks 2, 4 and 11 plus tip CI; slice 2b adds full check 9 comparison. Staging ruleset installation is the maintainer's action before enablement. No production depth declaration is enabled by either slice. Route admission, strict staging rules, Annex A re-establishment, reviewed gate evidence, isolated end-to-end proof and per-agent enablement approval remain."
       ]
+    },
+    {
+      "id": "uaa-0074",
+      "title": "Universal failure categories: tell callers why a provider failed without passing on its words",
+      "status": "todo",
+      "bucket": "agent_api.obs",
+      "type": "spec",
+      "kickoff": {
+        "prompt": [
+          "Work item: uaa-0074 — one small, shared set of failure categories that every backend maps its provider's failures to.",
+          "Context: since 0.4.0 the Codex backend reports its provider's failures as fixed text, because the originals can hold private data. A caller can no longer tell a usage limit from any other failure. Claude Code has the same need.",
+          "Goal: a caller reads the same category for the same situation, whichever agent ran. Candidates: usage limit reached, rate limited, sign-in needed, context window full, provider overloaded, other. Settle the list from what the enrolled agents really report.",
+          "Steps:",
+          "1) Inventory what each enrolled agent reports in a structured form, per route. Codex 0.156.1 sends `codexErrorInfo` on the app-server route, with values such as `usageLimitExceeded` and `rateLimitExceeded`. Find out whether its one-shot `codex exec --json` route and Claude Code's stream-json carry a code or only text.",
+          "2) Specify the field, where it appears (error event, completion, or both), its bounds and its capability id. An unfamiliar value is `other`, never a guess and never the raw value.",
+          "3) Decide separately whether safe extras, such as the time a limit resets, belong in it.",
+          "4) Add the mapping to onboarding and to each version's maintenance, so that a new agent or a new version cannot leave it out unnoticed.",
+          "Constraint: categories come from structured codes. Where an agent offers only text, matching it is brittle, so a match needs its own review and a test against that version. The provider's text itself stays out of events, results and logs."
+        ],
+        "files_to_read": [
+          "docs/specs/unified-agent-api/contract.md",
+          "docs/specs/unified-agent-api/event-envelope-schema-spec.md",
+          "docs/specs/codex-streaming-exec-contract.md",
+          "docs/specs/codex-app-server-jsonrpc-contract.md",
+          "docs/specs/claude-stream-json-parser-contract.md",
+          "cli_manifests/codex/reports/0.156.1/pilot-protocol-facts.json",
+          "crates/agent_api/src/backends/codex/mapping.rs",
+          "crates/agent_api/src/backends/claude_code/mapping.rs"
+        ],
+        "deliverables": [
+          "A category list with its spec text and capability id",
+          "A mapping table per enrolled agent, version and route, including what it cannot tell apart"
+        ]
+      },
+      "notes": [
+        "Raised by the maintainer on 2026-12-20, to be done later.",
+        "Related: uaa-0014 (event and completion metadata), uaa-0019 (Claude result subtypes), uaa-0023 (typed audit errors)."
+      ]
+    },
+    {
+      "id": "uaa-0075",
+      "title": "CI names its agents by hand, so a newly onboarded agent gets no artifact or CLI checks",
+      "status": "todo",
+      "bucket": "agent_api.maintenance",
+      "type": "task",
+      "kickoff": {
+        "prompt": [
+          "Work item: uaa-0075 — let CI take its agents from the registry, as the release watcher, the packet opener and the acquisition workflow already do.",
+          "Context: `ci.yml` has one artifact-validation job for Codex and one for Claude Code, a list of both for the acquisition descriptors, a version-pointer job for each and separate jobs that run the real CLI. `depth-tip.yml` loops over a list of both. Onboarding does not add an agent to any of them.",
+          "Steps:",
+          "1) Replace the two validation jobs with one that validates the manifest root of every registry agent, and take the list in `depth-tip.yml` from the registry too.",
+          "2) Decide what the jobs that run a real CLI need per agent, and describe that in the registry instead of in the workflow.",
+          "3) Keep the names of required checks independent of the agents. Changing them needs the maintainer's approval for ruleset 25609013, the committed record in docs/agents/lifecycle/staging-integration-ruleset.json and the staging gate together.",
+          "4) Show with a made-up third agent that it is validated without any workflow edit."
+        ],
+        "files_to_read": [
+          ".github/workflows/ci.yml",
+          ".github/workflows/depth-tip.yml",
+          "crates/xtask/data/agent_registry.toml",
+          "crates/xtask/tests/c4_spec_ci_wiring.rs",
+          "scripts/check_staging_integration.py",
+          "docs/agents/lifecycle/staging-integration-ruleset.json",
+          "docs/cli-agent-onboarding-factory-operator-guide.md"
+        ],
+        "deliverables": [
+          "CI jobs driven by the registry, with the required checks and the ruleset record in step",
+          "A test that fails when an enrolled agent is missing from them"
+        ]
+      },
+      "notes": [
+        "Do this before the next new agent is onboarded.",
+        "Related: uaa-0049 (a generic engine that branches on the codex agent id)."
+      ]
     }
   ]
 }
