@@ -4,6 +4,9 @@ const APPROVAL: &str =
     "docs/agents/lifecycle/claude-code-cli-onboarding/governance/approved-agent.toml";
 const CLOSEOUT: &str =
     "docs/agents/lifecycle/claude-code-cli-onboarding/governance/proving-run-closeout.json";
+/// A made-up agent with a complete approval; the committed agents' approvals predate onboarding.
+const ORCHID_APPROVAL: &str =
+    "docs/agents/lifecycle/orchid-cli-onboarding/governance/approved-agent.toml";
 
 #[test]
 fn every_on_entry_refuses_onboarding_carriers_without_scope_authority() {
@@ -87,12 +90,18 @@ fn ordinary_neutral_command_reaches_its_production_result() {
 
 fn ordinary_runtime_ready(ws: &Workspace) {
     use sha2::{Digest, Sha256};
+    let stand_in = "crates/xtask/tests/fixtures/stand-in/orchid/governance/approved-agent.toml";
+    write(
+        ws.root(),
+        ORCHID_APPROVAL,
+        fs::read(ws.root().join(stand_in)).unwrap(),
+    );
     let state = serde_json::json!({
         "schema_version": "1",
-        "agent_id": "claude_code",
-        "onboarding_pack_prefix": "claude-code-cli-onboarding",
-        "approval_artifact_path": APPROVAL,
-        "approval_artifact_sha256": hex::encode(Sha256::digest(fs::read(ws.root().join(APPROVAL)).unwrap())),
+        "agent_id": "orchid",
+        "onboarding_pack_prefix": "orchid-cli-onboarding",
+        "approval_artifact_path": ORCHID_APPROVAL,
+        "approval_artifact_sha256": hex::encode(Sha256::digest(fs::read(ws.root().join(ORCHID_APPROVAL)).unwrap())),
         "lifecycle_stage": "enrolled",
         "support_tier": "bootstrap",
         "side_states": [],
@@ -112,7 +121,7 @@ fn ordinary_runtime_ready(ws: &Workspace) {
     });
     write(
         ws.root(),
-        "docs/agents/lifecycle/claude-code-cli-onboarding/governance/lifecycle-state.json",
+        "docs/agents/lifecycle/orchid-cli-onboarding/governance/lifecycle-state.json",
         serde_json::to_vec_pretty(&state).unwrap(),
     );
 }
@@ -123,11 +132,12 @@ fn on2_dry_run_guards_persistence_for_foreign_approval_and_keeps_ordinary_delive
         "runtime-follow-on",
         "--dry-run",
         "--approval",
-        APPROVAL,
+        ORCHID_APPROVAL,
         "--run-id",
         "s11-persistence",
     ];
     let ordinary = Workspace::plain();
+    write(ordinary.root(), REGISTRY, support::stand_in_registry());
     ordinary_runtime_ready(&ordinary);
     let output = ordinary.xtask(&args);
     assert!(

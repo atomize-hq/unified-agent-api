@@ -109,6 +109,19 @@ async fn every_selector_refuses_invalid_policy_sandbox_and_fork_overrides_before
                     format!("{EXTERNAL} must be a boolean"),
                 ),
                 (MODEL, json!("  "), format!("invalid {MODEL}")),
+                (MODEL, json!("m".repeat(129)), format!("invalid {MODEL}")),
+                (DIRS, json!({"dirs":[]}), format!("invalid {DIRS}")),
+                (
+                    DIRS,
+                    json!({"dirs":vec!["."; 17]}),
+                    format!("invalid {DIRS}"),
+                ),
+                (
+                    DIRS,
+                    // It names an existing folder, so only its length is wrong.
+                    json!({"dirs":[".", "./".repeat(513)]}),
+                    format!("invalid {DIRS}.dirs[1]"),
+                ),
                 (DIRS, json!([SECRET]), format!("invalid {DIRS}")),
                 (
                     DIRS,

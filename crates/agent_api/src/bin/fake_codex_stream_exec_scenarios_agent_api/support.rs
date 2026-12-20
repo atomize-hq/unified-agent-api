@@ -475,3 +475,56 @@ pub(super) fn emit_buffered_transport_errors(
 
     Ok(())
 }
+
+/// One line per started program: which file it is, where it runs, for which home and with what.
+pub(super) fn note_program(args: &[String]) -> io::Result<()> {
+    let Ok(path) = env::var("FAKE_CODEX_PROGRAM_LOG") else {
+        return Ok(());
+    };
+    let variable = |name: &str| env::var(name).unwrap_or_default();
+    let line = serde_json::json!({
+        "program": env::current_exe()?,
+        "cwd": env::current_dir()?,
+        "home": variable("CODEX_HOME"),
+        "own": variable("FAKE_CODEX_PROBE_VALUE"),
+        "asked": args.get(1),
+    });
+    let mut log = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
+    writeln!(log, "{line}")
+}
+
+/// Far more output than any pipe holds, and how much of it was taken so far.
+pub(super) const FLOOD_LINES: usize = 4_000;
+pub(super) fn flood(out: &mut impl Write) -> io::Result<()> {
+    let progress = env::var("FAKE_CODEX_PROGRESS_FILE").unwrap();
+    emit_jsonl(out, r#"{"type":"thread.started","thread_id":"thread-1"}"#)?;
+    for line in 1..=FLOOD_LINES {
+        let text = format!("{line:04}{}", "x".repeat(1_000));
+        let item = serde_json::json!({"type":"item.completed","thread_id":"thread-1",
+            "turn_id":"turn-1","item":{"id":"m","type":"agent_message","text":text}});
+        emit_jsonl(out, &item.to_string())?;
+        std::fs::write(&progress, line.to_string())?;
+    }
+    emit_jsonl(
+        out,
+        r#"{"type":"turn.completed","thread_id":"thread-1","turn_id":"turn-1","usage":{"input_tokens":1,"cached_input_tokens":0,"output_tokens":1}}"#,
+    )
+}
+
+/// Ends its output well, and itself some time later, with the status a test asks for.
+#[cfg(unix)]
+pub(super) fn closes_its_output_first(out: &mut impl Write) -> io::Result<()> {
+    emit_jsonl(out, r#"{"type":"thread.started","thread_id":"thread-1"}"#)?;
+    emit_jsonl(
+        out,
+        r#"{"type":"turn.completed","thread_id":"thread-1","turn_id":"turn-1","usage":{"input_tokens":1,"cached_input_tokens":0,"output_tokens":1}}"#,
+    )?;
+    let wait = r#"exec >&- 2>&-; sleep 0.4; echo > "$FAKE_CODEX_EXIT_MARKER"; exit "$FAKE_CODEX_EXIT_STATUS""#;
+    // The same process goes on as a shell, because only a shell can close its own output.
+    Err(std::os::unix::process::CommandExt::exec(
+        std::process::Command::new("/bin/sh").args(["-c", wait]),
+    ))
+}

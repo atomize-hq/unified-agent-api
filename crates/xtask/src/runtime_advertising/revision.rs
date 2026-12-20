@@ -40,12 +40,20 @@ impl Revision {
         Self::with_registry(source, &registry)
     }
     pub(crate) fn with_registry(source: &Source, registry: &AgentRegistry) -> Result<Self, String> {
-        let models = projection::project(registry)?;
+        Self::read(source, projection::project(registry)?)
+    }
+    /// The revision a change starts from. It has its own backends: the change may add or remove one.
+    pub(crate) fn previous(source: &Source, registry: &AgentRegistry) -> Result<Self, String> {
+        let agents = projection::built_in(registry);
+        Self::read(source, projection::project_agents(registry, &agents)?)
+    }
+    fn read(source: &Source, models: Vec<Model>) -> Result<Self, String> {
         if normalized(&source.read(DATA)?)? != normalized(&projection::render(&models))? {
             return Err("runtime advertising data is stale or unsupported".into());
         }
-        conformance::check(source)?;
-        let features = Features::load(source)?;
+        let agents: Vec<_> = models.iter().map(|m| m.agent_id.as_str()).collect();
+        conformance::check(source, &agents)?;
+        let features = Features::load(source, &agents)?;
         Ok(Self { models, features })
     }
 
@@ -114,7 +122,7 @@ impl Revision {
         for agent in AGENTS {
             for os in &os_values {
                 for arch in &arch_values {
-                    for requested in 0..32 {
+                    for requested in 0..1 << AGENTS.len() {
                         for default_features in [false, true] {
                             for (write, sandbox, default_config) in [
                                 (false, false, false),
@@ -133,7 +141,11 @@ impl Revision {
                                     default_config,
                                 };
                                 let now = self.capabilities(agent, context)?;
-                                let before = tip.capabilities(agent, context)?;
+                                let before = if tip.models.iter().any(|m| m.agent_id == agent) {
+                                    tip.capabilities(agent, context)?
+                                } else {
+                                    BTreeSet::new()
+                                };
                                 for id in now.difference(&before) {
                                     added.push(Addition {
                                         agent: agent.into(),

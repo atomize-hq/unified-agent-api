@@ -4,7 +4,10 @@ use crate::{
     depth_record::{DepthRecord, DepthResult, FileRef},
     git_inputs::GitInputs,
 };
-use std::{collections::BTreeSet, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 /// Expected current inputs, not authority. The host adapter must independently corroborate them.
 #[derive(Debug, Clone)]
@@ -27,7 +30,12 @@ impl Verdict {
             reason: reason.into(),
         }
     }
+    /// Whether a qualifying run failed, also when another one passed.
+    fn refuted(&self) -> bool {
+        self.result == DepthResult::Failed || self.reason == CONTRADICTORY
+    }
 }
+const CONTRADICTORY: &str = "contradictory qualifying runs require investigation";
 
 /// Read a bound receipt and evaluate without installing a producer or granting write authority.
 /// The isolated CI profile resolves authority independently; public claims cannot substitute for it.
@@ -355,7 +363,7 @@ fn case_outcomes(cases: &Cases) -> (bool, bool) {
 }
 fn outcome_verdict(passed: bool, failed: bool, incomplete: bool) -> Verdict {
     if passed && failed {
-        Verdict::unverified("contradictory qualifying runs require investigation")
+        Verdict::unverified(CONTRADICTORY)
     } else if failed {
         Verdict {
             result: DepthResult::Failed,
@@ -547,8 +555,50 @@ mod native;
 pub(super) fn production_native_results(
     root: &Path,
     record: &DepthRecord,
-) -> Result<std::collections::BTreeMap<ObligationRef, DepthResult>, String> {
+) -> Result<BTreeMap<ObligationRef, DepthResult>, String> {
     native::production_results(root, record)
+}
+
+/// The same for a reader that owns no depth record, who may have nobody to ask.
+pub(super) fn publication_native_results(
+    root: &Path,
+    record: &DepthRecord,
+) -> Result<BTreeMap<ObligationRef, DepthResult>, String> {
+    native::kept::publication_results(root, record)
+}
+
+/// The same for final integration, which refuses without an answer.
+pub(super) fn integration_native_results(
+    root: &Path,
+    record: &DepthRecord,
+) -> Result<BTreeMap<ObligationRef, DepthResult>, String> {
+    native::kept::integration_results(root, record)
+}
+
+/// Native evidence `after` no longer binds although `before`, of the same generation, did. A failed
+/// attempt disappears that way, so nothing may replace E without it or remove a receipt E names.
+pub(crate) fn dropped_native_history(
+    before: (&crate::runtime_advertising::source::Source, &DepthRecord),
+    after: (&crate::runtime_advertising::source::Source, &DepthRecord),
+) -> Result<bool, String> {
+    type Side<'a> = (
+        &'a crate::runtime_advertising::source::Source,
+        &'a DepthRecord,
+    );
+    let bound = |(source, record): Side| -> Result<BTreeSet<(u64, String)>, String> {
+        let mut bound = BTreeSet::new();
+        let results = record.execution.iter().flat_map(|e| &e.results);
+        for reference in results.flat_map(|r| &r.evidence) {
+            let bytes = source.optional_bytes(&reference.path)?;
+            let held = |b: &Vec<u8>| crate::depth_ci::reference(&reference.path, b) == *reference;
+            // A receipt that is gone, changed or unreadable binds nothing any more.
+            let receipt = bytes.filter(held).map(|raw| native::commitments([&raw]));
+            let records = receipt.and_then(Result::ok).into_iter().flatten();
+            bound.extend(records.map(|(id, record)| (id, record.body_sha256)));
+        }
+        Ok(bound)
+    };
+    Ok(!bound(before)?.is_subset(&bound(after)?))
 }
 
 /// Reporting E for production's own packet, for the worker host to stage.

@@ -120,13 +120,10 @@ flowchart LR
 | --- | --- | --- | --- |
 | `codex` | `packet_pr` | `agent-maintenance-open-pr.yml` | shared enrolled transport |
 | `claude_code` | `packet_pr` | `agent-maintenance-open-pr.yml` | shared enrolled transport |
-| `opencode` | `packet_pr` | `agent-maintenance-open-pr.yml` | shared enrolled transport |
 
 ### Steady-state direction
 
-`opencode` is not just another enrolled example.
-
-Its successful `packet_pr` proving run established the direction the maintenance factory is
+The first shared `packet_pr` proving run established the direction the maintenance factory is
 supposed to converge toward:
 
 - the shared watcher detects stale enrolled agents

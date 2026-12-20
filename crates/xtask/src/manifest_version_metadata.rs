@@ -200,8 +200,11 @@ pub fn run_with_default_root(
         .clone()
         .or_else(|| default_root.map(PathBuf::from))
         .ok_or(VersionMetadataError::MissingRoot)?;
-    let reporting = xtask::depth_routes::reporting(&requested_root, "manifest-version-metadata")
-        .map_err(VersionMetadataError::Depth)?;
+    let reporting = xtask::depth_routes::reporting(
+        &requested_root,
+        xtask::depth_routes::Route::VersionMetadata,
+    )
+    .map_err(VersionMetadataError::Depth)?;
     let (version_path, bytes) = plan(args, default_root)?;
     if let Some(reporting) = reporting {
         // `plan` already resolved the manifest root this path extends.

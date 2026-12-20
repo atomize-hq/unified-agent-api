@@ -182,14 +182,14 @@ fn an_installed_route_grants_unsupported_writers_no_depth_authority() {
         crate::workspace_mutation::apply_mutations(root, &[pointer]).unwrap_err(),
     );
     let state: crate::agent_lifecycle::LifecycleState =
-        repo_json("docs/agents/lifecycle/orchid-cli-onboarding/governance/lifecycle-state.json");
+        repo_json("crates/xtask/tests/fixtures/stand-in/orchid/governance/lifecycle-state.json");
     let lifecycle = "docs/agents/lifecycle/depth-fixture-cli-onboarding/governance/state.json";
     refused(
         "LW1 lifecycle",
         crate::agent_lifecycle::write_lifecycle_state(root, lifecycle, &state).unwrap_err(),
     );
     let packet: crate::agent_lifecycle::PublicationReadyPacket =
-        repo_json("docs/agents/lifecycle/orchid-cli-onboarding/governance/publication-ready.json");
+        repo_json("crates/xtask/tests/fixtures/stand-in/orchid/governance/publication-ready.json");
     refused(
         "LW1 packet",
         crate::agent_lifecycle::write_publication_ready_packet(root, lifecycle, &packet)

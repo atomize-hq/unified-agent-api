@@ -25,7 +25,8 @@ const CODEX_HANDLER_BUILDER: &str = r#"
     }
 "#;
 
-pub(super) fn check(source: &Source) -> Result<(), String> {
+/// Every one of `agents` that this build knows has the supported backend.
+pub(super) fn check(source: &Source, agents: &[&str]) -> Result<(), String> {
     for (path, expected) in [
         (
             "crates/agent_api/src/runtime_advertising/evaluator.rs",
@@ -46,7 +47,7 @@ pub(super) fn check(source: &Source) -> Result<(), String> {
     )?;
     module(&lib, "backends", "pub mod backends;")?;
     let backends = parse(source, "crates/agent_api/src/backends/mod.rs")?;
-    for agent in AGENTS {
+    for agent in AGENTS.into_iter().filter(|a| agents.contains(a)) {
         module(
             &backends,
             agent,
@@ -355,8 +356,11 @@ fn backend(source: &Source, agent: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod native_bridge_tests {
-    use super::{check, Source};
+    use super::{Source, AGENTS};
     use std::{collections::BTreeMap, path::Path};
+    fn check(source: &Source) -> Result<(), String> {
+        super::check(source, &AGENTS)
+    }
     #[test]
     fn approved_native_handler_shape_preserves_real_source_capture() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))

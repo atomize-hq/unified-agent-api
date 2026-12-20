@@ -60,6 +60,7 @@ pub(in crate::depth_acceptance) fn check(
         super::super::manifest::detect_versions(&old, &new, &mut effects, &versions)?;
         artifacts::detect(&old, &new, &mut effects)?;
         super::super::publication::detect(&old, &new, &mut effects)?;
+        super::super::runtime::detect(&old, &new, &mut effects)?;
         for effect in effects {
             if entry.agent_id != owner.entry.agent_id || effect.version != *version {
                 return Err("onboarding batch has acceptance outside its owned generation".into());

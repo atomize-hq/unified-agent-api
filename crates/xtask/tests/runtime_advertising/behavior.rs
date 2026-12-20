@@ -11,7 +11,7 @@ fn complete_host_feature_and_config_domain_matches_the_pre_bridge_implementation
     for (i, agent) in AGENTS.iter().enumerate() {
         for os in ["linux", "macos", "windows", "other"] {
             for arch in ["x86_64", "aarch64", "other"] {
-                for requested in 0..32 {
+                for requested in 0..1 << AGENTS.len() {
                     for default_features in [false, true] {
                         for (write, sandbox, default_config) in [
                             (false, false, false),
@@ -129,7 +129,7 @@ fn alternative_guards_for_one_id_are_unioned_and_unknown_targets_are_not_false()
                     arch: "x86_64",
                     write,
                     sandbox,
-                    requested: 4,
+                    requested: 1 << AGENTS.iter().position(|a| *a == "codex").unwrap(),
                     default_features: false,
                     default_config: false
                 }

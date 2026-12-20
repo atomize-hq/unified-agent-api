@@ -125,7 +125,7 @@ pub struct Observation {
 // Source-owned by private Profile, not constructed from the receipt or CLI intent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct ExpectedCase {
+pub struct ExpectedCase {
     pub case: CaseIdentity,
     pub route: Route,
     /// The programs the case starts, in order.
@@ -141,7 +141,7 @@ pub(crate) struct ExpectedCase {
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Expectations {
+pub struct Expectations {
     pub cases: Vec<ExpectedCase>,
 }
 impl Observation {
@@ -174,7 +174,7 @@ impl Observation {
             cases: vec![],
         }
     }
-    pub(crate) fn validate(
+    pub fn validate(
         &self,
         expected: &Expectations,
         requested: &[CaseIdentity],
@@ -210,9 +210,10 @@ impl Observation {
         }
         Ok(())
     }
-    /// A stopped attempt: every live case it reached has its own valid context and at least one case
-    /// failed. That shows the failure and nothing else.
-    pub(crate) fn counterexample(
+    /// A stopped attempt: every context it kept is valid and belongs to a live case it reached. It may
+    /// have stopped between a case's outcome and its context. It never qualifies. A case that failed
+    /// in it counts as that failure when its own context was kept; anything else is only incomplete.
+    pub fn stopped(
         &self,
         expected: &Expectations,
         requested: &[CaseIdentity],
@@ -226,10 +227,8 @@ impl Observation {
             .map(|r| &r.case)
             .filter(|case| set.contains(case))
             .collect();
-        if !executed.iter().any(|r| r.outcome == CaseOutcome::Failed)
-            || self.cases.iter().map(|c| &c.case).collect::<BTreeSet<_>>() != reached
-            || self.cases.len() != reached.len()
-        {
+        let kept: BTreeSet<_> = self.cases.iter().map(|c| &c.case).collect();
+        if kept.len() != self.cases.len() || !kept.is_subset(&reached) {
             return Err(INCOMPLETE.into());
         }
         for c in &self.cases {
@@ -330,8 +329,6 @@ impl CaseContext {
         Ok(())
     }
 }
-#[cfg(test)]
-mod tests;
 
 #[cfg(test)]
 pub(crate) fn synthetic(cases: &[CaseIdentity], source: &FileRef) -> (Observation, Expectations) {

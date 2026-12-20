@@ -188,9 +188,12 @@ pub(super) fn resolve_for(
             if archives.len() != 1 {
                 return Err("registry archive cannot be uniquely resolved".into());
             }
+            // The helper this binary was built with: the checkout's copy is only measured as an
+            // input, so nothing from it runs before its identity is compared with staging.
             output(
                 Command::new("python3")
-                    .arg(root.join(ARCHIVE))
+                    .args(["-I", "-c"])
+                    .arg(include_str!("../../../../scripts/depth_ci_archive.py"))
                     .arg("registry")
                     .arg(&archives[0])
                     .arg(directory)

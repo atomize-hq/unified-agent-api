@@ -203,27 +203,24 @@ async fn stdin_prompt_and_unknown_event_are_handled() {
 #[tokio::test]
 async fn spawn_and_timeout_are_distinct() {
     let missing = tempfile::tempdir().unwrap();
-    let handle = CodexBackend::new(CodexBackendConfig {
-        binary: Some(missing.path().join("absent")),
-        ..Default::default()
-    })
-    .run(AgentWrapperRunRequest {
-        prompt: "hello".into(),
-        ..Default::default()
-    })
-    .await
-    .unwrap();
-    let mut events = handle.events;
-    let drain = async {
-        while std::future::poll_fn(|cx| events.as_mut().poll_next(cx))
-            .await
-            .is_some()
-        {}
-    };
-    let (_, spawn) = tokio::join!(drain, handle.completion);
-    let spawn = format!("{}", spawn.unwrap_err());
-    assert!(spawn.contains("spawn"));
     for session in EXEC_SESSIONS {
+        let handle = CodexBackend::new(CodexBackendConfig {
+            binary: Some(missing.path().join("absent")),
+            ..Default::default()
+        })
+        .run(request(session))
+        .await
+        .unwrap();
+        let mut events = handle.events;
+        let drain = async {
+            while std::future::poll_fn(|cx| events.as_mut().poll_next(cx))
+                .await
+                .is_some()
+            {}
+        };
+        let (_, spawn) = tokio::join!(drain, handle.completion);
+        let spawn = format!("{}", spawn.unwrap_err());
+        assert!(spawn.contains("spawn"), "{session:?}: {spawn}");
         let run = CodexBackend::new(CodexBackendConfig {
             binary: Some(fixture_binary("fake_codex_stream_exec_scenarios_agent_api")),
             env: [
@@ -267,6 +264,59 @@ async fn spawn_and_timeout_are_distinct() {
     }
 }
 
+/// A run that names no limit of its own ends at the configured one, and one that names a limit, or
+/// none at all, does not.
+#[tokio::test]
+async fn the_configured_time_limit_applies_unless_the_request_names_its_own() {
+    for session in EXEC_SESSIONS {
+        for (scenario, default, own, ends) in [
+            ("block_until_killed", 400, None, false),
+            ("ok", 1, Some(Duration::from_secs(20)), true),
+            ("ok", 1, Some(Duration::ZERO), true),
+        ] {
+            let run = CodexBackend::new(CodexBackendConfig {
+                binary: Some(fixture_binary("fake_codex_stream_exec_scenarios_agent_api")),
+                default_timeout: Some(Duration::from_millis(default)),
+                env: [
+                    ("FAKE_CODEX_SCENARIO".into(), scenario.into()),
+                    (
+                        "FAKE_CODEX_EXPECT_SESSION".into(),
+                        session.unwrap_or("new").into(),
+                    ),
+                ]
+                .into(),
+                ..Default::default()
+            })
+            .run(AgentWrapperRunRequest {
+                timeout: own,
+                ..request(session)
+            })
+            .await
+            .unwrap();
+            let mut events = run.events;
+            let drain = async {
+                while std::future::poll_fn(|cx| events.as_mut().poll_next(cx))
+                    .await
+                    .is_some()
+                {}
+            };
+            let ended = async { tokio::join!(drain, run.completion).1 };
+            let ended = tokio::time::timeout(Duration::from_secs(10), ended)
+                .await
+                .expect("the run ends");
+            match ended {
+                Ok(done) => assert!(ends && done.status.success(), "{session:?} {own:?}"),
+                Err(error) => {
+                    assert!(
+                        !ends && error.to_string().contains("timeout"),
+                        "{own:?}: {error}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// Keeping the event stream holds the result back, also once the program itself has ended.
 #[tokio::test]
 async fn completion_waits_for_the_kept_event_stream() {
@@ -301,6 +351,9 @@ async fn completion_waits_for_the_kept_event_stream() {
         assert!(result.unwrap().status.success());
     }
 }
+
+#[path = "depth_ci_core/programs.rs"]
+mod programs;
 
 fn fixture_binary(name: &str) -> PathBuf {
     cargo_profile_dir().join(format!("{name}{}", std::env::consts::EXE_SUFFIX))

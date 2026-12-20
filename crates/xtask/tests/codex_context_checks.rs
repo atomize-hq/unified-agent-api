@@ -1,4 +1,19 @@
-use super::*;
+//! What a live attempt's runtime context must refuse, and that it keeps no secret. A program of its
+//! own, so that a reviewed attempt can run it. The collector's own tests come with it.
+#[path = "codex_context_checks/admission.rs"]
+mod admission;
+#[allow(dead_code)]
+#[path = "../examples/codex_native_results.rs"]
+mod codex_native_results;
+#[path = "codex_context_checks/guards.rs"]
+mod guards;
+#[path = "codex_context_checks/turn_log.rs"]
+mod turn_log;
+
+use xtask::{
+    depth_evidence::{native::context::*, CaseIdentity, CaseOutcome, CaseResult},
+    depth_record::FileRef,
+};
 fn fixture() -> (
     Observation,
     Expectations,
@@ -113,6 +128,40 @@ fn context_requires_exact_cases_bound_facts_and_not_a_complete_flag() {
     assert!(obs
         .validate(&e, &cases, &[], &inputs, &"f".repeat(64))
         .is_err());
+    // Both sides may agree on facts that leave one out or name one twice.
+    for fact in 0..Fact::ALL.len() {
+        for repeated in [false, true] {
+            let (mut seen, mut asked) = (obs.clone(), e.clone());
+            for bindings in [&mut seen.cases[0].bindings, &mut asked.cases[0].bindings] {
+                if repeated {
+                    bindings.push(bindings[fact].clone());
+                } else {
+                    bindings.remove(fact);
+                }
+            }
+            assert!(
+                seen.validate(&asked, &cases, &results, &inputs, &"f".repeat(64))
+                    .is_err(),
+                "fact {fact} repeated={repeated}"
+            );
+        }
+    }
+    // Both sides may agree on a source that nobody approved.
+    let (mut seen, mut asked) = (obs.clone(), e.clone());
+    for bindings in [&mut seen.cases[0].bindings, &mut asked.cases[0].bindings] {
+        bindings[0].source.path = "unapproved/context-source.json".into();
+    }
+    let approves = |inputs: &[FileRef]| {
+        seen.validate(&asked, &cases, &results, inputs, &"f".repeat(64))
+            .is_ok()
+    };
+    assert!(!approves(&inputs));
+    let also = [
+        inputs.clone(),
+        vec![seen.cases[0].bindings[0].source.clone()],
+    ]
+    .concat();
+    assert!(approves(&also));
     let mut failed = results;
     failed[0].outcome = CaseOutcome::Failed;
     assert!(obs
@@ -185,6 +234,11 @@ fn local_guard_preserves_auth_and_rejects_aliases_loaders_and_nonsecret_drift() 
         &tmp.path().join("absent-system"),
     )
     .unwrap();
+    fs::write(home.join("auth.json"), "refreshed-auth-native-owned").unwrap();
+    assert!(g.recheck(&env).is_ok());
+    // The sign-in may be renewed, but it may not come and go between two cases.
+    fs::remove_file(home.join("auth.json")).unwrap();
+    assert_eq!(g.recheck(&env), Err(guard::Refusal::InputDrift));
     fs::write(home.join("auth.json"), "refreshed-auth-native-owned").unwrap();
     assert!(g.recheck(&env).is_ok());
     fs::write(home.join("config.toml"), "model_provider = 'openai'\n").unwrap();
@@ -308,7 +362,13 @@ fn local_guard_binds_effectful_environment_values_and_presence_without_secrets()
 #[test]
 fn partial_child_context_is_content_bound_and_all_nullable_members_are_required() {
     let (obs, expected, cases, results, inputs) = fixture();
-    for field in ["thread_settings", "turn_accepted", "project_unchanged"] {
+    for field in [
+        "thread_settings",
+        "turn_accepted",
+        "project_unchanged",
+        "authentication",
+        "turn",
+    ] {
         let mut omitted = serde_json::to_value(&obs).unwrap();
         omitted["cases"][0].as_object_mut().unwrap().remove(field);
         assert!(Observation::parse(&serde_json::to_vec(&omitted).unwrap()).is_err());
@@ -324,6 +384,80 @@ fn partial_child_context_is_content_bound_and_all_nullable_members_are_required(
             .validate(&expected, &cases, &results, &inputs, &"f".repeat(64))
             .is_err());
     }
+}
+/// Whether an attempt is admitted whose turn was approved as `asked` and ran as `seen`.
+fn admits(
+    route: Route,
+    asked: Option<&turn::TurnSettings>,
+    seen: Option<&turn::TurnSettings>,
+) -> bool {
+    let (mut obs, mut e, cases, results, inputs) = fixture();
+    let (case, expected) = (&mut obs.cases[0], &mut e.cases[0]);
+    for launch in &mut case.launches {
+        launch.route = route;
+    }
+    (case.route, expected.route, expected.programs) = (route, route, vec![route]);
+    (case.turn, expected.turn) = (seen.cloned(), asked.cloned());
+    obs.validate(&e, &cases, &results, &inputs, &"f".repeat(64))
+        .is_ok()
+}
+fn approved_turn() -> turn::TurnSettings {
+    turn::TurnSettings {
+        version_matches: true,
+        provider_openai: true,
+        model_gpt5: true,
+        approval: Some(ThreadApproval::Never),
+        reviewer_user: true,
+        sandbox_mode: Some(Sandbox::WorkspaceWrite),
+        sandbox_narrow: true,
+        cwd_matches: true,
+        roots_match: true,
+        source_matches: true,
+    }
+}
+#[test]
+fn a_turn_that_ran_with_anything_but_the_approved_settings_is_refused() {
+    let approved = approved_turn();
+    for route in [Route::InitialExec, Route::ResumeExec, Route::AppServer] {
+        assert!(admits(route, Some(&approved), Some(&approved)));
+        assert!(!admits(route, Some(&approved), None));
+        assert!(!admits(route, None, Some(&approved)));
+        for (setting, change) in [
+            (
+                "version",
+                (|t| t.version_matches = false) as fn(&mut turn::TurnSettings),
+            ),
+            ("provider", |t| t.provider_openai = false),
+            ("model", |t| t.model_gpt5 = false),
+            ("approval", |t| t.approval = Some(ThreadApproval::OnRequest)),
+            ("unknown approval", |t| t.approval = None),
+            ("reviewer", |t| t.reviewer_user = false),
+            ("sandbox", |t| {
+                t.sandbox_mode = Some(Sandbox::DangerFullAccess)
+            }),
+            ("unknown sandbox", |t| t.sandbox_mode = None),
+            ("wider sandbox", |t| t.sandbox_narrow = false),
+            ("folder", |t| t.cwd_matches = false),
+            ("folders", |t| t.roots_match = false),
+        ] {
+            let mut seen = approved.clone();
+            change(&mut seen);
+            assert!(
+                !admits(route, Some(&approved), Some(&seen)),
+                "{route:?} {setting}"
+            );
+        }
+    }
+}
+#[test]
+fn a_fork_whose_session_names_another_parent_is_refused() {
+    let approved = approved_turn();
+    let foreign = turn::TurnSettings {
+        source_matches: false,
+        ..approved.clone()
+    };
+    assert!(admits(Route::AppServer, Some(&approved), Some(&approved)));
+    assert!(!admits(Route::AppServer, Some(&approved), Some(&foreign)));
 }
 #[test]
 fn an_empty_system_directory_loads_nothing_and_any_entry_refuses() {
@@ -371,10 +505,10 @@ fn an_attempt_without_live_cases_has_no_context_to_approve() {
         .is_err());
 }
 
-/// A stopped attempt shows its failure when every case it reached was observed as approved. It need
+/// A stopped attempt can be signed off when every case it reached was observed as approved. It need
 /// not have reached the case that corroborates a fact, and it never counts as complete.
 #[test]
-fn a_stopped_attempt_shows_only_a_failure_it_observed() {
+fn a_stopped_attempt_keeps_only_valid_contexts_of_cases_it_reached() {
     let (mut obs, mut e, mut cases, mut results, inputs) = fixture();
     let unreached = CaseIdentity {
         name: "native/never-reached".into(),
@@ -391,24 +525,31 @@ fn a_stopped_attempt_shows_only_a_failure_it_observed() {
     let binary = "f".repeat(64);
     let shows = |obs: &Observation, results: &[CaseResult]| {
         assert!(obs.validate(&e, &cases, results, &inputs, &binary).is_err());
-        obs.counterexample(&e, &cases, results, &inputs, &binary)
-            .is_ok()
+        obs.stopped(&e, &cases, results, &inputs, &binary).is_ok()
     };
-    assert!(!shows(&obs, &results), "nothing failed");
+    assert!(shows(&obs, &results), "stopped before any case failed");
     results[0].outcome = CaseOutcome::Failed;
     assert!(shows(&obs, &results));
-    for attack in 0..5 {
+    for incomplete in 0..2 {
         let (mut obs, mut results) = (obs.clone(), results.clone());
-        match attack {
+        match incomplete {
+            // It stopped between a case's outcome and its context.
             0 => obs.cases.clear(),
-            1 => obs.cases.push(obs.cases[0].clone()),
-            2 => obs.cases[0].local_after = false,
-            3 => obs.cases[0].missing.push(Fact::EffectiveTurn),
-            // A second case was reached, and nothing says in which context.
             _ => results.push(CaseResult {
                 case: unreached.clone(),
                 outcome: CaseOutcome::Passed,
             }),
+        }
+        assert!(shows(&obs, &results), "incomplete {incomplete}");
+    }
+    for attack in 0..4 {
+        let (mut obs, mut results) = (obs.clone(), results.clone());
+        match attack {
+            0 => obs.cases.push(obs.cases[0].clone()),
+            1 => obs.cases[0].local_after = false,
+            2 => obs.cases[0].missing.push(Fact::EffectiveTurn),
+            // A context of a case that was never reached.
+            _ => results.clear(),
         }
         assert!(!shows(&obs, &results), "attack {attack}");
     }

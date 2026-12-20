@@ -11,13 +11,17 @@ use agent_api::{
 };
 use serde_json::json;
 
-use crate::support::{any_event_contains, drain_to_none, fake_codex_app_server_binary};
+use crate::support::{
+    any_event_contains, drain_to_none, fake_codex_app_server_binary, read_logged_request_methods,
+    request_log_file,
+};
 
 #[tokio::test]
 async fn approval_required_fails_fast_interrupts_turn_and_surfaces_approval_required() {
     let prompt = "hello world";
     let source_thread_id = "thread-123";
     let secret = "RAW-BACKEND-SECRET-DO-NOT-LEAK";
+    let request_log = request_log_file();
 
     let backend = CodexBackend::new(CodexBackendConfig {
         binary: Some(fake_codex_app_server_binary()),
@@ -37,6 +41,10 @@ async fn approval_required_fails_fast_interrupts_turn_and_surfaces_approval_requ
             (
                 "FAKE_CODEX_APP_SERVER_SECRET_SENTINEL".to_string(),
                 secret.to_string(),
+            ),
+            (
+                "FAKE_CODEX_APP_SERVER_REQUEST_LOG".to_string(),
+                request_log.path().display().to_string(),
             ),
         ]
         .into_iter()
@@ -89,4 +97,6 @@ async fn approval_required_fails_fast_interrupts_turn_and_surfaces_approval_requ
         AgentWrapperError::Backend { message } => assert_eq!(message, "approval required"),
         other => panic!("expected Backend error, got: {other:?}"),
     }
+    let methods = read_logged_request_methods(&request_log);
+    assert_eq!(methods.iter().filter(|m| *m == "turn/interrupt").count(), 1);
 }

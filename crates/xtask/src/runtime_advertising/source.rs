@@ -61,6 +61,11 @@ impl Source {
         Ok(source)
     }
 
+    /// What a bounded candidate proposes, by path.
+    pub(crate) fn proposed_files(&self) -> &BTreeMap<String, String> {
+        &self.proposed
+    }
+
     pub fn tip(root: &Path, revision: &str) -> Result<Self, String> {
         let mut source = Self::workspace(root)?;
         let top = source.git(&["rev-parse", "--show-toplevel"])?;
@@ -87,6 +92,15 @@ impl Source {
             source.commit.as_deref().ok_or("missing resolved commit")?,
         ));
         Ok(source)
+    }
+
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+    /// The last commits that changed `path`, newest first. None without a repository.
+    pub(crate) fn revisions(&self, path: &str) -> Vec<String> {
+        let log = self.git(&["log", "-n", "32", "--format=%H", "HEAD", "--", path]);
+        log.unwrap_or_default().lines().map(str::to_owned).collect()
     }
 
     pub fn read(&self, path: &str) -> Result<String, String> {

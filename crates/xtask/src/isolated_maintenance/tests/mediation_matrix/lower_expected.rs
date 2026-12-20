@@ -4,7 +4,7 @@ pub(super) const STATE: &str = r#"{
   "agent_id": "orchid",
   "onboarding_pack_prefix": "orchid-cli-onboarding",
   "approval_artifact_path": "docs/agents/lifecycle/orchid-cli-onboarding/governance/approved-agent.toml",
-  "approval_artifact_sha256": "905bdfd0cd7ee72169fb36c546c8448619ecd5e72c98b59421c584386b1feb1f",
+  "approval_artifact_sha256": "7608fa77747fbdbbb3ce3fa0c21f93a79465eab5c604c544a37728832b0aa6a6",
   "lifecycle_stage": "closed_baseline",
   "support_tier": "publication_backed",
   "side_states": [],
@@ -64,7 +64,7 @@ pub(super) const STATE: &str = r#"{
     "minimal_profile_justification": null
   },
   "publication_packet_path": "docs/agents/lifecycle/orchid-cli-onboarding/governance/publication-ready.json",
-  "publication_packet_sha256": "bfaa4b191a8dc832c5891c5bf4b74646b1085e06737fe1fcf37fc012018f0f95",
+  "publication_packet_sha256": "f7572dd20ee93b7b7e4a4b032ac3e7d66d8f5fdbccefdeca912d2506489c15ba",
   "closeout_baseline_path": "docs/agents/lifecycle/orchid-cli-onboarding/governance/proving-run-closeout.json"
 }
 "#;
@@ -73,7 +73,7 @@ pub(super) const PACKET: &str = r#"{
   "schema_version": "1",
   "agent_id": "orchid",
   "approval_artifact_path": "docs/agents/lifecycle/orchid-cli-onboarding/governance/approved-agent.toml",
-  "approval_artifact_sha256": "905bdfd0cd7ee72169fb36c546c8448619ecd5e72c98b59421c584386b1feb1f",
+  "approval_artifact_sha256": "7608fa77747fbdbbb3ce3fa0c21f93a79465eab5c604c544a37728832b0aa6a6",
   "lifecycle_state_path": "docs/agents/lifecycle/orchid-cli-onboarding/governance/lifecycle-state.json",
   "lifecycle_state_sha256": "51f2e4dc373ccccb5cd528bd0d573cc170e715f6947dfa0b0202322eedd8aa36",
   "lifecycle_stage": "publication_ready",

@@ -33,9 +33,10 @@ pub fn run(args: Args) -> Result<(), String> {
     // Only the owned publication path has a reporting delivery; a caller-selected file under depth
     // keeps the refusal.
     if args.out.is_none() {
-        if let Some(reporting) =
-            xtask::depth_routes::reporting(&resolve_workspace_root()?, "capability-matrix")?
-        {
+        if let Some(reporting) = xtask::depth_routes::reporting(
+            &resolve_workspace_root()?,
+            xtask::depth_routes::Route::CapabilityMatrix,
+        )? {
             return reporting
                 .deliver(vec![(
                     DEFAULT_OUT_PATH.into(),
@@ -44,7 +45,7 @@ pub fn run(args: Args) -> Result<(), String> {
                 .map(drop);
         }
     } else {
-        xtask::depth_routes::refuse_workspace(&resolve_workspace_root()?, "capability-matrix")?;
+        xtask::depth_routes::beside(&resolve_workspace_root()?, "capability-matrix")?;
     }
     let markdown = generate_markdown()?;
     let out = resolve_output_path(args.out.as_deref())?;

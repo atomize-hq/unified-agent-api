@@ -65,6 +65,11 @@ fn seed_published_roots(fixture: &Path) {
         fs::create_dir_all(to.parent().expect("parent")).expect("mkdir");
         fs::copy(repo.join(path), to).expect("copy tracked file");
     }
+    fs::write(
+        fixture.join("crates/xtask/data/agent_registry.toml"),
+        registry_fixture::undeclared_registry(),
+    )
+    .expect("write fixture registry");
     // Publish what this undeclared fixture supports, not the checkout's enrolled depth facts.
     let published = xtask::support_matrix::generate_publication_artifacts(fixture).unwrap();
     for (path, text) in [

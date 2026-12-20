@@ -199,8 +199,7 @@ fn on2_dry_run_depth_approval_cannot_borrow_a_maintenance_route() {
     let root = f.root.path();
     let approval = "docs/agents/lifecycle/orchid-cli-onboarding/governance/approved-agent.toml";
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join(approval);
+        .join("tests/fixtures/stand-in/orchid/governance/approved-agent.toml");
     let raw = format!(
         "{}\n[support_depth]\nversion = \"0.2.0\"\n",
         fs::read_to_string(source).unwrap()

@@ -535,9 +535,13 @@ fn reporting_adapter_rejects_another_agents_new_qualification_even_with_an_old_e
         .collect::<std::collections::BTreeMap<_, _>>();
     proposed.insert(support_matrix::JSON_OUTPUT_PATH.into(), bundle.json);
     proposed.insert(support_matrix::MARKDOWN_OUTPUT_PATH.into(), bundle.markdown);
-    let error =
-        crate::depth_acceptance::check_reporting_preparation(root.path(), &registry, proposed)
-            .unwrap_err();
+    let error = crate::depth_acceptance::check_reporting_preparation(
+        root.path(),
+        &registry,
+        proposed,
+        "codex",
+    )
+    .unwrap_err();
     assert!(
         error.contains("acceptance effects") && error.contains("claude_code"),
         "{error}"

@@ -248,3 +248,44 @@ fn publication_refresh_actions_match_shared_publication_planner_bytes() {
         );
     }
 }
+
+/// A plan can be kept and changed between planning and applying. It writes only its own packet.
+#[test]
+fn a_plan_for_another_folder_writes_nothing() {
+    if super::refresh_harness::registry_fixture::run_in_ordinary_workspace(
+        "planning_and_apply::a_plan_for_another_folder_writes_nothing",
+    ) {
+        return;
+    }
+    let fixture = fixture_root("agent-maintenance-foreign-root");
+    seed_publication_inputs(&fixture);
+    let request_path =
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml";
+    write_text(
+        &fixture.join(request_path),
+        &request_toml("orchid", &["packet_doc_refresh"], false, &[]),
+    );
+    let plan = build_refresh_plan(&fixture, Path::new(request_path)).expect("build plan");
+    let before = snapshot_files(&fixture);
+    let other = "docs/agents/lifecycle/hazel_cli-maintenance";
+    for (agent, root) in [
+        ("orchid", "docs/specs"),
+        ("hazel_cli", other),
+        ("orchid", other),
+    ] {
+        let mut plan = plan.clone();
+        let own = std::mem::replace(&mut plan.request.maintenance_root, root.into());
+        plan.request.agent_id = agent.into();
+        for file in &mut plan.files {
+            file.relative_path = file.relative_path.replace(&own, root);
+        }
+        let error = apply_refresh_plan(&fixture, &plan).unwrap_err().to_string();
+        assert!(error.contains("does not match its request"), "{error}");
+        assert_eq!(before, snapshot_files(&fixture), "{agent} {root}");
+    }
+    // The right request with a file that is not its own.
+    let mut plan = plan;
+    plan.files[0].relative_path = format!("{other}/README.md");
+    apply_refresh_plan(&fixture, &plan).unwrap_err();
+    assert_eq!(before, snapshot_files(&fixture));
+}

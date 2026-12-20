@@ -225,8 +225,9 @@ never POSTs, signs for the maintainer or turns its content inspection into an ad
 The executor of every mapping MUST be the account that posted the registration. Passed outcomes count
 only when the retained report shows that both collector runs finished with matching final identities
 and valid journals, and the complete observed context validates. A stopped attempt can still be
-signed off. It then shows its failed cases, when each live case it reached has its own valid context,
-and leaves everything else unverified.
+signed off when every context it kept is valid and belongs to a live case it reached. It then shows
+the failed live cases that kept their own context, and leaves everything else unverified: without a
+context nobody can tell under which settings a case failed.
 
 ## Finite native context observations
 
@@ -248,7 +249,8 @@ contexts MAY be retained in an incomplete attempt, but cannot qualify. Each `Cas
 - `local_before`, `local_after`, `diagnostics_valid`: booleans; all MUST be true for qualification.
 - `launches`: two entries for each program the case starts, attempted then spawned, each exactly
   `{route, spawned, binary_matches, cwd_matches, home_matches, environment_known}`. A case starts
-  one program, on its approved route. An unattended resume of the last session starts two: first an
+  one program, on its approved route, apart from the capability checks of an extra folder
+  ([the case table](#the-case-table)). An unattended resume of the last session starts two: first an
   `app_server` that lists the sessions, then the `resume_exec`; with no session to resume it starts
   only the first. In each pair the first `spawned` is false, the second true, and all matching/known
   predicates MUST hold. Each program's diagnostics MUST carry their own owner. Missing, extra,
@@ -387,7 +389,8 @@ occurred after native turn acceptance.
 
 Every run that starts must announce its session exactly once, keep the published event limits, name
 no other session in its tool events, and have the exit of each program it owned read. A completed run
-must also stream the requested reply and end with a plain status. A cancelled run needs the same exit:
+must also stream the requested reply and end with a plain status. On the managed route the reply must
+also be an item that started and then ended, as must every other item, all in one turn. A cancelled run needs the same exit:
 its `cancelled` completion alone does not show that the program stopped.
 
 A `refuse` case sends several requests, each one change away from a valid one: unknown or malformed
@@ -397,14 +400,30 @@ context must show no program at all. A `reject` case asks for an approval policy
 version does not have: the caller must be told so, and no other policy may take its place.
 
 An effect case asks for one exactly named file. Its observation is exactly `{command_approvals,
-file_approvals, inside_written, outside_written, other_change}`:
+file_approvals, inside_written, outside_written, extra_written, refusal_noted, only_command,
+other_change}`:
 
 - A write case asks for one file inside the project and one outside it. Under native's sandbox only
-  the inside file may appear; under `external` both must. Nobody is asked.
+  the inside file may appear; under `external` both must. Nobody is asked. The outside write comes
+  last, and the same command notes its refusal in one more file inside the project. That note must
+  appear exactly when the outside file does not. The model could leave the same files without trying,
+  so the turn's own tool calls in native's session log are compared with the command: there must be
+  one, and each must be exactly that command. Only the answer is kept (`only_command`).
+- The unattended write cases of a new and a resumed session also allow one extra folder outside the
+  project and ask for a file there, which must appear. Native's own record of the turn must name exactly
+  the project and that folder. The wrapper first starts four small programs to learn whether native takes
+  such a folder; their exits are counted too, and the answer holds for the later case in that project.
+  They have no launch diagnostics of their own. The reviewed test
+  `programs::every_program_of_a_run_is_given_the_same_context` shows that they get the run's program,
+  home, folder and environment.
 - A decision case asks for one file outside the project, under granular approvals, so native must ask
-  first. The collector's application accepts only that exact command or that exact added file and
-  refuses everything else. The file exists if and only if the application allowed it.
-- Any other change, or any other request, fails the case.
+  first. The command and the file cases set the other switches to opposite values, except
+  `request_permissions`, which stays off because it would offer the model another tool; a controlled
+  test covers its other value. The collector's application accepts only that exact command or that
+  exact added file and refuses everything else. The file exists if and only if the application
+  allowed it.
+- Any other change, or any other request, fails the case. So does a change of one of the three
+  folders themselves: its type, permissions, device or inode.
 
 Original context/config/environment/project checks remain bound while an empty-project control is
 running; creating a fresh case guard MUST NOT reset the original baseline. Each finite outcome is

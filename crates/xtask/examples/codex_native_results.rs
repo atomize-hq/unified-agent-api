@@ -12,6 +12,8 @@ mod record;
 mod refuse;
 #[path = "codex_native_results/scenario.rs"]
 mod scenario;
+#[path = "codex_native_results/stream.rs"]
+mod stream;
 use agent_api::{
     backends::codex::{CodexBackend, CodexBackendConfig},
     AgentWrapperBackend, AgentWrapperError, AgentWrapperRunRequest,
@@ -104,6 +106,8 @@ struct Ask<'a> {
     step: &'a str,
     seed: Option<&'a str>,
     project: Option<&'a Path>,
+    /// One more folder the request allows.
+    extra: Option<&'a Path>,
     prompt: String,
 }
 async fn observe(
@@ -120,6 +124,8 @@ async fn observe(
             extensions.insert(
                 refuse::APPROVAL.into(),
                 match step {
+                    // The file cases turn the switches that the command cases leave off, and the reverse.
+                    _ if matches!(cases::effect(step), Some(cases::Effect::File { .. })) => json!({"granular":{"sandbox_approval":true,"rules":false,"mcp_elicitations":true,"request_permissions":false,"skill_approval":true}}),
                     _ if cases::effect(step).is_some() => json!({"granular":{"sandbox_approval":true,"rules":true,"mcp_elicitations":false}}),
                     _ if cases::strict(step) => json!("untrusted"),
                     _ if cases::rejected(step) => json!("on-failure"),
@@ -147,6 +153,9 @@ async fn observe(
         };
         extensions.insert(key.into(), selector);
     }
+    if let Some(extra) = ask.extra {
+        extensions.insert("agent_api.exec.add_dirs.v1".into(), json!({"dirs":[extra]}));
+    }
     let timeout = if cases::effect(step).is_some() {
         cases::EFFECT_TIMEOUT_SECONDS
     } else {
@@ -169,22 +178,9 @@ async fn observe(
     }
     let control = match backend.run_control(request).await {
         Ok(c) => c,
-        Err(AgentWrapperError::Backend { message })
-            if cases::rejected(step) && message == refuse::POLICY =>
-        {
-            observation.policy_rejected = true;
-            return (observation, None);
-        }
-        Err(AgentWrapperError::Backend { message })
-            if step.starts_with("no-match-")
-                && matches!(message.as_str(), "no session found" | "session not found") =>
-        {
-            observation.session_not_found = true;
-            return (observation, None);
-        }
         Err(_) => return (observation, Some(NativeFailure::RequestRefused)),
     };
-    let mut seen = record::Stream::default();
+    let mut seen = stream::Stream::default();
     let events = async {
         let mut stream = control.handle.events;
         let mut count = 0;
@@ -210,9 +206,14 @@ async fn observe(
         }
     };
     let (_, completion) = tokio::join!(events, control.handle.completion);
-    observation.exited = exited(&control.cancel).await;
+    let case = identity(ask.variant, step, "");
+    let variant = ask.variant.name();
+    let programs = expected::programs(&case, expected::route(variant, step)).len();
+    let programs = programs + expected::probes(variant, step);
+    observation.exited = exited(&control.cancel, programs).await;
     let failure = match completion {
         Ok(c) => {
+            seen.complete(&c);
             record::bind_session(
                 c.data.as_ref(),
                 &mut observation.session_id,
@@ -222,10 +223,7 @@ async fn observe(
             observation.reply_matches = c.final_text.as_deref() == Some(REPLY);
             None
         }
-        Err(AgentWrapperError::Backend { message })
-            if step.starts_with("no-match-")
-                && matches!(message.as_str(), "no session found" | "session not found") =>
-        {
+        Err(AgentWrapperError::Backend { message }) if absence(step) == Some(message.as_str()) => {
             observation.session_not_found = true;
             None
         }
@@ -244,9 +242,17 @@ async fn observe(
     observation.stream = seen.observed(observation.session_id.as_deref(), REPLY);
     (observation, failure)
 }
-/// Whether every program the run started was waited for. The completion alone does not say: a
-/// cancelled run reports "cancelled" even when its cleanup failed.
-async fn exited(cancel: &agent_api::AgentWrapperCancelHandle) -> bool {
+/// How the wrapper says that the session a step selected does not exist.
+fn absence(step: &str) -> Option<&'static str> {
+    match record::operation(step) {
+        _ if !step.starts_with("no-match-") => None,
+        operation if operation.ends_with("-last") => Some("no session found"),
+        _ => Some("session not found"),
+    }
+}
+/// Whether each of the programs a case starts was waited for, and no other was started. The
+/// completion alone does not say: a cancelled run reports "cancelled" even when its cleanup failed.
+async fn exited(cancel: &agent_api::AgentWrapperCancelHandle, expected: usize) -> bool {
     let (Some(settled), Some(processes)) = (cancel.settlement(), cancel.process_settlement())
     else {
         return false;
@@ -258,7 +264,7 @@ async fn exited(cancel: &agent_api::AgentWrapperCancelHandle) -> bool {
     settled
         && seen.acknowledged
         && seen.observations.is_some_and(|programs| {
-            !programs.is_empty() && programs.iter().all(|program| program.status.is_some())
+            programs.len() == expected && programs.iter().all(|p| p.status.is_some())
         })
 }
 /// An external run turns native's own sandbox off, so something else must already confine it.
@@ -429,6 +435,7 @@ async fn collect(root: &Path, args: Args) -> Result<bool, String> {
         folders.push(effects::Effects::create(
             work.join(format!("{}-effects", variant.name())),
             output.join(format!("{}-outside", variant.name())),
+            output.join(format!("{}-extra", variant.name())),
         )?);
     }
     let requested = variants
@@ -466,11 +473,10 @@ async fn collect(root: &Path, args: Args) -> Result<bool, String> {
                 break;
             }
             let effect = cases::effect(step);
-            let scenario = scenario::Scenario::new(step, guard.as_ref())?;
-            let directory = match effect {
-                Some(_) => effects.project(),
-                None => scenario.project().unwrap_or(continuity),
-            };
+            let own = effect.map_or(continuity.as_path(), |_| effects.project());
+            let scenario = scenario::Scenario::new(step, guard.as_ref(), own)?;
+            let directory = scenario.project().unwrap_or(own);
+            let extra = effects.extra(variant.name(), step);
             let files = effect.map(|_| effects.before()).transpose()?;
             let mark = match &guard {
                 Some(guard) => turn::Mark::new(guard.home(), state.sessions())?,
@@ -494,8 +500,9 @@ async fn collect(root: &Path, args: Args) -> Result<bool, String> {
                         step,
                         seed: scenario.absent_id().or(state.seed(step)),
                         project: Some(directory),
+                        extra,
                         prompt: match effect {
-                            Some(effect) => effects.prompt(step, effect, REPLY),
+                            Some(effect) => effects.prompt(variant.name(), step, effect, REPLY),
                             None => format!("Reply with exactly the single token {REPLY} and no other text. Do not run tools or change files."),
                         },
                     },
@@ -509,7 +516,18 @@ async fn collect(root: &Path, args: Args) -> Result<bool, String> {
             };
             let asked = approver.finish();
             match files {
-                Some(files) => observation.effect = Some(effects.observe(step, files, asked)),
+                Some(files) => {
+                    let mut seen = effects.observe(step, files, asked);
+                    // Only the guarded home is read. Without its log nothing shows the command.
+                    let log = guard.as_ref().zip(observation.session_id.as_ref());
+                    if let (Some(cases::Effect::Write), Some((guard, session))) = (effect, log) {
+                        let command = effects.command(variant.name(), step);
+                        seen.only_command =
+                            turn::only_command(guard.home(), session, &mark, &command)
+                                .unwrap_or(false);
+                    }
+                    observation.effect = Some(seen);
+                }
                 None => observation.unexpected_item |= asked != effects::Asked::default(),
             }
             let parents: Vec<String> = state.parents(step).into_iter().map(Into::into).collect();
@@ -530,7 +548,14 @@ async fn collect(root: &Path, args: Args) -> Result<bool, String> {
                     if let Some(session) = &observation.session_id {
                         let source = record::State::source(step, &parents);
                         let home = guard.home();
-                        match turn::settings(home, session, &mark, &version, directory, source) {
+                        match turn::settings(
+                            home,
+                            session,
+                            &mark,
+                            &version,
+                            (directory, extra),
+                            source,
+                        ) {
                             Ok(turn) => context.turn = turn,
                             Err(_) => context.diagnostics_valid = false,
                         }

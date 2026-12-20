@@ -23,6 +23,9 @@ pub(super) fn serve(out: &mut impl Write) -> io::Result<()> {
             continue;
         }
         let reply = match method {
+            Some("initialize") if scenario == "resume_last_lookup_refuses" => serde_json::json!({
+                "error": {"code": -32603, "message": "RAW-LOOKUP-SECRET"}
+            }),
             Some("initialize") => {
                 assert_eq!(params["capabilities"]["experimentalApi"], true);
                 serde_json::json!({"result": {}})
@@ -31,10 +34,13 @@ pub(super) fn serve(out: &mut impl Write) -> io::Result<()> {
                 let cwd = env::current_dir()?;
                 assert_eq!(
                     std::fs::canonicalize(params["cwd"].as_str().unwrap_or_default())?,
-                    cwd,
+                    std::fs::canonicalize(&cwd)?,
                     "only sessions of the run's own folder count"
                 );
                 assert_eq!(params["archived"], false);
+                if let Ok(delay) = env::var("FAKE_CODEX_LOOKUP_DELAY_MS") {
+                    std::thread::sleep(Duration::from_millis(delay.parse().unwrap_or_default()));
+                }
                 match scenario.as_str() {
                     "resume_last_lookup_hangs" => loop {
                         std::thread::sleep(Duration::from_secs(1));
@@ -49,6 +55,9 @@ pub(super) fn serve(out: &mut impl Write) -> io::Result<()> {
                         {"id": "--last", "cwd": cwd, "createdAt": 1, "updatedAt": 3},
                     ], "nextCursor": null}}),
                     _ => serde_json::json!({"result": {"data": [
+                        {"id": "elsewhere", "cwd": cwd.join("other"), "createdAt": 1, "updatedAt": 9},
+                        {"id": "nowhere", "createdAt": 1, "updatedAt": 8},
+                        {"id": "relative", "cwd": ".", "createdAt": 1, "updatedAt": 7},
                         {"id": "older-session", "cwd": cwd, "createdAt": 1, "updatedAt": 2},
                         {"id": LAST_SESSION_ID, "cwd": cwd, "createdAt": 1, "updatedAt": 3},
                     ], "nextCursor": null}}),

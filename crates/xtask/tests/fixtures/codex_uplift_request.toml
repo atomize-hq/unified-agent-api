@@ -1,0 +1,69 @@
+# What the freeze reads of the request that moved Codex to 0.156.1: 56 surfaces to carry along.
+agent_id = "codex"
+request_commit = "9e4a06ad0a9494fcc8d3fbb10ef57f35b55c42aa"
+request_recorded_at = "2026-09-25T08:49:50Z"
+trigger_kind = "upstream_release_detected"
+opened_from = ".github/workflows/agent-maintenance-open-pr.yml"
+
+[detected_release]
+target_version = "0.156.1"
+
+[support_surface_audit]
+required_uplifts_this_run = [
+  { surface_kind = "commands", command_path = "codex agents", surface_id = "agents" },
+  { surface_kind = "commands", command_path = "codex completion", surface_id = "completion" },
+  { surface_kind = "commands", command_path = "codex migrate-rollouts", surface_id = "migrate-rollouts" },
+  { surface_kind = "commands", command_path = "codex queue", surface_id = "queue" },
+  { surface_kind = "flags", command_path = "codex app-server", surface_id = "--code-mode-host" },
+  { surface_kind = "flags", command_path = "codex app-server daemon update", surface_id = "--from-cli" },
+  { surface_kind = "flags", command_path = "codex app-server daemon update", surface_id = "--yes" },
+  { surface_kind = "flags", command_path = "codex exec", surface_id = "--thread-source" },
+  { surface_kind = "flags", command_path = "codex exec fork", surface_id = "--ephemeral" },
+  { surface_kind = "flags", command_path = "codex exec fork", surface_id = "--ignore-rules" },
+  { surface_kind = "flags", command_path = "codex exec fork", surface_id = "--ignore-user-config" },
+  { surface_kind = "flags", command_path = "codex exec fork", surface_id = "--json" },
+  { surface_kind = "flags", command_path = "codex exec fork", surface_id = "--output-last-message" },
+  { surface_kind = "flags", command_path = "codex exec fork", surface_id = "--output-schema" },
+  { surface_kind = "flags", command_path = "codex exec fork", surface_id = "--skip-git-repo-check" },
+  { surface_kind = "flags", command_path = "codex exec fork", surface_id = "--thread-source" },
+  { surface_kind = "flags", command_path = "codex exec resume", surface_id = "--thread-source" },
+  { surface_kind = "flags", command_path = "codex exec review", surface_id = "--thread-source" },
+  { surface_kind = "flags", command_path = "codex exec-server", surface_id = "--aws-profile" },
+  { surface_kind = "flags", command_path = "codex exec-server", surface_id = "--aws-region" },
+  { surface_kind = "flags", command_path = "codex exec-server", surface_id = "--aws-service" },
+  { surface_kind = "flags", command_path = "codex exec-server", surface_id = "--aws-sigv4" },
+  { surface_kind = "flags", command_path = "codex exec-server", surface_id = "--concurrent-requests" },
+  { surface_kind = "flags", command_path = "codex exec-server", surface_id = "--exit-on-stdin-close" },
+  { surface_kind = "flags", command_path = "codex exec-server", surface_id = "--remote-transport" },
+  { surface_kind = "flags", command_path = "codex exec-server forward", surface_id = "--aws-profile" },
+  { surface_kind = "flags", command_path = "codex exec-server forward", surface_id = "--aws-region" },
+  { surface_kind = "flags", command_path = "codex exec-server forward", surface_id = "--aws-service" },
+  { surface_kind = "flags", command_path = "codex exec-server forward", surface_id = "--aws-sigv4" },
+  { surface_kind = "flags", command_path = "codex exec-server forward", surface_id = "--connect" },
+  { surface_kind = "flags", command_path = "codex exec-server forward", surface_id = "--environment-id" },
+  { surface_kind = "flags", command_path = "codex exec-server forward", surface_id = "--exit-on-stdin-close" },
+  { surface_kind = "flags", command_path = "codex exec-server forward", surface_id = "--name" },
+  { surface_kind = "flags", command_path = "codex exec-server forward", surface_id = "--remote-transport" },
+  { surface_kind = "flags", command_path = "codex exec-server forward", surface_id = "--use-agent-identity-auth" },
+  { surface_kind = "flags", command_path = "codex mcp add", surface_id = "--oauth-client-registration" },
+  { surface_kind = "flags", command_path = "codex mcp login", surface_id = "--no-browser" },
+  { surface_kind = "flags", command_path = "codex mcp login", surface_id = "--oauth-client-registration" },
+  { surface_kind = "flags", command_path = "codex migrate-rollouts", surface_id = "--apply" },
+  { surface_kind = "flags", command_path = "codex migrate-rollouts", surface_id = "--json" },
+  { surface_kind = "flags", command_path = "codex migrate-rollouts", surface_id = "--max-mib-per-second" },
+  { surface_kind = "flags", command_path = "codex migrate-rollouts", surface_id = "--thread" },
+  { surface_kind = "flags", command_path = "codex migrate-rollouts", surface_id = "--verbose" },
+  { surface_kind = "flags", command_path = "codex queue", surface_id = "--message" },
+  { surface_kind = "flags", command_path = "codex queue", surface_id = "--thread" },
+  { surface_kind = "global_flags", command_path = "codex", surface_id = "--approve-for-me" },
+  { surface_kind = "global_flags", command_path = "codex", surface_id = "--no-daemon" },
+  { surface_kind = "global_flags", command_path = "codex", surface_id = "--worktree" },
+  { surface_kind = "positional_args", command_path = "codex completion", surface_id = "SHELL" },
+  { surface_kind = "positional_args", command_path = "codex exec fork", surface_id = "PROMPT" },
+  { surface_kind = "positional_args", command_path = "codex exec fork", surface_id = "SESSION_ID" },
+  { surface_kind = "positional_args", command_path = "codex exec-server help", surface_id = "COMMAND" },
+  { surface_kind = "subcommands", command_path = "codex app-server daemon update", surface_id = "update" },
+  { surface_kind = "subcommands", command_path = "codex exec fork", surface_id = "fork" },
+  { surface_kind = "subcommands", command_path = "codex exec-server forward", surface_id = "forward" },
+  { surface_kind = "subcommands", command_path = "codex exec-server help", surface_id = "help" },
+]

@@ -146,7 +146,7 @@ impl SupportMatrixConsistencyIssue {
     fn depth_mismatch(row: &SupportRow, expected: &SupportRow) -> Self {
         let message = match (&row.depth, &expected.depth) {
             (None, _) => {
-                "row publishes no depth facts and its depth record makes it depth-enrolled"
+                "row publishes no depth facts and its declaration or depth record makes it depth-enrolled"
             }
             (Some(_), None) => "row publishes depth facts and is not depth-enrolled",
             (Some(_), Some(_)) => "row depth facts are not the ones its depth record decides",

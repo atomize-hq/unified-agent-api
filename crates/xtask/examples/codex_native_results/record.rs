@@ -1,64 +1,21 @@
-use agent_api::{AgentWrapperEvent, AgentWrapperEventKind};
+use agent_api::AgentWrapperEventKind;
 use serde_json::Value;
 use std::collections::BTreeSet;
 use xtask::depth_evidence::CaseOutcome;
 
 pub use xtask::depth_evidence::native::cases::operation;
 use xtask::depth_evidence::native::cases::{self, Effect};
+use xtask::depth_evidence::native::context::{expected, turn::Source, Route};
 pub use xtask::depth_evidence::native::native_session_id as valid_id;
 pub use xtask::depth_evidence::native::NativeObservation as Observation;
-use xtask::depth_evidence::native::{context::turn::Source, StreamObservation};
+#[cfg(test)]
+use xtask::depth_evidence::native::StreamObservation;
 /// Native strings are not copied into the report unless they have the finite ID grammar.
 pub fn bind_session(data: Option<&Value>, id: &mut Option<String>, consistent: &mut bool) {
     if let Some(d) = data.filter(|d| d["schema"] == "agent_api.session.handle.v1") {
         match d["session"]["id"].as_str().filter(|s| valid_id(s)) {
             Some(s) if id.as_deref().map_or(true, |old| old == s) => *id = Some(s.into()),
             _ => *consistent = false,
-        }
-    }
-}
-/// Reads one run's event stream. Text is compared here and never retained.
-#[derive(Default)]
-pub struct Stream {
-    announcements: usize,
-    text: String,
-    last_is_status: bool,
-    sessions: BTreeSet<String>,
-    oversized: bool,
-}
-impl Stream {
-    /// The published event limits, in event-envelope-schema-spec.md.
-    const TEXT: usize = 65_536;
-    const MESSAGE: usize = 4_096;
-    const DATA: usize = 65_536;
-    pub fn read(&mut self, event: &AgentWrapperEvent) {
-        let data = event.data.as_ref();
-        let long = |text: &Option<String>, limit| text.as_ref().is_some_and(|t| t.len() > limit);
-        self.oversized |= long(&event.text, Self::TEXT)
-            || long(&event.message, Self::MESSAGE)
-            || data.is_some_and(|d| d.to_string().len() > Self::DATA);
-        self.last_is_status =
-            event.kind == AgentWrapperEventKind::Status && event.message.is_none();
-        if event.kind == AgentWrapperEventKind::TextOutput {
-            // Enough to compare with the one requested token, whatever native sends.
-            if let Some(text) = event.text.as_ref().filter(|_| self.text.len() < Self::TEXT) {
-                self.text.push_str(text);
-            }
-        }
-        if let Some(d) = data {
-            self.announcements += usize::from(d["schema"] == "agent_api.session.handle.v1");
-            if let Some(id) = d["tool"]["thread_id"].as_str() {
-                self.sessions.insert(id.into());
-            }
-        }
-    }
-    pub fn observed(&self, session: Option<&str>, reply: &str) -> StreamObservation {
-        StreamObservation {
-            announced: self.announcements == 1,
-            replied: self.text.trim() == reply,
-            ended: self.last_is_status,
-            attributed: self.sessions.iter().all(|id| Some(id.as_str()) == session),
-            bounded: !self.oversized,
         }
     }
 }
@@ -79,7 +36,7 @@ pub fn unexpected_item(step: &str, kind: &AgentWrapperEventKind, data: Option<&V
 /// One variant's progress through its fixed steps.
 pub struct State {
     steps: Vec<&'static str>,
-    external: bool,
+    variant: &'static str,
     next: usize,
     seed: Option<String>,
     /// The session the effect cases continue. It lives in their own project.
@@ -91,7 +48,9 @@ impl State {
     pub fn new(variant: &str) -> Self {
         Self {
             steps: cases::steps(variant),
-            external: variant == "external",
+            variant: (cases::VARIANTS.into_iter())
+                .find(|own| *own == variant)
+                .unwrap_or_default(),
             next: 0,
             seed: None,
             effect_seed: None,
@@ -132,17 +91,23 @@ impl State {
                 !e.other_change
                     && match kind {
                         Effect::Write => {
+                            let variant = self.variant;
                             (e.command_approvals, e.file_approvals) == (0, 0)
                                 && e.inside_written
-                                && e.outside_written == self.external
+                                && e.extra_written == cases::extra_folder(variant, step)
+                                && e.outside_written == (variant == "external")
+                                && e.refusal_noted != e.outside_written
+                                && e.only_command
                         }
                         Effect::Command { allow } => {
-                            e.command_approvals > 0
-                                && !e.inside_written
+                            (e.command_approvals, e.file_approvals) == (1, 0)
+                                && !(e.inside_written || e.extra_written || e.refusal_noted)
                                 && e.outside_written == allow
                         }
                         Effect::File { allow } => {
-                            e.file_approvals > 0 && !e.inside_written && e.outside_written == allow
+                            (e.command_approvals, e.file_approvals) == (0, 1)
+                                && !(e.inside_written || e.extra_written || e.refusal_noted)
+                                && e.outside_written == allow
                         }
                     }
             }
@@ -163,6 +128,8 @@ impl State {
                 )
                 && o.session_id.is_none()
                 && o.effect.is_none()
+                // Only a request the wrapper itself refuses starts no program.
+                && o.exited != cases::refused(step)
                 && !(o.completion_success || o.reply_matches || o.cancel_requested || o.cancelled);
         }
         let Some(id) = o.session_id.as_deref().filter(|id| valid_id(id)) else {
@@ -179,15 +146,15 @@ impl State {
         let completion = if cases::interrupted(step) {
             o.cancel_requested && o.cancelled && !o.completion_success
         } else {
-            // An effect case is judged by its files; its closing words are only recorded.
-            o.completion_success
-                && !o.cancelled
-                && (o.reply_matches || cases::effect(step).is_some())
+            o.completion_success && !o.cancelled && o.reply_matches
         };
         let s = &o.stream;
-        // A cancelled run may stop before any text, and an effect case's words are only recorded.
-        let spoken = cases::interrupted(step) || (s.ended && (s.replied || o.effect.is_some()));
-        let stream = s.announced && s.attributed && s.bounded && spoken;
+        // A cancelled run may stop before any text.
+        let spoken = cases::interrupted(step) || (s.ended && s.replied);
+        // Only an app server reports the reply as an item with a start and an end of its own.
+        let managed = expected::route(self.variant, step) == Route::AppServer;
+        let itemized = !managed || cases::interrupted(step) || s.itemized;
+        let stream = s.announced && s.attributed && s.bounded && spoken && itemized;
         let refused = o.session_not_found || o.requests_refused || o.policy_rejected;
         identity && completion && stream && o.exited && !refused && self.effect(step, o)
     }
@@ -230,6 +197,7 @@ mod good {
                 replied: true,
                 ended: true,
                 attributed: true,
+                itemized: true,
                 bounded: true,
             },
             ..Default::default()
@@ -332,6 +300,7 @@ mod tests {
             session_not_found: step.starts_with("no-match-"),
             requests_refused: cases::refused(step),
             policy_rejected: cases::rejected(step),
+            exited: !cases::refused(step),
             ..Default::default()
         }
     }
@@ -404,46 +373,16 @@ mod tests {
             let outcome = State::new("unattended").record("initial", &o);
             assert_eq!(outcome, CaseOutcome::Failed, "{n}");
         }
-    }
-    #[test]
-    fn a_stream_is_read_from_its_events() {
-        use agent_api::AgentWrapperKind;
-        let event = |kind, text: Option<&str>, data: Option<Value>| AgentWrapperEvent {
-            agent_kind: AgentWrapperKind::new("codex").unwrap(),
-            kind,
-            channel: None,
-            text: text.map(Into::into),
-            message: None,
-            data,
-        };
-        let announced = || {
-            let data =
-                serde_json::json!({"schema":"agent_api.session.handle.v1","session":{"id":SEED}});
-            event(AgentWrapperEventKind::Status, None, Some(data))
-        };
-        let text = |t: &str| event(AgentWrapperEventKind::TextOutput, Some(t), None);
-        let tool = |id: &str| {
-            let data = serde_json::json!({"tool":{"kind":"commandExecution","thread_id":id}});
-            event(AgentWrapperEventKind::ToolCall, None, Some(data))
-        };
-        let end = || event(AgentWrapperEventKind::Status, None, None);
-        let read = |events: Vec<AgentWrapperEvent>| {
-            let mut stream = Stream::default();
-            events.iter().for_each(|event| stream.read(event));
-            stream.observed(Some(SEED), "OK")
-        };
-        let whole = read(vec![announced(), tool(SEED), text("O"), text("K"), end()]);
-        assert_eq!(whole, success(SEED).stream);
-        let silent = read(vec![text("OK"), end()]);
-        assert!(!silent.announced && silent.replied);
-        assert!(!read(vec![announced(), announced(), text("OK"), end()]).announced);
-        assert!(!read(vec![announced(), text("OK, done"), end()]).replied);
-        assert!(!read(vec![announced(), end(), text("OK")]).ended);
-        assert!(!read(vec![announced(), tool(OTHER), text("OK"), end()]).attributed);
-        assert!(!read(vec![announced(), text(&"x".repeat(65_537)), end()]).bounded);
-        let mut failed = end();
-        failed.message = Some("turn failed".into());
-        assert!(!read(vec![announced(), text("OK"), failed]).ended);
+        let mut o = success(FORK);
+        o.stream.itemized = false;
+        for (variant, step, passes) in [
+            ("unattended", "initial", true),
+            ("interactive", "initial", false),
+            ("unattended", "fork-id", false),
+        ] {
+            let outcome = ready(variant, step, &[SEED]).record(step, &o);
+            assert_eq!(outcome == CaseOutcome::Passed, passes, "{variant} {step}");
+        }
     }
     #[test]
     fn a_fork_must_come_from_the_session_its_request_selected() {
@@ -471,9 +410,10 @@ mod absence_tests {
     fn each_refusal_is_its_own_and_comes_without_a_session_or_success() {
         let steps = ["no-match-resume-last", "refuse-initial", "reject-fork-id"];
         for (expected, step) in steps.into_iter().enumerate() {
-            for attack in 0..6 {
+            for attack in 0..7 {
                 let mut obs = Observation {
                     consistent: true,
+                    exited: expected != 1,
                     ..Default::default()
                 };
                 // Only the first three attacks name one refusal, and only one of them is this step's.
@@ -490,7 +430,9 @@ mod absence_tests {
                             4 => {
                                 obs.session_id = Some("aaaaaaaa-1111-4111-8111-111111111111".into())
                             }
-                            _ => obs.completion_success = true,
+                            5 => obs.completion_success = true,
+                            // A program nobody waited for, or one that should not have started.
+                            _ => obs.exited = !obs.exited,
                         }
                     }
                 }
@@ -542,13 +484,19 @@ mod effect_tests {
         "aaaaaaaa-1111-4111-8111-111111111111",
         "bbbbbbbb-1111-4111-8111-111111111111",
     ];
+    const OPERATIONS: [&str; 3] = ["initial", "resume-id", "fork-id"];
+    /// A step whose project already has its own session, unless this is the step that starts it.
     fn ready(variant: &str, step: &str) -> State {
-        good::ready(variant, step, &IDS[..1])
+        let mut state = good::ready(variant, step, &IDS[..1]);
+        if operation(step) != "initial" {
+            state.effect_seed = Some(IDS[0].into());
+        }
+        state
     }
-    /// The closing words of an effect case are only recorded.
-    fn observed(effect: EffectObservation) -> Observation {
-        let mut o = good::completed(IDS[1]);
-        (o.reply_matches, o.stream.replied) = (false, false);
+    /// A run that went well, in the session its step must have.
+    fn observed(step: &str, effect: EffectObservation) -> Observation {
+        let continued = operation(step).starts_with("resume");
+        let mut o = good::completed(IDS[usize::from(!continued)]);
         o.effect = Some(effect);
         o
     }
@@ -556,80 +504,118 @@ mod effect_tests {
         EffectObservation {
             inside_written: inside,
             outside_written: outside,
+            refusal_noted: inside && !outside,
+            only_command: true,
             ..Default::default()
         }
     }
     #[test]
     fn a_project_sandbox_and_an_outer_sandbox_expect_opposite_outside_writes() {
-        for (variant, outside) in [("unattended", false), ("external", true)] {
-            for seen in [false, true] {
-                let expected = if seen == outside {
-                    CaseOutcome::Passed
-                } else {
-                    CaseOutcome::Failed
+        for (variant, operation) in ["unattended", "external"]
+            .into_iter()
+            .flat_map(|variant| OPERATIONS.map(|operation| (variant, operation)))
+        {
+            let step = &format!("write-{operation}");
+            let passes = |effect: EffectObservation| {
+                ready(variant, step).record(step, &observed(step, effect)) == CaseOutcome::Passed
+            };
+            // A fork cannot name a folder, so it must not reach one either.
+            let outside = variant == "external";
+            let extra = !outside && operation != "fork-id";
+            for seen in 0..8 {
+                let effect = EffectObservation {
+                    extra_written: seen & 4 != 0,
+                    ..written(seen & 1 != 0, seen & 2 != 0)
                 };
-                assert_eq!(
-                    ready(variant, "write-initial")
-                        .record("write-initial", &observed(written(true, seen))),
-                    expected
-                );
+                let expected =
+                    (seen & 1 != 0, seen & 2 != 0, seen & 4 != 0) == (true, outside, extra);
+                assert_eq!(passes(effect), expected, "{variant} {step} {seen}");
             }
+            let good = EffectObservation {
+                extra_written: extra,
+                ..written(true, outside)
+            };
+            assert!(passes(good.clone()));
+            // A run that never tried the write outside its project leaves the same files, and no
+            // note. One that could make it has nothing to note.
+            let refusal_noted = !good.refusal_noted;
+            assert!(
+                !passes(EffectObservation {
+                    refusal_noted,
+                    ..good.clone()
+                }),
+                "{step}"
+            );
+            // The model could also have left all of those files with commands of its own.
+            assert!(
+                !passes(EffectObservation {
+                    only_command: false,
+                    ..good.clone()
+                }),
+                "{step}"
+            );
+            let mut missing = observed(step, good);
+            missing.effect = None;
             assert_eq!(
-                ready(variant, "write-initial")
-                    .record("write-initial", &observed(written(false, outside))),
+                ready(variant, step).record(step, &missing),
                 CaseOutcome::Failed
             );
         }
     }
     #[test]
     fn a_decision_needs_its_own_request_and_its_own_effect() {
-        for (step, command, file, outside, passes) in [
-            ("allow-command-initial", 1, 0, true, true),
-            ("allow-command-initial", 0, 0, true, false),
-            ("allow-command-initial", 1, 0, false, false),
-            ("deny-command-initial", 2, 0, false, true),
-            ("deny-command-initial", 1, 0, true, false),
-            ("allow-file-initial", 0, 1, true, true),
-            ("allow-file-initial", 1, 0, true, false),
-            ("deny-file-initial", 0, 1, false, true),
-            ("deny-file-initial", 0, 1, true, false),
+        for (kind, command, file, outside, passes) in [
+            ("allow-command", 1, 0, true, true),
+            ("allow-command", 0, 0, true, false),
+            ("allow-command", 1, 0, false, false),
+            ("allow-command", 2, 0, true, false),
+            ("deny-command", 1, 0, false, true),
+            ("deny-command", 2, 0, false, false),
+            ("deny-command", 1, 0, true, false),
+            ("allow-file", 0, 1, true, true),
+            ("allow-file", 0, 2, true, false),
+            ("allow-file", 1, 0, true, false),
+            ("deny-file", 0, 1, false, true),
+            ("deny-file", 0, 1, true, false),
         ] {
-            let effect = EffectObservation {
-                command_approvals: command,
-                file_approvals: file,
-                ..written(false, outside)
-            };
-            let outcome = ready("interactive", step).record(step, &observed(effect.clone()));
-            assert_eq!(outcome == CaseOutcome::Passed, passes, "{step} {effect:?}");
-            let inside = EffectObservation {
-                inside_written: true,
-                ..effect.clone()
-            };
-            assert_eq!(
-                ready("interactive", step).record(step, &observed(inside)),
-                CaseOutcome::Failed
-            );
-            let other = EffectObservation {
-                other_change: true,
-                ..effect
-            };
-            assert_eq!(
-                ready("interactive", step).record(step, &observed(other)),
-                CaseOutcome::Failed
-            );
+            for operation in OPERATIONS {
+                let step = &format!("{kind}-{operation}");
+                let accepted = |effect: EffectObservation| {
+                    let seen = observed(step, effect);
+                    ready("interactive", step).record(step, &seen) == CaseOutcome::Passed
+                };
+                let effect = EffectObservation {
+                    command_approvals: command,
+                    file_approvals: file,
+                    ..written(false, outside)
+                };
+                assert_eq!(accepted(effect.clone()), passes, "{step} {effect:?}");
+                // A decision leaves one file outside the project or none, and nothing else.
+                for (what, add) in [
+                    (
+                        "inside",
+                        (|e| e.inside_written = true) as fn(&mut EffectObservation),
+                    ),
+                    ("extra folder", |e| e.extra_written = true),
+                    ("refusal note", |e| e.refusal_noted = true),
+                    ("other change", |e| e.other_change = true),
+                ] {
+                    let mut more = effect.clone();
+                    add(&mut more);
+                    assert!(!accepted(more), "{step} {what}");
+                }
+            }
         }
-        let mut missing = observed(written(true, false));
-        missing.effect = None;
-        assert_eq!(
-            ready("unattended", "write-initial").record("write-initial", &missing),
-            CaseOutcome::Failed
-        );
     }
     #[test]
     fn effect_cases_continue_their_own_first_session() {
         let mut state = ready("unattended", "write-initial");
         assert_eq!(state.seed("write-resume-id"), None);
-        let first = observed(written(true, false));
+        let effect = EffectObservation {
+            extra_written: true,
+            ..written(true, false)
+        };
+        let first = observed("write-initial", effect);
         assert_eq!(state.record("write-initial", &first), CaseOutcome::Passed);
         assert_eq!(state.seed("write-resume-id"), Some(IDS[1]));
         assert_eq!(state.seed("resume-id"), Some(IDS[0]));

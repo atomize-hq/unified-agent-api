@@ -1,5 +1,5 @@
 use super::*;
-pub(super) fn scope() -> Scope {
+pub(in crate::depth_evidence::verdict::native) fn scope() -> Scope {
     let mut record = crate::depth_ci::profile::Profile::Core
         .record(include_str!(
             "../../../../../../tests/fixtures/depth-core/record.json"

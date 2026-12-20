@@ -240,7 +240,55 @@ mod tests {
             pair(9);
             pair(9);
             assert!(!capture.finish(true).diagnostics_valid);
+            // Every other kind comes once as well. The second one says the same, so only counting tells.
+            let config = serde_json::to_string(&config()).unwrap();
+            let thread = serde_json::to_string(&thread()).unwrap();
+            let complete = [
+                ("config", config.as_str()),
+                ("requirements", "true"),
+                ("thread", thread.as_str()),
+                ("turn", "true"),
+            ];
+            let valid = |owner: u64, told: &[(&str, &str)]| {
+                capture.begin(case(), Route::AppServer, true);
+                pair(owner);
+                for (kind, projection) in told {
+                    tracing::trace!(target:context::TRACE_TARGET,kind=*kind,owner,projection=*projection);
+                }
+                capture.finish(true).diagnostics_valid
+            };
+            assert!(valid(20, &complete));
+            for (n, (kind, _)) in complete.iter().enumerate() {
+                let mut repeated = complete.to_vec();
+                repeated.insert(n, complete[n]);
+                assert!(!valid(21 + n as u64, &repeated), "{kind}");
+            }
         });
+    }
+    fn config() -> Config {
+        Config {
+            model_gpt5: true,
+            provider_openai: true,
+            approval: Some(context::Approval::Never),
+            sandbox: Some(context::Sandbox::WorkspaceWrite),
+            origins_present: true,
+            layers_complete: false,
+            requirements_empty: false,
+        }
+    }
+    fn thread() -> ThreadSettings {
+        ThreadSettings {
+            operation: context::ThreadOperation::Start,
+            model_gpt5: true,
+            provider_openai: true,
+            service_tier_default: true,
+            approval: Some(context::ThreadApproval::OnRequest),
+            reviewer_user: true,
+            sandbox_mode: Some(context::Sandbox::WorkspaceWrite),
+            cwd_matches: true,
+            runtime_roots_match: true,
+            instructions_empty: true,
+        }
     }
     #[test]
     fn an_unattended_resume_of_the_last_session_is_two_programs_in_order() {
@@ -263,7 +311,9 @@ mod tests {
             assert!(valid("no-match-resume-last", &[(3, AppServer)]));
             assert!(valid("resume-id", &[(4, ResumeExec)]));
             for (step, programs) in [
-                ("resume-last", &[(5, ResumeExec)][..]),
+                ("resume-last", &[][..]),
+                ("resume-last", &[(5, AppServer)]),
+                ("resume-last", &[(5, ResumeExec)]),
                 ("resume-last", &[(5, ResumeExec), (6, AppServer)]),
                 ("resume-last", &[(5, AppServer), (5, ResumeExec)]),
                 (
@@ -287,18 +337,19 @@ mod tests {
         tracing::dispatcher::with_default(&dispatch, || {
             capture.begin(case(), Route::AppServer, true);
             pair(11);
-            let projection = serde_json::to_string(&Config {
-                model_gpt5: true,
-                provider_openai: true,
-                approval: Some(context::Approval::Never),
-                sandbox: Some(context::Sandbox::WorkspaceWrite),
-                origins_present: true,
-                layers_complete: false,
-                requirements_empty: false,
-            })
-            .unwrap();
-            tracing::trace!(target:context::TRACE_TARGET,kind="config",owner=10u64,projection=projection.as_str());
-            assert!(!capture.finish(true).diagnostics_valid);
+            let projection = serde_json::to_string(&config()).unwrap();
+            // Both diagnostics come from the program this case started, or they do not count.
+            for (owner, valid) in [(11u64, true), (10, false)] {
+                if !valid {
+                    capture.begin(case(), Route::AppServer, true);
+                    pair(11);
+                }
+                tracing::trace!(target:context::TRACE_TARGET,kind="config",owner=owner,projection=projection.as_str());
+                tracing::trace!(target:context::TRACE_TARGET,kind="requirements",owner=owner,projection="true");
+                let seen = capture.finish(true);
+                assert_eq!(seen.diagnostics_valid, valid, "{owner}");
+                assert_eq!(seen.config.is_some(), valid, "{owner}");
+            }
             capture.begin(case(), Route::AppServer, true);
             pair(12);
             tracing::trace!(target:context::TRACE_TARGET,kind="config",owner=12u64,projection=projection.as_str());

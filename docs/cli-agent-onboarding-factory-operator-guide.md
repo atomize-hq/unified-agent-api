@@ -385,8 +385,9 @@ reviewed edit to `RULES.json` and `VALIDATOR_SPEC.md`.
   for that version would claim a snapshot that does not exist yet, and onboarding depth enablement
   is not available.
 
-`onboard-agent` enables no depth path: `--write` still refuses a workspace that declares or
-retains depth state.
+`onboard-agent` enables no support depth for the new agent. An agent in the repository that already
+has depth does not get in its way: see
+[step 7](#7-maintain-an-agent-that-has-support-depth).
 
 ### 4. Finish the runtime follow-on
 
@@ -1010,19 +1011,37 @@ Prepare the live run like this:
 - The run posts one start comment, uses real model turns and is never repeated to get a pass. An
   attempt that fails or stops is kept. Correct its cause and start a new attempt under a new name.
 
-While an agent's depth maintenance is on, some shared commands refuse for **every** agent, because
-they have no checked way to write beside a depth record: `onboard-agent --write`,
-`scaffold-wrapper-crate --write`, `runtime-follow-on`, the publication and proving-run commands, `repair-runtime-evidence`,
-`historical-lifecycle-backfill`, `manifest-retain --apply`, `manifest-validate --mode fix` and
-snapshots written with `--out-dir`. Maintenance of the other agents continues: `refresh-agent`,
-`support-matrix`, `capability-matrix`, `manifest-version-metadata` and `runtime-advertising-model`
-write as before, but refuse any output that would accept a depth result.
+Support depth belongs to one agent and its versions. Turning it on for one agent changes nothing for
+the others: their onboarding and maintenance commands run as before. Every command that writes first
+checks the depth that its own output touches, and refuses, before it writes anything, only when it
+would:
+
+- change or remove a depth record, a file of that agent's manifest folder that a record binds, or the
+  agent's declaration;
+- remove the snapshots or reports of a version that has depth (`manifest-retain` keeps them);
+- publish a depth result as accepted, which only closeout and promotion may do.
+
+A record also lists shared sources, such as `Cargo.toml` and the adapter crate. Anyone may change
+those. The agent's results then count as out of date until they are proven again, and whoever made the
+change reruns `support-matrix`, which publishes that.
+
+The evidence itself sits in GitHub comments, so `close-agent-maintenance`, the promotion and the merge
+check (`manifest-validate --tip`) need a signed-in `gh` or a token. Nobody else does. Without one,
+`support-matrix` and the ordinary checks keep what the last commit published, as long as the record
+and the files its evidence covers are unchanged.
+
+For an agent that has depth itself, the onboarding commands (`runtime-follow-on`,
+`repair-runtime-evidence`, and the publication and proving-run commands) have no depth steps yet, so
+they refuse for that agent alone.
 
 ## Generated packet roots
 
 The current repo contains two important generated examples:
 
-- create-mode proving-run packet: `docs/agents/lifecycle/example-cli-onboarding/`
-- maintenance-mode packet: `docs/agents/lifecycle/opencode-maintenance/`
+- create-mode packet: `docs/agents/lifecycle/codex-cli-onboarding/` (its governance files). To see the
+  `HANDOFF.md`, README and review files a new packet gets, run the `onboard-agent --dry-run` preview of
+  create mode with the approval of the agent you are adding. Codex's own approval no longer previews:
+  it names one target, and its manifest has since grown to four.
+- maintenance-mode packet: `docs/agents/lifecycle/codex-maintenance/`
 
 Use those roots as evidence for artifact shape and expected outputs. Use this guide for the procedure.

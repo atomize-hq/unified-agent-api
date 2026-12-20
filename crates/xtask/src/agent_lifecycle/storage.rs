@@ -67,16 +67,10 @@ pub fn check_lifecycle_state_write(
     relative_path: &str,
     state: &LifecycleState,
 ) -> Result<(), LifecycleError> {
-    xtask::depth_routes::refuse_workspace(workspace_root, "lifecycle writer")
-        .map_err(LifecycleError::Validation)?;
-    state.validate()?;
-    xtask::depth_routes::refuse_output(
-        workspace_root,
-        Path::new(relative_path),
-        &serde_json::to_vec(state).map_err(|e| LifecycleError::Internal(e.to_string()))?,
-        "lifecycle writer",
-    )
-    .map_err(LifecycleError::Validation)?;
+    check_output(workspace_root, relative_path, "lifecycle writer", || {
+        state.validate()?;
+        serde_json::to_vec(state).map_err(|e| LifecycleError::Internal(e.to_string()))
+    })?;
     check_depth_preserved(workspace_root, relative_path, state)
 }
 
@@ -95,15 +89,36 @@ pub fn check_publication_ready_packet_write(
     relative_path: &str,
     packet: &PublicationReadyPacket,
 ) -> Result<(), LifecycleError> {
-    xtask::depth_routes::refuse_workspace(workspace_root, "publication packet writer")
-        .map_err(LifecycleError::Validation)?;
-    packet.validate()?;
-    xtask::depth_routes::refuse_output(
+    check_output(
         workspace_root,
-        Path::new(relative_path),
-        &serde_json::to_vec(packet).map_err(|e| LifecycleError::Internal(e.to_string()))?,
+        relative_path,
         "publication packet writer",
+        || {
+            packet.validate()?;
+            serde_json::to_vec(packet).map_err(|e| LifecycleError::Internal(e.to_string()))
+        },
     )
+}
+
+/// The depth checks both writers share. `value` is validated only once the workspace is admitted.
+fn check_output(
+    workspace_root: &Path,
+    relative_path: &str,
+    route: &str,
+    value: impl FnOnce() -> Result<Vec<u8>, LifecycleError>,
+) -> Result<(), LifecycleError> {
+    let beside =
+        xtask::depth_routes::beside(workspace_root, route).map_err(LifecycleError::Validation)?;
+    let bytes = value()?;
+    match beside {
+        Some(beside) => beside.check(route, &[(relative_path.into(), &bytes)], &[]),
+        None => xtask::depth_routes::refuse_output(
+            workspace_root,
+            Path::new(relative_path),
+            &bytes,
+            route,
+        ),
+    }
     .map_err(LifecycleError::Validation)
 }
 

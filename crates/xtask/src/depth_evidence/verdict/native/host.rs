@@ -39,6 +39,42 @@ impl Api for Github {
             .map_err(|_| "invalid native host JSON".into())
     }
 }
+/// Passes questions on and notes whether all of them were answered. A commit the host names but this
+/// clone does not hold cannot be compared, so that is no answer either.
+pub(super) struct Heard<'a, A> {
+    api: &'a A,
+    root: &'a Path,
+    asked: std::cell::Cell<bool>,
+    silent: std::cell::Cell<bool>,
+}
+impl<'a, A> Heard<'a, A> {
+    pub fn new(api: &'a A, root: &'a Path) -> Self {
+        Self {
+            api,
+            root,
+            asked: Default::default(),
+            silent: Default::default(),
+        }
+    }
+    pub fn asked(&self) -> bool {
+        self.asked.get()
+    }
+    pub fn silent(&self) -> bool {
+        self.silent.get()
+    }
+}
+impl<A: Api> Api for Heard<'_, A> {
+    fn json(&self, repository: &form::Repository, path: &str) -> Result<Value, String> {
+        self.asked.set(true);
+        let answer = self.api.json(repository, path);
+        let commit = path.strip_prefix("git/commits/");
+        let held = |commit| crate::runtime_advertising::source::Source::tip(self.root, commit);
+        if answer.is_err() || commit.is_some_and(|commit| held(commit).is_err()) {
+            self.silent.set(true);
+        }
+        answer
+    }
+}
 pub(super) fn list(
     api: &impl Api,
     repo: &form::Repository,

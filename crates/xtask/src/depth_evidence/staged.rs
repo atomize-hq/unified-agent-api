@@ -38,7 +38,9 @@ pub const CHANNEL_ENV: &str = "XTASK_AGENT_MAINTENANCE_EVIDENCE_CHANNEL";
 /// The invocation's random nonce, which the host gives only to its executor.
 pub const NONCE_ENV: &str = "XTASK_AGENT_MAINTENANCE_EVIDENCE_NONCE";
 const SCHEMA: &str = "depth-evidence-bundle-v1";
-const BUNDLE_LIMIT: u64 = 16 * 1024 * 1024;
+/// Room for every obligation's receipt from two attempts. A receipt is at most 1 MiB, holds the
+/// complete build inventory (about 180 KiB today) and is hex-encoded here.
+const BUNDLE_LIMIT: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -1,6 +1,6 @@
 //! Producer-only local checks. Never read, inventory, hash or copy authentication stores.
 use super::environment_known;
-mod assets;
+pub mod assets;
 mod project;
 pub mod runtime;
 pub use project::ProjectGuard;
@@ -66,6 +66,8 @@ pub struct LocalGuard {
     environment: BTreeMap<OsString, OsString>,
     home_stamp: Stamp,
     project_stamp: Stamp,
+    /// Which sign-in store was there. Native may refresh its content, never its presence.
+    signed_in: Option<super::Authentication>,
 }
 // Retained only in memory. Bind nonsecret input values and auth-channel presence,
 // never credential bytes or reviewed non-effect channel values.
@@ -234,7 +236,8 @@ impl LocalGuard {
     ) -> Result<Self, Refusal> {
         Self::inspect_with_system(home, project, env, Path::new("/etc/codex"))
     }
-    pub(super) fn inspect_with_system(
+    /// `inspect` with another folder in place of the one Codex reads for the whole machine.
+    pub fn inspect_with_system(
         home: &Path,
         project: &Path,
         env: &BTreeMap<OsString, OsString>,
@@ -252,7 +255,7 @@ impl LocalGuard {
         let config = config(&home)?;
         let home_stamp = directory_stamp(&home)?;
         let project_stamp = directory_stamp(&project)?;
-        Ok(Self {
+        let mut guard = Self {
             home,
             project,
             system: system.into(),
@@ -260,7 +263,10 @@ impl LocalGuard {
             environment: environment_inputs(env),
             home_stamp,
             project_stamp,
-        })
+            signed_in: None,
+        };
+        guard.signed_in = guard.authentication();
+        Ok(guard)
     }
     pub fn home(&self) -> &Path {
         &self.home

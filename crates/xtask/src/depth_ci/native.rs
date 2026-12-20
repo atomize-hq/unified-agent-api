@@ -42,7 +42,7 @@ fn run_tests(
     let built = programs
         .get(program)
         .ok_or("unreviewed native test program")?;
-    let (cases, _) =
+    let (cases, _, _) =
         super::collector::execute(env, &built.path, names, false, || active(cancel).is_err())?;
     if cases
         .executed

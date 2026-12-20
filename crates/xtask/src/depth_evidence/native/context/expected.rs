@@ -47,6 +47,17 @@ pub fn programs(case: &CaseIdentity, route: Route) -> Vec<Route> {
         _ => vec![route],
     }
 }
+/// The programs the wrapper starts first to learn whether native takes one more folder: its version,
+/// its features as JSON, which this version refuses, its features as text, and its help. The answer
+/// holds for every later case in the same project.
+pub fn probes(variant: &str, step: &str) -> usize {
+    let first = (cases::steps(variant).into_iter()).find(|s| cases::extra_folder(variant, s));
+    if first == Some(step) {
+        4
+    } else {
+        0
+    }
+}
 /// The source that implements each fact's observation.
 pub(crate) fn source(fact: Fact) -> &'static str {
     match fact {
@@ -84,12 +95,13 @@ pub(crate) fn case(case: &CaseIdentity, approved: &[FileRef]) -> Result<Expected
     let operation = cases::operation(step);
     let approval = match (variant, effect) {
         ("interactive", Some(Effect::Command { .. } | Effect::File { .. })) => {
+            let file = matches!(effect, Some(Effect::File { .. }));
             ThreadApproval::Granular {
                 sandbox_approval: true,
-                rules: true,
-                mcp_elicitations: false,
+                rules: !file,
+                mcp_elicitations: file,
                 request_permissions: false,
-                skill_approval: false,
+                skill_approval: file,
             }
         }
         ("interactive", _) if cases::strict(step) => ThreadApproval::Untrusted,

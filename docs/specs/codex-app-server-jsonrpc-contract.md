@@ -105,9 +105,11 @@ Selection algorithm (pinned, deterministic):
        Omitting this filter defaults upstream to interactive sources and excludes exec-created
        sessions. An empty source list has the same upstream default; it does not mean all sources.
   2) follow pagination by repeating the call with `cursor = nextCursor` until `nextCursor == null`.
-  3) choose the fork source thread as the thread with the maximum tuple:
+  3) keep only the threads whose `cwd` is an absolute path to the effective working directory, under
+     the same name or after resolving symbolic links. A thread without a `cwd` is never selected.
+  4) choose the fork source thread among those as the thread with the maximum tuple:
      - `(updatedAt, createdAt, id)` using lexicographic ordering (largest wins).
-- If the aggregated thread list is empty, selection fails and the Unified Agent API selection
+- If no thread is left after step 3, selection fails and the Unified Agent API selection
   failure error model applies (see `docs/specs/unified-agent-api/extensions-spec.md`).
 
 ### `thread/fork` (v2)

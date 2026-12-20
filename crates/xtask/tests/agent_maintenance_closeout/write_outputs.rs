@@ -157,21 +157,20 @@ fn invalid_lifecycle_never_partially_writes_closeout_outputs() {
     let handoff_path = fixture.join("docs/agents/lifecycle/orchid-maintenance/HANDOFF.md");
     write_text(&handoff_path, "open handoff\n");
 
+    const STAND_IN: &str = "crates/xtask/tests/fixtures/stand-in/orchid/governance";
     let onboarding_root = "docs/agents/lifecycle/orchid-cli-onboarding/governance";
     for name in [
         "approved-agent.toml",
         "publication-ready.json",
         "proving-run-closeout.json",
     ] {
-        let source = repo_root().join(onboarding_root).join(name);
+        let source = repo_root().join(STAND_IN).join(name);
         write_text(
             &fixture.join(onboarding_root).join(name),
             &fs::read_to_string(source).expect("source"),
         );
     }
-    let state_source = repo_root()
-        .join(onboarding_root)
-        .join("lifecycle-state.json");
+    let state_source = repo_root().join(STAND_IN).join("lifecycle-state.json");
     let mut state: serde_json::Value =
         serde_json::from_slice(&fs::read(state_source).expect("state source")).expect("state json");
     for field in ["required_evidence", "satisfied_evidence"] {

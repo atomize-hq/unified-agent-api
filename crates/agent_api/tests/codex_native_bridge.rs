@@ -11,7 +11,7 @@ use serde_json::json;
 use std::{
     sync::{
         atomic::{AtomicUsize, Ordering},
-        Arc,
+        Arc, Mutex,
     },
     time::Duration,
 };
@@ -83,29 +83,44 @@ async fn completion_waits_for_the_kept_event_stream() {
         assert!(result.unwrap().status.success(), "{begin:?}");
     }
 }
+/// The two requests differ in the type of their id and in what they propose. Each gets its own answer.
 #[tokio::test]
 async fn file_context_complete_original_and_ordered_for_two_typed_ids() {
     for begin in Begin::EACH_OPERATION {
-        let calls = Arc::new(AtomicUsize::new(0));
-        let count = calls.clone();
-        let backend=backend(begin, "file_two").with_interaction_handler(move |request| {
-        let count=count.clone();
-        async move {
-            assert_eq!(request.method,"item/fileChange/requestApproval");
-            let id=request.params["itemId"].as_str().unwrap();
-            assert_eq!(request.params,json!({"threadId":"owned","turnId":"turn","itemId":id,"startedAtMs":0}));
-            let context=request.item_context.unwrap();
-            assert_eq!(context["id"],id);
-            assert_eq!(context["changes"],json!([{"path":"秘密/é.txt","kind":{"type":"update","move_path":"新.txt"},"diff":"@@ -1 +1 @@\n-old\n+新\n"},{"path":"second","kind":{"type":"add"},"diff":"+line\n"}]));
-            assert_eq!(context["changes"][0]["diff"].as_str().unwrap().as_bytes(),"@@ -1 +1 @@\n-old\n+新\n".as_bytes());
-            count.fetch_add(1,Ordering::SeqCst);
-            Ok(CodexInteractionReply::Result(json!({"decision":"acceptForSession"})))
-        }
-    });
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let seen = asked.clone();
+        let backend = backend(begin, "file_two").with_interaction_handler(move |request| {
+            assert_eq!(request.method, "item/fileChange/requestApproval");
+            let id = request.params["itemId"].as_str().unwrap().to_owned();
+            assert_eq!(
+                request.params,
+                json!({"threadId":"owned","turnId":"turn","itemId":id,"startedAtMs":0})
+            );
+            let context = request.item_context.unwrap();
+            assert_eq!(context["id"], id);
+            let diff = "@@ -1 +1 @@\n-old\n+新\n";
+            let (second, decision) = match id.as_str() {
+                "file" => ("second", "acceptForSession"),
+                _ => ("for-second", "decline"),
+            };
+            assert_eq!(
+                context["changes"],
+                json!([
+                    {"path":"秘密/é.txt","kind":{"type":"update","move_path":"新.txt"},"diff":diff},
+                    {"path":second,"kind":{"type":"add"},"diff":"+line\n"}
+                ])
+            );
+            seen.lock().unwrap().push(id);
+            async move {
+                Ok(CodexInteractionReply::Result(
+                    json!({ "decision": decision }),
+                ))
+            }
+        });
         let run = backend.run(request(begin)).await.unwrap();
         let events = tokio::spawn(run.events.collect::<Vec<_>>());
         assert!(run.completion.await.unwrap().status.success());
-        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert_eq!(*asked.lock().unwrap(), ["file", "second"], "{begin:?}");
         let rendered = format!("{:?}", events.await.unwrap());
         assert!(!rendered.contains("秘密"));
         assert!(!rendered.contains("+新"));
@@ -174,6 +189,13 @@ async fn missing_malformed_oversize_wrong_scope_context_never_calls_host() {
             let run = backend.run(request(begin)).await.unwrap();
             drop(run.events);
             let err = run.completion.await.unwrap_err().to_string();
+            // Native itself refuses the session in one case. In the others the wrapper refuses for an
+            // application that was never asked.
+            let refusal = match scenario {
+                "mcp_early_thread_fail" => "backend error: codex app-server rpc error",
+                _ => "backend error: approval required",
+            };
+            assert_eq!(err.split(';').next(), Some(refusal), "{begin:?} {scenario}");
             assert!(!err.contains("秘密"));
             assert!(!err.contains("private"));
             assert_eq!(calls.load(Ordering::SeqCst), 0, "{begin:?} {scenario}");
@@ -248,7 +270,9 @@ async fn all_native_methods_preserve_structured_decisions() {
 }
 #[tokio::test]
 async fn native_initial_resume_fork_policy_matrix_and_model_precedence() {
+    // Between them the two full sets ask for both values of every switch.
     let granular = json!({"granular":{"sandbox_approval":true,"rules":false,"mcp_elicitations":true,"request_permissions":false,"skill_approval":false}});
+    let opposite = json!({"granular":{"sandbox_approval":false,"rules":true,"mcp_elicitations":false,"request_permissions":true,"skill_approval":true}});
     for begin in Begin::ALL {
         for policy in [
             None,
@@ -256,6 +280,7 @@ async fn native_initial_resume_fork_policy_matrix_and_model_precedence() {
             Some(json!("untrusted")),
             Some(json!("on-request")),
             Some(granular.clone()),
+            Some(opposite.clone()),
             Some(
                 json!({"granular":{"sandbox_approval":false,"rules":true,"mcp_elicitations":false}}),
             ),
@@ -428,12 +453,30 @@ async fn current_roots_are_supplied_without_add_dirs_and_request_home_wins() {
 }
 #[tokio::test]
 async fn granular_invalid_fields_and_noninteractive_contradictions_are_rejected() {
+    // Each is one change away from a valid policy: one required member is missing or no boolean, or
+    // one more member is unknown or no boolean.
+    let valid = json!({"sandbox_approval":true,"rules":true,"mcp_elicitations":true});
+    let mut policies = Vec::new();
+    for required in ["sandbox_approval", "rules", "mcp_elicitations"] {
+        let mut without = valid.clone();
+        without.as_object_mut().unwrap().remove(required);
+        let mut other = valid.clone();
+        other[required] = json!("secret");
+        policies.extend([without, other]);
+    }
+    for (member, value) in [
+        ("unknown", json!("secret")),
+        ("unknown", json!(true)),
+        ("skill_approval", json!(1)),
+        ("request_permissions", json!(null)),
+    ] {
+        let mut more = valid.clone();
+        more[member] = value;
+        policies.push(more);
+    }
     for begin in Begin::ALL {
-        for policy in [
-            json!({"granular":{"rules":true}}),
-            json!({"granular":{"sandbox_approval":true,"rules":true,"mcp_elicitations":true,"unknown":"secret"}}),
-            json!({"granular":{"sandbox_approval":true,"rules":true,"mcp_elicitations":true,"skill_approval":1}}),
-        ] {
+        for policy in &policies {
+            let policy = json!({ "granular": policy });
             let mut request = request(begin);
             request
                 .extensions
@@ -569,41 +612,50 @@ async fn legacy_on_failure_is_forwarded_and_actual_native_rejection_is_truthful(
     }
 }
 
+/// Both connections use the same ids at the same time. Each has its own proposal, answer and output.
 #[tokio::test]
 async fn overlapping_native_ids_on_two_owned_connections_remain_independent() {
     for begin in Begin::EACH_OPERATION {
         let barrier = Arc::new(tokio::sync::Barrier::new(3));
-        let first = Arc::new(AtomicUsize::new(0));
-        let second = Arc::new(AtomicUsize::new(0));
-        let make = |count: Arc<AtomicUsize>| {
+        let start = |tag: &'static str, decision: &'static str| {
             let barrier = barrier.clone();
-            backend(begin, "file").with_interaction_handler(move |request| {
+            let mut config = config(begin, "file");
+            config.env.extend([
+                ("NATIVE_TAG".into(), tag.into()),
+                ("NATIVE_DECISION".into(), decision.into()),
+            ]);
+            let calls = Arc::new(AtomicUsize::new(0));
+            let count = calls.clone();
+            let backend = CodexBackend::new(config).with_interaction_handler(move |request| {
                 let barrier = barrier.clone();
-                let count = count.clone();
+                count.fetch_add(1, Ordering::SeqCst);
                 async move {
                     assert_eq!(request.params["itemId"], "file");
-                    count.fetch_add(1, Ordering::SeqCst);
+                    let changes = &request.item_context.unwrap()["changes"];
+                    assert_eq!(changes[1]["path"], tag);
                     barrier.wait().await;
                     Ok(CodexInteractionReply::Result(
-                        json!({"decision":"acceptForSession"}),
+                        json!({ "decision": decision }),
                     ))
                 }
-            })
+            });
+            async move {
+                let run = backend.run(request(begin)).await.unwrap();
+                let (events, completion) =
+                    tokio::join!(run.events.collect::<Vec<_>>(), run.completion);
+                assert!(completion.unwrap().status.success(), "{begin:?} {tag}");
+                assert_eq!(calls.load(Ordering::SeqCst), 1);
+                let text: String = events.into_iter().filter_map(|e| e.text).collect();
+                assert_eq!(text, tag, "{begin:?}");
+            }
         };
-        let a = make(first.clone());
-        let b = make(second.clone());
-        let a = a.run(request(begin)).await.unwrap();
-        let b = b.run(request(begin)).await.unwrap();
-        drop(a.events);
-        drop(b.events);
-        tokio::time::timeout(Duration::from_secs(3), barrier.wait())
-            .await
-            .unwrap();
-        let (a, b) = tokio::join!(a.completion, b.completion);
-        assert!(a.unwrap().status.success());
-        assert!(b.unwrap().status.success());
-        assert_eq!(first.load(Ordering::SeqCst), 1);
-        assert_eq!(second.load(Ordering::SeqCst), 1);
+        let both = async { tokio::time::timeout(Duration::from_secs(3), barrier.wait()).await };
+        let (_, _, both) = tokio::join!(
+            start("for-a", "acceptForSession"),
+            start("for-b", "decline"),
+            both
+        );
+        both.unwrap();
     }
 }
 #[tokio::test]
@@ -635,7 +687,11 @@ mod environment;
 #[path = "codex_native_bridge/queued_reply.rs"]
 mod queued_reply;
 
+#[path = "codex_native_bridge/limits.rs"]
+mod limits;
 #[path = "codex_native_bridge/policy_validation.rs"]
 mod policy_validation;
+#[path = "codex_native_bridge/protocol.rs"]
+mod protocol;
 #[path = "codex_native_bridge/setup.rs"]
 mod setup;

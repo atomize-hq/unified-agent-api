@@ -7,10 +7,11 @@ use super::{
     ValidateCtx, Violation,
 };
 
-pub(super) fn normalize_single_line_file(path: &Path) -> Result<(), FatalError> {
+/// The file's first line and one newline; `None` when there is no file.
+pub(super) fn normalized_single_line(path: &Path) -> Result<Option<Vec<u8>>, FatalError> {
     let bytes = match fs::read(path) {
         Ok(b) => b,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
     };
     let content =
@@ -20,8 +21,7 @@ pub(super) fn normalize_single_line_file(path: &Path) -> Result<(), FatalError> 
         .next()
         .unwrap_or("")
         .trim_end_matches('\r');
-    fs::write(path, format!("{line}\n"))?;
-    Ok(())
+    Ok(Some(format!("{line}\n").into_bytes()))
 }
 
 pub(super) fn validate_pointers(

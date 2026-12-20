@@ -24,14 +24,26 @@ fn main() -> io::Result<()> {
     // Scenario is selected via `FAKE_CODEX_SCENARIO`.
     let args: Vec<String> = env::args().collect();
     let mut out = io::stdout().lock();
+    note_program(&args)?;
 
     if args.get(1).is_some_and(|arg| arg == "--version") {
+        if let Ok(path) = env::var("FAKE_CODEX_CHECK_PID_FILE") {
+            // Codex is asked what it supports and never answers.
+            std::fs::write(path, std::process::id().to_string())?;
+            std::thread::sleep(Duration::from_secs(60));
+        }
         write_line(&mut out, "codex 1.2.3\n")?;
         return Ok(());
     }
 
     if args.len() >= 3 && args[1] == "features" && args[2] == "list" {
-        if args.get(3).is_some_and(|arg| arg == "--json") {
+        let json = args.get(3).is_some_and(|arg| arg == "--json");
+        if json && env::var_os("FAKE_CODEX_FEATURES_AS_TEXT").is_some() {
+            // Codex 0.156.1 has no such flag.
+            eprintln!("error: unexpected argument '--json' found");
+            std::process::exit(2);
+        }
+        if json {
             write_line(&mut out, r#"{"features":["add_dir"]}"#)?;
             write_line(&mut out, "\n")?;
         } else {
@@ -169,6 +181,27 @@ fn main() -> io::Result<()> {
 
     let scenario = env::var("FAKE_CODEX_SCENARIO").unwrap_or_else(|_| "ok".to_string());
     match scenario.as_str() {
+        "flood" => flood(&mut out)?,
+        #[cfg(unix)]
+        "closes_its_output_first" => closes_its_output_first(&mut out)?,
+        "resume_last_run_hangs" => {
+            // Codex holds the prompt back and then never ends.
+            if let Ok(path) = env::var("FAKE_CODEX_RUN_PID_FILE") {
+                std::fs::write(path, std::process::id().to_string())?;
+            }
+            std::thread::sleep(Duration::from_secs(60));
+        }
+        "resume_last_other_session" => {
+            emit_jsonl(
+                &mut out,
+                r#"{"type":"thread.resumed","thread_id":"someone-elses"}"#,
+            )?;
+            emit_jsonl(
+                &mut out,
+                r#"{"type":"turn.started","thread_id":"someone-elses","turn_id":"turn-1"}"#,
+            )?;
+            std::thread::sleep(Duration::from_secs(60));
+        }
         "resume_last_assert" => {
             let expected_prompt = require_env_var(&mut out, "FAKE_CODEX_EXPECT_PROMPT")?;
 
@@ -214,7 +247,7 @@ fn main() -> io::Result<()> {
 
             emit_jsonl(
                 &mut out,
-                r#"{"type":"thread.resumed","thread_id":"thread-1"}"#,
+                &format!(r#"{{"type":"thread.resumed","thread_id":"{LAST_SESSION_ID}"}}"#),
             )?;
             emit_add_dirs_runtime_rejection(&mut out)?;
             std::process::exit(1);
@@ -240,9 +273,9 @@ fn main() -> io::Result<()> {
 
             emit_jsonl(
                 &mut out,
-                r#"{"type":"thread.resumed","thread_id":"thread-1"}"#,
+                &format!(r#"{{"type":"thread.resumed","thread_id":"{LAST_SESSION_ID}"}}"#),
             )?;
-            emit_buffered_turn_events(&mut out, "thread-1")?;
+            emit_buffered_turn_events(&mut out, LAST_SESSION_ID)?;
             emit_add_dirs_runtime_rejection(&mut out)?;
             std::process::exit(1);
         }
@@ -268,7 +301,7 @@ fn main() -> io::Result<()> {
 
             emit_jsonl(
                 &mut out,
-                r#"{"type":"thread.resumed","thread_id":"thread-1"}"#,
+                &format!(r#"{{"type":"thread.resumed","thread_id":"{expected_id}"}}"#),
             )?;
         }
         "add_dirs_runtime_rejection_resume_id" => {
@@ -327,7 +360,10 @@ fn main() -> io::Result<()> {
             std::process::exit(1);
         }
         // Codex 0.156.1 starts a new session when `--last` matches none, and reports success.
-        "resume_last_no_session" | "resume_last_lookup_fails" | "resume_last_lookup_hangs" => {
+        "resume_last_no_session"
+        | "resume_last_lookup_refuses"
+        | "resume_last_lookup_fails"
+        | "resume_last_lookup_hangs" => {
             emit_jsonl(
                 &mut out,
                 r#"{"type":"thread.started","thread_id":"a-new-session"}"#,
@@ -618,9 +654,11 @@ fn main() -> io::Result<()> {
             std::process::exit(runtime_rejection_exit_code()?);
         }
         _ => {
+            let resumed = args.iter().skip_while(|arg| *arg != "resume").nth(1);
+            let id = resumed.map_or("thread-1", String::as_str);
             emit_jsonl(
                 &mut out,
-                r#"{"type":"thread.started","thread_id":"thread-1"}"#,
+                &format!(r#"{{"type":"thread.started","thread_id":"{id}"}}"#),
             )?;
         }
     }

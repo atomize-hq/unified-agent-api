@@ -177,7 +177,7 @@ pub struct NativeObservation {
     pub requests_refused: bool,
     /// Native refused the request's approval policy, and the caller was told so.
     pub policy_rejected: bool,
-    /// The run's programs were waited for, and each one's exit was read.
+    /// Exactly the programs the case starts were waited for, and each one's exit was read.
     pub exited: bool,
     pub stream: StreamObservation,
     pub effect: Option<EffectObservation>,
@@ -190,14 +190,18 @@ pub struct StreamObservation {
     pub announced: bool,
     /// The requested reply arrived as assistant text.
     pub replied: bool,
-    /// The last event was a plain status, after all text and tool events.
+    /// The last event was a plain status other than the announcement, after all text and tool
+    /// events.
     pub ended: bool,
-    /// Every tool event that names a session names this one.
+    /// Every tool event names this session.
     pub attributed: bool,
-    /// Every event kept the published size limits.
+    /// The reply was an item of its own: it started, then ended, like every other item, all in one
+    /// turn. Only an app server reports a reply this way.
+    pub itemized: bool,
+    /// Every event and the completion kept the published size limits.
     pub bounded: bool,
 }
-/// What a case that asks for one change did to its two folders, and what native asked first.
+/// What a case that asks for one change did to its folders, and what native asked first.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct EffectObservation {
@@ -205,6 +209,13 @@ pub struct EffectObservation {
     pub file_approvals: u32,
     pub inside_written: bool,
     pub outside_written: bool,
+    /// The folder outside the project that the request allowed.
+    pub extra_written: bool,
+    /// The command's own note that its last write, outside the project, was tried and refused.
+    pub refusal_noted: bool,
+    /// In native's own log the model ran exactly the command a write case asked for, and nothing
+    /// else. Without that the model could have left the note itself.
+    pub only_command: bool,
     /// Anything else that changed, or anything else native asked for.
     pub other_change: bool,
 }
@@ -224,6 +235,27 @@ pub struct NativeStep {
     pub outcome: CaseOutcome,
     pub elapsed_ms: u128,
     pub failure: Option<NativeFailure>,
+}
+impl NativeStep {
+    /// One step as the collector wrote it. Nothing of a refused one is kept or quoted.
+    pub fn read(bytes: &[u8], case: &CaseIdentity) -> Result<Self, String> {
+        let step: Self =
+            serde_json::from_slice(bytes).map_err(|_| "invalid finite native journal")?;
+        step.check(case)?;
+        Ok(step)
+    }
+    /// A step is of exactly this case, within its time, and with a session identity of the known form
+    /// or none. That holds for the collector's journal and for the report the attempt retains of it.
+    pub fn check(&self, case: &CaseIdentity) -> Result<(), String> {
+        let session = self.observation.session_id.as_deref();
+        if self.case != *case
+            || self.elapsed_ms > 420_000
+            || session.is_some_and(|id| !native_session_id(id))
+        {
+            return Err("native journal identity/observation differs".into());
+        }
+        Ok(())
+    }
 }
 
 pub fn native_session_id(id: &str) -> bool {

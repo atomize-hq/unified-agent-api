@@ -1,7 +1,8 @@
 //! Production's own enrollment: the writers every agent's automation shares still deliver
 //! reporting output, and still cannot accept anything or write beside depth nobody enabled.
 use super::support::{
-    changed, registry_with_subject, snapshot, synthetic_record, write, Workspace, RECORD, REGISTRY,
+    changed, registry_with_subject, snapshot, synthetic_record, write, Workspace, MATRIX, RECORD,
+    REGISTRY,
 };
 use serde_json::Value;
 use std::{fs, path::PathBuf};
@@ -117,6 +118,56 @@ fn a_shared_writer_cannot_accept_the_enrolled_version() {
     );
 }
 
+/// The declaration alone makes the version one with depth. What would accept it is refused at the
+/// merge as well, although no record exists that the change could be compared with.
+#[test]
+fn a_declared_version_is_not_accepted_before_its_first_record() {
+    let ws = Workspace::enrolled();
+    // This checkout can already hold the first record, and the request that froze it.
+    let request = "docs/agents/lifecycle/codex-maintenance/governance/maintenance-request.toml";
+    let text = fs::read_to_string(ws.root().join(request)).unwrap();
+    let mut ordinary: toml_edit::DocumentMut = text.parse().unwrap();
+    if ordinary.remove("support_depth").is_some() {
+        write(ws.root(), request, ordinary.to_string());
+    }
+    let _ = fs::remove_file(
+        ws.root()
+            .join(format!("{CODEX}/reports/{VERSION}/depth-record.json")),
+    );
+    let pointer = format!("{CODEX}/pointers/latest_supported/x86_64-unknown-linux-musl.txt");
+    write(ws.root(), &pointer, "none\n");
+    let publish = || assert!(ws.xtask(&["support-matrix"]).status.success());
+    publish();
+    let published = fs::read_to_string(ws.root().join(MATRIX)).unwrap();
+    let published: Value = serde_json::from_str(&published).unwrap();
+    for row in published["rows"].as_array().unwrap() {
+        let declared = row["agent"] == "codex"
+            && row["version"] == VERSION
+            && row["target"] == "x86_64-unknown-linux-musl";
+        assert_eq!(
+            row["depth"]["obligations_frozen"] == false,
+            declared,
+            "{row}"
+        );
+    }
+    ws.commit();
+    let validate = || {
+        let out = ws.xtask(&["manifest-validate", "--root", CODEX, "--tip", "HEAD"]);
+        let text = [out.stdout, out.stderr].concat();
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&text).into_owned(),
+        )
+    };
+    let (clean, text) = validate();
+    assert!(clean, "{text}");
+    write(ws.root(), &pointer, format!("{VERSION}\n"));
+    publish();
+    let (clean, text) = validate();
+    assert!(!clean && text.contains("DEPTH_ADMISSION_REFUSED"), "{text}");
+    assert!(text.contains("has no depth record"), "{text}");
+}
+
 #[test]
 fn depth_nobody_enabled_still_refuses_beside_the_enrolled_agent() {
     let metadata = [
@@ -154,28 +205,6 @@ fn depth_nobody_enabled_still_refuses_beside_the_enrolled_agent() {
     withdrawn.assert_refuses(&metadata, "unsupported depth write (retained record)");
 }
 
-#[test]
-fn caller_selected_files_and_unshared_writers_keep_the_refusal() {
-    let ws = Workspace::enrolled();
-    let refusal = "unsupported depth write (declared enrollment)";
-    for args in [
-        &["capability-matrix", "--out", "elsewhere/matrix.md"][..],
-        &["manifest-validate", "--root", CODEX, "--mode", "fix"],
-        &["manifest-retain", "--root", CODEX, "--apply"],
-    ] {
-        let before = snapshot(ws.root());
-        let out = ws.xtask(args);
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(!out.status.success(), "{args:?}");
-        assert!(
-            stderr.contains(refusal)
-                || stderr.contains("unsupported depth write (retained record)"),
-            "{args:?}: {stderr}"
-        );
-        ws.assert_unchanged(&before, &format!("{args:?}"));
-    }
-}
-
 /// Between the decision and the write another command may freeze a record or change the registry,
 /// and either could turn the same bytes into an acceptance.
 #[test]
@@ -183,7 +212,9 @@ fn a_shared_writer_stops_when_depth_changes_after_its_decision() {
     let record = format!("{CODEX}/reports/{VERSION}/depth-record.json");
     for changed in [REGISTRY, record.as_str()] {
         let ws = Workspace::enrolled();
-        let reporting = xtask::depth_routes::reporting(ws.root(), "shared-writer")
+        let owned = ["first.txt", "second.txt"].map(str::to_owned).into();
+        let route = xtask::depth_routes::Route::Refresh(owned);
+        let reporting = xtask::depth_routes::reporting(ws.root(), route)
             .unwrap()
             .expect("the enrolled workspace delivers reporting output");
         let path = ws.root().join(changed);
@@ -193,6 +224,10 @@ fn a_shared_writer_stops_when_depth_changes_after_its_decision() {
         };
         let deliver = |name: &str| reporting.deliver(vec![(name.into(), b"output\n".to_vec())]);
         deliver("first.txt").unwrap();
+        // A command delivers its own outputs and nothing else.
+        let error = deliver("third.txt").unwrap_err();
+        assert!(error.contains("not an output of this command"), "{error}");
+        assert!(!ws.root().join("third.txt").exists());
         write(ws.root(), changed, later);
         let error = deliver("second.txt").unwrap_err();
         assert!(

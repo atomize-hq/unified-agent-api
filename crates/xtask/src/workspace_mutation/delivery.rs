@@ -5,14 +5,36 @@ pub fn apply_mutations(
     workspace_root: &Path,
     mutations: &[PlannedMutation],
 ) -> Result<ApplySummary, WorkspaceMutationError> {
-    xtask::depth_routes::refuse_workspace(workspace_root, "neutral mutation writer")
-        .map_err(WorkspaceMutationError::Validation)?;
+    const ROUTE: &str = "neutral mutation writer";
+    if let Some(beside) = xtask::depth_routes::beside(workspace_root, ROUTE)
+        .map_err(WorkspaceMutationError::Validation)?
+    {
+        let (removed, written): (Vec<_>, Vec<_>) = mutations.iter().partition(|m| m.remove);
+        let written: Vec<_> = written
+            .iter()
+            .map(|m| (m.relative_path.clone(), m.desired_after.as_slice()))
+            .collect();
+        let removed: Vec<_> = removed.iter().map(|m| m.relative_path.clone()).collect();
+        beside
+            .check(ROUTE, &written, &removed)
+            .map_err(WorkspaceMutationError::Validation)?;
+        let registry = xtask::agent_registry::REGISTRY_RELATIVE_PATH;
+        let registry = written
+            .iter()
+            .find(|(path, _)| path == Path::new(registry))
+            .map(|(_, bytes)| *bytes);
+        return apply_checked_mutations(workspace_root, mutations, || {
+            beside
+                .unchanged(ROUTE, registry)
+                .map_err(WorkspaceMutationError::Validation)
+        });
+    }
     for mutation in mutations {
         if mutation.remove {
             xtask::depth_routes::refuse_output_scope(
                 workspace_root,
                 mutation.relative_path(),
-                "neutral mutation writer",
+                ROUTE,
             )
             .map_err(WorkspaceMutationError::Validation)?;
         } else {
@@ -20,7 +42,7 @@ pub fn apply_mutations(
                 workspace_root,
                 mutation.relative_path(),
                 &mutation.desired_after,
-                "neutral mutation writer",
+                ROUTE,
             )
             .map_err(WorkspaceMutationError::Validation)?;
         }

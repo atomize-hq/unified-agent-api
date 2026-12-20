@@ -94,11 +94,16 @@ impl Context {
                 for (version, path) in
                     crate::depth_record::record_files(&root.join(&entry.manifest_root))
                 {
-                    let raw =
-                        fs::read_to_string(path).map_err(|e| Error::Validation(e.to_string()))?;
-                    let record =
+                    let raw = fs::read(path).map_err(|e| Error::Validation(e.to_string()))?;
+                    let record = String::from_utf8(raw).map_err(|e| e.to_string());
+                    let record = record.and_then(|raw| {
                         crate::depth_record::DepthRecord::parse(&raw, &entry.agent_id, &version)
-                            .map_err(Error::Validation)?;
+                    });
+                    // Its bytes are an input already. If it does not read, it names no others.
+                    if record.is_err() && entry.agent_id != args.agent {
+                        continue;
+                    }
+                    let record = record.map_err(Error::Validation)?;
                     prefixes.extend(
                         record
                             .execution

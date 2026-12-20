@@ -239,6 +239,83 @@ fn regression_other_host_default_feature_addition_must_require_entry() {
         "actual runtime addition needs entry"
     );
 }
+/// A declared version has depth before anything froze a record for it.
+#[test]
+fn a_declared_version_answers_for_its_capabilities_before_its_first_record() {
+    let (temp, root, _) = baseline(None);
+    let registry = temp
+        .path()
+        .join(xtask::agent_registry::REGISTRY_RELATIVE_PATH);
+    let declared =
+        crate::registry_fixture::with_codex_depth(&fs::read_to_string(&registry).unwrap());
+    write_text(&registry, &declared);
+    regression_remove_host_gates(temp.path());
+    republish(&root);
+    let tip = commit_all(temp.path());
+    let compare = || xtask::depth_acceptance::compare(temp.path(), &tip, "codex");
+    assert!(compare().unwrap().effects.is_empty());
+    change(
+        temp.path(),
+        "crates/agent_api/Cargo.toml",
+        "default = []",
+        "default = [\"codex\"]",
+    );
+    lifecycle::setup(temp.path(), &root, false);
+    let error = compare().unwrap_err();
+    assert!(error.contains("has no depth record"), "{error}");
+    for kind in ["runtime advertising", "published capability"] {
+        assert!(error.contains(&format!("{kind} agent_api.run")), "{error}");
+    }
+}
+/// The next agent gets its backend long after Codex got its record. The revision before that has one
+/// backend fewer, and is judged by its own.
+#[test]
+fn a_backend_added_beside_a_record_is_an_ordinary_change() {
+    use xtask::{agent_registry, runtime_advertising as advertising};
+    let (temp, root, _) = baseline(Some(&regression_claimed_record()));
+    let at = |path: &str| temp.path().join(path);
+    let paths = [
+        "crates/agent_api/Cargo.toml",
+        agent_registry::REGISTRY_RELATIVE_PATH,
+        advertising::DATA,
+    ];
+    let both = paths.map(|path| fs::read_to_string(at(path)).unwrap());
+    let edit = |path: &str, change: &dyn Fn(&mut toml_edit::DocumentMut)| {
+        let mut doc = fs::read_to_string(at(path)).unwrap().parse().unwrap();
+        change(&mut doc);
+        fs::write(at(path), doc.to_string()).unwrap();
+    };
+    edit(paths[0], &|doc| {
+        for table in ["features", "dependencies"] {
+            let removed = doc[table].as_table_mut().unwrap().remove("claude_code");
+            assert!(removed.is_some(), "{table}");
+        }
+    });
+    edit(paths[1], &|doc| {
+        let agents = doc["agents"].as_array_of_tables_mut().unwrap();
+        agents.retain(|agent| agent["agent_id"].as_str() != Some("claude_code"));
+    });
+    let registry = fs::read_to_string(at(paths[1])).unwrap();
+    let registry = agent_registry::AgentRegistry::parse(&registry).unwrap();
+    let mut models =
+        advertising::projection::project(&agent_registry::AgentRegistry::parse(&both[1]).unwrap())
+            .unwrap();
+    models.retain(|model| registry.find(&model.agent_id).is_some());
+    assert_eq!(models.len(), 1);
+    write_text(&at(paths[2]), &advertising::projection::render(&models));
+    let tip = commit_all(temp.path());
+    // A revision on its own still has to have every backend that this build has.
+    let alone = advertising::revision::Revision::tip(temp.path(), &tip);
+    assert!(alone.is_err_and(|error| error.contains("claude_code")));
+
+    for (path, text) in paths.iter().zip(&both) {
+        write_text(&at(path), text);
+    }
+    republish(&root);
+    let report = xtask::depth_acceptance::compare(temp.path(), &tip, "codex").unwrap();
+    assert!(report.effects.is_empty(), "{report:?}");
+    assert!(report.input_issues.is_empty(), "{report:?}");
+}
 #[test]
 fn regression_malformed_baseline_metadata_must_be_rejected() {
     let mut rec = record();

@@ -6,6 +6,9 @@ pub(super) struct Resolved {
     /// Whether the attempt finished, so that what passed in it may count. Otherwise it can only
     /// show a failure.
     pub qualifies: bool,
+    /// Live cases that ended without a context of their own. Nobody can tell under which settings
+    /// they ran, so not even their failure counts.
+    pub unobserved: BTreeSet<CaseIdentity>,
     pub claims: Vec<form::Claim>,
     pub graph: DependencyGraph,
     pub environment: Environment,
@@ -353,7 +356,7 @@ pub(super) fn resolve_content(
     {
         return Err("native claims name different retained reports".into());
     }
-    let report = producer::execution::Report::parse(get(&raw.raw_output)?)?;
+    let report = producer::execution::Report::parse(get(&raw.raw_output)?, &plan.requested)?;
     let reported: BTreeMap<_, _> = report
         .outcomes()
         .into_iter()
@@ -369,10 +372,16 @@ pub(super) fn resolve_content(
             .validate(&p.context, &live, &executed, inputs, binary)
             .is_ok();
     if !qualifies {
-        observed.counterexample(&p.context, &live, &executed, inputs, binary)?;
+        observed.stopped(&p.context, &live, &executed, inputs, binary)?;
     }
+    let kept: BTreeSet<_> = observed.cases.iter().map(|c| &c.case).collect();
+    let ended = executed.iter().map(|r| &r.case);
+    let unobserved = (ended.filter(|case| live.contains(case) && !kept.contains(case)))
+        .cloned()
+        .collect();
     Ok(Resolved {
         qualifies,
+        unobserved,
         claims,
         graph,
         environment,

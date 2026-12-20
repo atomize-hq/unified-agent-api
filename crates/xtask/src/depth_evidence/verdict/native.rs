@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 mod bundle;
 pub(super) mod host;
 mod installed;
+pub(super) mod kept;
 mod population;
 pub(super) mod producer;
 pub(super) mod propose;
@@ -36,6 +37,34 @@ fn profile_name(origin: &EnrollmentOrigin) -> &'static str {
     match origin {
         EnrollmentOrigin::Production => "codex-native-v1",
         EnrollmentOrigin::Isolated => "isolated-codex-native-v1",
+    }
+}
+
+/// Why evidence establishes nothing.
+#[derive(Debug)]
+pub(super) enum Refusal {
+    /// The host answered, and what it holds contradicts the packet.
+    Denied(String),
+    /// What was read changed meanwhile, so only another look can tell.
+    Moved(String),
+    /// Anything else. Whether it says anything about the evidence depends on what was asked.
+    Other(String),
+}
+impl From<String> for Refusal {
+    fn from(reason: String) -> Self {
+        Self::Other(reason)
+    }
+}
+impl From<&str> for Refusal {
+    fn from(reason: &str) -> Self {
+        Self::Other(reason.into())
+    }
+}
+impl From<Refusal> for String {
+    fn from(refusal: Refusal) -> Self {
+        match refusal {
+            Refusal::Denied(reason) | Refusal::Moved(reason) | Refusal::Other(reason) => reason,
+        }
     }
 }
 
@@ -91,23 +120,26 @@ fn bound(
     view: &mut GitInputs,
     record: &DepthRecord,
 ) -> Result<BTreeMap<u64, form::CommentRef>, String> {
+    let results = record.execution.iter().flat_map(|e| &e.results);
+    let mut receipts = Vec::new();
+    for reference in results.flat_map(|r| &r.evidence) {
+        receipts.push(read(view, reference)?.ok_or("missing bound evidence")?);
+    }
+    commitments(&receipts)
+}
+/// The host records these receipts bind, by id.
+pub(super) fn commitments<'a>(
+    receipts: impl IntoIterator<Item = &'a Vec<u8>>,
+) -> Result<BTreeMap<u64, form::CommentRef>, String> {
     let mut ids = BTreeMap::new();
-    for reference in record
-        .execution
-        .iter()
-        .flat_map(|e| &e.results)
-        .flat_map(|r| &r.evidence)
-    {
-        let Some(raw) = read(view, reference)? else {
-            return Err("missing bound evidence".into());
-        };
+    for raw in receipts {
         if raw.len() > 1_048_576 {
             return Err("bound receipt exceeds size limit".into());
         }
         let value: serde_json::Value =
-            serde_json::from_slice(&raw).map_err(|_| "invalid bound receipt")?;
+            serde_json::from_slice(raw).map_err(|_| "invalid bound receipt")?;
         if value["schema_version"] == 2 {
-            let r = form::NativeReceipt::parse(text(&raw)?)?;
+            let r = form::NativeReceipt::parse(text(raw)?)?;
             for reference in [r.producer.registration, r.producer.completion] {
                 if ids
                     .insert(reference.id, reference.clone())
@@ -247,7 +279,7 @@ fn facts(
     p: &Profile,
     stated: &DepthRecord,
     api: &impl host::Api,
-) -> Result<Facts, String> {
+) -> Result<Facts, Refusal> {
     let binding = host::bind(root, api, p, current)?;
     registry(root, api, p, &binding, view)?;
     // What the packet already committed to must still be there, also when E is being replaced.
@@ -259,7 +291,8 @@ fn facts(
             .iter()
             .any(|c| c.id == *id && c.authorized && c.reference() == *expected)
         {
-            return Err("bound native host body changed or lost authority".into());
+            let reason = "bound native host body changed or lost authority";
+            return Err(Refusal::Denied(reason.into()));
         }
     }
     let attempts = population::discover(
@@ -268,7 +301,8 @@ fn facts(
         &p.repository,
         binding.pr,
         &bound,
-    )?
+    )
+    .map_err(Refusal::Denied)?
     .into_iter()
     .map(|a| {
         let resolved = bundle::resolve(root, api, p, &binding, &a, current);
@@ -402,7 +436,9 @@ fn decide(
             incomplete = true;
             continue;
         }
-        let (complete, counterexample) = case_outcomes(&actual.cases);
+        let mut cases = actual.cases.clone();
+        (cases.executed).retain(|result| !resolved.unobserved.contains(&result.case));
+        let (complete, counterexample) = case_outcomes(&cases);
         let complete = complete && resolved.qualifies;
         passed |= complete;
         failed |= counterexample;
@@ -470,7 +506,22 @@ pub(super) fn record_results(
     rec: &DepthRecord,
     p: &Profile,
     api: &impl host::Api,
-) -> Result<BTreeMap<ObligationRef, DepthResult>, String> {
+) -> Result<BTreeMap<ObligationRef, DepthResult>, Refusal> {
+    decided_results(root, rec, p, api).map(|(results, _)| results)
+}
+/// With the obligations a failed run speaks against. That stays true whatever else is out of reach.
+fn decided_results(
+    root: &Path,
+    rec: &DepthRecord,
+    p: &Profile,
+    api: &impl host::Api,
+) -> Result<
+    (
+        BTreeMap<ObligationRef, DepthResult>,
+        BTreeSet<ObligationRef>,
+    ),
+    Refusal,
+> {
     let mut view = GitInputs::new(root)?;
     let rows: BTreeMap<_, _> = rec
         .execution
@@ -481,6 +532,7 @@ pub(super) fn record_results(
         .collect();
     let mut shared: Option<(Evaluation, Facts)> = None;
     let mut results = BTreeMap::new();
+    let mut refuted = BTreeSet::new();
     for obligation in crate::depth_record::due(rec)? {
         let Some(row) = rows.get(&obligation) else {
             results.insert(obligation, DepthResult::Unverified);
@@ -505,27 +557,34 @@ pub(super) fn record_results(
             selects(rec, &current, selected)?;
             let raw = read(&mut view, selected)?.ok_or("missing or changed selected receipt")?;
             let receipt = form::NativeReceipt::parse(text(&raw)?)?;
-            decided.push(decide(root, &mut view, &current, Some(&receipt), p, facts)?.result);
+            let verdict = decide(root, &mut view, &current, Some(&receipt), p, facts)?;
+            if verdict.refuted() {
+                refuted.insert(obligation.clone());
+            }
+            decided.push(verdict.result);
         }
-        // Selections that disagree establish nothing for the obligation.
-        let result = match decided.split_first() {
-            Some((first, rest)) if rest.iter().all(|r| r == first) => *first,
-            _ => DepthResult::Unverified,
-        };
-        results.insert(obligation, result);
+        results.insert(obligation, agreed(&decided));
     }
     if let Some((current, facts)) = &shared {
-        unchanged(root, current, p, api, facts)?;
+        unchanged(root, current, p, api, facts).map_err(Refusal::Moved)?;
     }
-    view.verify()?;
-    Ok(results)
+    view.verify().map_err(Refusal::Moved)?;
+    Ok((results, refuted))
+}
+/// Selections that disagree establish nothing for the obligation.
+fn agreed(decided: &[DepthResult]) -> DepthResult {
+    match decided.split_first() {
+        Some((first, rest)) if rest.iter().all(|r| r == first) => *first,
+        _ => DepthResult::Unverified,
+    }
 }
 fn states_outcome(row: &crate::depth_record::ObligationResult) -> bool {
     !row.evidence.is_empty() || row.result == DepthResult::Failed
 }
 
-/// Reporting E for `rec` from the newest authenticated attempt. Each row states what the complete
-/// population decides, never more; consumers re-authenticate it all.
+/// Reporting E for `rec` from the newest authenticated attempt and every attempt `rec` already binds.
+/// Each row states what the complete population decides, never more; consumers re-authenticate it
+/// all. E that would drop a host record the packet already committed to is refused.
 pub(super) fn assemble(
     root: &Path,
     rec: &DepthRecord,
@@ -541,35 +600,49 @@ pub(super) fn assemble(
     let current = evaluation(&original, p, first)?;
     supported(&original, &current, p)?;
     let facts = facts(root, &mut view, &current, p, rec, api)?;
-    let (attempt, resolved) = facts
+    let mut attempts: Vec<_> = facts
         .attempts
         .iter()
-        .rev()
-        .find_map(|(a, r)| r.as_ref().ok().map(|r| (a, r)))
-        .ok_or("no signed-off native attempt is available for this packet")?;
-    let directory = attempt
-        .finish
-        .bundle
-        .path
-        .rsplit_once('/')
-        .ok_or("native bundle has no directory")?
-        .0;
+        .filter_map(|(a, r)| r.as_ref().ok().map(|r| (a, r)))
+        .collect();
+    let newest = attempts
+        .last()
+        .ok_or("no signed-off native attempt is available for this packet")?
+        .0
+        .registration
+        .id;
+    attempts
+        .retain(|(a, _)| a.registration.id == newest || facts.bound.contains(&a.registration.id));
     let mut files = Vec::new();
     let mut results = Vec::new();
     for obligation in due {
         let current = evaluation(&original, p, obligation.clone())?;
-        let (receipt, _) = receipt(p, &facts, attempt, resolved, &obligation)?;
-        let result = decide(root, &mut view, &current, Some(&receipt), p, &facts)?.result;
+        let name = crate::depth_ci::reference("", &producer::canonical(&obligation)?).sha256;
+        let mut decided = vec![];
+        let mut receipts = vec![];
+        for (attempt, resolved) in &attempts {
+            let (receipt, _) = receipt(p, &facts, attempt, resolved, &obligation)?;
+            decided.push(decide(root, &mut view, &current, Some(&receipt), p, &facts)?.result);
+            let directory = attempt
+                .finish
+                .bundle
+                .path
+                .rsplit_once('/')
+                .ok_or("native bundle has no directory")?
+                .0;
+            let raw = producer::canonical(&receipt)?;
+            form::NativeReceipt::parse(text(&raw)?)?;
+            receipts.push((
+                crate::depth_ci::reference(format!("{directory}/receipts/{name}.json"), &raw),
+                raw,
+            ));
+        }
+        let result = agreed(&decided);
         let mut evidence = vec![];
         // Only a verified row binds evidence; the proof itself stays on the packet either way.
         if result == DepthResult::Verified {
-            let raw = producer::canonical(&receipt)?;
-            form::NativeReceipt::parse(text(&raw)?)?;
-            let name = crate::depth_ci::reference("", &producer::canonical(&obligation)?).sha256;
-            let reference =
-                crate::depth_ci::reference(format!("{directory}/receipts/{name}.json"), &raw);
-            evidence.push(reference.clone());
-            files.push((reference, raw));
+            evidence.extend(receipts.iter().map(|(reference, _)| reference.clone()));
+            files.extend(receipts);
         }
         results.push(crate::depth_record::ObligationResult {
             obligation,
@@ -577,6 +650,18 @@ pub(super) fn assemble(
             rationale: None,
             evidence,
         });
+    }
+    let kept: BTreeSet<_> = attempts
+        .iter()
+        .filter(|_| !files.is_empty())
+        .flat_map(|(a, _)| [a.registration.id, a.completion.id])
+        .collect();
+    if !facts.bound.is_subset(&kept) {
+        return Err(
+            "new evidence would drop native host records this packet already binds; prepare \
+                    the packet again to start a new population"
+                .into(),
+        );
     }
     unchanged(root, &current, p, api, &facts)?;
     view.verify()?;
@@ -614,30 +699,32 @@ pub(super) fn production_assembly(root: &Path) -> Result<Reporting, String> {
     assemble(root, &rec, &p, &host::Github)
 }
 
+fn relevant(rec: &DepthRecord) -> bool {
+    let results = rec.execution.iter().flat_map(|e| &e.results);
+    rec.policy.selection.agent_id == "codex" && results.into_iter().any(states_outcome)
+}
+/// Reasons are fixed strings: they carry no host body, path outside the repository or secret.
+fn unverified(reason: String) -> BTreeMap<ObligationRef, DepthResult> {
+    eprintln!("codex depth evidence reads unverified: {reason}");
+    BTreeMap::new()
+}
+
 /// Production's own evidence. Anything the host or source cannot establish reads unverified.
 pub(super) fn production_results(
     root: &Path,
     rec: &DepthRecord,
 ) -> Result<BTreeMap<ObligationRef, DepthResult>, String> {
-    let stated = rec
-        .execution
-        .as_ref()
-        .is_some_and(|e| e.results.iter().any(states_outcome));
-    if rec.policy.selection.agent_id != "codex" || !stated {
+    if !relevant(rec) {
         return Ok(BTreeMap::new());
     }
     // Only what the host or the source cannot establish reads unverified. A broken installation is
     // a defect of this checkout, so every consumer reports it.
     installed::present(&mut GitInputs::new(root)?)?;
     let resolved = installed::profile(root, &mut GitInputs::new(root)?).and_then(|p| match p {
-        Some(p) => record_results(root, rec, &p, &host::Github),
+        Some(p) => record_results(root, rec, &p, &host::Github).map_err(String::from),
         None => Err("native evidence profile is not installed".into()),
     });
-    Ok(resolved.unwrap_or_else(|reason| {
-        // Reasons are fixed strings: they carry no host body, path outside the repository or secret.
-        eprintln!("codex depth evidence reads unverified: {reason}");
-        BTreeMap::new()
-    }))
+    Ok(resolved.unwrap_or_else(unverified))
 }
 
 pub(super) fn collect(root: &Path, args: form::CollectArgs) -> Result<(), String> {

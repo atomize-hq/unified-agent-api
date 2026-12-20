@@ -31,6 +31,8 @@ pub(super) struct AgentRoot {
     manifest_root: String,
     /// Evidence a depth record binds is named relative to the workspace.
     workspace: PathBuf,
+    /// The targets of each version the registry declares with depth, also before a record exists.
+    pub(super) declared: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl AgentRoot {
@@ -40,6 +42,7 @@ impl AgentRoot {
             root: workspace_root.join(manifest_root),
             manifest_root: manifest_root.to_string(),
             workspace: workspace_root.to_path_buf(),
+            declared: BTreeMap::new(),
         }
     }
 }
@@ -281,7 +284,7 @@ pub(super) fn enrolled_agent_roots(workspace_root: &Path) -> Result<Vec<AgentRoo
     }
     Ok(registry
         .support_matrix_entries()
-        .map(|entry| AgentRoot::new(workspace_root, &entry.agent_id, &entry.manifest_root))
+        .map(|entry| AgentRoot::registered(workspace_root, entry))
         .collect())
 }
 
@@ -415,7 +418,7 @@ pub(super) fn load_agent_root(root: &AgentRoot) -> Result<LoadedAgentRoot, Strin
         versions,
         records,
         verdicts,
-        declared: BTreeMap::new(),
+        declared: root.declared.clone(),
         evidence,
     })
 }

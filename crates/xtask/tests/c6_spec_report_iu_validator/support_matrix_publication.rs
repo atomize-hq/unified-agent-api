@@ -30,6 +30,24 @@ fn c6_validator_rejects_missing_support_matrix_publication_artifact_for_claude_r
     );
 }
 
+/// The shared matrix belongs to every agent's folder, not only to the two that have one today.
+#[test]
+fn c6_validator_rejects_missing_support_matrix_publication_artifact_for_a_third_root() {
+    let temp = make_temp_dir("ccm-c6-support-matrix-artifact-missing-third");
+    write_workspace_manifest(&temp);
+    let manifests = temp.join("cli_manifests");
+    materialize_minimal_valid_codex_dir(&manifests.join("codex"));
+    materialize_minimal_valid_claude_dir(&manifests.join("claude_code"));
+    let fern_dir = manifests.join("fern");
+    materialize_minimal_valid_codex_dir(&fern_dir);
+
+    assert_validation_failure(
+        &fern_dir,
+        "SUPPORT_MATRIX_ARTIFACT_MISSING",
+        "cli_manifests/support_matrix/current.json",
+    );
+}
+
 #[test]
 fn c6_validator_detects_version_status_drift_for_latest_validated_rows() {
     let temp = make_temp_dir("ccm-c6-support-matrix-status");

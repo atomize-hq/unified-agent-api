@@ -108,6 +108,10 @@ pub(super) enum CodexBackendError {
         original: Box<CodexBackendError>,
         cleanup: codex::mcp::McpError,
     },
+    /// The `codex exec` of a run was stopped, and it is not known to be gone.
+    ExecCleanup {
+        original: Box<CodexBackendError>,
+    },
     Timeout {
         timeout: Duration,
     },
@@ -244,6 +248,10 @@ pub(super) fn render_backend_error_message(err: &CodexBackendError) -> String {
                 render_backend_error_message(original)
             )
         }
+        CodexBackendError::ExecCleanup { original } => format!(
+            "{}; codex exec cleanup failed",
+            render_backend_error_message(original)
+        ),
         CodexBackendError::Timeout { timeout: _timeout } => PINNED_TIMEOUT.to_string(),
         CodexBackendError::AddDirsRejectedByRuntime => {
             super::PINNED_ADD_DIRS_RUNTIME_REJECTION.to_string()

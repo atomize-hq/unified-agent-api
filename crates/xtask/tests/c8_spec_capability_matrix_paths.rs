@@ -85,12 +85,8 @@ fn c8_spec_capability_matrix_succeeds_outside_repo_root() {
         .output()
         .expect("spawn xtask capability-matrix");
 
-    // A caller-selected file has no reporting delivery, so any declared enrollment refuses it.
-    let declared = !matches!(
-        AgentRegistry::load(&repo_root()),
-        Ok(registry) if registry.agents.iter().all(|a| a.support_depth.is_none())
-    );
-    if declared {
+    // A build whose registry declares depth that no command supports refuses here too.
+    if declared_build_refusal().is_some() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(!output.status.success());
         assert!(

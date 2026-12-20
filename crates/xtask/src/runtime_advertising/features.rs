@@ -7,8 +7,18 @@ pub struct Features {
     lists: BTreeMap<String, Vec<String>>,
 }
 
+/// The only part of the workspace manifest that could change what the adapter compiles.
+pub(crate) fn check_workspace_manifest(raw: &str) -> Result<(), String> {
+    let root: Value = toml_edit::de::from_str(raw).map_err(|e| e.to_string())?;
+    if root.get("patch").is_some() || root.get("replace").is_some() {
+        return Err("unsupported workspace dependency replacement".into());
+    }
+    Ok(())
+}
+
 impl Features {
-    pub fn load(source: &Source) -> Result<Self, String> {
+    /// `agents` are the backends of the revision that is read, which another revision may not share.
+    pub fn load(source: &Source, agents: &[&str]) -> Result<Self, String> {
         let doc: Value = toml_edit::de::from_str(&source.read("crates/agent_api/Cargo.toml")?)
             .map_err(|e| e.to_string())?;
         if doc.get("target").is_some()
@@ -23,11 +33,7 @@ impl Features {
                 return Err("unsupported repository Cargo configuration".into());
             }
         }
-        let root: Value =
-            toml_edit::de::from_str(&source.read("Cargo.toml")?).map_err(|e| e.to_string())?;
-        if root.get("patch").is_some() || root.get("replace").is_some() {
-            return Err("unsupported workspace dependency replacement".into());
-        }
+        check_workspace_manifest(&source.read("Cargo.toml")?)?;
         for table in ["dependencies", "build-dependencies", "dev-dependencies"] {
             if let Some(dependencies) = doc.get(table) {
                 let dependencies = dependencies
@@ -35,7 +41,7 @@ impl Features {
                     .ok_or("invalid runtime dependency table")?;
                 for (name, dependency) in dependencies {
                     if dependency["optional"] == true
-                        && !AGENTS.contains(&name.as_str())
+                        && !agents.contains(&name.as_str())
                         && !["tokio", "futures-util"].contains(&name.as_str())
                     {
                         return Err(format!("unsupported implicit runtime feature: {name}"));
@@ -46,7 +52,7 @@ impl Features {
         let fields = doc["features"]
             .as_object()
             .ok_or("missing runtime feature table")?;
-        let expected: BTreeSet<_> = AGENTS.into_iter().chain(["default"]).collect();
+        let expected: BTreeSet<_> = agents.iter().copied().chain(["default"]).collect();
         if fields.keys().map(String::as_str).collect::<BTreeSet<_>>() != expected {
             return Err("unsupported runtime feature keys or alias".into());
         }
@@ -63,16 +69,16 @@ impl Features {
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             for value in &list {
-                if !AGENTS.contains(&value.as_str())
+                if !agents.contains(&value.as_str())
                     && !["dep:tokio", "dep:futures-util"].contains(&value.as_str())
-                    && !AGENTS.iter().any(|a| value == &format!("dep:{a}"))
+                    && !agents.iter().any(|a| value == &format!("dep:{a}"))
                 {
                     return Err(format!("unsupported feature reference: {value}"));
                 }
             }
             lists.insert(key.clone(), list);
         }
-        for agent in AGENTS {
+        for &agent in agents {
             let dep = &doc["dependencies"][agent];
             let package = format!("unified-agent-api-{}", agent.replace('_', "-"));
             if dep["optional"] != true
@@ -95,7 +101,7 @@ impl Features {
             }
         }
         let this = Self { lists };
-        for agent in AGENTS {
+        for &agent in agents {
             this.walk(agent, &mut BTreeSet::new(), &mut BTreeSet::new())?;
         }
         Ok(this)
@@ -123,7 +129,7 @@ impl Features {
     }
 
     pub fn enabled(&self, requested: u8, defaults: bool) -> Result<BTreeSet<String>, String> {
-        if requested >= 32 {
+        if requested >> AGENTS.len() != 0 {
             return Err("unsupported feature request".into());
         }
         let mut enabled = BTreeSet::new();
@@ -131,7 +137,7 @@ impl Features {
             self.walk("default", &mut BTreeSet::new(), &mut enabled)?;
         }
         for (i, agent) in AGENTS.iter().enumerate() {
-            if requested & (1 << i) != 0 {
+            if requested & (1 << i) != 0 && self.lists.contains_key(*agent) {
                 self.walk(agent, &mut BTreeSet::new(), &mut enabled)?;
             }
         }

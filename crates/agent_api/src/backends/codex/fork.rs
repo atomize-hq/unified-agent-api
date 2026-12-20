@@ -138,7 +138,7 @@ pub(super) async fn select_last(
     server: &CodexAppServer,
     cwd: &Path,
 ) -> Result<Option<String>, McpError> {
-    tokio::time::timeout(SETUP_LIMIT, server.select_last_thread_id(cwd.to_path_buf()))
+    tokio::time::timeout(SETUP_LIMIT, sessions::select_last(server, cwd))
         .await
         .unwrap_or(Err(McpError::Timeout(SETUP_LIMIT)))
 }
@@ -165,6 +165,7 @@ mod broker;
 mod lifecycle;
 mod native_config;
 mod notifications;
+mod sessions;
 mod turn;
 pub(super) use notifications::{is_approval_request_notification, map_app_server_notification};
 

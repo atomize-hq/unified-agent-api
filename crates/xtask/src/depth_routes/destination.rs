@@ -1,5 +1,5 @@
 //! Resolve the effective file destination and bind local delivery to that checked path.
-use super::{refuse_proposed, refuse_workspace};
+use super::{beside, refuse_proposed, Beside};
 use std::{
     collections::VecDeque,
     fs,
@@ -93,7 +93,7 @@ fn create_caller_directories(path: &Path, route: &str) -> Result<(), String> {
         match fs::symlink_metadata(&prefix) {
             Ok(_) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                refuse_workspace(&existing_parent(&resolved_output(&prefix)?)?, route)?;
+                beside(&existing_parent(&resolved_output(&prefix)?)?, route)?;
             }
             Err(error) => return Err(error.to_string()),
         }
@@ -123,8 +123,25 @@ fn existing_parent(path: &Path) -> Result<PathBuf, String> {
 
 fn check_resolved(full: &Path, bytes: &[u8], route: &str) -> Result<(), String> {
     // Preserve the enclosing workspace's unsupported-depth refusal before proposed bytes.
-    refuse_workspace(&existing_parent(full)?, route)?;
-    refuse_proposed(full, bytes, route)
+    match beside(&existing_parent(full)?, route)? {
+        Some(beside) => beside.check(route, &[(full.to_owned(), bytes)], &[]),
+        None => refuse_proposed(full, bytes, route),
+    }
+}
+
+/// Where a command will write at a destination its caller chose, before its first output.
+pub fn check_location(beside: &Beside, path: &Path, route: &str) -> Result<(), String> {
+    beside.check_location(&resolved_output(path)?, route)
+}
+
+/// One complete file a command is about to write at a destination its caller chose.
+pub fn check_destination(
+    beside: &Beside,
+    path: &Path,
+    bytes: &[u8],
+    route: &str,
+) -> Result<(), String> {
+    beside.check(route, &[(resolved_output(path)?, bytes)], &[])
 }
 
 pub fn refuse_file_destination(path: &Path, bytes: &[u8], route: &str) -> Result<(), String> {

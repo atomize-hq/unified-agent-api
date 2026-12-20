@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "cli_manifests/depth_fixture/VERSION_METADATA_SCHEMA.json",
-  "title": "Orchid CLI Version Metadata",
-  "description": "Status metadata for an upstream Orchid version within this repo's manifest workflow.",
+  "title": "OpenCode CLI Version Metadata",
+  "description": "Status metadata for an upstream OpenCode version within this repo's manifest workflow.",
   "type": "object",
   "additionalProperties": false,
   "required": [

@@ -105,6 +105,23 @@ impl View {
         registry: &AgentRegistry,
         agent: &str,
     ) -> Result<Self, String> {
+        Self::collect(source, registry, agent, false)
+    }
+    /// The same for work that leaves this agent's own files alone. A record that does not read is
+    /// then this agent's to repair, and until that its declaration says what it covers.
+    pub(super) fn beside(
+        source: Source,
+        registry: &AgentRegistry,
+        agent: &str,
+    ) -> Result<Self, String> {
+        Self::collect(source, registry, agent, true)
+    }
+    fn collect(
+        source: Source,
+        registry: &AgentRegistry,
+        agent: &str,
+        skip_unreadable: bool,
+    ) -> Result<Self, String> {
         let entry = registry
             .find(agent)
             .ok_or("record lost its registry anchor")?
@@ -117,9 +134,16 @@ impl View {
             };
             let parts: Vec<_> = relative.split('/').collect();
             if parts.len() == 2 && parts[1] == "depth-record.json" {
-                let raw = source.read(&path)?;
-                json(&raw)?;
-                records.insert(parts[0].into(), DepthRecord::parse(&raw, agent, parts[0])?);
+                let read = || {
+                    let raw = source.read(&path)?;
+                    json(&raw)?;
+                    DepthRecord::parse(&raw, agent, parts[0])
+                };
+                match read() {
+                    Ok(record) => records.insert(parts[0].into(), record),
+                    Err(_) if skip_unreadable => continue,
+                    Err(error) => return Err(error),
+                };
             }
         }
         Ok(Self {
@@ -142,6 +166,14 @@ impl View {
     pub(super) fn versions(&self) -> BTreeSet<String> {
         let declared = self.declared().map(|d| d.version.clone());
         self.records.keys().cloned().chain(declared).collect()
+    }
+    /// What each version with depth promises: as its record froze it, or else as declared.
+    pub(super) fn enrollments(&self) -> Vec<(&str, &DepthEnrollmentDeclaration)> {
+        let recorded = self.records.iter();
+        let recorded = recorded.map(|(v, r)| (v.as_str(), &r.policy.selection.enrollment));
+        let declared = self.declared().map(|d| (d.version.as_str(), d));
+        let declared = declared.filter(|(version, _)| !self.records.contains_key(*version));
+        recorded.chain(declared).collect()
     }
     fn declared(&self) -> impl Iterator<Item = &DepthEnrollmentDeclaration> {
         let table = self.entry.support_depth.as_ref();

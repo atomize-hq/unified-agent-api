@@ -1,0 +1,309 @@
+//! What a managed run makes of its server's protocol: which events count, which end of a turn is one,
+//! and what happens when the server stays silent, answers something else or fails at the end.
+use super::*;
+use serde_json::Value;
+
+const RPC: &str = "backend error: codex app-server rpc error";
+
+/// The server says exactly this once the turn is accepted, and then waits.
+fn scripted(begin: Begin, script: &[(&str, Value)]) -> CodexBackendConfig {
+    let mut config = config(begin, "scripted");
+    let script = json!(script).to_string();
+    config.env.insert("NATIVE_SCRIPT".into(), script);
+    config
+}
+fn item(thread: &str, turn: &str, id: &str, kind: &str) -> Value {
+    json!({"threadId":thread,"turnId":turn,"item":{"id":id,"type":kind}})
+}
+fn answer(text: &str) -> Value {
+    json!({"threadId":"owned","turnId":"turn",
+        "item":{"id":"answer","type":"agentMessage","phase":"final_answer","text":text}})
+}
+fn delta(thread: &str, turn: &str, text: &str) -> Value {
+    json!({"threadId":thread,"turnId":turn,"delta":text})
+}
+fn ended(thread: &str, turn: &str) -> Value {
+    json!({"threadId":thread,"turn":{"id":turn,"status":"completed","items":[]}})
+}
+
+/// Everything another session or turn says is left out, also the end of its turn.
+#[tokio::test]
+async fn items_keep_their_order_and_identity_and_only_the_own_turn_counts() {
+    for begin in Begin::EACH_OPERATION {
+        let mut script = Vec::new();
+        for (thread, turn) in [("other", "turn"), ("owned", "old")] {
+            script.extend([
+                (
+                    "item/started",
+                    item(thread, turn, "foreign", "agentMessage"),
+                ),
+                ("item/agentMessage/delta", delta(thread, turn, "FOREIGN")),
+                (
+                    "item/completed",
+                    item(thread, turn, "foreign", "agentMessage"),
+                ),
+                ("turn/completed", ended(thread, turn)),
+            ]);
+        }
+        script.extend([
+            (
+                "item/started",
+                item("owned", "turn", "command", "commandExecution"),
+            ),
+            // Nobody knows what these say. What they are part of goes on, and they are not it.
+            ("future/notification", item("owned", "turn", "new", "new")),
+            (
+                "item/agentMessage/delta",
+                json!({"threadId":"owned","turnId":"turn","delta":["none"]}),
+            ),
+            (
+                "item/completed",
+                item("owned", "turn", "command", "commandExecution"),
+            ),
+            (
+                "item/started",
+                item("owned", "turn", "answer", "agentMessage"),
+            ),
+            (
+                "item/agentMessage/delta",
+                delta("owned", "turn", "own text"),
+            ),
+            ("item/completed", answer("own text")),
+            ("turn/completed", ended("owned", "turn")),
+        ]);
+        let run = CodexBackend::new(scripted(begin, &script))
+            .run(request(begin))
+            .await
+            .unwrap();
+        let (events, completion) = tokio::join!(run.events.collect::<Vec<_>>(), run.completion);
+        assert_eq!(completion.unwrap().final_text.as_deref(), Some("own text"));
+        let mut seen = Vec::new();
+        for event in &events {
+            match event.kind {
+                AgentWrapperEventKind::ToolCall | AgentWrapperEventKind::ToolResult => {
+                    let tool = &event.data.as_ref().unwrap()["tool"];
+                    assert_eq!(tool["thread_id"], "owned");
+                    assert_eq!(tool["turn_id"], "turn");
+                    let field = |name: &str| tool[name].as_str().unwrap().to_owned();
+                    let status = (field("phase"), field("status"));
+                    seen.push(format!(
+                        "{:?} {} {} {status:?}",
+                        event.kind,
+                        field("kind"),
+                        field("backend_item_id")
+                    ));
+                }
+                AgentWrapperEventKind::TextOutput => {
+                    seen.push(event.text.clone().unwrap());
+                }
+                _ => (),
+            }
+        }
+        assert_eq!(
+            seen,
+            [
+                r#"ToolCall commandExecution command ("start", "running")"#,
+                r#"ToolResult commandExecution command ("complete", "completed")"#,
+                r#"ToolCall agentMessage answer ("start", "running")"#,
+                "own text",
+                r#"ToolResult agentMessage answer ("complete", "completed")"#,
+            ],
+            "{begin:?}"
+        );
+        let last = events.last().unwrap();
+        assert_eq!(last.kind, AgentWrapperEventKind::Status);
+    }
+}
+
+/// An item that cannot be told apart from others ends the run. It is never reported as an item.
+#[tokio::test]
+async fn an_item_without_an_identity_never_becomes_an_event_or_a_success() {
+    for begin in Begin::EACH_OPERATION {
+        for (method, unnamed) in [
+            ("item/started", json!("none")),
+            ("item/started", json!({"type":"commandExecution"})),
+            ("item/completed", json!({"id":7,"type":"commandExecution"})),
+        ] {
+            let script = [
+                (
+                    method,
+                    json!({"threadId":"owned","turnId":"turn","item":unnamed}),
+                ),
+                ("item/completed", answer("own text")),
+                ("turn/completed", ended("owned", "turn")),
+            ];
+            let run = CodexBackend::new(scripted(begin, &script))
+                .run(request(begin))
+                .await
+                .unwrap();
+            let (events, completion) = tokio::join!(run.events.collect::<Vec<_>>(), run.completion);
+            assert!(completion.is_err(), "{begin:?} {unnamed}");
+            assert!(events.iter().all(|event| !matches!(
+                event.kind,
+                AgentWrapperEventKind::ToolCall | AgentWrapperEventKind::ToolResult
+            )));
+        }
+    }
+}
+
+/// The answer is there in every case, so a run that took one of these for its end would succeed.
+#[tokio::test]
+async fn an_unusable_end_of_the_turn_never_succeeds() {
+    let turn = |fields: Value| json!({"threadId":"owned","turn":fields});
+    let ends = [
+        json!({"threadId":"owned"}),
+        turn(json!({"status":"completed","items":[]})),
+        turn(json!({"id":" ","status":"completed","items":[]})),
+        json!({"threadId":"owned","turnId":"other",
+            "turn":{"id":"turn","status":"completed","items":[]}}),
+        turn(json!({"id":"turn","status":"completed"})),
+        turn(json!({"id":"turn","items":[]})),
+        turn(json!({"id":"turn","status":"failed","items":[]})),
+        turn(json!({"id":"turn","status":"interrupted","items":[]})),
+        turn(json!({"id":"turn","status":"completed","items":[],"error":{"message":"SECRET"}})),
+    ];
+    let fatal = json!({"threadId":"owned","turnId":"turn","willRetry":false,
+        "error":{"message":"SECRET"}});
+    let ends = ends.map(|end| ("turn/completed", end));
+    for begin in Begin::EACH_OPERATION {
+        for (method, end) in ends.iter().cloned().chain([("error", fatal.clone())]) {
+            let script = [
+                ("item/completed", answer("own text")),
+                (method, end.clone()),
+            ];
+            let run = CodexBackend::new(scripted(begin, &script))
+                .run(request(begin))
+                .await
+                .unwrap();
+            let (events, completion) = tokio::join!(run.events.collect::<Vec<_>>(), run.completion);
+            let error = completion.unwrap_err().to_string();
+            assert_eq!(error, RPC, "{begin:?} {method} {end}");
+            assert!(!format!("{events:?}").contains("SECRET"));
+        }
+    }
+}
+
+/// Native may end its turn well and then fail, for example while it saves the session.
+#[tokio::test]
+async fn a_server_that_fails_after_a_completed_turn_fails_the_run() {
+    for begin in Begin::EACH_OPERATION {
+        let mut config = config(begin, "");
+        config.env.insert("NATIVE_EXIT_STATUS".into(), "7".into());
+        let run = CodexBackend::new(config)
+            .run_control(request(begin))
+            .await
+            .unwrap();
+        let settlement = run.cancel.process_settlement().unwrap();
+        let (events, completion) =
+            tokio::join!(run.handle.events.collect::<Vec<_>>(), run.handle.completion);
+        assert_eq!(completion.unwrap_err().to_string(), RPC, "{begin:?}");
+        let text: String = events.into_iter().filter_map(|e| e.text).collect();
+        assert_eq!(text, "native final");
+        let exits = settlement.await.observations.unwrap();
+        let exits: Vec<_> = exits
+            .iter()
+            .map(|exit| exit.status.unwrap().code())
+            .collect();
+        assert_eq!(exits, [Some(7)]);
+    }
+}
+
+/// Nothing is sent before the answer it depends on, and another request's answer is not that one.
+#[tokio::test]
+async fn an_unanswered_request_ends_at_the_time_limit_and_nothing_follows_it() {
+    let attempt = |begin: Begin, step: &'static str, fault: &'static str| async move {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("methods");
+        let mut config = config(begin, "");
+        config.env.extend([
+            (fault.into(), step.into()),
+            ("NATIVE_METHOD_LOG".into(), log.display().to_string()),
+        ]);
+        let mut request = request(begin);
+        request.timeout = Some(Duration::from_millis(900));
+        let run = CodexBackend::new(config)
+            .run_control(request)
+            .await
+            .unwrap();
+        let settlement = run.cancel.process_settlement().unwrap();
+        let (_, completion) =
+            tokio::join!(run.handle.events.collect::<Vec<_>>(), run.handle.completion);
+        let what = format!("{begin:?} {fault} {step}");
+        assert_eq!(
+            completion.unwrap_err().to_string(),
+            "backend error: codex backend error: timeout (details redacted when unsafe)",
+            "{what}"
+        );
+        let methods = std::fs::read_to_string(log).unwrap();
+        assert_eq!(methods.lines().last(), Some(step), "{what}: {methods}");
+        assert_eq!(settlement.await.observations.unwrap().len(), 1, "{what}");
+    };
+    let mut attempts = Vec::new();
+    for begin in Begin::ALL {
+        let mut steps = vec!["initialize"];
+        if matches!(begin, Begin::ResumeLast | Begin::ForkLast) {
+            steps.push("thread/list");
+        }
+        if !begin.is_fork() {
+            steps.extend(["config/read", "configRequirements/read"]);
+        }
+        steps.push(begin.method());
+        steps.push("turn/start");
+        for step in steps {
+            for fault in ["NATIVE_SILENT_METHOD", "NATIVE_WRONG_ID"] {
+                attempts.push(attempt(begin, step, fault));
+            }
+        }
+    }
+    futures_util::future::join_all(attempts).await;
+}
+
+/// Stopping a run whose turn was accepted tells native once which turn of which session to stop.
+#[tokio::test]
+async fn a_stopped_turn_is_interrupted_once_by_its_own_names() {
+    for begin in Begin::EACH_OPERATION {
+        for cancels in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let (log, methods) = (dir.path().join("interrupt"), dir.path().join("methods"));
+            let mut config = scripted(
+                begin,
+                &[("item/agentMessage/delta", delta("owned", "turn", "started"))],
+            );
+            config.env.extend([
+                ("NATIVE_INTERRUPT_LOG".into(), log.display().to_string()),
+                ("NATIVE_METHOD_LOG".into(), methods.display().to_string()),
+            ]);
+            let mut request = request(begin);
+            let limit = if cancels { 30_000 } else { 900 };
+            request.timeout = Some(Duration::from_millis(limit));
+            let run = CodexBackend::new(config)
+                .run_control(request)
+                .await
+                .unwrap();
+            let settlement = run.cancel.process_settlement().unwrap();
+            let mut events = run.handle.events;
+            let reads = async {
+                while let Some(event) = events.next().await {
+                    if cancels && event.text.as_deref() == Some("started") {
+                        run.cancel.cancel();
+                    }
+                }
+            };
+            let (_, completion) = tokio::join!(reads, run.handle.completion);
+            let expected = match cancels {
+                true => "backend error: cancelled",
+                false => {
+                    "backend error: codex backend error: timeout (details redacted when unsafe)"
+                }
+            };
+            assert_eq!(completion.unwrap_err().to_string(), expected, "{begin:?}");
+            let interrupt = std::fs::read_to_string(log).unwrap();
+            let interrupt: Value = serde_json::from_str(&interrupt).unwrap();
+            assert_eq!(interrupt, json!({"threadId":"owned","turnId":"turn"}));
+            let methods = std::fs::read_to_string(methods).unwrap();
+            assert_eq!(methods.matches("turn/interrupt").count(), 1, "{methods}");
+            let exits = settlement.await.observations.unwrap();
+            assert!(exits.len() == 1 && exits[0].status.is_some());
+        }
+    }
+}

@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "cli_manifests/depth_fixture/SCHEMA.json",
-  "title": "Orchid CLI Manifest Schemas",
-  "description": "Normative JSON Schemas for Orchid CLI snapshots, wrapper coverage, and coverage reports.",
+  "title": "OpenCode CLI Manifest Schemas",
+  "description": "Normative JSON Schemas for OpenCode CLI snapshots, wrapper coverage, and coverage reports.",
   "oneOf": [
     {
       "$ref": "#/$defs/UpstreamSnapshotV1"

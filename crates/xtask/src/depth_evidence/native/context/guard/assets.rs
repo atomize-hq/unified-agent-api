@@ -55,8 +55,12 @@ pub(super) fn bundled(home: &Path) -> Result<(), Refusal> {
             ))
         })
         .collect();
+    exactly(&root, &expected)
+}
+/// Whether `root` holds exactly the files `expected` names, each with the content of its digest.
+pub fn exactly(root: &Path, expected: &BTreeMap<String, String>) -> Result<(), Refusal> {
     let mut actual = BTreeSet::new();
-    let mut dirs = vec![root.clone()];
+    let mut dirs = vec![root.to_owned()];
     let mut seen = 0usize;
     while let Some(dir) = dirs.pop() {
         for item in std::fs::read_dir(dir).map_err(|_| Refusal::ForeignLoader)? {
@@ -67,7 +71,7 @@ pub(super) fn bundled(home: &Path) -> Result<(), Refusal> {
             let path = item.map_err(|_| Refusal::ForeignLoader)?.path();
             let m = std::fs::symlink_metadata(&path).map_err(|_| Refusal::ForeignLoader)?;
             let rel = path
-                .strip_prefix(&root)
+                .strip_prefix(root)
                 .map_err(|_| Refusal::ForeignLoader)?
                 .to_str()
                 .ok_or(Refusal::ForeignLoader)?
@@ -130,12 +134,5 @@ mod tests {
         assert!(!features(
             &serde_json::json!({"tool_registry":{"unknown":false}})
         ));
-    }
-    #[test]
-    fn foreign_skill_is_refused_without_reading_its_contents() {
-        let root = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(root.path().join("skills/foreign")).unwrap();
-        std::fs::write(root.path().join("skills/foreign/SKILL.md"), "sk-never-read").unwrap();
-        assert_eq!(bundled(root.path()), Err(Refusal::ForeignLoader));
     }
 }

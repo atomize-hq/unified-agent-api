@@ -72,6 +72,7 @@ pub(super) fn run(
                                 before,
                                 after,
                                 scratch.path(),
+                                &context.entry.agent_id,
                             )
                         },
                     )?;

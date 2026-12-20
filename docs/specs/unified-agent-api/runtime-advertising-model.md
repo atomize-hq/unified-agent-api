@@ -44,8 +44,8 @@ directly. Unconditional ids remain available on other hosts.
 
 Codex and Claude MUST pass their actual `allow_mcp_write` and `allow_external_sandbox_exec`
 fields directly. The supported default is derived `Default` on plain bool fields, both false.
-Constructors MUST store the supplied configuration unchanged. The other three backends have
-neither field and MUST pass the inactive configuration. A declaration requiring an absent
+Constructors MUST store the supplied configuration unchanged. A backend with neither field MUST
+pass the inactive configuration. A declaration requiring an absent
 configuration input MUST fail rather than inventing an input or default.
 
 ## Source conformance
@@ -108,18 +108,17 @@ Third-party implementations of the public backend trait are outside this built-i
 
 ## Feature and comparison domain
 
-The `agent_api` manifest MUST contain exactly `default` and the five backend feature keys.
+The `agent_api` manifest MUST contain exactly `default` and one feature key per built-in backend.
 Extra aliases, including empty aliases, missing keys and unknown references are unsupported.
 Unsupported optional dependencies MUST also fail, since Cargo creates implicit public features
 for optional dependencies even when no explicit feature key is authored. This applies to normal,
 build and development dependency tables, not only runtime dependencies.
-Supported lists contain references among those five features and explicit activation of their
+Supported lists contain references among those features and explicit activation of their
 actual optional dependencies. Each backend feature MUST directly activate its matching wrapper,
 `tokio` and `futures-util`. Cyclic feature references MUST fail.
 
-Each view resolves its own feature definitions. Comparison MUST consider all 32 subsets of
-backend feature requests, with default features on and off (64 caller contexts). A backend
-whose feature is disabled contributes the empty set. A changed default or feature closure can
+Each view resolves its own feature definitions. Comparison MUST consider every subset of
+the backend feature requests, with default features on and off. A backend whose feature is disabled contributes the empty set. A changed default or feature closure can
 therefore add advertising even when the capability id occurs in both registries.
 
 The host partition MUST use every OS and architecture literal in both supported views, plus

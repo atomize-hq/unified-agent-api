@@ -10,12 +10,15 @@ pub(crate) mod onboarding;
 pub(crate) use isolated::Host as IsolatedHost;
 mod manifest;
 mod manual;
+mod neutral;
 mod promotion;
 mod publication;
 mod relay;
 mod runtime;
 use crate::runtime_advertising::source::Source;
 use input::View;
+pub(crate) use neutral::check_neutral_reporting;
+pub(crate) use publication::published_results;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
@@ -57,20 +60,27 @@ pub fn compare(workspace: &Path, commit: &str, agent: &str) -> Result<Comparison
 }
 
 /// Read-only preparation adapter. Supplied registry/proposed bytes confer no write admission.
-/// Rejects effects themselves, including effects already carrying an acceptance entry.
+/// Rejects effects themselves, including effects already carrying an acceptance entry. `agent` is the
+/// one prepared for. The others answer only for what this changes about them.
 pub fn check_reporting_preparation(
     workspace: &Path,
     registry: &crate::agent_registry::AgentRegistry,
     proposed: BTreeMap<String, String>,
+    agent: &str,
 ) -> Result<(), String> {
     for entry in &registry.agents {
-        let before = View::with_registry(Source::workspace(workspace)?, registry, &entry.agent_id)?;
-        let after = View::with_registry(
-            Source::proposed(workspace, proposed.clone())?,
-            registry,
-            &entry.agent_id,
-        )?;
-        let comparison = compare_views(&before, &after)?;
+        let view = match entry.agent_id == agent || neutral::touches(entry, &proposed) {
+            true => View::with_registry,
+            false => View::beside,
+        };
+        let before = view(Source::workspace(workspace)?, registry, &entry.agent_id)?;
+        let after = Source::proposed(workspace, proposed.clone())?;
+        let after = view(after, registry, &entry.agent_id)?;
+        let comparison = if entry.agent_id == agent {
+            compare_views(&before, &after)?
+        } else {
+            compare_with(&before, &after, neutral::detect_touched)?
+        };
         if !comparison.effects.is_empty() {
             return Err(format!(
                 "reporting-only preparation agent={} would create acceptance effects: {:?}",
@@ -81,24 +91,31 @@ pub fn check_reporting_preparation(
     Ok(())
 }
 
-/// The same check for a writer that owns no record. It also may not be the first to publish an
-/// obligation as verified: only closeout and promotion do that, for exactly the record they own.
-pub(crate) fn check_neutral_reporting(
-    workspace: &Path,
-    registry: &crate::agent_registry::AgentRegistry,
-    proposed: BTreeMap<String, String>,
-) -> Result<(), String> {
-    if proposed.contains_key(crate::support_matrix::JSON_OUTPUT_PATH) {
-        let published = publication::verified(&Source::workspace(workspace)?)?;
-        let stated = publication::verified(&Source::proposed(workspace, proposed.clone())?)?;
-        if let Some(new) = stated.difference(&published).next() {
-            return Err(format!("would publish {new} as verified"));
-        }
-    }
-    check_reporting_preparation(workspace, registry, proposed)
-}
-
 fn compare_views(before: &View, after: &View) -> Result<Comparison, String> {
+    compare_with(before, after, detect_all)
+}
+fn detect_all(before: &View, after: &View, effects: &mut BTreeSet<Effect>) -> Result<(), String> {
+    manifest::detect(before, after, effects)?;
+    artifacts::detect(before, after, effects)?;
+    publication::detect(before, after, effects)?;
+    runtime::detect(before, after, effects)
+}
+/// A declared version has depth before its first record is frozen, and until then nothing accepts it.
+/// An agent that is new in this revision has no earlier pointers or publications to compare with, so
+/// there the status of its versions decides.
+fn check_unrecorded(before: &View, after: &View) -> Result<(), String> {
+    let rules = format!("{}/RULES.json", before.entry.manifest_root);
+    let detect: Detect = if before.source.optional(&rules)?.is_some() {
+        detect_all
+    } else {
+        |before, after, effects| {
+            manifest::detect_versions(before, after, effects, &after.versions())
+        }
+    };
+    compare_with(before, after, detect).map(drop)
+}
+type Detect = fn(&View, &View, &mut BTreeSet<Effect>) -> Result<(), String>;
+fn compare_with(before: &View, after: &View, detect: Detect) -> Result<Comparison, String> {
     let agent = &after.entry.agent_id;
     // A declared version is depth before its first record is frozen.
     if before.records.is_empty() && after.records.is_empty() && after.entry.support_depth.is_none()
@@ -114,9 +131,7 @@ fn compare_views(before: &View, after: &View) -> Result<Comparison, String> {
         }
     }
     let mut effects = BTreeSet::new();
-    manifest::detect(before, after, &mut effects)?;
-    artifacts::detect(before, after, &mut effects)?;
-    publication::detect(before, after, &mut effects)?;
+    detect(before, after, &mut effects)?;
     let mut by_version: BTreeMap<String, Vec<Effect>> = BTreeMap::new();
     let effects: Vec<_> = effects
         .into_iter()
@@ -163,12 +178,13 @@ fn effect(out: &mut BTreeSet<Effect>, version: &str, target: Option<&str>, path:
     });
 }
 
-/// Read-only relay comparison; success supplies no write or integration authority.
-pub fn check_reporting_relay(workspace: &Path, baseline: &str) -> Result<(), String> {
+/// Read-only comparison of `agent`'s relay; success supplies no write or integration authority.
+pub fn check_reporting_relay(workspace: &Path, baseline: &str, agent: &str) -> Result<(), String> {
     relay::check(
         Source::tip(workspace, baseline)?,
         Source::workspace(workspace)?,
         workspace,
+        agent,
     )
 }
 
@@ -177,8 +193,9 @@ pub(crate) fn check_captured_relay(
     before: Source,
     after: Source,
     workspace: &Path,
+    agent: &str,
 ) -> Result<(), String> {
-    relay::check(before, after, workspace)
+    relay::check(before, after, workspace, agent)
 }
 
 /// The host that owns an admission (CP-P1). `Isolated` borrows a resolved isolated context, and

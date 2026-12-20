@@ -355,7 +355,7 @@ fn packet_prompt_and_contract_pin_debt_reauthorization_semantics() {
 #[test]
 fn placeholder_is_identity_ordered_distinct_and_can_reconcile_satisfied() {
     let fixture = fixture_root("prepare-agent-maintenance-placeholder-canonical");
-    seed_registry(&fixture);
+    seed_registry_with(&fixture, STAND_IN_REGISTRY);
     seed_orchid_support_files(&fixture);
     seed_orchid_debt(&fixture, "1.18.30", "coverage.authorization.json");
     write_agent_report(
@@ -491,7 +491,7 @@ fn seed_debt_for_version(root: &Path, split_zeta: bool, version: &str, report: &
 }
 
 fn seed_orchid_support_files(root: &Path) {
-    let registry = agent_registry::AgentRegistry::parse(SEEDED_REGISTRY).expect("registry");
+    let registry = agent_registry::AgentRegistry::parse(STAND_IN_REGISTRY).expect("registry");
     let targets = &registry.find("orchid").expect("orchid").canonical_targets;
     write_text(
         &root.join(".github/workflows/agent-maintenance-open-pr.yml"),
@@ -508,7 +508,7 @@ fn seed_orchid_support_files(root: &Path) {
 }
 
 fn seed_orchid_debt(root: &Path, version: &str, report: &str) {
-    let registry = agent_registry::AgentRegistry::parse(SEEDED_REGISTRY).expect("registry");
+    let registry = agent_registry::AgentRegistry::parse(STAND_IN_REGISTRY).expect("registry");
     let targets = &registry.find("orchid").expect("orchid").canonical_targets;
     let evidence = format!("cli_manifests/orchid/reports/{version}/{report}");
     let rows = [
@@ -603,7 +603,7 @@ fn write_agent_report(
     surfaces: &[&str],
     write_exact: bool,
 ) {
-    let registry = agent_registry::AgentRegistry::parse(SEEDED_REGISTRY).expect("registry");
+    let registry = agent_registry::AgentRegistry::parse(STAND_IN_REGISTRY).expect("registry");
     let targets = &registry.find(agent).expect("agent").canonical_targets;
     let rows = surfaces
         .iter()

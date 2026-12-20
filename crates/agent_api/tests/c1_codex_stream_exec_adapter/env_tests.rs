@@ -1,26 +1,30 @@
 use super::*;
 
-#[tokio::test]
-async fn request_env_overrides_config_env_and_parent_env_is_unchanged() {
-    struct EnvGuard {
-        key: &'static str,
-        previous: Option<String>,
+/// The caller's own values of the keys a run changes, put back when the test ends.
+struct ParentEnv([(&'static str, Option<std::ffi::OsString>); 2]);
+impl ParentEnv {
+    const KEYS: [&'static str; 2] = ["C1_TEST_KEY", "C1_ONLY_CONFIG"];
+    fn set() -> Self {
+        let previous = Self::KEYS.map(|key| (key, std::env::var_os(key)));
+        std::env::set_var(Self::KEYS[0], "caller");
+        std::env::remove_var(Self::KEYS[1]);
+        Self(previous)
     }
-
-    impl Drop for EnvGuard {
-        fn drop(&mut self) {
-            if let Some(value) = self.previous.as_ref() {
-                std::env::set_var(self.key, value);
-            } else {
-                std::env::remove_var(self.key);
+}
+impl Drop for ParentEnv {
+    fn drop(&mut self) {
+        for (key, value) in &self.0 {
+            match value {
+                Some(value) => std::env::set_var(key, value),
+                None => std::env::remove_var(key),
             }
         }
     }
+}
 
-    let key = "C1_PARENT_ENV_SENTINEL";
-    let previous = std::env::var(key).ok();
-    std::env::set_var(key, "original");
-    let _guard = EnvGuard { key, previous };
+#[tokio::test]
+async fn request_env_overrides_config_env_and_parent_env_is_unchanged() {
+    let _parent = ParentEnv::set();
 
     for session in SESSIONS {
         let mut config = config("env_assert", session);
@@ -39,11 +43,8 @@ async fn request_env_overrides_config_env_and_parent_env_is_unchanged() {
         assert!(completion.status.success());
     }
 
-    assert_eq!(
-        std::env::var(key).ok().as_deref(),
-        Some("original"),
-        "expected backend to not mutate parent process environment"
-    );
+    let now = ParentEnv::KEYS.map(|key| std::env::var(key).ok());
+    assert_eq!(now, [Some("caller".into()), None]);
 }
 
 #[tokio::test]

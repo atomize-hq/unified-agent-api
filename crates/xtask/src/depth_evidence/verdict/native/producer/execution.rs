@@ -68,12 +68,32 @@ pub(in crate::depth_evidence::verdict) struct Run {
 }
 /// One collector run keeps native's own sandbox and one encloses it.
 const RUNS: usize = 2;
+/// The live cases one run was asked for, in order.
+fn asked(requested: &[CaseIdentity], enclosed: bool) -> Vec<CaseIdentity> {
+    let own = |case: &&CaseIdentity| {
+        form::cases::live(case).is_some_and(|(variant, _)| (variant == "external") == enclosed)
+    };
+    requested.iter().filter(own).cloned().collect()
+}
 impl Report {
-    pub fn parse(raw: &[u8]) -> Result<Self, String> {
+    /// Each test must be one of the reviewed ones, and each step of a run one that run was asked for,
+    /// in the same form its journal had to have.
+    pub fn parse(raw: &[u8], requested: &[CaseIdentity]) -> Result<Self, String> {
         let report: Self =
             serde_json::from_slice(raw).map_err(|_| "invalid retained native report")?;
-        if report.schema_version != 1 || report.runs.len() > RUNS {
+        let test = |result: &CaseResult| {
+            requested.contains(&result.case) && form::cases::live(&result.case).is_none()
+        };
+        if report.schema_version != 1 || report.runs.len() > RUNS || !report.tests.iter().all(test)
+        {
             return Err("invalid retained native report".into());
+        }
+        for (run, enclosed) in report.runs.iter().zip([false, true]) {
+            let asked = asked(requested, enclosed);
+            for step in &run.results {
+                let case = asked.iter().find(|case| **case == step.case);
+                step.check(case.ok_or("retained native step was not asked of its run")?)?;
+            }
         }
         Ok(report)
     }
@@ -396,18 +416,7 @@ impl Native<'_> {
     /// `variant` is `None` for the two variants that keep native's own sandbox.
     fn collect(&self, attempt: &str, work: &Path, variant: Option<&str>) -> Result<Live, String> {
         let output = format!("{attempt}/{}", variant.unwrap_or("execution"));
-        let requested: Vec<_> = self
-            .plan
-            .requested
-            .iter()
-            .filter(|case| {
-                form::cases::live(case).is_some_and(|(own, _)| match variant {
-                    Some(variant) => own == variant,
-                    None => own != "external",
-                })
-            })
-            .cloned()
-            .collect();
+        let requested = asked(&self.plan.requested, variant.is_some());
         let home = native_home(self.args)?;
         // Native sees its own home, the disposable project and nothing else of the caller: no
         // variable, shell start-up file or second sign-in can change what a case runs with.
@@ -418,9 +427,14 @@ impl Native<'_> {
         let mut c = match variant {
             None => Command::new(&self.built.executable),
             Some(_) => {
-                // Only the native home, the disposable project and this attempt stay writable.
+                // Only the native home, the disposable project, this attempt and an empty temporary
+                // folder, where native leaves its final message, stay writable.
                 let mut c = Command::new(ENCLOSURE);
                 c.args(["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]);
+                c.args(["--tmpfs", "/tmp"]);
+                for path in [self.root, self.binary] {
+                    c.arg("--ro-bind").args([path, path]);
+                }
                 for path in [home.as_path(), work, &self.root.join(attempt)] {
                     c.arg("--bind").args([path, path]);
                 }
@@ -587,21 +601,7 @@ fn read_steps(
         if missing {
             valid = false;
         }
-        let step = (|| -> Result<form::NativeStep, String> {
-            let bytes = bounded(root, &path)?;
-            let s: form::NativeStep =
-                serde_json::from_slice(&bytes).map_err(|_| "invalid finite native journal")?;
-            if s.case != *case
-                || s.elapsed_ms > 420_000
-                || s.observation
-                    .session_id
-                    .as_deref()
-                    .is_some_and(|id| !form::native_session_id(id))
-            {
-                return Err("native journal identity/observation differs".into());
-            }
-            Ok(s)
-        })();
+        let step = bounded(root, &path).and_then(|bytes| form::NativeStep::read(&bytes, case));
         match step {
             Ok(s) => steps.push(s),
             Err(_) => {
@@ -641,7 +641,7 @@ mod tests {
 #[cfg(all(test, target_os = "linux"))]
 mod interruption_tests;
 #[cfg(all(test, target_os = "linux"))]
-mod process_tests;
+pub(in crate::depth_evidence::verdict::native) mod process_tests;
 
 #[cfg(all(test, target_os = "linux"))]
 mod rehearsal;

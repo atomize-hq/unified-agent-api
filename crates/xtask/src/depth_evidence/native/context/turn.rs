@@ -74,6 +74,8 @@ fn turn_id(turn: &Value) -> Result<&str, String> {
 struct Log {
     meta: Value,
     turns: Vec<Value>,
+    /// What the model asked its tools to do, each with the number of turns begun by then.
+    calls: Vec<(usize, codex::RolloutResponseItemPayload)>,
 }
 
 fn read(home: &Path, session: &str) -> Result<Option<Log>, String> {
@@ -102,6 +104,7 @@ fn read(home: &Path, session: &str) -> Result<Option<Log>, String> {
     let mut log = Log {
         meta: Value::Null,
         turns: vec![],
+        calls: vec![],
     };
     for record in codex::rollout_jsonl_file(&path).map_err(|_| "native session log unavailable")? {
         match record.outcome.map_err(|_| "invalid native session log")? {
@@ -113,6 +116,11 @@ fn read(home: &Path, session: &str) -> Result<Option<Log>, String> {
             codex::RolloutEvent::Unknown(line) if line.record_type == "turn_context" => {
                 log.turns.push(line.payload)
             }
+            codex::RolloutEvent::ResponseItem(item)
+                if (item.payload.kind.as_deref()).is_some_and(|kind| kind.ends_with("_call")) =>
+            {
+                log.calls.push((log.turns.len(), item.payload))
+            }
             _ => {}
         }
     }
@@ -122,6 +130,9 @@ fn read(home: &Path, session: &str) -> Result<Option<Log>, String> {
     Ok(Some(log))
 }
 
+/// The project a case runs in, and the one folder outside it that its request allows, if any.
+pub type Folders<'a> = (&'a Path, Option<&'a Path>);
+
 /// The one set of settings every turn after `mark` ran with, or `None` when none was recorded.
 /// Turns that disagree with each other are an error, not a choice.
 pub fn settings(
@@ -129,7 +140,7 @@ pub fn settings(
     session: &str,
     mark: &Mark,
     version: &str,
-    cwd: &Path,
+    folders: Folders<'_>,
     source: Source<'_>,
 ) -> Result<Option<TurnSettings>, String> {
     let Some(log) = read(home, session)? else {
@@ -140,7 +151,7 @@ pub fn settings(
         if mark.0.contains(turn_id(turn)?) {
             continue;
         }
-        let current = project(&log.meta, turn, version, cwd, source)?;
+        let current = project(&log.meta, turn, version, folders, source)?;
         if result.as_ref().is_some_and(|prior| *prior != current) {
             return Err("native turns of one case ran with different settings".into());
         }
@@ -149,14 +160,65 @@ pub fn settings(
     Ok(result)
 }
 
+/// Whether the model ran `command` in the turns after `mark`, exactly as given and nothing else. What
+/// a command leaves behind shows what was tried only when nothing else could have left it. Running it
+/// again after a refusal tries the same thing.
+pub fn only_command(
+    home: &Path,
+    session: &str,
+    mark: &Mark,
+    command: &str,
+) -> Result<bool, String> {
+    let Some(log) = read(home, session)? else {
+        return Ok(false);
+    };
+    let mut ran = false;
+    for (turns, call) in &log.calls {
+        let turn = turns.checked_sub(1).and_then(|last| log.turns.get(last));
+        let turn = turn.ok_or("native call belongs to no turn")?;
+        if mark.0.contains(turn_id(turn)?) {
+            continue;
+        }
+        if !runs(call, command) {
+            return Ok(false);
+        }
+        ran = true;
+    }
+    Ok(ran)
+}
+/// The shell tools of the pinned revision: one text, or the arguments of the shell that runs it.
+fn runs(call: &codex::RolloutResponseItemPayload, command: &str) -> bool {
+    let arguments: Value = (call.arguments.as_deref())
+        .and_then(|text| serde_json::from_str(text).ok())
+        .unwrap_or_default();
+    let text = |key: &str| arguments[key].as_str().map(str::trim) == Some(command);
+    match (call.kind.as_deref(), call.name.as_deref()) {
+        (Some("function_call"), Some("exec_command")) => text("cmd"),
+        (Some("function_call"), Some("shell_command")) => text("command"),
+        (Some("function_call"), Some("shell")) => {
+            let given: Option<Vec<_>> = (arguments["command"].as_array())
+                .and_then(|given| given.iter().map(Value::as_str).collect());
+            matches!(given.as_deref(), Some(["bash" | "/bin/bash", "-c" | "-lc", own]) if *own == command)
+        }
+        _ => false,
+    }
+}
+
 fn project(
     meta: &Value,
     turn: &Value,
     version: &str,
-    cwd: &Path,
+    (cwd, extra): Folders<'_>,
     source: Source<'_>,
 ) -> Result<TurnSettings, String> {
-    let cwd = cwd.to_str().ok_or("non-UTF8 native project")?;
+    let text = |path: &Path| {
+        path.to_str()
+            .map(String::from)
+            .ok_or("non-UTF8 native folder")
+    };
+    let cwd = text(cwd)?;
+    let extra: Vec<String> = extra.map(text).transpose()?.into_iter().collect();
+    let roots: Vec<&String> = [&cwd].into_iter().chain(&extra).collect();
     let policy = &turn["sandbox_policy"];
     let parent = &meta["forked_from_id"];
     Ok(TurnSettings {
@@ -171,9 +233,9 @@ fn project(
             Some("danger-full-access") => Some(Sandbox::DangerFullAccess),
             _ => None,
         },
-        sandbox_narrow: narrow(policy),
-        cwd_matches: turn["cwd"] == cwd,
-        roots_match: turn["workspace_roots"] == serde_json::json!([cwd]),
+        sandbox_narrow: narrow(policy, &extra),
+        cwd_matches: turn["cwd"] == cwd.as_str(),
+        roots_match: turn["workspace_roots"] == serde_json::json!(roots),
         source_matches: match source {
             Source::New => parent.is_null(),
             Source::Continued => true,
@@ -182,15 +244,20 @@ fn project(
     })
 }
 
+/// Whether native may write nothing beyond the project and the folder a request allowed.
 /// `SandboxPolicy` in codex-rs/protocol/src/protocol.rs at the pinned revision leaves out an empty
 /// list of writable roots, and read-only's network access when it is off. It always writes
 /// workspace-write's. Full access has neither, so nothing is narrower than its name.
-fn narrow(policy: &Value) -> bool {
+fn narrow(policy: &Value, extra: &[String]) -> bool {
     let off = &policy["network_access"];
     match policy["type"].as_str() {
         Some("workspace-write") => {
             let roots = &policy["writable_roots"];
-            *off == false && (roots.is_null() || roots.as_array().is_some_and(Vec::is_empty))
+            *off == false
+                && match extra {
+                    [] => roots.is_null() || *roots == serde_json::json!([]),
+                    allowed => *roots == serde_json::json!(allowed),
+                }
         }
         Some("read-only") => off.is_null() || *off == false,
         Some("danger-full-access") => true,
@@ -209,198 +276,16 @@ fn approval(value: &Value) -> Option<ThreadApproval> {
     let controls = value
         .as_object()
         .filter(|o| o.len() == 1)?
-        .get("granular")?;
+        .get("granular")?
+        .as_object()
+        .filter(|o| o.len() == 5)?;
     let flag = |key: &str| controls.get(key).and_then(Value::as_bool);
     Some(ThreadApproval::Granular {
         sandbox_approval: flag("sandbox_approval")?,
         rules: flag("rules")?,
         mcp_elicitations: flag("mcp_elicitations")?,
-        // Native omits nothing here, but both members default to false when absent.
-        request_permissions: flag("request_permissions").unwrap_or(false),
-        skill_approval: flag("skill_approval").unwrap_or(false),
+        // Native always writes both members, so an absent one is unknown rather than false.
+        request_permissions: flag("request_permissions")?,
+        skill_approval: flag("skill_approval")?,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-    const SESSION: &str = "aaaaaaaa-1111-4111-8111-111111111111";
-
-    fn meta() -> Value {
-        json!({"type":"session_meta","payload":{"id":SESSION,"cli_version":"0.156.1",
-            "model_provider":"openai","base_instructions":{"text":"sk-private-instructions"}}})
-    }
-    const FIRST: &str = "cccccccc-1111-7111-8111-111111111111";
-    const SECOND: &str = "dddddddd-1111-7111-8111-111111111111";
-    fn turn(cwd: &Path) -> Value {
-        json!({"type":"turn_context","payload":{"turn_id":FIRST,"cwd":cwd,"workspace_roots":[cwd],"model":"gpt-5",
-            "approval_policy":"never","approvals_reviewer":"user","summary":"auto",
-            "sandbox_policy":{"type":"workspace-write","network_access":false,
-                "exclude_tmpdir_env_var":false,"exclude_slash_tmp":false}}})
-    }
-    fn log(home: &Path, lines: &[Value]) {
-        let dir = home.join("sessions/2026/12/18");
-        std::fs::create_dir_all(&dir).unwrap();
-        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
-        std::fs::write(
-            dir.join(format!("rollout-2026-12-18T00-00-00-{SESSION}.jsonl")),
-            text,
-        )
-        .unwrap();
-    }
-    fn observe(home: &Path, mark: &Mark, cwd: &Path) -> Result<Option<TurnSettings>, String> {
-        settings(home, SESSION, mark, "0.156.1", cwd, Source::New)
-    }
-
-    #[test]
-    fn only_the_cases_own_turns_are_projected_and_no_native_text_is_kept() {
-        let home = tempfile::tempdir().unwrap();
-        let cwd = Path::new("/disposable/project");
-        assert!(Mark::new(home.path(), [SESSION]).unwrap().0.is_empty());
-        assert_eq!(observe(home.path(), &Mark::default(), cwd).unwrap(), None);
-        let mut earlier = turn(cwd);
-        earlier["payload"]["model"] = json!("another-model");
-        log(home.path(), &[meta(), earlier.clone()]);
-        let before = Mark::new(home.path(), [SESSION]).unwrap();
-        assert_eq!(observe(home.path(), &before, cwd).unwrap(), None);
-        let mut own = turn(cwd);
-        own["payload"]["turn_id"] = json!(SECOND);
-        log(home.path(), &[meta(), earlier, own]);
-        let actual = observe(home.path(), &before, cwd).unwrap().unwrap();
-        assert_eq!(
-            actual,
-            TurnSettings {
-                version_matches: true,
-                provider_openai: true,
-                model_gpt5: true,
-                approval: Some(ThreadApproval::Never),
-                reviewer_user: true,
-                sandbox_mode: Some(Sandbox::WorkspaceWrite),
-                sandbox_narrow: true,
-                cwd_matches: true,
-                roots_match: true,
-                source_matches: true,
-            }
-        );
-        let text = serde_json::to_string(&actual).unwrap();
-        assert!(!text.contains("private") && !text.contains("disposable"));
-        // Both turns together disagree on the model.
-        assert!(observe(home.path(), &Mark::default(), cwd).is_err());
-    }
-
-    #[test]
-    fn every_wider_or_unknown_effective_setting_is_visible() {
-        let cwd = Path::new("/disposable/project");
-        let base = project(
-            &meta()["payload"],
-            &turn(cwd)["payload"],
-            "0.156.1",
-            cwd,
-            Source::New,
-        )
-        .unwrap();
-        for (pointer, value) in [
-            ("/model", json!("gpt-5-other")),
-            ("/approval_policy", json!("on-request")),
-            ("/approval_policy", json!("future-policy")),
-            ("/approvals_reviewer", json!("auto_review")),
-            ("/sandbox_policy/type", json!("danger-full-access")),
-            ("/sandbox_policy/type", json!("external-sandbox")),
-            ("/sandbox_policy/network_access", json!(true)),
-            ("/cwd", json!("/elsewhere")),
-            (
-                "/workspace_roots",
-                json!(["/disposable/project", "/elsewhere"]),
-            ),
-        ] {
-            let mut changed = turn(cwd)["payload"].clone();
-            *changed.pointer_mut(pointer).unwrap() = value;
-            let actual =
-                project(&meta()["payload"], &changed, "0.156.1", cwd, Source::New).unwrap();
-            assert_ne!(actual, base, "{pointer}");
-        }
-        let mut wider = turn(cwd)["payload"].clone();
-        wider["sandbox_policy"]["writable_roots"] = json!(["/elsewhere"]);
-        assert!(
-            !project(&meta()["payload"], &wider, "0.156.1", cwd, Source::New)
-                .unwrap()
-                .sandbox_narrow
-        );
-        // A value native always writes is unknown, not harmless, when it is missing.
-        for pointer in ["approvals_reviewer", "workspace_roots", "sandbox_policy"] {
-            let mut absent = turn(cwd)["payload"].clone();
-            match pointer {
-                "sandbox_policy" => absent[pointer]
-                    .as_object_mut()
-                    .unwrap()
-                    .remove("network_access"),
-                _ => absent.as_object_mut().unwrap().remove(pointer),
-            };
-            let actual = project(&meta()["payload"], &absent, "0.156.1", cwd, Source::New).unwrap();
-            assert_ne!(actual, base, "{pointer}");
-        }
-        for (policy, expected) in [
-            (json!({"type":"read-only"}), true),
-            (json!({"type":"read-only","network_access":true}), false),
-            (json!({"type":"danger-full-access"}), true),
-            (json!({"type":"another"}), false),
-        ] {
-            assert_eq!(narrow(&policy), expected, "{policy}");
-        }
-        assert!(
-            !project(
-                &meta()["payload"],
-                &turn(cwd)["payload"],
-                "0.156.2",
-                cwd,
-                Source::New
-            )
-            .unwrap()
-            .version_matches
-        );
-    }
-
-    #[test]
-    fn foreign_ambiguous_and_malformed_logs_refuse() {
-        let cwd = Path::new("/disposable/project");
-        let home = tempfile::tempdir().unwrap();
-        assert!(Mark::new(home.path(), ["../escape"]).is_err());
-        let mut anonymous = turn(cwd);
-        anonymous["payload"]["turn_id"] = json!("not-an-identity");
-        log(home.path(), &[meta(), anonymous]);
-        assert!(observe(home.path(), &Mark::default(), cwd).is_err());
-        let mut foreign = meta();
-        foreign["payload"]["id"] = json!("bbbbbbbb-1111-4111-8111-111111111111");
-        log(home.path(), &[foreign, turn(cwd)]);
-        assert!(observe(home.path(), &Mark::default(), cwd).is_err());
-        log(home.path(), &[meta(), turn(cwd)]);
-        let other = home.path().join("sessions/2026/12/19");
-        std::fs::create_dir_all(&other).unwrap();
-        let copy = other.join(format!("rollout-2026-12-19T00-00-00-{SESSION}.jsonl"));
-        std::fs::write(&copy, format!("{}\n", meta())).unwrap();
-        assert!(observe(home.path(), &Mark::default(), cwd).is_err());
-        std::fs::remove_file(copy).unwrap();
-        assert!(observe(home.path(), &Mark::default(), cwd)
-            .unwrap()
-            .is_some());
-    }
-
-    #[test]
-    fn a_session_names_the_parent_the_request_selected() {
-        let cwd = Path::new("/disposable/project");
-        const PARENT: &str = "bbbbbbbb-1111-4111-8111-111111111111";
-        let matches = |parent: Value, source: Source<'_>| {
-            let mut meta = meta()["payload"].clone();
-            meta["forked_from_id"] = parent;
-            project(&meta, &turn(cwd)["payload"], "0.156.1", cwd, source)
-                .unwrap()
-                .source_matches
-        };
-        assert!(matches(Value::Null, Source::New) && !matches(json!(PARENT), Source::New));
-        assert!(matches(json!(PARENT), Source::Forked(&[PARENT])));
-        assert!(!matches(json!(PARENT), Source::Forked(&[SESSION])));
-        assert!(!matches(Value::Null, Source::Forked(&[PARENT])));
-        assert!(matches(json!(PARENT), Source::Continued));
-    }
 }

@@ -110,7 +110,7 @@ fn workspace() -> tempfile::TempDir {
     fixture::write(
         root.path(),
         &standing,
-        fs::read(repo.join(&standing)).unwrap(),
+        include_str!("fixtures/codex_uplift_request.toml"),
     );
     policy(root.path(), |d| *d = declaration());
     root

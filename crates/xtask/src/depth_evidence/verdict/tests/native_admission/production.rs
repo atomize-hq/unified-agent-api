@@ -5,7 +5,7 @@ fn production(outcome: CaseOutcome) -> NativeFixture {
     NativeFixture::new_for(EnrollmentOrigin::Production, outcome)
 }
 fn results(f: &NativeFixture) -> Result<BTreeMap<ObligationRef, DepthResult>, String> {
-    native::record_results(f.f.root.path(), &f.f.current.record, &f.p, &f.api)
+    native::record_results(f.f.root.path(), &f.f.current.record, &f.p, &f.api).map_err(String::from)
 }
 
 #[test]
@@ -106,7 +106,9 @@ fn the_worker_host_assembles_exactly_what_consumers_then_decide() {
         (CaseOutcome::Passed, DepthResult::Verified),
         (CaseOutcome::Failed, DepthResult::Failed),
     ] {
-        let f = production(outcome);
+        let mut f = production(outcome);
+        // A packet that states nothing yet, as freezing leaves it.
+        f.f.current.record.execution = None;
         let root = f.f.root.path();
         let reporting = native::assemble(root, &f.f.current.record, &f.p, &f.api).unwrap();
         assert!(reporting.original.execution.is_none());
@@ -189,7 +191,8 @@ fn what_passed_in_an_unfinished_attempt_never_verifies() {
     f.finished = false;
     f.install(30, CaseOutcome::Passed);
     f.select(0);
-    assert!(f.evaluate().is_err(), "nothing failed in it");
+    // Nothing failed in it, so it is only incomplete. It can still be signed off as that.
+    assert_eq!(f.evaluate().unwrap().result, DepthResult::Unverified);
     f.f.current.record.execution = None;
 
     let first = f.p.specs[&passing][0].case.clone();
@@ -199,13 +202,27 @@ fn what_passed_in_an_unfinished_attempt_never_verifies() {
     };
     f.p.specs.get_mut(&failing).unwrap()[0].case = second.clone();
     f.p.context = form::context::synthetic(&[first, second], &f.p.graph.inputs[0]).1;
-    for (finished, expected) in [
-        (true, DepthResult::Verified),
-        (false, DepthResult::Unverified),
+    // Nobody can tell under which settings a case failed whose context was never kept.
+    for (id, finished, unobserved, expected, failed) in [
+        (70, true, false, DepthResult::Verified, DepthResult::Failed),
+        (
+            50,
+            false,
+            false,
+            DepthResult::Unverified,
+            DepthResult::Failed,
+        ),
+        (
+            90,
+            false,
+            true,
+            DepthResult::Unverified,
+            DepthResult::Unverified,
+        ),
     ] {
         f.attempts.clear();
-        f.finished = finished;
-        f.install(50 + u64::from(finished) * 20, CaseOutcome::Passed);
+        (f.finished, f.unobserved) = (finished, unobserved);
+        f.install(id, CaseOutcome::Passed);
         let root = f.f.root.path();
         let reporting = native::assemble(root, &f.f.current.record, &f.p, &f.api).unwrap();
         let stated: BTreeMap<_, _> = reporting
@@ -215,7 +232,7 @@ fn what_passed_in_an_unfinished_attempt_never_verifies() {
             .map(|r| (r.obligation.clone(), r.result))
             .collect();
         assert_eq!(stated[&passing], expected, "finished {finished}");
-        assert_eq!(stated[&failing], DepthResult::Failed, "finished {finished}");
+        assert_eq!(stated[&failing], failed, "unobserved {unobserved}");
     }
 }
 
@@ -229,7 +246,17 @@ fn new_results_still_answer_for_the_attempt_the_packet_already_stated() {
         native::assemble(f.f.root.path(), &f.f.current.record, &f.p, &f.api)
             .map(|reporting| reporting.files.len())
     };
-    assert!(assemble(&f).unwrap() > 0);
+    // Both the attempt the packet states and the newer one are bound for every obligation.
+    let due = crate::depth_record::due(&f.f.current.record).unwrap().len();
+    assert_eq!(assemble(&f).unwrap(), 2 * due);
+    // A row that is no longer verified can bind nothing, so it may not replace what is bound.
+    let passed = f.attempts.clone();
+    f.install(50, CaseOutcome::Failed);
+    f.select(0);
+    let error = assemble(&f).unwrap_err();
+    assert!(error.contains("would drop native host records"), "{error}");
+    f.attempts = passed;
+    f.comments();
     // Delete the first attempt, and state a population that never mentions it.
     f.attempts.remove(0);
     let body = f.attempts[0].completion["body"].as_str().unwrap();

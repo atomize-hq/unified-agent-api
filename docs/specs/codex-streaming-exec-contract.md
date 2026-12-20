@@ -182,15 +182,20 @@ A resume on the exec route always names a session id. Codex 0.156.1 answers `exe
 with a new session, and reports success, when no session matches. So for selector `last` the adapter
 first runs one owned `codex app-server` with the run's binary, home, environment and working
 directory, selects the last session of that directory as the interactive route does, ends that
-process, and then starts `codex exec --json resume <id> -`. The lookup starts no session and changes
+process, and then starts `codex exec --json resume <id> -`. A listed session whose own `cwd` is
+another directory, or missing, is never selected. If exec then reports another session id, the run
+is stopped and fails. The lookup starts no session and changes
 no setting. Without a match the run fails with `no session found` and exec is never started. If the
 lookup itself fails, which includes exiting badly, so does the run; it MUST NOT fall back to `--last`.
 An id that is blank or starts with `-`, from the lookup or from the caller, MUST NOT reach exec,
 which could read it as an option. A Codex without `thread/list`
-therefore cannot resume `last`. The run deadline includes the lookup: when it ends the run, the lookup's process is
-gone before the timeout is reported. Cancellation stops the lookup, and process observations report its process before the run's own. An id that names no session, including
-one that disappears after the lookup, is recognised by Codex's `no rollout found` as well as by its
-earlier wording.
+therefore cannot resume `last`. One time limit covers the whole run, counted from the caller's
+request: the checks that extra folders need, the lookup, the start of exec and exec itself. Nothing
+begins once it has passed, and whatever was running is gone before the timeout is reported. Every
+other streaming run counts its timeout from the start of exec's process. Cancellation stops the
+lookup, and process observations report its process before the run's own. An id that names no
+session, including one that disappears after the lookup, is recognised by Codex's `no rollout found`
+as well as by its earlier wording.
 
 With `agent_api.exec.non_interactive=false`, initial/resume use one owned native app-server process:
 `thread/start` or `thread/resume`, followed by `turn/start`. Fork uses `thread/fork` followed by

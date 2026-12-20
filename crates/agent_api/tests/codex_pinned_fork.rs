@@ -26,6 +26,16 @@ async fn exercise(
     exercise_with_policy(scenario, last, None).await
 }
 
+/// The program's exit was read before the result arrived, not merely asked for.
+fn assert_exit_was_read(cancel: &agent_api::AgentWrapperCancelHandle, what: &str) {
+    let settlement = cancel.process_settlement().expect("app-server custody");
+    let observed = futures_util::FutureExt::now_or_never(settlement)
+        .unwrap_or_else(|| panic!("{what}: the result arrived before the exit was read"));
+    let waits = observed.observations.unwrap();
+    assert_eq!(waits.len(), 1, "{what}");
+    assert!(waits[0].status.is_some(), "{what}");
+}
+
 async fn exercise_with_policy(
     scenario: &str,
     last: bool,
@@ -80,7 +90,7 @@ async fn exercise_with_policy(
         }
     }
     let run = backend
-        .run(AgentWrapperRunRequest {
+        .run_control(AgentWrapperRunRequest {
             prompt: "hello".into(),
             working_dir: Some(dir.path().into()),
             // Only a server that never answers may run out of time.
@@ -95,7 +105,7 @@ async fn exercise_with_policy(
         .await
         .unwrap();
     let (events, completion) = tokio::time::timeout(Duration::from_secs(12), async {
-        tokio::join!(run.events.collect::<Vec<_>>(), run.completion)
+        tokio::join!(run.handle.events.collect::<Vec<_>>(), run.handle.completion)
     })
     .await
     .expect("bounded protocol lifecycle");
@@ -103,6 +113,7 @@ async fn exercise_with_policy(
         exit.exists(),
         "{scenario}: completion must follow actual child exit"
     );
+    assert_exit_was_read(&run.cancel, scenario);
     let methods = std::fs::read_to_string(log).unwrap();
     assert!(!methods.contains("$/cancelRequest"));
     if matches!(
@@ -273,6 +284,7 @@ async fn pinned_explicit_cancel_interrupts_the_accepted_turn_and_waits_for_exit(
         "backend error: cancelled"
     );
     assert!(exit.exists());
+    assert_exit_was_read(&run.cancel, "explicit cancel");
     let methods = std::fs::read_to_string(log).unwrap();
     assert_eq!(
         methods.lines().filter(|m| *m == "turn/interrupt").count(),

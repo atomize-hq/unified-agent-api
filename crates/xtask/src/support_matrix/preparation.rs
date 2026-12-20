@@ -9,7 +9,10 @@ use super::{
     PublicationBundle, SupportMatrixArtifact, SupportRow, JSON_OUTPUT_PATH, MARKDOWN_OUTPUT_PATH,
 };
 use crate::depth_record::DepthResult;
-use crate::{agent_registry::AgentRegistry, depth_record::DepthRecord};
+use crate::{
+    agent_registry::{AgentRegistry, AgentRegistryEntry},
+    depth_record::DepthRecord,
+};
 use std::{collections::BTreeSet, fs, path::Path};
 
 /// Proposed data is not admission. Command writers must retain their guarded registry loader.
@@ -19,6 +22,20 @@ pub fn preview_preparation(
     record: &DepthRecord,
 ) -> Result<PublicationBundle, String> {
     load_preparation(workspace, registry, record)?.render()
+}
+
+impl AgentRoot {
+    /// The root of a registered agent, with what its entry declares.
+    pub(super) fn registered(workspace_root: &Path, entry: &AgentRegistryEntry) -> Self {
+        let depth = entry.support_depth.iter();
+        let declared = depth
+            .flat_map(|depth| depth.enrollments.iter().flatten())
+            .map(|one| (one.version.clone(), one.targets.iter().cloned().collect()))
+            .collect();
+        let mut root = Self::new(workspace_root, &entry.agent_id, &entry.manifest_root);
+        root.declared = declared;
+        root
+    }
 }
 
 pub fn load_preparation(
@@ -41,19 +58,7 @@ pub fn load_preparation(
         }
     }
     for entry in registry.support_matrix_entries() {
-        let mut loaded = load_agent_root(&AgentRoot::new(
-            workspace,
-            &entry.agent_id,
-            &entry.manifest_root,
-        ))?;
-        if let Some(depth) = &entry.support_depth {
-            for declaration in depth.enrollments.iter().flatten() {
-                loaded.declared.insert(
-                    declaration.version.clone(),
-                    declaration.targets.iter().cloned().collect(),
-                );
-            }
-        }
+        let mut loaded = load_agent_root(&AgentRoot::registered(workspace, entry))?;
         if entry.agent_id == selection.agent_id {
             loaded
                 .records

@@ -534,14 +534,24 @@ maintainer actions, run in this order from outside a relay session.
 
 1. Decide every row in the record's `obligations.classification_required`. Decisions go in
    `crates/xtask/data/agent_registry.toml`, and the packet is then prepared again.
-2. Run the live cases from a clean checkout of the packet branch. This posts a start comment on the
-   packet PR and uses a signed-in native CLI. Replace the three values in capitals:
+2. Generate the native profile and land it on `staging` through a reviewed pull request. The executor
+   is the GitHub account that will run the live cases, and the reviewer of the test links is never the
+   executor. Replace the three values in capitals:
 
    ```sh
-   cargo run -p xtask -- depth-native-collect --live --register --binary NATIVE_BINARY --working-dir DISPOSABLE_PROJECT --attempt ATTEMPT
+   cargo run -p xtask -- depth-native-profile --executor-login LOGIN --executor-id ACCOUNT_ID --reviewer REVIEWER
    ```
 
-3. Commit and push the attempt's files, then prepare the sign-off:
+3. Run the live cases from a clean checkout of the packet branch, with that profile in it. This posts a
+   start comment on the packet PR and uses a native home made for this run, signed in and with exactly
+   the reviewed configuration. The operator guide says how to prepare that home and the project.
+   Replace the four values in capitals:
+
+   ```sh
+   cargo run -p xtask -- depth-native-collect --live --register --binary NATIVE_BINARY --codex-home DEDICATED_HOME --working-dir DISPOSABLE_PROJECT --attempt ATTEMPT
+   ```
+
+4. Commit and push the attempt's files, then prepare the sign-off:
 
    ```sh
    cargo run -p xtask -- depth-native-prepare-finish --attempt ATTEMPT --evidence-commit COMMIT
@@ -550,9 +560,9 @@ maintainer actions, run in this order from outside a relay session.
    The command posts nothing. It prints one comment with two statements, every attestation set to
    false: what the attempt ran, and the adoption of the independently reviewed mappings. Correct the
    attestations you can confirm and post the comment on the packet PR.
-4. Start the relay below. It stages the signed-off evidence for the executor. Without a signed-off and
+5. Start the relay below. It stages the signed-off evidence for the executor. Without a signed-off and
    adopted attempt every obligation reads `unverified`, and closeout refuses.
-5. Close out, then promote, with `gh` signed in. Both commands read the packet PR again and refuse
+6. Close out, then promote, with `gh` signed in. Both commands read the packet PR again and refuse
    evidence they cannot confirm.
 
 "#,

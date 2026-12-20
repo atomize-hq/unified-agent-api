@@ -176,12 +176,13 @@ fn classify(root: &Path, bases: &[(String, String)]) {
 fn production_declaration_keeps_one_interpretation_from_freeze_to_promotion() {
     let root = workspace();
     let root = root.path();
-    let declared = registry_fixture::with_codex_depth(
-        &fs::read_to_string(root.join(REGISTRY_RELATIVE_PATH)).unwrap(),
-    );
+    // Both start without depth here, also when this checkout has it on and its rows classified.
     registry(root, |codex| {
         codex.remove("support_depth");
     });
+    let declared = registry_fixture::with_codex_depth(
+        &fs::read_to_string(root.join(REGISTRY_RELATIVE_PATH)).unwrap(),
+    );
     fs::remove_file(root.join(RECORD)).ok();
     commit(root);
     assert!(prepare(root, 0).is_empty());
@@ -221,6 +222,14 @@ fn production_declaration_keeps_one_interpretation_from_freeze_to_promotion() {
     let handoff = fs::read_to_string(root.join(HANDOFF)).unwrap();
     // The maintainer's ordered steps, then the executor's rules inside the rendered prompt.
     assert_eq!(handoff.matches("\n## Support depth\n").count(), 2);
+    let steps = [
+        "depth-native-profile --executor-login",
+        "depth-native-collect --live --register",
+        "--codex-home DEDICATED_HOME",
+        "depth-native-prepare-finish --attempt",
+    ];
+    let told = steps.map(|step| handoff.find(step).expect(step));
+    assert!(told.windows(2).all(|two| two[0] < two[1]), "{told:?}");
     assert!(handoff.contains(&first.policy.identity));
     assert!(handoff.contains(&first.obligations.as_ref().unwrap().identity));
     let prompt = fs::read_to_string(root.join(PROMPT)).unwrap();
@@ -362,8 +371,33 @@ fn accepted_from_evidence(root: &Path) {
     assert_eq!(qualified(root), [true; 3]);
     let closed = integrated(root);
     crate::depth_evidence::with_proved_production(|| published(root)).unwrap();
-    // Without the host the same commit derives unverified, so a reader needs access or downgrades.
-    assert!(published(root).is_err());
+    // Work on another agent has nobody to ask about this evidence, and the commit stands for it. The
+    // merge check asks, and takes no answer for a refusal.
+    crate::depth_evidence::with_silent_production(|| published(root)).unwrap();
+    let merge = || crate::depth_acceptance::check_integration(root, &packet);
+    crate::depth_evidence::with_proved_production(merge).unwrap();
+    crate::depth_evidence::with_silent_production(merge).unwrap_err();
+    // That also holds for a later change that touches nothing of this.
+    let later = || crate::depth_acceptance::check_integration(root, &closed);
+    crate::depth_evidence::with_proved_production(later).unwrap();
+    let refused = crate::depth_evidence::with_silent_production(later).unwrap_err();
+    assert!(refused.contains("not independently satisfied"), "{refused}");
+    // Withdrawing the result takes an answer against it, and nobody answering is none.
+    let files = [
+        crate::support_matrix::JSON_OUTPUT_PATH,
+        crate::support_matrix::MARKDOWN_OUTPUT_PATH,
+    ];
+    let withdrawn = crate::depth_evidence::with_refuted_production(|| {
+        crate::support_matrix::generate_publication_artifacts(root).unwrap()
+    });
+    fs::write(root.join(files[0]), withdrawn.json).unwrap();
+    fs::write(root.join(files[1]), withdrawn.markdown).unwrap();
+    commit(root);
+    assert_eq!(qualified(root), [false; 3]);
+    crate::depth_evidence::with_refuted_production(later).unwrap();
+    let refused = crate::depth_evidence::with_silent_production(later).unwrap_err();
+    assert!(refused.contains("no answer"), "{refused}");
+    git(root, &["reset", "-q", "--hard", &closed]);
 
     let promote = || {
         let plan = crate::manifest_promotion::build_plan(

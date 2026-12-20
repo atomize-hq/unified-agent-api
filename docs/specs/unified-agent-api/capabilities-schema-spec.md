@@ -143,7 +143,7 @@ Rules:
 reads no depth record (`crates/xtask/src/capability_matrix.rs`,
 `crates/xtask/src/capability_publication.rs`). Its generated inventory documents advertising,
 not support or promotion status. The [runtime advertising model](runtime-advertising-model.md)
-constrains the five built-ins to a checked registry projection, including opt-in, host and
+constrains the two built-ins to a checked registry projection, including opt-in, host and
 feature contexts beyond the publication matrix. The bridge preserves runtime behavior.
 `manifest-validate --tip` now compares new advertising in all supported model contexts and actual
 positive matrix cells for relevant recorded scope, requiring a current record-wide entry under

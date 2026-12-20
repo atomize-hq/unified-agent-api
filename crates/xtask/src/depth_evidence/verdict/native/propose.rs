@@ -160,7 +160,11 @@ pub(in crate::depth_evidence::verdict) fn write(
         (producer::INTENT, producer::canonical(&intent)?),
         (producer::MAPPINGS, producer::canonical(&mappings)?),
     ] {
-        if bytes.len() > 1_048_576 {
+        let limit = match path {
+            producer::MAPPINGS => producer::MAPPINGS_BYTES,
+            _ => 1_048_576,
+        };
+        if bytes.len() > limit {
             return Err(format!("{path} exceeds the native payload bound"));
         }
         let full = root.join(path);

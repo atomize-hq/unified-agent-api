@@ -91,6 +91,13 @@ pub fn effect(step: &str) -> Option<Effect> {
         _ => None,
     }
 }
+/// Whether a case also allows one folder outside the project. A fork cannot name any, and an
+/// external run has no native sandbox that would keep it from one.
+pub fn extra_folder(variant: &str, step: &str) -> bool {
+    variant == "unattended"
+        && effect(step) == Some(Effect::Write)
+        && !operation(step).starts_with("fork")
+}
 fn split(step: &str) -> (&str, &str) {
     for kind in [
         "cancel-",
@@ -171,6 +178,7 @@ const TABLE: &str = include_str!("../../../data/depth-native-cases-v1.toml");
 #[serde(deny_unknown_fields)]
 struct Table {
     schema_version: u64,
+    live_checks: Vec<String>,
     production: BTreeMap<String, String>,
     program: Vec<ProgramRow>,
     live: Vec<LiveRow>,
@@ -187,6 +195,8 @@ struct ProgramRow {
 #[serde(deny_unknown_fields)]
 struct TestRow {
     test: String,
+    /// The file that holds the assertion, when the program takes it from another place.
+    assertion: Option<String>,
     operations: Vec<String>,
     family: Option<String>,
     proves: Vec<String>,
@@ -265,15 +275,17 @@ fn parse(raw: &str) -> Result<Vec<Row>, String> {
                     .collect::<Result<_, _>>()?,
                 families: [case.family.as_ref().unwrap_or(&program.family).clone()].into(),
                 proves: case.proves.iter().cloned().collect(),
-                assertion: match case.test.split_once("::") {
-                    Some((module, _)) => format!("{tests}/{}/{module}.rs", program.target),
-                    None => format!("{tests}/{}.rs", program.target),
+                assertion: match (&case.assertion, case.test.split_once("::")) {
+                    (Some(elsewhere), _) => elsewhere.clone(),
+                    (_, Some((module, _))) => format!("{tests}/{}/{module}.rs", program.target),
+                    (_, None) => format!("{tests}/{}.rs", program.target),
                 },
                 production: production(&case.production)?,
                 breaks: case.breaks.clone(),
             });
         }
     }
+    let checks = production(&table.live_checks)?;
     for live in &table.live {
         for variant in &live.variants {
             for step in &live.steps {
@@ -284,7 +296,7 @@ fn parse(raw: &str) -> Result<Vec<Row>, String> {
                     families: live.families.iter().cloned().collect(),
                     proves: live.proves.iter().cloned().collect(),
                     assertion: COLLECTOR.into(),
-                    production: production(&live.production)?,
+                    production: &production(&live.production)? | &checks,
                     breaks: live.breaks.clone(),
                 });
             }

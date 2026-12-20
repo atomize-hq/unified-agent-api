@@ -184,6 +184,7 @@ for line in sys.stdin:
                     step,
                     seed: Some("aaaaaaaa-1111-4111-8111-111111111111"),
                     project: None,
+                    extra: None,
                     prompt: "synthetic".into(),
                 },
             )

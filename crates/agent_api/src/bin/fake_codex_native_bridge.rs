@@ -8,8 +8,14 @@ fn emit(out: &mut impl Write, value: Value) {
     writeln!(out, "{value}").unwrap();
     out.flush().unwrap();
 }
+/// Each proposed change names its own item, or the one run a test gave a name to.
 fn context(id: &str) -> Value {
-    json!({"id":id,"type":"fileChange","status":"inProgress","changes":[{"path":"秘密/é.txt","kind":{"type":"update","move_path":"新.txt"},"diff":"@@ -1 +1 @@\n-old\n+新\n"},{"path":"second","kind":{"type":"add"},"diff":"+line\n"}]})
+    let second = match env::var("NATIVE_TAG") {
+        Ok(tag) => tag,
+        Err(_) if id == "second" => "for-second".into(),
+        Err(_) => "second".into(),
+    };
+    json!({"id":id,"type":"fileChange","status":"inProgress","changes":[{"path":"秘密/é.txt","kind":{"type":"update","move_path":"新.txt"},"diff":"@@ -1 +1 @@\n-old\n+新\n"},{"path":second,"kind":{"type":"add"},"diff":"+line\n"}]})
 }
 fn notification(out: &mut impl Write, method: &str, params: Value) {
     emit(out, json!({"method":method,"params":params}));
@@ -40,12 +46,21 @@ fn mcp(scenario: &str) -> Value {
 fn source() -> String {
     env::var("NATIVE_SOURCE").unwrap_or("source".into())
 }
+/// Native gets the policy with the session and again with the turn, and both must be the caller's.
+fn check_policy(params: &Value) {
+    let expected = env::var("NATIVE_POLICY")
+        .ok()
+        .map(|value| serde_json::from_str::<Value>(&value).unwrap())
+        .unwrap_or(json!("on-request"));
+    let expected = Some(&expected).filter(|policy| !policy.is_null());
+    assert_eq!(params.get("approvalPolicy"), expected);
+}
 fn is_begin(method: &str) -> bool {
     matches!(method, "thread/start" | "thread/resume" | "thread/fork")
 }
 fn main() {
     if let Ok(marker) = env::var("NATIVE_SPAWN_MARKER") {
-        std::fs::write(marker, b"spawned").unwrap();
+        std::fs::write(marker, std::process::id().to_string()).unwrap();
     }
     assert!(
         env::args().any(|arg| arg == "app-server"),
@@ -63,10 +78,17 @@ fn main() {
         let msg: Value = serde_json::from_str(&line).unwrap();
         line.clear();
         let method = msg["method"].as_str().unwrap_or("");
-        let id = &msg["id"];
+        let named = |variable: &str| env::var(variable).is_ok_and(|name| name == method);
+        let another = json!("another request");
+        let id = if named("NATIVE_WRONG_ID") {
+            &another
+        } else {
+            &msg["id"]
+        };
         let params = &msg["params"];
-        if env::var("NATIVE_SLOW_METHOD").is_ok_and(|slow| slow == method) {
-            std::thread::sleep(std::time::Duration::from_millis(3500));
+        if named("NATIVE_SLOW_METHOD") {
+            let wait = env::var("NATIVE_SLOW_MS").map_or(3500, |ms| ms.parse().unwrap());
+            std::thread::sleep(std::time::Duration::from_millis(wait));
         }
         let before = |step: &str| seen.iter().filter(|m| *m == step).count();
         if matches!(method, "thread/start" | "thread/resume" | "thread/fork") {
@@ -82,6 +104,15 @@ fn main() {
             assert_eq!(before("turn/start"), 0);
         }
         seen.push(method.into());
+        if let Ok(path) = env::var("NATIVE_METHOD_LOG") {
+            std::fs::write(path, seen.join("\n")).unwrap();
+        }
+        if named("NATIVE_SILENT_METHOD") {
+            continue;
+        }
+        if env::var_os("NATIVE_NO_MODEL").is_some() {
+            assert!(params["model"].is_null(), "a model was sent");
+        }
         match method {
             "initialize" => emit(&mut out, json!({"id":id,"result":{"ready":true}})),
             "config/read" => {
@@ -107,6 +138,8 @@ fn main() {
                 &mut out,
                 json!({"id":id,"result":{"data":[
                     {"id":"older","cwd":params["cwd"],"createdAt":1,"updatedAt":1},
+                    {"id":"of-another-folder","cwd":"/","createdAt":1,"updatedAt":8},
+                    {"id":"of-no-folder","createdAt":1,"updatedAt":9},
                     {"id":source(),"cwd":params["cwd"],"createdAt":1,"updatedAt":2}
                 ],"nextCursor":null}}),
             ),
@@ -152,18 +185,7 @@ fn main() {
                     );
                     continue;
                 }
-                let expected = env::var("NATIVE_POLICY")
-                    .ok()
-                    .map(|value| serde_json::from_str::<Value>(&value).unwrap())
-                    .unwrap_or(json!("on-request"));
-                assert_eq!(
-                    params.get("approvalPolicy"),
-                    if expected.is_null() {
-                        None
-                    } else {
-                        Some(&expected)
-                    }
-                );
+                check_policy(params);
                 if let Ok(model) = env::var("NATIVE_MODEL") {
                     assert_eq!(params["model"], model);
                     assert_eq!(params["config"]["model_reasoning_effort"], "medium");
@@ -181,15 +203,16 @@ fn main() {
                         &mut out,
                         json!({"id":id,"error":{"code":-32000,"message":"private"}}),
                     );
+                } else if scenario == "malformed_thread" {
+                    emit(&mut out, json!({"id":id,"result":{"thread":{"private":1}}}));
                 } else {
-                    emit(
-                        &mut out,
-                        json!({"id":id,"result":{"thread":{"id":"owned"}}}),
-                    );
+                    let child = env::var("NATIVE_CHILD").unwrap_or("owned".into());
+                    emit(&mut out, json!({"id":id,"result":{"thread":{"id":child}}}));
                 }
             }
             "turn/start" => {
                 assert_eq!(params["threadId"], "owned");
+                check_policy(params);
                 let ack = json!({"id":id,"result":{"turn":{"id":"turn","status":"inProgress","items":[]}}});
                 if scenario.contains("mcp") {
                     turn_ack = Some(ack);
@@ -204,7 +227,6 @@ fn main() {
                     if scenario.contains("resolved")
                         || scenario.contains("terminal")
                         || scenario.contains("closed")
-                        || scenario.contains("replacement")
                         || scenario.contains("replacement")
                         || scenario.contains("disconnect")
                     {
@@ -389,6 +411,16 @@ fn main() {
                             complete(&mut out);
                         }
                     }
+                } else if scenario == "scripted" {
+                    emit(&mut out, ack);
+                    let script = env::var("NATIVE_SCRIPT").unwrap();
+                    let script: Vec<(String, Value)> = serde_json::from_str(&script).unwrap();
+                    for (method, params) in script {
+                        notification(&mut out, &method, params);
+                    }
+                } else if scenario == "oversized" {
+                    emit(&mut out, ack);
+                    oversized(&mut out);
                 } else if matches!(scenario.as_str(), "command" | "permissions" | "user_input") {
                     emit(&mut out, ack);
                     let mut parameters =
@@ -462,7 +494,20 @@ fn main() {
                     );
                 } else {
                     assert!(id == &json!(7) || id == &json!("7"));
-                    assert_eq!(msg["result"], json!({"decision":"acceptForSession"}));
+                    // Two requests that differ only in the type of their id get their own answers.
+                    let decision = match env::var("NATIVE_DECISION") {
+                        Ok(decision) => decision,
+                        Err(_) if id == &json!("7") => "decline".into(),
+                        Err(_) => "acceptForSession".into(),
+                    };
+                    assert_eq!(msg["result"], json!({ "decision": decision }));
+                }
+                if let Ok(tag) = env::var("NATIVE_TAG") {
+                    notification(
+                        &mut out,
+                        "item/agentMessage/delta",
+                        json!({"threadId":"owned","turnId":"turn","delta":tag}),
+                    );
                 }
                 if scenario == "file_written" {
                     notification(
@@ -475,12 +520,46 @@ fn main() {
                     complete(&mut out);
                 }
             }
-            "turn/interrupt" | "shutdown" => emit(&mut out, json!({"id":id,"result":{}})),
+            "turn/interrupt" | "shutdown" => {
+                if let (true, Ok(path)) = (method != "shutdown", env::var("NATIVE_INTERRUPT_LOG")) {
+                    std::fs::write(path, params.to_string()).unwrap();
+                }
+                emit(&mut out, json!({"id":id,"result":{}}));
+            }
             "exit" => break,
             "initialized" => {}
             other => panic!("unexpected method {other}"),
         }
     }
+    if let Ok(marker) = env::var("NATIVE_EXIT_MARKER") {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        std::fs::write(marker, b"exiting").unwrap();
+    }
+    if let Ok(status) = env::var("NATIVE_EXIT_STATUS") {
+        std::process::exit(status.parse().unwrap());
+    }
+}
+/// One value over every published limit, in each place native may put one.
+fn oversized(out: &mut impl Write) {
+    let own = |extra: Value| {
+        let mut params = json!({"threadId":"owned","turnId":"turn"});
+        let fields = extra.as_object().unwrap().clone();
+        params.as_object_mut().unwrap().extend(fields);
+        params
+    };
+    let text = "é".repeat(70_000);
+    notification(out, "item/agentMessage/delta", own(json!({"delta":text})));
+    let command = json!({"id":"i".repeat(70_000),"type":"commandExecution"});
+    notification(out, "item/started", own(json!({"item":command})));
+    let message = "SECRET".repeat(2_000);
+    notification(
+        out,
+        "error",
+        own(json!({"error":{"message":message},"willRetry":true})),
+    );
+    let answer = json!({"id":"answer","type":"agentMessage","phase":"final_answer","text":text});
+    notification(out, "item/completed", own(json!({"item":answer})));
+    complete(out);
 }
 #[cfg(unix)]
 fn gate() {

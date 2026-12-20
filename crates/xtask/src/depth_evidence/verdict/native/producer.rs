@@ -10,6 +10,8 @@ use registration::{register, StartApi};
 use retained::Retained;
 pub(super) const INTENT: &str = "crates/xtask/data/depth-native-context-intent-v1.json";
 pub(super) const MAPPINGS: &str = "crates/xtask/data/depth-native-mappings-v1.json";
+/// The one reviewed file that holds every obligation at once. Each retained proof stays smaller.
+pub(super) const MAPPINGS_BYTES: usize = 4 * 1_048_576;
 pub(super) fn canonical(value: &impl serde::Serialize) -> Result<Vec<u8>, String> {
     Ok(serde_json::to_vec(
         &serde_json::to_value(value).map_err(|_| "cannot encode native payload")?,
@@ -78,7 +80,7 @@ fn mapped(view: &mut GitInputs, p: &Profile) -> Result<Vec<AdequacyMapping>, Str
     let raw = view.required(MAPPINGS)?;
     let mappings: Vec<AdequacyMapping> =
         serde_json::from_slice(&raw).map_err(|_| "invalid fixed native mappings")?;
-    if raw.len() > 1_048_576 || mappings.len() > 4096 || mappings.len() != p.specs.len() {
+    if raw.len() > MAPPINGS_BYTES || mappings.len() > 4096 || mappings.len() != p.specs.len() {
         return Err("native mapping population differs".into());
     }
     let mut seen = BTreeSet::new();
@@ -399,36 +401,7 @@ fn collect_inner(
     let raw = retained.put("observations.json", &canonical(&run.observations)?)?;
     let mut claims = Vec::new();
     for (i, m) in mappings.into_iter().enumerate() {
-        let names: BTreeSet<_> = m.assertions.iter().map(|a| a.case.clone()).collect();
-        let cases = Cases {
-            requested: plan
-                .requested
-                .iter()
-                .filter(|c| names.contains(*c))
-                .cloned()
-                .collect(),
-            executed: run
-                .cases
-                .executed
-                .iter()
-                .filter(|r| names.contains(&r.case))
-                .cloned()
-                .collect(),
-            raw_output: raw.clone(),
-        };
-        let mut scope = plan.scope.clone();
-        scope.obligation = m.obligation.clone();
-        let claim = form::Claim {
-            scope,
-            build: plan.build.clone(),
-            provenance: vec![Provenance {
-                kind: crate::depth_evidence::ProvenanceKind::Binary,
-                origin: "pinned native acquisition".into(),
-                file: p.native.acquisition.clone(),
-            }],
-            cases,
-            mapping: m,
-        };
+        let claim = claim(&plan, &run.cases.executed, &raw, m);
         let bytes = canonical(&claim)?;
         form::Claim::parse(text(&bytes)?)?;
         claims.push(retained.put(&format!("claim-{i}.json"), &bytes)?);
@@ -445,6 +418,39 @@ fn collect_inner(
         return Err("native attempt is incomplete, failed or changed; retained registration and outcomes require review".into());
     }
     Ok(())
+}
+/// What one obligation claims from the attempt: its reviewed cases and how they ended.
+fn claim(
+    plan: &form::Plan,
+    executed: &[CaseResult],
+    raw: &FileRef,
+    mapping: AdequacyMapping,
+) -> form::Claim {
+    let names: BTreeSet<_> = mapping.assertions.iter().map(|a| &a.case).collect();
+    let cases = Cases {
+        requested: (plan.requested.iter())
+            .filter(|c| names.contains(c))
+            .cloned()
+            .collect(),
+        executed: (executed.iter())
+            .filter(|r| names.contains(&r.case))
+            .cloned()
+            .collect(),
+        raw_output: raw.clone(),
+    };
+    let mut scope = plan.scope.clone();
+    scope.obligation = mapping.obligation.clone();
+    form::Claim {
+        scope,
+        build: plan.build.clone(),
+        provenance: vec![Provenance {
+            kind: crate::depth_evidence::ProvenanceKind::Binary,
+            origin: "pinned native acquisition".into(),
+            file: plan.native.acquisition.clone(),
+        }],
+        cases,
+        mapping,
+    }
 }
 #[cfg(test)]
 mod tests;

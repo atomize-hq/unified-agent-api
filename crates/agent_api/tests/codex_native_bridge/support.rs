@@ -24,7 +24,7 @@ impl Begin {
     pub(super) fn is_fork(self) -> bool {
         matches!(self, Self::ForkLast | Self::ForkId)
     }
-    fn method(self) -> &'static str {
+    pub(super) fn method(self) -> &'static str {
         match self {
             Self::Initial => "thread/start",
             Self::ResumeLast | Self::ResumeId => "thread/resume",

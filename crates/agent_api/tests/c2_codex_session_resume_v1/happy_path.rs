@@ -69,6 +69,9 @@ async fn resume_id_maps_to_exec_json_resume_id_dash_and_stdin_prompt() {
         .unwrap();
 
     let mut events = handle.events;
-    let _seen = drain_to_none(events.as_mut(), STREAM_TIMEOUT).await;
-    assert_completion_success(handle.completion).await;
+    let seen = drain_to_none(events.as_mut(), STREAM_TIMEOUT).await;
+    let event = &seen[handle_facet_index(&seen).expect("a session handle event")];
+    assert_eq!(event.data.as_ref().unwrap()["session"]["id"], resume_id);
+    let completion = assert_completion_success(handle.completion).await;
+    assert_eq!(completion.data.unwrap()["session"]["id"], resume_id);
 }

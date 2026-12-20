@@ -88,19 +88,71 @@ fn a_neutral_writer_is_never_the_first_to_publish_a_verified_result() {
         serde_json::to_string(&artifact).unwrap()
     };
     let registry = crate::agent_registry::AgentRegistry { agents: vec![] };
-    let deliver = |published: Option<DepthResult>, proposed| {
+    let deliver = |published: Option<DepthResult>, proposed, current| {
         match published {
             Some(result) => std::fs::write(&path, matrix(result)).unwrap(),
             None => drop(std::fs::remove_file(&path)),
         }
         let proposed = [(support_matrix::JSON_OUTPUT_PATH.into(), matrix(proposed))];
-        super::super::check_neutral_reporting(root.path(), &registry, proposed.into())
+        super::super::check_neutral_reporting(root.path(), &registry, proposed.into(), || {
+            Ok(matrix(current))
+        })
     };
     use DepthResult::{Unverified, Verified};
     for published in [None, Some(Unverified)] {
-        let error = deliver(published, Verified).unwrap_err();
+        let error = deliver(published, Verified, Verified).unwrap_err();
         assert!(error.contains("as verified"), "{published:?}: {error}");
     }
-    deliver(Some(Verified), Verified).unwrap();
-    deliver(Some(Verified), Unverified).unwrap();
+    deliver(Some(Verified), Verified, Verified).unwrap();
+    deliver(Some(Verified), Unverified, Verified).unwrap();
+    // A bundle prepared while the evidence held may not be published after it stopped holding.
+    let error = deliver(Some(Verified), Verified, Unverified).unwrap_err();
+    assert!(error.contains("no longer shows"), "{error}");
+
+    // A broken or missing file may be replaced, but that state decides nothing: the last commit in
+    // which it can be read does, and without one nothing counts as published.
+    let replace = |broken: Option<&str>, proposed| {
+        match broken {
+            Some(text) => std::fs::write(&path, text).unwrap(),
+            None => drop(std::fs::remove_file(&path)),
+        }
+        let proposed = [(support_matrix::JSON_OUTPUT_PATH.into(), matrix(proposed))];
+        super::super::check_neutral_reporting(root.path(), &registry, proposed.into(), || {
+            Ok(matrix(Verified))
+        })
+    };
+    let lost = [Some("{ not what it was"), None];
+    let git = |args: &[&str]| {
+        let mut command = std::process::Command::new("git");
+        command.arg("-C").arg(root.path());
+        for setting in ["user.name=Fixture", "user.email=fixture@example.invalid"] {
+            command.args(["-c", setting]);
+        }
+        assert!(command.args(args).status().unwrap().success(), "{args:?}");
+    };
+    for lost in lost {
+        replace(lost, Unverified).unwrap();
+        let error = replace(lost, Verified).unwrap_err();
+        assert!(error.contains("as verified"), "{lost:?}: {error}");
+    }
+    git(&["init", "-q"]);
+    for (committed, may_repeat) in [
+        (Some("also broken".into()), false),
+        (Some(matrix(Unverified)), false),
+        (Some(matrix(Verified)), true),
+        (Some("also broken".into()), true),
+        (None, true),
+    ] {
+        match &committed {
+            Some(text) => std::fs::write(&path, text).unwrap(),
+            None => drop(std::fs::remove_file(&path)),
+        }
+        git(&["add", "-A"]);
+        git(&["commit", "-qm", "published"]);
+        for lost in lost {
+            replace(lost, Unverified).unwrap();
+            let repeated = replace(lost, Verified);
+            assert_eq!(repeated.is_ok(), may_repeat, "{committed:?}, then {lost:?}");
+        }
+    }
 }

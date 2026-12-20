@@ -9,6 +9,7 @@ use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
 };
+mod kept;
 mod producer;
 mod production;
 mod regressions;
@@ -75,11 +76,18 @@ const REVIEWER: &str = "independent-review";
 /// What an attempt that reached `executed` retains; `finished` is whether both runs ended well.
 fn report(executed: &[CaseResult], finished: bool) -> serde_json::Value {
     let run = |results: Vec<serde_json::Value>| json!({"collector_finished":finished,"final_identity_matches":finished,"journal_valid":true,"results":results});
-    let steps = executed
-        .iter()
-        .map(|r| json!({"case":r.case,"outcome":r.outcome,"observation":form::NativeObservation::default(),"elapsed_ms":1,"failure":null}))
+    let steps = |enclosed: bool| {
+        let own = |r: &&CaseResult| {
+            form::cases::live(&r.case).is_some_and(|(v, _)| (v == "external") == enclosed)
+        };
+        (executed.iter().filter(own))
+            .map(|r| json!({"case":r.case,"outcome":r.outcome,"observation":form::NativeObservation::default(),"elapsed_ms":1,"failure":null}))
+            .collect()
+    };
+    let tests: Vec<_> = (executed.iter())
+        .filter(|r| form::cases::live(&r.case).is_none())
         .collect();
-    json!({"schema_version":1,"tests":[],"runs":[run(steps),run(vec![])]})
+    json!({"schema_version":1,"tests":tests,"runs":[run(steps(false)),run(steps(true))]})
 }
 fn canonical<T: serde::Serialize>(root: &Path, path: &str, value: &T) -> FileRef {
     write(
@@ -99,6 +107,7 @@ fn seal(record: &mut DepthRecord) {
         e.identity = part_identity(e).unwrap();
     }
 }
+#[derive(Clone)]
 struct Attempt {
     receipt: form::NativeReceipt,
     selected: FileRef,
@@ -116,6 +125,10 @@ struct NativeFixture {
     claims: form::Claim,
     /// Whether the runs of the next installed attempt ended well.
     finished: bool,
+    /// What somebody makes of the next attempt's retained report.
+    retained: fn(&mut serde_json::Value),
+    /// Whether the attempt stopped before it kept the context of what failed.
+    unobserved: bool,
 }
 impl NativeFixture {
     fn new() -> Self {
@@ -321,6 +334,8 @@ impl NativeFixture {
             attempts: vec![],
             claims,
             finished: true,
+            unobserved: false,
+            retained: |_| (),
         };
         this.host_setup();
         this.install(10, outcome);
@@ -394,19 +409,22 @@ impl NativeFixture {
             }
         }
         let requested: Vec<_> = executed.iter().map(|r| r.case.clone()).collect();
-        claim.cases.raw_output = canonical(
-            root,
-            &format!("{prefix}/observations.json"),
-            &report(&executed, self.finished),
-        );
+        let mut observations = report(&executed, self.finished);
+        (self.retained)(&mut observations);
+        claim.cases.raw_output =
+            canonical(root, &format!("{prefix}/observations.json"), &observations);
         claim.mapping.obligation = claim.scope.obligation.clone();
         claim.mapping.executor_identity = EXECUTOR.into();
         claim.mapping.reviewer_identity = REVIEWER.into();
-        let context = canonical(
-            root,
-            &format!("{prefix}/context.json"),
-            &form::context::synthetic(&requested, &self.p.graph.inputs[0]).0,
-        );
+        let mut context = form::context::synthetic(&requested, &self.p.graph.inputs[0]).0;
+        if self.unobserved {
+            let failed = |case: &CaseIdentity| {
+                let mut failed = executed.iter().filter(|r| r.outcome == CaseOutcome::Failed);
+                failed.any(|r| r.case == *case)
+            };
+            context.cases.retain(|c| !failed(&c.case));
+        }
+        let context = canonical(root, &format!("{prefix}/context.json"), &context);
         let mut plan = form::Plan {
             schema_version: 1,
             scope: claim.scope.clone(),

@@ -26,11 +26,13 @@ pub(super) fn check(
         }
         Ok(())
     };
-    let previous = super::super::publication::cells(before)?;
-    for (agent, capability) in super::super::publication::cells(after)?.difference(&previous) {
+    let previous = super::super::publication::cells(&before.source)?;
+    for (agent, capability) in
+        super::super::publication::cells(&after.source)?.difference(&previous)
+    {
         owns(agent, capability)?;
     }
-    let previous = Revision::with_registry(&before.source, &before.registry)?;
+    let previous = Revision::previous(&before.source, &before.registry)?;
     let current = Revision::with_registry(&after.source, &after.registry)?;
     for addition in current.additions(&previous)? {
         owns(&addition.agent, &addition.capability)?;

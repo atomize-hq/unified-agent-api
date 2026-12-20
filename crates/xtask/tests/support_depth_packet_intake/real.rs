@@ -25,12 +25,8 @@ fn actual_codex_packet_retains_54_units_with_30_approved_and_24_unresolved() {
         fixture::write(root.path(), &path, fs::read(repo.join(&path)).unwrap());
     }
     let request_path = xtask::agent_lifecycle::maintenance_request_path("codex");
-    let mut standing: toml_edit::DocumentMut = fs::read_to_string(repo.join(&request_path))
-        .unwrap()
-        .parse()
-        .unwrap();
-    standing.remove("support_depth");
-    fixture::write(root.path(), &request_path, standing.to_string());
+    let uplift = include_str!("../fixtures/codex_uplift_request.toml");
+    fixture::write(root.path(), &request_path, uplift);
     policy(root.path(), |d| {
         d["version"] = json!("0.156.1");
         d["modes"][0]["command_path"] = json!("codex exec");

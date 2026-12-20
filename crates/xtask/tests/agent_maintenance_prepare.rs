@@ -63,6 +63,7 @@ use prepare::{apply_prepare_plan, build_prepare_plan, Args};
 use request::load_request_envelope;
 
 const SEEDED_REGISTRY: &str = crate::registry_fixture::undeclared_registry();
+const STAND_IN_REGISTRY: &str = crate::registry_fixture::stand_in_registry();
 
 #[path = "agent_maintenance_prepare/from_request.rs"]
 mod from_request_tests;

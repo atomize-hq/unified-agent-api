@@ -8,128 +8,93 @@ use crate::workspace_mutation::{
     apply_checked_mutations, plan_create_or_replace, ApplySummary, WorkspaceMutationError,
     WorkspacePathJail,
 };
-use std::{collections::BTreeMap, path::PathBuf};
+use std::path::PathBuf;
 
-pub struct Reporting {
-    root: PathBuf,
-    registry: AgentRegistry,
-    /// The registry and depth records the decision was made on.
-    authority: BTreeMap<String, String>,
-    route: String,
+/// A neutral writer, with the outputs its command owns. It may deliver nothing else.
+pub enum Route {
+    SupportMatrix,
+    CapabilityMatrix,
+    VersionMetadata,
+    RuntimeAdvertising,
+    /// `refresh-agent`: the publications, the release document and this packet's own documents.
+    Refresh(std::collections::BTreeSet<String>),
 }
-
-/// `None` is a workspace without depth, where the caller keeps its ordinary delivery. Depth that no
-/// enabled production agent owns keeps the plain refusal.
-pub fn reporting(start: &Path, route: &str) -> Result<Option<Reporting>, String> {
-    let Err(refusal) = refuse_workspace(start, route) else {
-        return Ok(None);
-    };
-    match enabled(start, route) {
-        Ok(Some((root, registry, authority))) => Ok(Some(Reporting {
-            root,
-            registry,
-            authority,
-            route: route.into(),
-        })),
-        // The specific refusal stays the reported one; this path only ever narrows it.
-        Ok(None) | Err(_) => Err(refusal),
+impl Route {
+    fn label(&self) -> &'static str {
+        match self {
+            Route::SupportMatrix => "support-matrix writer",
+            Route::CapabilityMatrix => "capability-matrix",
+            Route::VersionMetadata => "manifest-version-metadata",
+            Route::RuntimeAdvertising => "runtime-advertising-model",
+            Route::Refresh(_) => "refresh apply",
+        }
     }
-}
-
-type Enabled = (PathBuf, AgentRegistry, BTreeMap<String, String>);
-/// The registry and every depth record, as they are now.
-fn authority(root: &Path) -> Result<BTreeMap<String, String>, String> {
-    let source = Source::workspace(root)?;
-    let mut files = BTreeMap::from([(
-        REGISTRY_RELATIVE_PATH.to_owned(),
-        source.read(REGISTRY_RELATIVE_PATH)?,
-    )]);
-    for prefix in ["cli_manifests", "reports"] {
-        for path in source.paths(prefix)? {
-            if path.ends_with("/depth-record.json") {
-                let text = source.read(&path)?;
-                files.insert(path, text);
+    fn owns(&self, registry: &AgentRegistry, path: &str) -> bool {
+        use crate::{capability_matrix::DEFAULT_OUT_PATH, runtime_advertising, support_matrix};
+        let support = [
+            support_matrix::JSON_OUTPUT_PATH,
+            support_matrix::MARKDOWN_OUTPUT_PATH,
+            support_matrix::AGENT_API_RUNTIME_SUPPORT_DATA_OUTPUT_PATH,
+        ];
+        match self {
+            Route::SupportMatrix => support.contains(&path),
+            Route::CapabilityMatrix => path == DEFAULT_OUT_PATH,
+            Route::RuntimeAdvertising => path == runtime_advertising::DATA,
+            Route::VersionMetadata => registry.agents.iter().any(|entry| {
+                path.strip_prefix(&format!("{}/versions/", entry.manifest_root))
+                    .is_some_and(|name| name.ends_with(".json") && !name.contains('/'))
+            }),
+            Route::Refresh(packet) => {
+                support.contains(&path) || path == DEFAULT_OUT_PATH || packet.contains(path)
             }
         }
     }
-    Ok(files)
 }
-fn enabled(start: &Path, route: &str) -> Result<Option<Enabled>, String> {
-    let start = start.canonicalize().map_err(|e| e.to_string())?;
-    let Some(root) = start
-        .ancestors()
-        .find(|p| p.join(REGISTRY_RELATIVE_PATH).is_file())
-    else {
-        return Ok(None);
-    };
-    for parent in root.ancestors().skip(1) {
-        refuse_here(parent, route)?;
-    }
-    // An isolated workspace has its own owning routes and never borrows production enablement.
-    if crate::isolated_maintenance::route(root)?.is_some() {
-        return Ok(None);
-    }
-    let authority = authority(root)?;
-    // The enforcing parser refuses a declaration whose agent is not enabled.
-    let registry =
-        AgentRegistry::parse(&authority[REGISTRY_RELATIVE_PATH]).map_err(|e| e.to_string())?;
-    let owned: Vec<_> = registry
-        .agents
-        .iter()
-        .filter(|entry| entry.depth_maintenance_enabled())
-        .map(|entry| format!("{}/reports/", entry.manifest_root))
-        .collect();
-    if authority
-        .keys()
-        .any(|path| path != REGISTRY_RELATIVE_PATH && !owned.iter().any(|o| path.starts_with(o)))
-    {
-        return Ok(None);
-    }
-    Ok((!owned.is_empty()).then(|| (root.to_owned(), registry, authority)))
+
+pub struct Reporting {
+    beside: Beside,
+    route: Route,
+}
+
+/// `None` is a workspace without depth, where the caller keeps its ordinary delivery.
+pub fn reporting(start: &Path, route: Route) -> Result<Option<Reporting>, String> {
+    Ok(beside(start, route.label())?.map(|beside| Reporting { beside, route }))
 }
 
 impl Reporting {
     /// Check every output together, then write. Relative paths are relative to the workspace root.
     pub fn deliver(&self, files: Vec<(PathBuf, Vec<u8>)>) -> Result<ApplySummary, String> {
-        let jail = WorkspacePathJail::new(&self.root).map_err(|e| e.to_string())?;
-        let mut proposed = BTreeMap::new();
+        let route = self.route.label();
+        let root = &self.beside.root;
+        let jail = WorkspacePathJail::new(root).map_err(|e| e.to_string())?;
         let mut mutations = Vec::new();
-        for (path, bytes) in files {
-            let full = self.root.join(path);
+        for (path, bytes) in &files {
+            let full = root.join(path);
             let relative: PathBuf = full
-                .strip_prefix(&self.root)
-                .map_err(|_| format!("{}: output is outside the workspace", self.route))?
+                .strip_prefix(root)
+                .map_err(|_| format!("{route}: output is outside the workspace"))?
                 .components()
                 .collect();
-            let name = relative
-                .to_str()
-                .ok_or_else(|| format!("{}: non-UTF8 output path", self.route))?
-                .to_owned();
-            if name == REGISTRY_RELATIVE_PATH || name.ends_with("/depth-record.json") {
+            let name = relative.to_string_lossy().replace('\\', "/");
+            if !self.route.owns(&self.beside.registry, &name) {
                 return Err(format!(
-                    "{}: unsupported depth write (proposed depth authority {name})",
-                    self.route
+                    "{route}: unsupported depth write ({name} is not an output of this command)"
                 ));
             }
-            let text = String::from_utf8(bytes.clone())
-                .map_err(|_| format!("{}: non-UTF8 output {name}", self.route))?;
-            mutations
-                .push(plan_create_or_replace(&jail, relative, bytes).map_err(|e| e.to_string())?);
-            if proposed.insert(name.clone(), text).is_some() {
-                return Err(format!("{}: duplicate output {name}", self.route));
-            }
+            mutations.push(
+                plan_create_or_replace(&jail, relative, bytes.clone())
+                    .map_err(|e| e.to_string())?,
+            );
         }
-        crate::depth_acceptance::check_neutral_reporting(&self.root, &self.registry, proposed)
-            .map_err(|e| format!("{}: unsupported depth write ({e})", self.route))?;
-        // A record frozen since the decision could turn the same bytes into an acceptance.
-        apply_checked_mutations(&self.root, &mutations, || {
-            if authority(&self.root).as_ref() == Ok(&self.authority) {
-                return Ok(());
-            }
-            Err(WorkspaceMutationError::Validation(format!(
-                "{}: unsupported depth write (depth authority changed during delivery)",
-                self.route
-            )))
+        let written: Vec<_> = files
+            .iter()
+            .map(|(p, b)| (p.clone(), b.as_slice()))
+            .collect();
+        self.beside.check(route, &written, &[])?;
+        apply_checked_mutations(root, &mutations, || {
+            self.beside
+                .unchanged(route, None)
+                .map_err(WorkspaceMutationError::Validation)
         })
         .map_err(|e| e.to_string())
     }

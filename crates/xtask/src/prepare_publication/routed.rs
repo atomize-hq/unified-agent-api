@@ -171,8 +171,13 @@ pub(super) fn run(
             })
             .collect::<Result<_, String>>()
             .map_err(Error::Validation)?;
-        crate::depth_acceptance::check_reporting_preparation(root, captured.registry(), proposed)
-            .map_err(Error::Validation)?;
+        crate::depth_acceptance::check_reporting_preparation(
+            root,
+            captured.registry(),
+            proposed,
+            &context.entry.agent_id,
+        )
+        .map_err(Error::Validation)?;
     }
     let mutations = proposal
         .plan_with(root, files, |_workspace, before, after, _| {
@@ -185,7 +190,14 @@ pub(super) fn run(
                 &proposal,
                 &captured,
                 &view,
-                || crate::depth_acceptance::check_captured_relay(before, after, scratch.path()),
+                || {
+                    crate::depth_acceptance::check_captured_relay(
+                        before,
+                        after,
+                        scratch.path(),
+                        &context.entry.agent_id,
+                    )
+                },
             )?;
             Ok(BTreeMap::new())
         })

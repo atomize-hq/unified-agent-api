@@ -13,7 +13,9 @@ use std::{
     process::Stdio,
 };
 
+mod run;
 mod toolchain;
+pub(super) use run::{execute, required};
 pub(super) use toolchain::{identity, toolchain};
 
 pub(super) struct BuildEnv {
@@ -126,128 +128,6 @@ impl BuildEnv {
         }
         c
     }
-}
-fn capture(c: &mut Command, limit: u64) -> Result<(bool, String), String> {
-    let mut child = c
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    let mut bytes = vec![];
-    child
-        .stdout
-        .take()
-        .unwrap()
-        .take(limit + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| e.to_string())?;
-    if bytes.len() as u64 > limit {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err("producer output bounds exceeded".into());
-    }
-    let status = child.wait().map_err(|e| e.to_string())?;
-    Ok((
-        status.success(),
-        String::from_utf8(bytes).map_err(|e| e.to_string())?,
-    ))
-}
-pub(super) fn required(c: &mut Command, limit: u64) -> Result<String, String> {
-    let (ok, raw) = capture(c, limit)?;
-    if !ok {
-        return Err("isolated producer command failed".into());
-    }
-    Ok(raw)
-}
-/// Run each named test alone and record its own outcome. A process exit never stands for a case.
-pub(super) fn execute(
-    env: &BuildEnv,
-    executable: &Path,
-    names: &[String],
-    exact_population: bool,
-    stopped: impl Fn() -> bool,
-) -> Result<(Cases, String), String> {
-    let listed = required(
-        env.command(executable)
-            .args(["--list", "--format", "terse"]),
-        1048576,
-    )?;
-    let listed: BTreeSet<_> = listed
-        .lines()
-        .filter_map(|s| s.strip_suffix(": test"))
-        .collect();
-    let expected: BTreeSet<_> = names.iter().map(String::as_str).collect();
-    if !expected.is_subset(&listed) || (exact_population && listed != expected) {
-        return Err("unrecognized test executable population".into());
-    }
-    let digest = identity(executable)?;
-    let requested: Vec<_> = names
-        .iter()
-        .map(|name| CaseIdentity {
-            name: name.clone(),
-            executable_sha256: digest.clone(),
-        })
-        .collect();
-    let mut raw = String::new();
-    let mut executed = vec![];
-    for case in &requested {
-        if stopped() {
-            break;
-        }
-        let (success, output) = capture(
-            env.command(executable).args([
-                "--exact",
-                &case.name,
-                "--format",
-                "pretty",
-                "--color",
-                "never",
-                "--test-threads",
-                "1",
-            ]),
-            1048576,
-        )?;
-        let outcome = if success
-            && output.contains(&format!("test {} ... ok", case.name))
-            && output.contains(&format!(
-                "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; {} filtered out",
-                listed.len() - 1
-            )) {
-            CaseOutcome::Passed
-        } else if !success
-            && output.contains(&format!("test {} ... FAILED", case.name))
-            && output.contains(&format!(
-                "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; {} filtered out",
-                listed.len() - 1
-            ))
-        {
-            CaseOutcome::Failed
-        } else if output.contains("1 ignored;") {
-            CaseOutcome::Ignored
-        } else if output.contains("running 0 tests") {
-            CaseOutcome::Skipped
-        } else {
-            CaseOutcome::Aborted
-        };
-        if output.matches("test result:").count() != 1 {
-            return Err("unrecognized harness output".into());
-        }
-        raw.push_str(&format!("=== {} ===\n{}", case.name, output));
-        executed.push(CaseResult {
-            case: case.clone(),
-            outcome,
-        });
-    }
-    let raw_output = reference("", raw.as_bytes());
-    Ok((
-        Cases {
-            requested,
-            executed,
-            raw_output,
-        },
-        raw,
-    ))
 }
 fn witness(root: &Path, profile: profile::Profile) -> Result<Witness, String> {
     let (run_id, run_attempt, workflow_commit) = host_header()?;
@@ -457,13 +337,16 @@ fn witness(root: &Path, profile: profile::Profile) -> Result<Witness, String> {
             .transpose()
             .map_err(|e| e.to_string())?,
     )?;
-    let (mut cases, raw) = execute(
+    let (mut cases, raw, recognized) = execute(
         &env,
         &executable,
         &names,
         profile == profile::Profile::Channel,
         || false,
     )?;
+    if !recognized {
+        return Err("unrecognized harness output".into());
+    }
     let prefix = format!("{}/{run_id}-{run_attempt}", profile.evidence());
     cases.raw_output = reference(format!("{prefix}/raw.txt"), raw.as_bytes());
     let environment = environment(profile);
@@ -644,17 +527,15 @@ mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
-    /// An interruption between two tests keeps what already ran and starts nothing more.
-    #[test]
-    fn a_stopped_test_run_keeps_the_outcomes_it_reached() {
-        let root = tempfile::tempdir().unwrap();
-        let program = root.path().join("program");
-        let log = root.path().join("started");
+    /// A harness with the tests a, b and c that logs each start. `odd` runs instead of passing b.
+    fn harness(root: &Path, odd: &str) -> (BuildEnv, PathBuf, PathBuf) {
+        let program = root.join("program");
+        let log = root.join("started");
         fs::write(
             &program,
             format!(
                 "#!/bin/sh\nif [ \"$1\" = --list ]; then printf 'a: test\\nb: test\\nc: test\\n'; exit; fi\n\
-                 echo \"$2\" >> {}\necho \"test $2 ... ok\"\n\
+                 echo \"$2\" >> {}\nif [ \"$2\" = b ]; then {odd}; fi\necho \"test $2 ... ok\"\n\
                  echo 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out'\n",
                 log.display()
             ),
@@ -669,19 +550,53 @@ mod tests {
             cargo_home: "/never-run".into(),
             home: tempfile::tempdir().unwrap(),
             target: tempfile::tempdir().unwrap(),
-            root: root.path().into(),
+            root: root.into(),
         };
-        let names = ["a", "b", "c"].map(str::to_owned);
-        let checks = std::cell::Cell::new(0);
-        let stopped = || checks.replace(checks.get() + 1) == 2;
-        let (cases, _) = execute(&env, &program, &names, true, stopped).unwrap();
-        let reached: Vec<_> = cases
+        (env, program, log)
+    }
+    fn reached(cases: &Cases) -> Vec<(&str, CaseOutcome)> {
+        cases
             .executed
             .iter()
             .map(|r| (r.case.name.as_str(), r.outcome.clone()))
-            .collect();
+            .collect()
+    }
+    /// A test that is cut off before its summary loses only its own outcome.
+    #[test]
+    fn a_test_that_is_cut_off_keeps_the_outcomes_around_it() {
+        for odd in [
+            "echo 'test b ... ok'; exit 124",
+            "kill -9 $$",
+            "head -c 1048577 /dev/zero; exit 0",
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let (env, program, _) = harness(root.path(), odd);
+            let names = ["a", "b", "c"].map(str::to_owned);
+            let (cases, _, recognized) = execute(&env, &program, &names, true, || false).unwrap();
+            assert!(!recognized, "{odd}");
+            assert_eq!(
+                reached(&cases),
+                [
+                    ("a", CaseOutcome::Passed),
+                    ("b", CaseOutcome::Aborted),
+                    ("c", CaseOutcome::Passed)
+                ],
+                "{odd}"
+            );
+        }
+    }
+    /// An interruption between two tests keeps what already ran and starts nothing more.
+    #[test]
+    fn a_stopped_test_run_keeps_the_outcomes_it_reached() {
+        let root = tempfile::tempdir().unwrap();
+        let (env, program, log) = harness(root.path(), ":");
+        let names = ["a", "b", "c"].map(str::to_owned);
+        let checks = std::cell::Cell::new(0);
+        let stopped = || checks.replace(checks.get() + 1) == 2;
+        let (cases, _, recognized) = execute(&env, &program, &names, true, stopped).unwrap();
+        assert!(recognized);
         assert_eq!(
-            reached,
+            reached(&cases),
             [("a", CaseOutcome::Passed), ("b", CaseOutcome::Passed)]
         );
         assert_eq!(cases.requested.len(), 3);
