@@ -416,8 +416,7 @@
             ],
             "qualified": false,
             "outcomes": [
-              "insufficient_depth",
-              "classification_required"
+              "insufficient_depth"
             ],
             "obligations": [
               {
@@ -503,8 +502,7 @@
             ],
             "qualified": false,
             "outcomes": [
-              "insufficient_depth",
-              "classification_required"
+              "insufficient_depth"
             ],
             "obligations": [
               {
@@ -587,8 +585,7 @@
             ],
             "qualified": false,
             "outcomes": [
-              "insufficient_depth",
-              "classification_required"
+              "insufficient_depth"
             ],
             "obligations": [
               {
