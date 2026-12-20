@@ -110,6 +110,31 @@ revisions may have already encountered some of them.
   seconds, within the run's own timeout. The limit was 3 seconds for most of
   them, so a busy machine could fail a healthy run.
 
+- Resuming a Codex session by id, or the `last` one, fails with
+  `codex resumed a different session` when Codex opens another. On the
+  app-server route this happens before the turn starts. A session id counts as
+  the same in any case, without hyphens, in braces or as `urn:uuid:`.
+- On the app-server route the session handle event comes as soon as Codex names
+  the session, before the turn is accepted. It used to wait for a later
+  notification. Do not read it, or the first event, as a started turn.
+- A lost app-server connection, or output that is not valid protocol, is now
+  `codex app-server rpc error` (or `codex app-server handshake failed` before
+  the server is ready). Both were `approval required`, which is now only a
+  refused request or an exceeded interaction limit.
+- Without an interaction handler, and in unattended runs, a native request is
+  refused at once, also while Codex still owes the answer that names the session
+  or turn. Such a run used to end at its timeout.
+- When ending the app server fails as well, the result of `run_control` keeps the
+  reason and adds `; codex app-server cleanup failed (transport)` or
+  `(protocol)`, like the error event. It used to say only
+  `codex MCP process settlement failed`.
+- Codex's own error text no longer reaches events. Stream errors, error items and
+  failed items of no known tool kind say
+  `codex stream error (details redacted)`, so notices such as a usage limit are
+  no longer readable there.
+- The refusal of an unknown Codex approval policy or sandbox mode lists what is
+  allowed and no longer repeats the value.
+
 #### `unified-agent-api-wrapper-events`
 
 - Codex event mapping and parser diagnostics changed with the parser changes
