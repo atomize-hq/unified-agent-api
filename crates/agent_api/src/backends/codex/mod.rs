@@ -58,6 +58,7 @@ const PINNED_MODEL_OVERRIDE_UNSUPPORTED_FOR_FORK: &str =
 const PINNED_ADD_DIRS_RUNTIME_REJECTION: &str = "add_dirs rejected by runtime";
 const PINNED_MODEL_RUNTIME_REJECTION: &str =
     "codex backend error: model rejected by runtime (details redacted)";
+const PINNED_STREAM_ERROR: &str = "codex stream error (details redacted)";
 const PINNED_TIMEOUT: &str = "codex backend error: timeout (details redacted when unsafe)";
 const PINNED_NO_SESSION_FOUND: &str = "no session found";
 const PINNED_SESSION_NOT_FOUND: &str = "session not found";

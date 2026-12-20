@@ -52,6 +52,27 @@ fn main() -> io::Result<()> {
         tool["type"] = "item.completed".into();
         tool["content"] = serde_json::json!({"command":"SYNTHETIC_DEPTH_CREDENTIAL","stdout":"SYNTHETIC_DEPTH_CREDENTIAL","stderr":"SYNTHETIC_DEPTH_CREDENTIAL","exit_code":0});
         writeln!(out, "{tool}")?;
+        // Codex reports a failure in five ways, each in words of its own.
+        let message = serde_json::json!({"message":"SYNTHETIC_DEPTH_CREDENTIAL"});
+        writeln!(
+            out,
+            r#"{{"type":"error","message":"SYNTHETIC_DEPTH_CREDENTIAL","code":"SYNTHETIC_DEPTH_CREDENTIAL"}}"#
+        )?;
+        for (kind, item, member) in [
+            ("item.completed", "error", "content"),
+            ("item.delta", "error", "delta"),
+            ("item.failed", "agent_message", "error"),
+            ("item.failed", "", "error"),
+        ] {
+            let mut failure = ids("failure");
+            failure["type"] = kind.into();
+            failure["item_type"] = item.into();
+            if item.is_empty() {
+                failure.as_object_mut().unwrap().remove("item_type");
+            }
+            failure[member] = message.clone();
+            writeln!(out, "{failure}")?;
+        }
     }
     let text = if std::env::var_os("DEPTH_CORE_LARGE").is_some() {
         let error = serde_json::json!({"type":"error","message":"m".repeat(8_192)});

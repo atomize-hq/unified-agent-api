@@ -362,11 +362,12 @@ async fn short_model_ids_do_not_reclassify_transport_failures_as_runtime_rejecti
 
         let seen = drain_to_none(events.as_mut(), Duration::from_secs(2)).await;
         assert!(
-            any_event_contains(
-                &seen,
-                &format!("transport failure while routing request for model {requested_model}")
-            ),
-            "expected original transport error event for model {requested_model}; events: {seen:?}"
+            any_event_contains(&seen, "codex stream error (details redacted)"),
+            "expected the transport error event for model {requested_model}; events: {seen:?}"
+        );
+        assert!(
+            !any_event_contains(&seen, "transport failure while routing request"),
+            "expected Codex's own words to be left out; events: {seen:?}"
         );
         assert!(
             !any_event_contains(&seen, "model rejected by runtime"),

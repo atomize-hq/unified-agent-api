@@ -571,8 +571,8 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
                             .into_iter()
                             .collect()
                     }
-                    codex::mcp::AppNotification::Error { message, .. } => {
-                        vec![error_event(message)]
+                    codex::mcp::AppNotification::Error { .. } => {
+                        vec![error_event(super::PINNED_STREAM_ERROR.to_string())]
                     }
                     _ => Vec::new(),
                 };

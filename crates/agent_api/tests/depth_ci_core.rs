@@ -119,13 +119,21 @@ async fn credential_sentinel_is_not_projected() {
     let parent = std::env::var_os("DEPTH_CORE_CREDENTIAL");
     for session in EXEC_SESSIONS {
         let (seen, result) = fixture(false, Some(cwd.path()), session).await;
-        // The lines that carried it were seen and reported, only without their contents. Codex's own
-        // `error` event is not among them: its text is passed on as written.
-        let errors = seen
+        // The lines that carried it were seen and reported, only without their contents.
+        let errors: Vec<_> = seen
             .iter()
             .filter(|e| e.kind == AgentWrapperEventKind::Error)
-            .count();
-        assert!(errors >= 2, "{seen:?}");
+            .map(|e| (e.channel.as_deref(), e.message.as_deref()))
+            .collect();
+        assert!(errors
+            .iter()
+            .all(|(channel, message)| *channel == Some("error")
+                && message.is_some_and(|message| !message.is_empty())));
+        // Codex's own words are never passed on. A resumed run holds its `error` event back.
+        let own = (Some("error"), Some("codex stream error (details redacted)"));
+        let reported = errors.iter().filter(|error| **error == own).count();
+        assert_eq!(reported, if session.is_none() { 5 } else { 4 }, "{seen:?}");
+        assert!(errors.len() >= reported + 2, "{seen:?}");
         assert!(seen
             .iter()
             .any(|e| e.kind == AgentWrapperEventKind::ToolResult));
@@ -142,17 +150,7 @@ async fn projected_text_is_bounded() {
         let text: Vec<_> = seen.iter().filter_map(|e| e.text.as_ref()).collect();
         assert!(text.len() > 1 && text.iter().all(|s| s.len() <= 65_536));
         assert_eq!(text.iter().map(|s| s.len()).sum::<usize>(), 131_072);
-        // Codex's own error text is cut at its limit for a new session and held back for a resumed
-        // one. Facts that do not fit are dropped, visibly.
-        let cut: Vec<_> = seen
-            .iter()
-            .filter_map(|e| e.message.as_ref())
-            .filter(|s| s.starts_with("mmmm"))
-            .collect();
-        assert_eq!(cut.len(), usize::from(session.is_none()));
-        assert!(cut
-            .iter()
-            .all(|s| s.len() <= 4_096 && s.ends_with("(truncated)")));
+        // Facts that do not fit are dropped, visibly.
         let tool = seen
             .iter()
             .find(|e| e.kind == AgentWrapperEventKind::ToolResult)

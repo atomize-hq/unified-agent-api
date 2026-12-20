@@ -70,6 +70,15 @@ Runtime rejection parity (pinned):
   `docs/specs/unified-agent-api/extensions-spec.md`
   (`agent_api.config.model.v1`, "Runtime rejection behavior (v1, normative)").
 
+## Failures Codex reports itself (pinned)
+
+- A stream `error`, an error item (started, updated or completed) and a failed item of no known tool
+  kind each become one `AgentWrapperEventKind::Error` event on channel `error` with the fixed
+  `message` `"codex stream error (details redacted)"`. Codex's own message and code MUST NOT be
+  passed on.
+- What the backend concludes from such a failure (a missing session, a rejected model or folder) MUST
+  be decided from the original before it is redacted.
+
 ## `agent_api.exec.add_dirs.v1` mapping (pinned)
 
 The add-dir extension key is owned by:

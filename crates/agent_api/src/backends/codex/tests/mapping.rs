@@ -32,22 +32,35 @@ fn turn_failed_maps_to_status() {
     assert_eq!(mapped.text, None);
 }
 
+/// Every way Codex reports a failure in its own words keeps the shape of an error event and loses them.
 #[test]
-fn transport_error_maps_to_error_with_message() {
-    let mapped = map(r#"{"type":"error","message":"transport failed"}"#);
-    assert_eq!(mapped.kind, AgentWrapperEventKind::Error);
-    assert_eq!(mapped.text, None);
-    assert!(mapped.message.is_some());
-}
-
-#[test]
-fn item_failed_without_item_type_maps_to_error_with_message() {
-    let mapped = map(
-        r#"{"type":"item.failed","thread_id":"thread-1","turn_id":"turn-1","item_id":"item-1","error":{"message":"tool failed"}}"#,
-    );
-    assert_eq!(mapped.kind, AgentWrapperEventKind::Error);
-    assert_eq!(mapped.text, None);
-    assert!(mapped.message.is_some());
+fn codex_failures_map_to_one_fixed_error_message() {
+    let item = r#""thread_id":"thread-1","turn_id":"turn-1","item_id":"item-1""#;
+    let failed = r#""error":{"message":"SECRET","code":"SECRET"}"#;
+    for event in [
+        r#"{"type":"error","message":"SECRET","code":"SECRET"}"#.to_string(),
+        format!(
+            r#"{{"type":"item.started",{item},"item_type":"error","content":{{"message":"SECRET"}}}}"#
+        ),
+        format!(
+            r#"{{"type":"item.completed",{item},"item_type":"error","content":{{"message":"SECRET"}}}}"#
+        ),
+        format!(
+            r#"{{"type":"item.delta",{item},"item_type":"error","delta":{{"message":"SECRET"}}}}"#
+        ),
+        format!(r#"{{"type":"item.failed",{item},{failed}}}"#),
+        format!(r#"{{"type":"item.failed",{item},"item_type":"agent_message",{failed}}}"#),
+    ] {
+        let mapped = map(&event);
+        assert_eq!(mapped.kind, AgentWrapperEventKind::Error, "{event}");
+        assert_eq!(mapped.channel.as_deref(), Some("error"), "{event}");
+        assert_eq!(
+            mapped.message.as_deref(),
+            Some("codex stream error (details redacted)"),
+            "{event}"
+        );
+        assert_eq!((mapped.text, mapped.data), (None, None), "{event}");
+    }
 }
 
 #[test]
@@ -77,15 +90,6 @@ fn item_failed_with_tool_item_type_maps_to_tool_result_failed() {
     assert_eq!(bytes.get("stderr"), Some(&Value::from(0)));
     assert_eq!(bytes.get("diff"), Some(&Value::from(0)));
     assert_eq!(bytes.get("result"), Some(&Value::from(0)));
-}
-
-#[test]
-fn item_failed_with_non_tool_item_type_maps_to_error() {
-    let mapped = map(
-        r#"{"type":"item.failed","thread_id":"thread-1","turn_id":"turn-1","item_id":"item-1","item_type":"agent_message","error":{"message":"not a tool failure"}}"#,
-    );
-    assert_eq!(mapped.kind, AgentWrapperEventKind::Error);
-    assert!(mapped.message.is_some());
 }
 
 #[test]
@@ -154,13 +158,4 @@ fn todo_list_item_maps_to_status() {
         r#"{"type":"item.started","thread_id":"thread-1","turn_id":"turn-1","item_id":"item-4","item_type":"todo_list","content":{"items":[{"title":"one","completed":false}]}}"#,
     );
     assert_eq!(mapped.kind, AgentWrapperEventKind::Status);
-}
-
-#[test]
-fn item_payload_error_maps_to_error_with_message() {
-    let mapped = map(
-        r#"{"type":"item.completed","thread_id":"thread-1","turn_id":"turn-1","item_id":"item-5","item_type":"error","content":{"message":"bad"}}"#,
-    );
-    assert_eq!(mapped.kind, AgentWrapperEventKind::Error);
-    assert!(mapped.message.is_some());
 }
