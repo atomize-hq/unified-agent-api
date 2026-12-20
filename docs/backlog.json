@@ -2532,6 +2532,41 @@
         "Raised by the maintainer on 2026-12-20, to be done later.",
         "Related: uaa-0014 (event and completion metadata), uaa-0019 (Claude result subtypes), uaa-0023 (typed audit errors)."
       ]
+    },
+    {
+      "id": "uaa-0075",
+      "title": "CI names its agents by hand, so a newly onboarded agent gets no artifact or CLI checks",
+      "status": "todo",
+      "bucket": "agent_api.maintenance",
+      "type": "task",
+      "kickoff": {
+        "prompt": [
+          "Work item: uaa-0075 — let CI take its agents from the registry, as the release watcher, the packet opener and the acquisition workflow already do.",
+          "Context: `ci.yml` has one artifact-validation job for Codex and one for Claude Code, a list of both for the acquisition descriptors, a version-pointer job for each and separate jobs that run the real CLI. `depth-tip.yml` loops over a list of both. Onboarding does not add an agent to any of them.",
+          "Steps:",
+          "1) Replace the two validation jobs with one that validates the manifest root of every registry agent, and take the list in `depth-tip.yml` from the registry too.",
+          "2) Decide what the jobs that run a real CLI need per agent, and describe that in the registry instead of in the workflow.",
+          "3) Keep the names of required checks independent of the agents. Changing them needs the maintainer's approval for ruleset 25609013, the committed record in docs/agents/lifecycle/staging-integration-ruleset.json and the staging gate together.",
+          "4) Show with a made-up third agent that it is validated without any workflow edit."
+        ],
+        "files_to_read": [
+          ".github/workflows/ci.yml",
+          ".github/workflows/depth-tip.yml",
+          "crates/xtask/data/agent_registry.toml",
+          "crates/xtask/tests/c4_spec_ci_wiring.rs",
+          "scripts/check_staging_integration.py",
+          "docs/agents/lifecycle/staging-integration-ruleset.json",
+          "docs/cli-agent-onboarding-factory-operator-guide.md"
+        ],
+        "deliverables": [
+          "CI jobs driven by the registry, with the required checks and the ruleset record in step",
+          "A test that fails when an enrolled agent is missing from them"
+        ]
+      },
+      "notes": [
+        "Do this before the next new agent is onboarded.",
+        "Related: uaa-0049 (a generic engine that branches on the codex agent id)."
+      ]
     }
   ]
 }
