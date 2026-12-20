@@ -45,3 +45,12 @@ fn full_pages_are_not_successful_truncation_and_duplicate_ids_refuse() {
     pages.0.remove("issues/8/comments?per_page=100&page=2");
     assert!(list(&pages, &repo, "issues/8/comments").is_err());
 }
+#[test]
+fn the_repository_itself_is_asked_for_without_a_trailing_slash() {
+    // GitHub answers `repos/owner/proof/` with "not found", so a live attempt refused before it began.
+    assert_eq!(endpoint("owner/proof", ""), "repos/owner/proof");
+    assert_eq!(
+        endpoint("owner/proof", "branches/staging"),
+        "repos/owner/proof/branches/staging"
+    );
+}

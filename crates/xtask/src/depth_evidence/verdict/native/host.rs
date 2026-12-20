@@ -29,8 +29,16 @@ impl Github {
                 "-H",
             ])
             .arg("Accept: application/vnd.github+json")
-            .arg(format!("repos/{}/{path}", repository.name));
+            .arg(endpoint(&repository.name, path));
         super::super::github::transport::capture(&mut command, 16_777_216)
+    }
+}
+/// GitHub answers a path that ends in a slash with "not found", so the repository itself gets none.
+fn endpoint(repository: &str, path: &str) -> String {
+    if path.is_empty() {
+        format!("repos/{repository}")
+    } else {
+        format!("repos/{repository}/{path}")
     }
 }
 impl Api for Github {
