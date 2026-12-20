@@ -1,0 +1,69 @@
+{
+  "snapshot_schema_version": 2,
+  "tool": "opencode-cli",
+  "mode": "union",
+  "collected_at": "2026-12-19T21:19:47Z",
+  "expected_targets": [
+    "linux-x64",
+    "darwin-arm64",
+    "win32-x64"
+  ],
+  "complete": true,
+  "inputs": [
+    {
+      "target_triple": "linux-x64",
+      "collected_at": "2026-12-19T21:19:47Z",
+      "binary": {
+        "sha256": "e28957f7e74e5e4776cfad70361363d436e0b5bbe744f4dc73d8e046604b6662",
+        "size_bytes": 271182000,
+        "platform": {
+          "os": "linux",
+          "arch": "x86_64"
+        },
+        "target_triple": "linux-x64",
+        "version_output": "opencode v2.6.5",
+        "semantic_version": "2.6.5"
+      }
+    },
+    {
+      "target_triple": "darwin-arm64",
+      "collected_at": "2026-12-19T21:19:47Z",
+      "binary": {
+        "sha256": "fda2c78ce3eeb27fc1fbd8e1f704e49d2867ffee02d72647d6cc9685b4a6aa5a",
+        "size_bytes": 234582688,
+        "platform": {
+          "os": "macos",
+          "arch": "aarch64"
+        },
+        "target_triple": "darwin-arm64",
+        "version_output": "opencode v2.6.5",
+        "semantic_version": "2.6.5"
+      }
+    },
+    {
+      "target_triple": "win32-x64",
+      "collected_at": "2026-12-19T21:19:47Z",
+      "binary": {
+        "sha256": "cb02a01d987975e0a29591a771cff0b10ba65cc5f2a6b7ee7fdf40f8efe297b1",
+        "size_bytes": 273277832,
+        "platform": {
+          "os": "windows",
+          "arch": "x86_64"
+        },
+        "target_triple": "win32-x64",
+        "version_output": "opencode v2.6.5",
+        "semantic_version": "2.6.5"
+      }
+    }
+  ],
+  "commands": [
+    {
+      "path": [],
+      "available_on": [
+        "linux-x64",
+        "darwin-arm64",
+        "win32-x64"
+      ]
+    }
+  ]
+}

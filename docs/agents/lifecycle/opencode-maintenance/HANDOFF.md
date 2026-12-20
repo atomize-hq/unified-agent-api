@@ -62,27 +62,13 @@ merging it all leave it in force; the promotion PR for `2.6.5` removes the marke
 
 - required: `true`
 - pre-run debt count: `8`
-- expected post-run debt count: `8`
-- discovered upstream surface rows: `8`
-- preexisting unsupported rows: `8`
+- expected post-run debt count: `0`
+- discovered upstream surface rows: `0`
+- preexisting unsupported rows: `0`
 - required uplifts this run:
-- `opencode acp` `acp` via `unbaselined_gap`
-- `opencode attach` `attach` via `unbaselined_gap`
-- `opencode models` `models` via `unbaselined_gap`
-- `opencode providers` `providers` via `unbaselined_gap`
-- `opencode serve` `serve` via `unbaselined_gap`
-- `opencode web` `web` via `unbaselined_gap`
-- `opencode run` `--agent` via `unbaselined_gap`
-- `opencode run` `--attach` via `unbaselined_gap`
+- none
 - deferred preexisting gaps:
-- `opencode acp` `acp` via `requires_new_architectural_seam` (TODOS.md#close-opencode-non-tui-maintenance-gaps)
-- `opencode attach` `attach` via `requires_new_architectural_seam` (TODOS.md#close-opencode-non-tui-maintenance-gaps)
-- `opencode models` `models` via `requires_new_architectural_seam` (TODOS.md#close-opencode-non-tui-maintenance-gaps)
-- `opencode providers` `providers` via `requires_new_architectural_seam` (TODOS.md#close-opencode-non-tui-maintenance-gaps)
-- `opencode serve` `serve` via `requires_new_architectural_seam` (TODOS.md#close-opencode-non-tui-maintenance-gaps)
-- `opencode web` `web` via `requires_new_architectural_seam` (TODOS.md#close-opencode-non-tui-maintenance-gaps)
-- `opencode run` `--agent` via `requires_new_architectural_seam` (TODOS.md#close-opencode-non-tui-maintenance-gaps)
-- `opencode run` `--attach` via `requires_new_architectural_seam` (TODOS.md#close-opencode-non-tui-maintenance-gaps)
+- none
 
 
 ## Relay contract
