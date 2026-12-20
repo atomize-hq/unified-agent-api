@@ -11,6 +11,7 @@ struct CustodyAdapter {
     fail_startup: bool,
     fail_settlement: bool,
     fail_completion: bool,
+    names_cleanup: bool,
 }
 impl BackendHarnessAdapter for CustodyAdapter {
     fn kind(&self) -> crate::AgentWrapperKind {
@@ -106,6 +107,9 @@ impl BackendHarnessAdapter for CustodyAdapter {
     ) -> Result<AgentWrapperCompletion, AgentWrapperError> {
         ToyAdapter { fail_spawn: false }.map_completion(completion)
     }
+    fn reports_cleanup(&self, _: &ToyBackendError) -> bool {
+        self.names_cleanup
+    }
     fn redact_error(&self, phase: BackendHarnessErrorPhase, error: &ToyBackendError) -> String {
         ToyAdapter { fail_spawn: false }.redact_error(phase, error)
     }
@@ -119,6 +123,7 @@ fn adapter(hold_startup: bool, fail_startup: bool, fail_settlement: bool) -> Arc
         fail_startup,
         fail_settlement,
         fail_completion: false,
+        names_cleanup: false,
     })
 }
 fn request() -> AgentWrapperRunRequest {
@@ -357,4 +362,39 @@ async fn test_disposal_publisher_drop_is_fail_closed_without_success_ack() {
         .await
         .unwrap();
     assert!(settlement.await.is_err());
+}
+
+/// An error that already names its failed cleanup reaches the caller as it is. No other result hides
+/// the failure, and the separate acknowledgment reports it either way.
+#[tokio::test]
+async fn test_a_reason_that_names_the_failed_cleanup_is_kept() {
+    for (fails, names) in [(true, true), (true, false), (false, true)] {
+        let mut adapter = adapter(false, false, true);
+        let custody = Arc::get_mut(&mut adapter).unwrap();
+        (custody.fail_completion, custody.names_cleanup) = (fails, names);
+        let error = ToyBackendError {
+            secret: "not public".into(),
+        };
+        let expected = if fails && names {
+            adapter.redact_error(BackendHarnessErrorPhase::Completion, &error)
+        } else {
+            "injected checked settlement failure".to_string()
+        };
+        let control = run_harnessed_backend_control::<_, crate::AgentWrapperEvent>(
+            adapter.clone(),
+            BackendDefaults::default(),
+            request(),
+            None,
+        )
+        .await
+        .unwrap();
+        let settlement = control.cancel.settlement().unwrap();
+        drop(control.handle.events);
+        adapter.release.notify_one();
+        let Err(AgentWrapperError::Backend { message }) = control.handle.completion.await else {
+            panic!("a failed cleanup is never a success");
+        };
+        assert_eq!(message, expected, "fails={fails} names={names}");
+        assert!(settlement.await.is_err());
+    }
 }

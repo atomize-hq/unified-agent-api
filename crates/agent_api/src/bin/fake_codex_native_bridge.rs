@@ -110,6 +110,11 @@ fn main() {
         if named("NATIVE_SILENT_METHOD") {
             continue;
         }
+        // The connection ends instead of the answer, right after something else was said.
+        if named("NATIVE_EXIT_AT") {
+            notification(&mut out, "thread/started", json!({"threadId":"owned"}));
+            break;
+        }
         if env::var_os("NATIVE_NO_MODEL").is_some() {
             assert!(params["model"].is_null(), "a model was sent");
         }
@@ -346,7 +351,7 @@ fn main() {
                     }
                     emit(&mut out, ack);
                     if scenario.contains("drift")
-                        || scenario.contains("completed")
+                        || scenario == "file_completed"
                         || scenario.contains("resolved")
                         || scenario.contains("identical")
                         || scenario.contains("terminal")
@@ -371,7 +376,7 @@ fn main() {
                                 json!({"threadId":"owned","turnId":"turn","itemId":"file","changes":[]}),
                             );
                         }
-                        if scenario.contains("completed") {
+                        if scenario == "file_completed" {
                             notification(
                                 &mut out,
                                 "item/completed",
@@ -417,6 +422,22 @@ fn main() {
                     let script: Vec<(String, Value)> = serde_json::from_str(&script).unwrap();
                     for (method, params) in script {
                         notification(&mut out, &method, params);
+                    }
+                } else if scenario.starts_with("raw") {
+                    emit(&mut out, ack);
+                    let lines = env::var("NATIVE_SCRIPT").unwrap();
+                    let lines: Vec<String> = serde_json::from_str(&lines).unwrap();
+                    if scenario == "raw_deaf" {
+                        deaf(&lines[0]);
+                    }
+                    for line in lines {
+                        // One environment value cannot hold a message over the limit.
+                        let line = line.replace("OVER-THE-LIMIT", &"s".repeat(1024 * 1024));
+                        writeln!(out, "{line}").unwrap();
+                        out.flush().unwrap();
+                    }
+                    if scenario == "raw_disconnect" {
+                        break;
                     }
                 } else if scenario == "oversized" {
                     emit(&mut out, ack);
@@ -560,6 +581,19 @@ fn oversized(out: &mut impl Write) {
     let answer = json!({"id":"answer","type":"agentMessage","phase":"final_answer","text":text});
     notification(out, "item/completed", own(json!({"item":answer})));
     complete(out);
+}
+/// Says one more thing and no longer listens, so whatever it is told fails to arrive.
+#[cfg(unix)]
+fn deaf(line: &str) {
+    use std::{os::unix::process::CommandExt, process::Command};
+    let script = r#"printf '%s\n' "$1"; exec sleep 1"#;
+    let mut shell = Command::new("/bin/sh");
+    shell.args(["-c", script, "deaf", line]);
+    panic!("{}", shell.stdin(std::process::Stdio::null()).exec());
+}
+#[cfg(not(unix))]
+fn deaf(_: &str) {
+    panic!("unix-only process fixture");
 }
 #[cfg(unix)]
 fn gate() {

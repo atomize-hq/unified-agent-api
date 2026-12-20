@@ -222,6 +222,17 @@ pub(super) async fn spawn_fork_v1_flow(
     })
 }
 
+/// `initialize` and the message stream both notice a lost connection, in either order. Until the server
+/// is ready that is a failed start, whichever is first.
+fn during_start(error: CodexBackendError, ready: bool) -> CodexBackendError {
+    match error {
+        CodexBackendError::AppServer(codex::mcp::McpError::Transport(why)) if !ready => {
+            CodexBackendError::AppServer(codex::mcp::McpError::Handshake(why))
+        }
+        error => error,
+    }
+}
+
 pub(super) fn with_cleanup_error(
     original: CodexBackendError,
     cleanup: Result<(), codex::mcp::McpError>,

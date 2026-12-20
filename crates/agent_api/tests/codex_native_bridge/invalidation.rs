@@ -73,11 +73,15 @@ async fn gated(begin: Begin, scenario: &str) {
     let completion = tokio::time::timeout(Duration::from_secs(3), run.completion)
         .await
         .unwrap();
-    if scenario.contains("resolved") || scenario.contains("terminal") {
-        assert!(completion.is_ok());
-    } else {
-        assert!(completion.is_err());
-    }
+    // A lost connection is no refusal. What native did to the proposal it asked about is one.
+    let expected = match scenario {
+        s if s.contains("resolved") || s.contains("terminal") => None,
+        s if s.contains("disconnect") => Some("backend error: codex app-server rpc error"),
+        _ => Some("backend error: approval required"),
+    };
+    let failure = completion.err().map(|error| error.to_string());
+    let reason = failure.as_deref().and_then(|error| error.split(';').next());
+    assert_eq!(reason, expected, "{begin:?} {scenario}: {failure:?}");
     let replies = std::fs::read_to_string(replies).unwrap_or_default();
     assert!(
         !replies.contains("\"result\""),

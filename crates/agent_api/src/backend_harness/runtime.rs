@@ -459,15 +459,16 @@ async fn send_completion_with_custody<A: BackendHarnessAdapter>(
         finish_attempt_settlement(publisher, &settlement, custody.as_ref());
     }
     // Cancellation still selects its exact normative value; separate acknowledgment retains
-    // cleanup failure. A successful non-cancel completion cannot hide that failure.
+    // cleanup failure. A successful non-cancel completion cannot hide that failure, and an error that
+    // already names it keeps its own reason.
     let outcome = if cancelled || cancel.is_cancelled() {
         Err(cancelled_completion_error())
-    } else if let Err(error) = settlement {
-        Err(error)
     } else {
-        match completion_outcome {
-            Ok(typed) => adapter.map_completion(typed),
-            Err(err) => Err(AgentWrapperError::Backend {
+        let reported = matches!(&completion_outcome, Err(err) if adapter.reports_cleanup(err));
+        match (settlement, completion_outcome) {
+            (Err(error), _) if !reported => Err(error),
+            (_, Ok(typed)) => adapter.map_completion(typed),
+            (_, Err(err)) => Err(AgentWrapperError::Backend {
                 message: adapter.redact_error(BackendHarnessErrorPhase::Completion, &err),
             }),
         }

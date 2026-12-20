@@ -351,16 +351,11 @@ async fn exact_combined_delivery_and_context_count_bounds() {
             let run = backend.run(request(begin)).await.unwrap();
             drop(run.events);
             let completion = run.completion.await;
-            assert_eq!(
-                completion.is_ok(),
-                success,
-                "{begin:?} {scenario}: {completion:?}"
-            );
-            if success {
-                assert_eq!(calls.load(Ordering::SeqCst), 1);
-            } else {
-                assert_eq!(calls.load(Ordering::SeqCst), 0);
-            }
+            let failure = completion.err().map(|error| error.to_string());
+            let reason = failure.as_deref().and_then(|error| error.split(';').next());
+            let expected = (!success).then_some("backend error: approval required");
+            assert_eq!(reason, expected, "{begin:?} {scenario}: {failure:?}");
+            assert_eq!(calls.load(Ordering::SeqCst), usize::from(success));
         }
     }
 }
@@ -687,6 +682,8 @@ mod environment;
 #[path = "codex_native_bridge/queued_reply.rs"]
 mod queued_reply;
 
+#[path = "codex_native_bridge/connection.rs"]
+mod connection;
 #[path = "codex_native_bridge/limits.rs"]
 mod limits;
 #[path = "codex_native_bridge/policy_validation.rs"]

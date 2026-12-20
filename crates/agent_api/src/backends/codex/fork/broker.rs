@@ -43,6 +43,31 @@ fn failure() -> CodexBackendError {
 fn protocol() -> CodexBackendError {
     CodexBackendError::AppServer(McpError::Server("invalid turn lifecycle".into()))
 }
+/// Why the client refuses a request, or stops reading when a limit is exceeded. It reports both as a
+/// failed transport, like a lost connection.
+const REFUSALS: [&str; 3] = [
+    "unsupported or malformed native interaction",
+    "native interaction retained-byte limit exceeded",
+    "invalid or oversized app-server frame",
+];
+fn ended(error: McpError) -> CodexBackendError {
+    match error {
+        McpError::Transport(why) if REFUSALS.contains(&why.as_str()) => failure(),
+        other => CodexBackendError::AppServer(other),
+    }
+}
+/// Room for JSON this run keeps. A connection that ended has none, and that is no refusal: its own
+/// reason follows the messages it still delivers.
+fn retain(
+    stream: &AppServerMessageStream,
+    bytes: usize,
+) -> Result<Option<AppServerRetention>, CodexBackendError> {
+    match stream.retain_json(bytes) {
+        Ok(room) => Ok(Some(room)),
+        Err(_) if stream.retain_json(0).is_err() => Ok(None),
+        Err(_) => Err(failure()),
+    }
+}
 fn size(value: &Value) -> usize {
     serde_json::to_vec(value).map_or(usize::MAX, |bytes| bytes.len())
 }
@@ -144,7 +169,10 @@ impl Broker {
                     .len()
                     .saturating_add(size(&Value::String(method.clone())))
                     .saturating_add(size(params));
-                Some(stream.retain_json(bytes).map_err(|_| failure())?)
+                let Some(room) = retain(stream, bytes)? else {
+                    return Ok(());
+                };
+                Some(room)
             }
         };
         let requests = self
@@ -235,7 +263,9 @@ impl Broker {
             let _ = request.unsupported();
             return Err(failure());
         }
-        let retention = stream.retain_json(bytes).map_err(|_| failure())?;
+        let Some(retention) = retain(stream, bytes)? else {
+            return Ok(());
+        };
         let delivery = CodexInteractionRequest {
             method: request.method().into(),
             params: params.clone(),
@@ -368,14 +398,15 @@ impl Broker {
                     if self.contexts.len() >= COUNT {
                         return Err(failure());
                     }
-                    let retention = stream.retain_json(bytes).map_err(|_| failure())?;
-                    self.contexts.insert(
-                        id,
-                        Context {
-                            item: item.clone(),
-                            _retention: retention,
-                        },
-                    );
+                    if let Some(retention) = retain(stream, bytes)? {
+                        self.contexts.insert(
+                            id,
+                            Context {
+                                item: item.clone(),
+                                _retention: retention,
+                            },
+                        );
+                    }
                 }
             }
         }
@@ -459,7 +490,7 @@ pub(super) async fn run(
                 state.queue=held;
             }
             message=stream.recv()=>{
-                let message=message.ok_or(CodexBackendError::AppServer(McpError::ChannelClosed))?.map_err(|error|match error{McpError::Transport(_)=>failure(),other=>CodexBackendError::AppServer(other)})?;
+                let message=message.ok_or(CodexBackendError::AppServer(McpError::ChannelClosed))?.map_err(ended)?;
                 if state.ready(&message) {
                     if state.process(message,handler.as_ref(),events,&stream)? {return Ok(state.final_text);}
                 } else {state.queue(message,&stream)?;}
@@ -469,7 +500,12 @@ pub(super) async fn run(
                 if let Some((request,result))=result {
                     if !request.is_active() {continue;}
                     match result {
-                        Ok(CodexInteractionReply::Result(value))=>request.reply(value).map_err(|_|failure())?,
+                        Ok(CodexInteractionReply::Result(value))=>match request.reply(value) {
+                            // Settled or lost since it was looked at. The stream says which.
+                            Ok(())|Err(McpError::Cancelled)=>{}
+                            Err(error@McpError::ChannelClosed)=>return Err(CodexBackendError::AppServer(error)),
+                            Err(_)=>return Err(failure()),
+                        },
                         _=>{let _=request.unsupported();return Err(failure());}
                     }
                 }

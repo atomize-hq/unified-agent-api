@@ -686,6 +686,10 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
         })
     }
 
+    fn reports_cleanup(&self, err: &Self::BackendError) -> bool {
+        matches!(err, CodexBackendError::AppServerCleanup { .. })
+    }
+
     fn redact_error(&self, _phase: BackendHarnessErrorPhase, err: &Self::BackendError) -> String {
         render_backend_error_message(err)
     }

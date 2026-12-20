@@ -240,16 +240,7 @@ async fn an_unanswered_request_ends_at_the_time_limit_and_nothing_follows_it() {
     };
     let mut attempts = Vec::new();
     for begin in Begin::ALL {
-        let mut steps = vec!["initialize"];
-        if matches!(begin, Begin::ResumeLast | Begin::ForkLast) {
-            steps.push("thread/list");
-        }
-        if !begin.is_fork() {
-            steps.extend(["config/read", "configRequirements/read"]);
-        }
-        steps.push(begin.method());
-        steps.push("turn/start");
-        for step in steps {
+        for step in begin.steps() {
             for fault in ["NATIVE_SILENT_METHOD", "NATIVE_WRONG_ID"] {
                 attempts.push(attempt(begin, step, fault));
             }

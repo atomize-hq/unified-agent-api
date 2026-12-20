@@ -31,6 +31,18 @@ impl Begin {
             Self::ForkLast | Self::ForkId => "thread/fork",
         }
     }
+    /// Everything a run asks for, in order, up to the start of its turn.
+    pub(super) fn steps(self) -> Vec<&'static str> {
+        let mut steps = vec!["initialize"];
+        if matches!(self, Self::ResumeLast | Self::ForkLast) {
+            steps.push("thread/list");
+        }
+        if !self.is_fork() {
+            steps.extend(["config/read", "configRequirements/read"]);
+        }
+        steps.extend([self.method(), "turn/start"]);
+        steps
+    }
     pub(super) fn source(self) -> &'static str {
         if self.is_fork() {
             "source"

@@ -64,6 +64,7 @@ pub(super) async fn run(
         _ = &mut expired => return Err(timed_out()),
         server = startup => server?,
     };
+    let mut ready = false;
     let mut thread_id = None;
     let mut active_turn = None;
     let (scope_tx, scope_rx) = mpsc::unbounded_channel();
@@ -80,6 +81,7 @@ pub(super) async fn run(
                 )
                 .await
                 .map_err(CodexBackendError::AppServer)?;
+            ready = true;
             let source = match req.selector {
                 Some(SessionSelectorV1::Id { id }) => Some(id),
                 Some(SessionSelectorV1::Last) => Some(
@@ -258,6 +260,7 @@ pub(super) async fn run(
             result=&mut interactions=>result,
         }
     };
+    let outcome = outcome.map_err(|error| super::during_start(error, ready));
     if outcome.is_err() {
         if let (Some(thread_id), Some(turn_id)) = (thread_id.as_deref(), active_turn.as_deref()) {
             super::turn::interrupt(&server, thread_id, turn_id).await;

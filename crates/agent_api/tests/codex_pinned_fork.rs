@@ -10,11 +10,7 @@ use tempfile::tempdir;
 
 const TIMEOUT: &str = "codex backend error: timeout (details redacted when unsafe)";
 const PROTOCOL: &str = "codex app-server rpc error";
-const UNANSWERED: [&str; 3] = [
-    "pinned_block",
-    "pinned_wrong_response",
-    "pinned_fork_approval",
-];
+const UNANSWERED: [&str; 2] = ["pinned_block", "pinned_wrong_response"];
 
 async fn exercise(
     scenario: &str,
@@ -210,15 +206,21 @@ async fn pinned_adverse_terminal_paths_never_succeed() {
     }
 }
 
-/// These runs fail and leak nothing, but not yet in the way they should, so no reason is asserted:
-/// a lost connection is reported as "approval required", and an approval requested while the fork is
-/// still being answered is refused only at the run's deadline instead of promptly.
+/// A lost connection is not a refusal.
 #[tokio::test]
-async fn pinned_disconnect_and_early_approval_fail_without_a_settled_reason() {
-    for scenario in ["pinned_disconnect", "pinned_fork_approval"] {
+async fn pinned_disconnect_is_a_failure_of_the_protocol() {
+    for (scenario, expected) in [("pinned_disconnect", PROTOCOL)] {
         let (events, completion) = exercise(scenario, false).await;
         let error = completion.unwrap_err().to_string();
-        assert!(!error.contains("SECRET"), "{scenario}: {error}");
+        // Writing to a program that is gone can fail too. That is reported beside the reason.
+        let reason = error.split(';').next().unwrap();
+        assert_eq!(reason, format!("backend error: {expected}"), "{scenario}");
+        let errors: Vec<_> = events
+            .iter()
+            .filter(|e| e.kind == AgentWrapperEventKind::Error)
+            .map(|e| format!("backend error: {}", e.message.as_deref().unwrap()))
+            .collect();
+        assert_eq!(errors, [error], "{scenario}");
         assert!(!format!("{events:?}").contains("SECRET"), "{scenario}");
     }
 }

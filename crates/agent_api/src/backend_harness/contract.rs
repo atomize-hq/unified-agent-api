@@ -162,6 +162,12 @@ pub(crate) trait BackendHarnessAdapter: Send + Sync + 'static {
         completion: Self::BackendCompletion,
     ) -> Result<AgentWrapperCompletion, AgentWrapperError>;
 
+    /// Whether this error also says that cleaning up after it failed. The result then keeps it,
+    /// instead of reporting only the failed cleanup.
+    fn reports_cleanup(&self, _err: &Self::BackendError) -> bool {
+        false
+    }
+
     /// Produces a safe/redacted message for a backend error at a given phase.
     ///
     /// This message MUST NOT contain raw backend stdout/stderr lines or raw JSONL lines.
