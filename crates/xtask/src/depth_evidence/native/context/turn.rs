@@ -1,0 +1,291 @@
+//! Effective settings of one owned native turn, projected from Codex's own session log.
+//!
+//! At the pinned revision every turn persists a `turn_context` line beside the session's
+//! `session_meta`, on the exec, resume and app-server routes alike. Only the finite comparisons
+//! below leave this module: no path, prompt, instruction, identifier or account value is retained.
+use super::{Sandbox, ThreadApproval};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+};
+
+/// What one turn actually ran with. This is native's record, not the request's intent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TurnSettings {
+    pub version_matches: bool,
+    pub provider_openai: bool,
+    pub model_gpt5: bool,
+    #[serde(deserialize_with = "super::projection::required_nullable")]
+    pub approval: Option<ThreadApproval>,
+    pub reviewer_user: bool,
+    #[serde(deserialize_with = "super::projection::required_nullable")]
+    pub sandbox_mode: Option<Sandbox>,
+    /// No network grant and no writable root beyond the turn's own directory.
+    pub sandbox_narrow: bool,
+    pub cwd_matches: bool,
+    pub roots_match: bool,
+    /// The session names exactly the parent the request selected: a fork its source, a first run none.
+    pub source_matches: bool,
+}
+/// Where a case's session must come from.
+#[derive(Clone, Copy, Debug)]
+pub enum Source<'a> {
+    /// A first run starts from nothing.
+    New,
+    /// A continued session keeps whatever parent it already had.
+    Continued,
+    /// A fork names one of these sessions as its parent.
+    Forked(&'a [&'a str]),
+}
+
+const MAX_LOG: u64 = 16 * 1_048_576;
+
+/// Turns that already existed before a case. A forked session's log may repeat its parent's turns,
+/// so a turn belongs to the case only when no known session had it. Held in memory, never retained.
+#[derive(Debug, Clone, Default)]
+pub struct Mark(BTreeSet<String>);
+impl Mark {
+    /// Every turn of the sessions known so far. A session without a log has no turns yet.
+    pub fn new<'a>(
+        home: &Path,
+        sessions: impl IntoIterator<Item = &'a str>,
+    ) -> Result<Self, String> {
+        let mut turns = BTreeSet::new();
+        for session in sessions {
+            if let Some(log) = read(home, session)? {
+                for turn in &log.turns {
+                    turns.insert(turn_id(turn)?.to_owned());
+                }
+            }
+        }
+        Ok(Self(turns))
+    }
+}
+fn turn_id(turn: &Value) -> Result<&str, String> {
+    turn["turn_id"]
+        .as_str()
+        .filter(|id| super::super::native_session_id(id))
+        .ok_or_else(|| "native turn has no identity".into())
+}
+
+struct Log {
+    meta: Value,
+    turns: Vec<Value>,
+    /// What the model asked its tools to do, each with the number of turns begun by then.
+    calls: Vec<(usize, codex::RolloutResponseItemPayload)>,
+}
+
+fn read(home: &Path, session: &str) -> Result<Option<Log>, String> {
+    if !super::super::native_session_id(session) {
+        return Err("invalid native session identity".into());
+    }
+    let suffix = format!("-{session}.jsonl");
+    let mut found: Vec<PathBuf> = codex::find_rollout_files(home)
+        .into_iter()
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.ends_with(&suffix))
+        })
+        .collect();
+    let Some(path) = found.pop() else {
+        return Ok(None);
+    };
+    if !found.is_empty() {
+        return Err("ambiguous native session log".into());
+    }
+    let meta = std::fs::symlink_metadata(&path).map_err(|_| "native session log unavailable")?;
+    if !meta.is_file() || meta.len() > MAX_LOG {
+        return Err("native session log type/size refused".into());
+    }
+    let mut log = Log {
+        meta: Value::Null,
+        turns: vec![],
+        calls: vec![],
+    };
+    for record in codex::rollout_jsonl_file(&path).map_err(|_| "native session log unavailable")? {
+        match record.outcome.map_err(|_| "invalid native session log")? {
+            // A fork's log starts with its own metadata and may then carry its parent's.
+            codex::RolloutEvent::SessionMeta(m) if log.meta.is_null() => {
+                log.meta =
+                    serde_json::to_value(m.payload).map_err(|_| "invalid native session log")?;
+            }
+            codex::RolloutEvent::Unknown(line) if line.record_type == "turn_context" => {
+                log.turns.push(line.payload)
+            }
+            codex::RolloutEvent::ResponseItem(item)
+                if (item.payload.kind.as_deref()).is_some_and(|kind| kind.ends_with("_call")) =>
+            {
+                log.calls.push((log.turns.len(), item.payload))
+            }
+            _ => {}
+        }
+    }
+    if log.meta["id"] != session {
+        return Err("native session log belongs to another session".into());
+    }
+    Ok(Some(log))
+}
+
+/// The project a case runs in, and the one folder outside it that its request allows, if any.
+pub type Folders<'a> = (&'a Path, Option<&'a Path>);
+
+/// The one set of settings every turn after `mark` ran with, or `None` when none was recorded.
+/// Turns that disagree with each other are an error, not a choice.
+pub fn settings(
+    home: &Path,
+    session: &str,
+    mark: &Mark,
+    version: &str,
+    folders: Folders<'_>,
+    source: Source<'_>,
+) -> Result<Option<TurnSettings>, String> {
+    let Some(log) = read(home, session)? else {
+        return Ok(None);
+    };
+    let mut result = None;
+    for turn in &log.turns {
+        if mark.0.contains(turn_id(turn)?) {
+            continue;
+        }
+        let current = project(&log.meta, turn, version, folders, source)?;
+        if result.as_ref().is_some_and(|prior| *prior != current) {
+            return Err("native turns of one case ran with different settings".into());
+        }
+        result = Some(current);
+    }
+    Ok(result)
+}
+
+/// Whether the model ran `command` in the turns after `mark`, exactly as given and nothing else. What
+/// a command leaves behind shows what was tried only when nothing else could have left it. Running it
+/// again after a refusal tries the same thing.
+pub fn only_command(
+    home: &Path,
+    session: &str,
+    mark: &Mark,
+    command: &str,
+) -> Result<bool, String> {
+    let Some(log) = read(home, session)? else {
+        return Ok(false);
+    };
+    let mut ran = false;
+    for (turns, call) in &log.calls {
+        let turn = turns.checked_sub(1).and_then(|last| log.turns.get(last));
+        let turn = turn.ok_or("native call belongs to no turn")?;
+        if mark.0.contains(turn_id(turn)?) {
+            continue;
+        }
+        if !runs(call, command) {
+            return Ok(false);
+        }
+        ran = true;
+    }
+    Ok(ran)
+}
+/// The shell tools of the pinned revision: one text, or the arguments of the shell that runs it.
+fn runs(call: &codex::RolloutResponseItemPayload, command: &str) -> bool {
+    let arguments: Value = (call.arguments.as_deref())
+        .and_then(|text| serde_json::from_str(text).ok())
+        .unwrap_or_default();
+    let text = |key: &str| arguments[key].as_str().map(str::trim) == Some(command);
+    match (call.kind.as_deref(), call.name.as_deref()) {
+        (Some("function_call"), Some("exec_command")) => text("cmd"),
+        (Some("function_call"), Some("shell_command")) => text("command"),
+        (Some("function_call"), Some("shell")) => {
+            let given: Option<Vec<_>> = (arguments["command"].as_array())
+                .and_then(|given| given.iter().map(Value::as_str).collect());
+            matches!(given.as_deref(), Some(["bash" | "/bin/bash", "-c" | "-lc", own]) if *own == command)
+        }
+        _ => false,
+    }
+}
+
+fn project(
+    meta: &Value,
+    turn: &Value,
+    version: &str,
+    (cwd, extra): Folders<'_>,
+    source: Source<'_>,
+) -> Result<TurnSettings, String> {
+    let text = |path: &Path| {
+        path.to_str()
+            .map(String::from)
+            .ok_or("non-UTF8 native folder")
+    };
+    let cwd = text(cwd)?;
+    let extra: Vec<String> = extra.map(text).transpose()?.into_iter().collect();
+    let roots: Vec<&String> = [&cwd].into_iter().chain(&extra).collect();
+    let policy = &turn["sandbox_policy"];
+    let parent = &meta["forked_from_id"];
+    Ok(TurnSettings {
+        version_matches: meta["cli_version"] == version,
+        provider_openai: meta["model_provider"] == "openai",
+        model_gpt5: turn["model"] == "gpt-5",
+        approval: approval(&turn["approval_policy"]),
+        reviewer_user: turn["approvals_reviewer"] == "user",
+        sandbox_mode: match policy["type"].as_str() {
+            Some("read-only") => Some(Sandbox::ReadOnly),
+            Some("workspace-write") => Some(Sandbox::WorkspaceWrite),
+            Some("danger-full-access") => Some(Sandbox::DangerFullAccess),
+            _ => None,
+        },
+        sandbox_narrow: narrow(policy, &extra),
+        cwd_matches: turn["cwd"] == cwd.as_str(),
+        roots_match: turn["workspace_roots"] == serde_json::json!(roots),
+        source_matches: match source {
+            Source::New => parent.is_null(),
+            Source::Continued => true,
+            Source::Forked(from) => parent.as_str().is_some_and(|id| from.contains(&id)),
+        },
+    })
+}
+
+/// Whether native may write nothing beyond the project and the folder a request allowed.
+/// `SandboxPolicy` in codex-rs/protocol/src/protocol.rs at the pinned revision leaves out an empty
+/// list of writable roots, and read-only's network access when it is off. It always writes
+/// workspace-write's. Full access has neither, so nothing is narrower than its name.
+fn narrow(policy: &Value, extra: &[String]) -> bool {
+    let off = &policy["network_access"];
+    match policy["type"].as_str() {
+        Some("workspace-write") => {
+            let roots = &policy["writable_roots"];
+            *off == false
+                && match extra {
+                    [] => roots.is_null() || *roots == serde_json::json!([]),
+                    allowed => *roots == serde_json::json!(allowed),
+                }
+        }
+        Some("read-only") => off.is_null() || *off == false,
+        Some("danger-full-access") => true,
+        _ => false,
+    }
+}
+
+fn approval(value: &Value) -> Option<ThreadApproval> {
+    match value.as_str() {
+        Some("never") => return Some(ThreadApproval::Never),
+        Some("on-request") => return Some(ThreadApproval::OnRequest),
+        Some("untrusted") => return Some(ThreadApproval::Untrusted),
+        Some(_) => return None,
+        None => {}
+    }
+    let controls = value
+        .as_object()
+        .filter(|o| o.len() == 1)?
+        .get("granular")?
+        .as_object()
+        .filter(|o| o.len() == 5)?;
+    let flag = |key: &str| controls.get(key).and_then(Value::as_bool);
+    Some(ThreadApproval::Granular {
+        sandbox_approval: flag("sandbox_approval")?,
+        rules: flag("rules")?,
+        mcp_elicitations: flag("mcp_elicitations")?,
+        // Native always writes both members, so an absent one is unknown rather than false.
+        request_permissions: flag("request_permissions")?,
+        skill_approval: flag("skill_approval")?,
+    })
+}

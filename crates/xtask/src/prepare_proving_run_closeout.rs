@@ -110,7 +110,9 @@ pub fn run_in_workspace<W: Write>(
         return routed::run(workspace_root, args, route, writer);
     }
     if !args.check {
-        xtask::depth_routes::refuse_workspace(workspace_root, "prepare_proving_run_closeout")
+        let approval = load_approval_artifact(workspace_root, &args.approval).ok();
+        let agent = approval.as_ref().map(|a| a.descriptor.agent_id.as_str());
+        xtask::depth_routes::refuse_agent(workspace_root, "prepare_proving_run_closeout", agent)
             .map_err(Error::Validation)?;
     }
     let context = build_context(workspace_root, &args)?;

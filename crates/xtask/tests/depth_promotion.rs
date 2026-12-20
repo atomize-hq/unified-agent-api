@@ -193,8 +193,7 @@ fn neutral_batch_cannot_introduce_a_record_or_declaration_before_accepting_outpu
     ];
     assert!(apply_mutations(root.path(), &plans).is_err());
     assert!(!root.path().join("cli_manifests").exists());
-    let mut raw =
-        fs::read_to_string(repo().join(xtask::agent_registry::REGISTRY_RELATIVE_PATH)).unwrap();
+    let mut raw = include_str!("fixtures/undeclared_registry.toml").to_owned();
     let second = raw.match_indices("[[agents]]").nth(1).unwrap().0;
     raw.insert_str(
         second,

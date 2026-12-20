@@ -38,7 +38,7 @@ fn interrupted_child_keeps_completed_failure_and_full_requested_population() {
     };
     let tmp = tempfile::tempdir().unwrap();
     std::fs::create_dir(tmp.path().join("execution")).unwrap();
-    let requested = execution::requested(&"a".repeat(64));
+    let requested = form::cases::requested(&"a".repeat(64));
     let step = NativeStep {
         case: requested[0].clone(),
         observation: NativeObservation::default(),
@@ -63,23 +63,143 @@ fn interrupted_child_keeps_completed_failure_and_full_requested_population() {
     assert!(execution::journal(tmp.path(), "execution", &requested).is_err());
 }
 #[test]
-fn uninstalled_profile_refuses_before_workspace_or_native_io() {
-    let args = form::CollectArgs {
-        live: true,
-        register: true,
-        binary: "/never-probed".into(),
-        working_dir: "/never-read".into(),
-        codex_home: None,
-        attempt: "attempt".into(),
+fn uninstalled_profile_refuses_before_any_native_or_host_io() {
+    let attempts = |root: &Path| {
+        [
+            form::collect(
+                root,
+                form::CollectArgs {
+                    live: true,
+                    register: true,
+                    binary: "/never-probed".into(),
+                    working_dir: "/never-read".into(),
+                    codex_home: None,
+                    attempt: "attempt".into(),
+                },
+            )
+            .unwrap_err(),
+            form::prepare_finish(
+                root,
+                form::PrepareFinishArgs {
+                    attempt: "attempt".into(),
+                    evidence_commit: "a".repeat(40),
+                },
+            )
+            .unwrap_err(),
+        ]
     };
-    assert!(form::collect(Path::new("/not-a-workspace"), args)
-        .unwrap_err()
-        .contains("profile is not installed"));
-    let args = form::PrepareFinishArgs {
-        attempt: "attempt".into(),
-        evidence_commit: "a".repeat(40),
+    let root = tempfile::tempdir().unwrap();
+    assert!(std::process::Command::new("git")
+        .args(["init", "-q"])
+        .arg(root.path())
+        .status()
+        .unwrap()
+        .success());
+    for reason in attempts(root.path()) {
+        assert!(reason.contains("profile is not installed"), "{reason}");
+    }
+    // Part of the reviewed data is a broken installation, never an absent one.
+    let path = root.path().join(MAPPINGS);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, "[]").unwrap();
+    assert!(std::process::Command::new("git")
+        .arg("-C")
+        .arg(root.path())
+        .args(["add", "."])
+        .status()
+        .unwrap()
+        .success());
+    for reason in attempts(root.path()) {
+        assert!(reason.contains("only partly installed"), "{reason}");
+    }
+}
+/// Everything one attempt retains for all 53 obligations, with this checkout's own files and
+/// reviewed cases. A limit that it does not fit would only show after the live run.
+#[test]
+fn a_whole_attempt_fits_what_is_retained() {
+    use crate::depth_evidence::{native::cases, Build, CaseOutcome};
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut view = GitInputs::new(&root.canonicalize().unwrap()).unwrap();
+    let sha = "e".repeat(64);
+    let population = cases::synthetic_population(&sha);
+    let mut due = BTreeSet::new();
+    for row in cases::rows() {
+        for operation in ["run-initial", "run-resume", "run-fork"] {
+            for id in row.proves.iter().filter(|id| row.supports(operation, id)) {
+                let id = (*id != "M").then(|| serde_json::from_value(id.as_str().into()));
+                due.insert(ObligationRef {
+                    operation: operation.into(),
+                    capability: id.is_none().then(|| "agent_api.run".into()),
+                    id: id.map(Result::unwrap),
+                    target: "x86_64-unknown-linux-musl".into(),
+                });
+            }
+        }
+    }
+    assert_eq!(due.len(), 53);
+    // Every workspace package; the build covers most of them.
+    let mut inputs = Vec::new();
+    for path in view.files_under("crates").unwrap() {
+        view.required(&path).unwrap();
+        inputs.push(view.reference(&path).unwrap());
+    }
+    let file = inputs[0].clone();
+    let executor = "github:an-executor:1234567";
+    let mappings =
+        super::super::propose::mappings(&mut view, due, &population, "a reviewer", executor)
+            .unwrap();
+    assert!(canonical(&mappings).unwrap().len() < MAPPINGS_BYTES);
+    let plan = form::Plan {
+        schema_version: 1,
+        scope: execution::process_tests::scope(),
+        packet_head: "c".repeat(40),
+        build: Build {
+            source_commit: "a".repeat(40),
+            source_tree: "b".repeat(40),
+            host_target: crate::depth_ci::TARGET.into(),
+            toolchain: file.clone(),
+            features: vec![],
+            environment: file.clone(),
+            dependency_graph: file.clone(),
+            covered_inputs: inputs.clone(),
+            absent_inputs: vec![],
+        },
+        native: form::Runtime {
+            version: "0.156.1".into(),
+            target: "x86_64-unknown-linux-musl".into(),
+            executable_sha256: sha,
+            acquisition: file.clone(),
+        },
+        context: file.clone(),
+        collector: file,
+        requested: population.clone(),
     };
-    assert!(form::prepare_finish(Path::new("/not-a-workspace"), args)
-        .unwrap_err()
-        .contains("profile is not installed"));
+    let tmp = tempfile::tempdir().unwrap();
+    let mut retained = Retained::reserve(tmp.path(), "attempt").unwrap();
+    let mut put = |name: &str, bytes: &[u8]| {
+        let size = bytes.len();
+        let kept = retained.put(name, bytes);
+        kept.unwrap_or_else(|e| panic!("{name} ({size} bytes): {e}"))
+    };
+    // The graph repeats the inputs and adds the packages. A rehearsal keeps 65 KiB of contexts
+    // and 55 KiB of observations, and the reviewed intent has 130 KiB.
+    put("graph.json", &canonical(&(&inputs, &inputs)).unwrap());
+    put("intent.json", &[b' '; 262_144]);
+    let context = put("observed-context.json", &[b' '; 262_144]);
+    let raw = put("observations.json", &[b' '; 262_144]);
+    let plan_ref = put("plan.json", &canonical(&plan).unwrap());
+    let executed: Vec<_> = (population.iter().cloned())
+        .map(|case| CaseResult {
+            case,
+            outcome: CaseOutcome::Passed,
+        })
+        .collect();
+    let mut claims = Vec::new();
+    for (i, mapping) in mappings.into_iter().enumerate() {
+        let claim = claim(&plan, &executed, &raw, mapping);
+        let bytes = canonical(&claim).unwrap();
+        form::Claim::parse(text(&bytes).unwrap()).unwrap();
+        claims.push(put(&format!("claim-{i}.json"), &bytes));
+    }
+    retained.index(plan_ref, context, claims).unwrap();
 }

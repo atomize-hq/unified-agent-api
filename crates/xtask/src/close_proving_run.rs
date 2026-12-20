@@ -109,7 +109,10 @@ pub fn run_in_workspace<W: Write>(
     {
         return routed::run(workspace_root, args, route, writer);
     }
-    xtask::depth_routes::refuse_workspace(workspace_root, "close_proving_run")
+    let approval = args.approval.display().to_string();
+    let approval = load_approval_artifact(workspace_root, &approval).ok();
+    let agent = approval.as_ref().map(|a| a.descriptor.agent_id.as_str());
+    xtask::depth_routes::refuse_agent(workspace_root, "close_proving_run", agent)
         .map_err(Error::Validation)?;
     run_body(workspace_root, args, writer)
 }

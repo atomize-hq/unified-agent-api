@@ -10,14 +10,14 @@ use serde_json::{json, Value};
 
 const LINUX: &str = "linux-x64";
 const DARWIN: &str = "darwin-arm64";
-const EVIDENCE: &str = "crates/aider/tests/run.rs";
+const EVIDENCE: &str = "crates/acorn/tests/run.rs";
 
 fn sha(byte: char) -> String {
     byte.to_string().repeat(64)
 }
 
 fn surface() -> Value {
-    json!({ "surface_kind": "flags", "command_path": "aider run", "surface_id": "--output-format" })
+    json!({ "surface_kind": "flags", "command_path": "acorn run", "surface_id": "--output-format" })
 }
 
 fn result(obligation: Value, result: &str) -> Value {
@@ -59,12 +59,12 @@ fn record() -> Value {
                    "request_recorded_at": "t", "trigger_kind": "upstream_release_detected" },
         "policy": {
             "identity": "",
-            "selection": { "agent_id": "aider", "enrollment": {
+            "selection": { "agent_id": "acorn", "enrollment": {
                 "lifecycle_path": "maintenance", "version": "1.2.3", "targets": [LINUX, DARWIN],
                 "modes": [
-                    { "selector": "run-json", "command_path": "aider run", "mode": "headless",
+                    { "selector": "run-json", "command_path": "acorn run", "mode": "headless",
                       "predicates": [{ "flag": "--output-format", "value": "json" }] },
-                    { "selector": "tui", "command_path": "aider", "mode": "interactive",
+                    { "selector": "tui", "command_path": "acorn", "mode": "interactive",
                       "predicates": [], "targets": [LINUX] }
                 ],
                 "operations": [
@@ -128,7 +128,7 @@ fn sorted(value: &mut Value, at: &str) {
 /// the sealed record states.
 fn sealed(record: Value, accept: bool) -> DepthRecord {
     let record = sealed_json(record, accept);
-    DepthRecord::parse(&record.to_string(), "aider", "1.2.3").expect("parse record")
+    DepthRecord::parse(&record.to_string(), "acorn", "1.2.3").expect("parse record")
 }
 
 /// `sealed`, as the JSON a manifest root holds.
@@ -136,7 +136,7 @@ fn sealed_json(record: Value, accept: bool) -> Value {
     sealed_json_for(record, accept, "1.2.3")
 }
 
-/// `sealed_json` for the record of another version of the aider root.
+/// `sealed_json` for the record of another version of the acorn root.
 fn sealed_json_for(mut record: Value, accept: bool, version: &str) -> Value {
     sorted(&mut record, "");
     record["policy"]["identity"] = json!(part_identity(&record["policy"]).unwrap());
@@ -152,7 +152,7 @@ fn sealed_json_for(mut record: Value, accept: bool, version: &str) -> Value {
         record["execution"]["obligations_identity"] = record["obligations"]["identity"].clone();
         record["execution"]["identity"] = json!(part_identity(&record["execution"]).unwrap());
     }
-    let parsed = DepthRecord::parse(&record.to_string(), "aider", version).expect("parse record");
+    let parsed = DepthRecord::parse(&record.to_string(), "acorn", version).expect("parse record");
     if accept {
         record["acceptance_entries"] = json!([{ "backs": "promotion", "targets": [LINUX],
                                                 "record_sha256": parsed.stated_sha256().unwrap() }]);
@@ -318,7 +318,7 @@ fn qualification_needs_an_acceptance_entry_for_what_the_record_states_now() {
     let accepted = sealed(record(), true);
     let mut changed = serde_json::to_value(&accepted).unwrap();
     changed["event"]["request_commit"] = json!("def");
-    let changed = DepthRecord::parse(&changed.to_string(), "aider", "1.2.3").unwrap();
+    let changed = DepthRecord::parse(&changed.to_string(), "acorn", "1.2.3").unwrap();
     assert!(!facts(&changed, LINUX).promises[0].qualified);
 }
 
@@ -376,8 +376,8 @@ fn classification_required_and_authorized_debt_are_outcomes_of_the_promise() {
     record["obligations"]["classification_required"] =
         json!([{ "operation": "run", "surface": surface() }]);
     record["execution"]["debt_grants"] = json!([{
-        "row_id": "row-1", "agent_id": "aider", "surface_kind": "flags",
-        "command_path": "aider run", "surface_id": "--output-format", "current_reason": "r",
+        "row_id": "row-1", "agent_id": "acorn", "surface_kind": "flags",
+        "command_path": "acorn run", "surface_id": "--output-format", "current_reason": "r",
         "blocker_class": "b", "owner": "o", "milestone": "m", "follow_on": "f",
         "evidence_ref": "e", "scope_target_triples": [LINUX],
         "authorized_at_version": "1.2.3", "authorization_evidence_ref": "a"
@@ -479,8 +479,8 @@ fn an_obligation_set_other_than_the_one_policy_resolves_is_refused() {
 fn debt_in_force_is_the_baseline_as_e_grants_or_retires_it() {
     let row = |row_id: &str, targets: Value| {
         json!({
-            "row_id": row_id, "agent_id": "aider", "surface_kind": "flags",
-            "command_path": "aider run", "surface_id": "--output-format", "current_reason": "r",
+            "row_id": row_id, "agent_id": "acorn", "surface_kind": "flags",
+            "command_path": "acorn run", "surface_id": "--output-format", "current_reason": "r",
             "blocker_class": "b", "owner": "o", "milestone": "m", "follow_on": "f",
             "evidence_ref": "e", "scope_target_triples": targets,
             "authorized_at_version": "1.2.3", "authorization_evidence_ref": "a"
@@ -525,7 +525,7 @@ fn a_frozen_obligations_part_without_the_operation_is_refused() {
 #[test]
 fn revision_2_rows_carry_depth_facts_and_other_rows_are_unchanged() {
     let row = |depth: Option<DepthFacts>| SupportRow {
-        agent: "aider".to_string(),
+        agent: "acorn".to_string(),
         version: "1.2.3".to_string(),
         target: LINUX.to_string(),
         manifest_support: ManifestSupportState::Supported,
@@ -558,7 +558,7 @@ fn revision_2_rows_carry_depth_facts_and_other_rows_are_unchanged() {
     );
     let plain_bundle = render_publication_bundle(&[row(None)], String::new()).unwrap();
     assert!(plain_bundle.json.starts_with("{\n  \"schema_version\": 1,"));
-    let expected = "\n#### Depth facts: `aider` `1.2.3` `linux-x64`\n\nObligations frozen: yes\n\n\
+    let expected = "\n#### Depth facts: `acorn` `1.2.3` `linux-x64`\n\nObligations frozen: yes\n\n\
         | promise | templates | qualified | outcomes | obligations |\n|---|---|---|---|---|\n\
         | `run` | `CORE` | yes | — | `R1` verified; `V1` verified; `G1` verified; `E1` verified; \
         `A1` verified; `X1` verified; `X2` verified; `X3` verified; `X4` verified; `OUT3` verified; \

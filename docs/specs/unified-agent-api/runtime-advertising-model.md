@@ -2,8 +2,8 @@
 
 Status: Approved, preparatory revision 1 (2026-10-20).
 
-This contract governs the restricted advertising implementation for the five registry-owned
-built-ins: `aider`, `claude_code`, `codex`, `gemini_cli` and `opencode`. It uses RFC 2119 keywords.
+This contract governs the restricted advertising implementation for the registry-owned
+built-ins, `claude_code` and `codex`. It uses RFC 2119 keywords.
 The [capability schema](capabilities-schema-spec.md) owns capability semantics; the
 [support-depth contract](../support-depth-contract.md) owns depth admission. This preparation
 does not itself implement route admission or production depth enrollment. Its additions feed
@@ -13,7 +13,7 @@ the integrated check 9 comparison.
 
 `crates/xtask/data/agent_registry.toml` MUST remain the only authored capability inventory.
 `runtime-advertising-model` projects its declarations into the private generated Rust table
-`crates/agent_api/src/runtime_advertising/data.rs`. All five agents MUST be represented,
+`crates/agent_api/src/runtime_advertising/data.rs`. Every built-in MUST be represented,
 independently of lifecycle publication eligibility and enabled features. Generation MUST NOT
 import manifest command filters, publication targets or depth results into runtime advertising.
 
@@ -44,8 +44,8 @@ directly. Unconditional ids remain available on other hosts.
 
 Codex and Claude MUST pass their actual `allow_mcp_write` and `allow_external_sandbox_exec`
 fields directly. The supported default is derived `Default` on plain bool fields, both false.
-Constructors MUST store the supplied configuration unchanged. The other three backends have
-neither field and MUST pass the inactive configuration. A declaration requiring an absent
+Constructors MUST store the supplied configuration unchanged. A backend with neither field MUST
+pass the inactive configuration. A declaration requiring an absent
 configuration input MUST fail rather than inventing an input or default.
 
 ## Source conformance
@@ -108,18 +108,17 @@ Third-party implementations of the public backend trait are outside this built-i
 
 ## Feature and comparison domain
 
-The `agent_api` manifest MUST contain exactly `default` and the five backend feature keys.
+The `agent_api` manifest MUST contain exactly `default` and one feature key per built-in backend.
 Extra aliases, including empty aliases, missing keys and unknown references are unsupported.
 Unsupported optional dependencies MUST also fail, since Cargo creates implicit public features
 for optional dependencies even when no explicit feature key is authored. This applies to normal,
 build and development dependency tables, not only runtime dependencies.
-Supported lists contain references among those five features and explicit activation of their
+Supported lists contain references among those features and explicit activation of their
 actual optional dependencies. Each backend feature MUST directly activate its matching wrapper,
 `tokio` and `futures-util`. Cyclic feature references MUST fail.
 
-Each view resolves its own feature definitions. Comparison MUST consider all 32 subsets of
-backend feature requests, with default features on and off (64 caller contexts). A backend
-whose feature is disabled contributes the empty set. A changed default or feature closure can
+Each view resolves its own feature definitions. Comparison MUST consider every subset of
+the backend feature requests, with default features on and off. A backend whose feature is disabled contributes the empty set. A changed default or feature closure can
 therefore add advertising even when the capability id occurs in both registries.
 
 The host partition MUST use every OS and architecture literal in both supported views, plus

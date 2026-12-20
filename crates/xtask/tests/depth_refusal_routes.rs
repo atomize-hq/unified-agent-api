@@ -8,6 +8,13 @@
 #[path = "depth_refusal_routes/support.rs"]
 mod support;
 
+#[path = "depth_refusal_routes/beside.rs"]
+mod beside;
+#[path = "depth_refusal_routes/broken.rs"]
+mod broken;
+#[path = "depth_refusal_routes/enrolled.rs"]
+mod enrolled;
+
 #[path = "depth_refusal_routes/lower.rs"]
 mod lower;
 #[path = "depth_refusal_routes/mediation_matrix/mod.rs"]

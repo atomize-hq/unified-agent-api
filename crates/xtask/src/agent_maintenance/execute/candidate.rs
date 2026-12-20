@@ -92,6 +92,7 @@ impl Candidate {
                 tree::source(&self.root, &self.before)?,
                 tree::source(&self.root, after)?,
                 &self.root,
+                &self.context.envelope.request.agent_id,
             )
             .map_err(crate::candidate_execution::Error::Validation)
         })?;

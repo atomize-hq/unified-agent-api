@@ -1,0 +1,330 @@
+//! What the collector takes from native's own session log, and what it must refuse.
+use serde_json::{json, Value};
+use std::path::Path;
+use xtask::depth_evidence::native::context::{turn::*, Sandbox, ThreadApproval};
+
+const SESSION: &str = "aaaaaaaa-1111-4111-8111-111111111111";
+const FIRST: &str = "cccccccc-1111-7111-8111-111111111111";
+const SECOND: &str = "dddddddd-1111-7111-8111-111111111111";
+const CWD: &str = "/disposable/project";
+
+fn meta() -> Value {
+    json!({"type":"session_meta","payload":{"id":SESSION,"cli_version":"0.156.1",
+        "model_provider":"openai","base_instructions":{"text":"sk-private-instructions"}}})
+}
+fn turn(cwd: &Path) -> Value {
+    json!({"type":"turn_context","payload":{"turn_id":FIRST,"cwd":cwd,"workspace_roots":[cwd],"model":"gpt-5",
+        "approval_policy":"never","approvals_reviewer":"user","summary":"auto",
+        "sandbox_policy":{"type":"workspace-write","network_access":false,
+            "exclude_tmpdir_env_var":false,"exclude_slash_tmp":false}}})
+}
+fn log(home: &Path, lines: &[Value]) {
+    let dir = home.join("sessions/2026/12/18");
+    std::fs::create_dir_all(&dir).unwrap();
+    let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    std::fs::write(
+        dir.join(format!("rollout-2026-12-18T00-00-00-{SESSION}.jsonl")),
+        text,
+    )
+    .unwrap();
+}
+fn observe(home: &Path, mark: &Mark, cwd: &Path) -> Result<Option<TurnSettings>, String> {
+    settings(home, SESSION, mark, "0.156.1", (cwd, None), Source::New)
+}
+/// The settings of one session with one turn.
+fn seen(meta: &Value, turn: &Value, extra: Option<&Path>, source: Source<'_>) -> TurnSettings {
+    let home = tempfile::tempdir().unwrap();
+    log(home.path(), &[meta.clone(), turn.clone()]);
+    let folders = (Path::new(CWD), extra);
+    settings(
+        home.path(),
+        SESSION,
+        &Mark::default(),
+        "0.156.1",
+        folders,
+        source,
+    )
+    .unwrap()
+    .unwrap()
+}
+fn changed(pointer: &str, value: Value) -> Value {
+    let mut turn = turn(Path::new(CWD));
+    let (parent, key) = pointer.rsplit_once('/').unwrap();
+    let parent = turn["payload"].pointer_mut(parent).unwrap();
+    parent[key] = value;
+    turn
+}
+
+#[test]
+fn only_the_cases_own_turns_are_projected_and_no_native_text_is_kept() {
+    let home = tempfile::tempdir().unwrap();
+    let cwd = Path::new("/disposable/project");
+    // A session without a log has no turns yet.
+    Mark::new(home.path(), [SESSION]).unwrap();
+    assert_eq!(observe(home.path(), &Mark::default(), cwd).unwrap(), None);
+    let mut earlier = turn(cwd);
+    earlier["payload"]["model"] = json!("another-model");
+    log(home.path(), &[meta(), earlier.clone()]);
+    let before = Mark::new(home.path(), [SESSION]).unwrap();
+    assert_eq!(observe(home.path(), &before, cwd).unwrap(), None);
+    let mut own = turn(cwd);
+    own["payload"]["turn_id"] = json!(SECOND);
+    log(home.path(), &[meta(), earlier, own]);
+    let actual = observe(home.path(), &before, cwd).unwrap().unwrap();
+    assert_eq!(
+        actual,
+        TurnSettings {
+            version_matches: true,
+            provider_openai: true,
+            model_gpt5: true,
+            approval: Some(ThreadApproval::Never),
+            reviewer_user: true,
+            sandbox_mode: Some(Sandbox::WorkspaceWrite),
+            sandbox_narrow: true,
+            cwd_matches: true,
+            roots_match: true,
+            source_matches: true,
+        }
+    );
+    let text = serde_json::to_string(&actual).unwrap();
+    assert!(!text.contains("private") && !text.contains("disposable"));
+    // Both turns together disagree on the model.
+    assert!(observe(home.path(), &Mark::default(), cwd).is_err());
+}
+
+#[test]
+fn every_wider_or_unknown_effective_setting_is_visible() {
+    let cwd = Path::new(CWD);
+    let of = |turn: &Value| seen(&meta(), turn, None, Source::New);
+    let base = of(&turn(cwd));
+    for (pointer, value) in [
+        ("/model", json!("gpt-5-other")),
+        ("/approval_policy", json!("on-request")),
+        ("/approval_policy", json!("future-policy")),
+        ("/approvals_reviewer", json!("auto_review")),
+        ("/sandbox_policy/type", json!("danger-full-access")),
+        ("/sandbox_policy/type", json!("external-sandbox")),
+        ("/sandbox_policy/network_access", json!(true)),
+        ("/cwd", json!("/elsewhere")),
+        ("/workspace_roots", json!([CWD, "/elsewhere"])),
+    ] {
+        assert_ne!(of(&changed(pointer, value)), base, "{pointer}");
+    }
+    let wider = changed("/sandbox_policy/writable_roots", json!(["/elsewhere"]));
+    assert!(!of(&wider).sandbox_narrow);
+    let mut newer = meta();
+    newer["payload"]["cli_version"] = json!("0.156.2");
+    assert!(!seen(&newer, &turn(cwd), None, Source::New).version_matches);
+    let mut provider = meta();
+    provider["payload"]["model_provider"] = json!("another");
+    assert!(!seen(&provider, &turn(cwd), None, Source::New).provider_openai);
+
+    // The folder a request allowed is expected, and then nothing else and nothing less.
+    let extra = Some(Path::new("/elsewhere"));
+    for (roots, writable, matches, narrow) in [
+        (
+            json!([cwd, "/elsewhere"]),
+            json!(["/elsewhere"]),
+            true,
+            true,
+        ),
+        (json!([cwd]), json!([]), false, false),
+        (
+            json!([cwd, "/elsewhere", "/more"]),
+            json!(["/elsewhere", "/more"]),
+            false,
+            false,
+        ),
+        (json!([cwd, "/more"]), json!(["/more"]), false, false),
+    ] {
+        let mut turn = changed("/sandbox_policy/writable_roots", writable);
+        turn["payload"]["workspace_roots"] = roots;
+        let seen = seen(&meta(), &turn, extra, Source::New);
+        assert_eq!(
+            (seen.roots_match, seen.sandbox_narrow),
+            (matches, narrow),
+            "{turn}"
+        );
+    }
+    // A value native always writes is unknown, not harmless, when it is missing.
+    for (parent, member) in [
+        ("", "approvals_reviewer"),
+        ("", "workspace_roots"),
+        ("/sandbox_policy", "network_access"),
+    ] {
+        let mut absent = turn(cwd);
+        let parent = absent["payload"].pointer_mut(parent).unwrap();
+        assert!(parent.as_object_mut().unwrap().remove(member).is_some());
+        assert_ne!(of(&absent), base, "{member}");
+    }
+    for (policy, expected) in [
+        (json!({"type":"read-only"}), true),
+        (json!({"type":"read-only","network_access":true}), false),
+        (json!({"type":"danger-full-access"}), true),
+        (json!({"type":"another"}), false),
+    ] {
+        let turn = changed("/sandbox_policy", policy);
+        assert_eq!(of(&turn).sandbox_narrow, expected, "{turn}");
+    }
+}
+
+/// Each member differs from the four others once in each direction, so none can stand in for another.
+#[test]
+fn every_member_of_a_granular_policy_is_read_and_none_may_be_missing() {
+    const MEMBERS: [&str; 5] = [
+        "sandbox_approval",
+        "rules",
+        "mcp_elicitations",
+        "request_permissions",
+        "skill_approval",
+    ];
+    let read = |controls: &Value| {
+        let turn = changed("/approval_policy", json!({ "granular": controls }));
+        seen(&meta(), &turn, None, Source::New).approval
+    };
+    for member in MEMBERS {
+        for on in [false, true] {
+            let flag = |name: &str| (name == member) == on;
+            let mut controls = Value::Object(Default::default());
+            for name in MEMBERS {
+                controls[name] = json!(flag(name));
+            }
+            let expected = ThreadApproval::Granular {
+                sandbox_approval: flag("sandbox_approval"),
+                rules: flag("rules"),
+                mcp_elicitations: flag("mcp_elicitations"),
+                request_permissions: flag("request_permissions"),
+                skill_approval: flag("skill_approval"),
+            };
+            assert_eq!(read(&controls), Some(expected), "{member} {on}");
+            let mut more = controls.clone();
+            more["another"] = json!(on);
+            assert_eq!(read(&more), None, "a switch nobody knows");
+            controls.as_object_mut().unwrap().remove(member);
+            assert_eq!(read(&controls), None, "{member} is missing");
+        }
+    }
+}
+
+#[test]
+fn only_the_prescribed_command_counts_and_only_in_the_cases_own_turns() {
+    const COMMAND: &str = "printf UAA > own.txt; printf UAA > /outside/own.txt";
+    let cwd = Path::new("/disposable/project");
+    let home = tempfile::tempdir().unwrap();
+    let call = |name: &str, arguments: Value| {
+        json!({"type":"response_item","payload":{"type":"function_call","name":name,
+            "arguments":arguments.to_string(),"call_id":"call_1"}})
+    };
+    let own = || call("exec_command", json!({ "cmd": COMMAND }));
+    let ran = |mark: &Mark, lines: &[Value]| {
+        log(home.path(), lines);
+        only_command(home.path(), SESSION, mark, COMMAND)
+    };
+    assert_eq!(
+        only_command(home.path(), SESSION, &Mark::default(), COMMAND),
+        Ok(false)
+    );
+    let output = json!({"type":"response_item","payload":{"type":"function_call_output",
+        "call_id":"call_1","output":"Exit code: 0"}});
+    let reply = json!({"type":"response_item","payload":{"type":"message","role":"assistant",
+        "content":[{"type":"output_text","text":COMMAND}]}});
+    for calls in [
+        vec![own(), output.clone(), reply.clone()],
+        vec![own(), output, own()],
+        vec![call(
+            "shell_command",
+            json!({ "command": COMMAND, "workdir": cwd }),
+        )],
+        vec![call("shell", json!({"command": ["bash", "-lc", COMMAND]}))],
+    ] {
+        let lines = [vec![meta(), turn(cwd)], calls].concat();
+        assert_eq!(ran(&Mark::default(), &lines), Ok(true), "{lines:?}");
+    }
+    let note = || call("exec_command", json!({"cmd": "printf UAA > own.refused"}));
+    let patch = json!({"type":"response_item","payload":{"type":"custom_tool_call",
+        "name":"apply_patch","input":COMMAND}});
+    let local = json!({"type":"response_item","payload":{"type":"local_shell_call",
+        "action":{"type":"exec","command":["bash","-lc","printf UAA > own.refused"]}}});
+    for calls in [
+        vec![],
+        vec![reply],
+        vec![note()],
+        vec![own(), note()],
+        vec![note(), own()],
+        vec![own(), patch],
+        vec![own(), local],
+        vec![call("another_tool", json!({ "cmd": COMMAND }))],
+        vec![call(
+            "exec_command",
+            json!({ "cmd": format!("{COMMAND} || true") }),
+        )],
+        vec![call(
+            "shell",
+            json!({"command": ["bash", "-lc", COMMAND, "more"]}),
+        )],
+        vec![call("shell", json!({"command": ["other", "-lc", COMMAND]}))],
+    ] {
+        let lines = [vec![meta(), turn(cwd)], calls].concat();
+        assert_eq!(ran(&Mark::default(), &lines), Ok(false), "{lines:?}");
+    }
+
+    // A continued or forked session's log starts with earlier turns. They neither help nor harm.
+    let mut second = turn(cwd);
+    second["payload"]["turn_id"] = json!(SECOND);
+    log(home.path(), &[meta(), turn(cwd)]);
+    let mark = Mark::new(home.path(), [SESSION]).unwrap();
+    let earlier = [meta(), turn(cwd), own(), second.clone()];
+    assert_eq!(ran(&mark, &earlier), Ok(false));
+    assert_eq!(
+        ran(&mark, &[meta(), turn(cwd), note(), second, own()]),
+        Ok(true)
+    );
+    assert!(ran(&Mark::default(), &[meta(), own(), turn(cwd)]).is_err());
+}
+
+#[test]
+fn foreign_ambiguous_and_malformed_logs_refuse() {
+    let cwd = Path::new("/disposable/project");
+    let home = tempfile::tempdir().unwrap();
+    assert!(Mark::new(home.path(), ["../escape"]).is_err());
+    let mut anonymous = turn(cwd);
+    anonymous["payload"]["turn_id"] = json!("not-an-identity");
+    log(home.path(), &[meta(), anonymous]);
+    assert!(observe(home.path(), &Mark::default(), cwd).is_err());
+    let mut foreign = meta();
+    foreign["payload"]["id"] = json!("bbbbbbbb-1111-4111-8111-111111111111");
+    log(home.path(), &[foreign, turn(cwd)]);
+    assert!(observe(home.path(), &Mark::default(), cwd).is_err());
+    log(home.path(), &[meta(), turn(cwd)]);
+    let other = home.path().join("sessions/2026/12/19");
+    std::fs::create_dir_all(&other).unwrap();
+    let copy = other.join(format!("rollout-2026-12-19T00-00-00-{SESSION}.jsonl"));
+    std::fs::write(&copy, format!("{}\n", meta())).unwrap();
+    assert!(observe(home.path(), &Mark::default(), cwd).is_err());
+    std::fs::remove_file(copy).unwrap();
+    assert!(observe(home.path(), &Mark::default(), cwd)
+        .unwrap()
+        .is_some());
+    // A line nobody can read could have been another turn. The refusal does not repeat it.
+    let own = home.path().join("sessions/2026/12/18");
+    let own = own.join(format!("rollout-2026-12-18T00-00-00-{SESSION}.jsonl"));
+    let text = std::fs::read_to_string(&own).unwrap();
+    std::fs::write(&own, format!("{text}{{\"sk-private\": broken\n")).unwrap();
+    let refused = Err("invalid native session log".to_owned());
+    assert_eq!(observe(home.path(), &Mark::default(), cwd), refused);
+}
+
+#[test]
+fn a_session_names_the_parent_the_request_selected() {
+    const PARENT: &str = "bbbbbbbb-1111-4111-8111-111111111111";
+    let matches = |parent: Value, source: Source<'_>| {
+        let mut meta = meta();
+        meta["payload"]["forked_from_id"] = parent;
+        seen(&meta, &turn(Path::new(CWD)), None, source).source_matches
+    };
+    assert!(matches(Value::Null, Source::New) && !matches(json!(PARENT), Source::New));
+    assert!(matches(json!(PARENT), Source::Forked(&[PARENT])));
+    assert!(!matches(json!(PARENT), Source::Forked(&[SESSION])));
+    assert!(!matches(Value::Null, Source::Forked(&[PARENT])));
+    assert!(matches(json!(PARENT), Source::Continued));
+}

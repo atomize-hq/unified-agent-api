@@ -120,13 +120,10 @@ flowchart LR
 | --- | --- | --- | --- |
 | `codex` | `packet_pr` | `agent-maintenance-open-pr.yml` | shared enrolled transport |
 | `claude_code` | `packet_pr` | `agent-maintenance-open-pr.yml` | shared enrolled transport |
-| `opencode` | `packet_pr` | `agent-maintenance-open-pr.yml` | shared enrolled transport |
 
 ### Steady-state direction
 
-`opencode` is not just another enrolled example.
-
-Its successful `packet_pr` proving run established the direction the maintenance factory is
+The first shared `packet_pr` proving run established the direction the maintenance factory is
 supposed to converge toward:
 
 - the shared watcher detects stale enrolled agents
@@ -242,6 +239,10 @@ refresh seam for manual maintenance lanes, including the library-only validated-
 
 `execute-agent-maintenance` is the intended automation relay surface for prepared automated
 upstream-release requests.
+
+A version that its registry entry declares for support depth takes the same automated lane, with a
+depth record in its packet and a signed-off live run before the relay. See
+[step 7 of the operator guide](cli-agent-onboarding-factory-operator-guide.md#7-maintain-an-agent-that-has-support-depth).
 
 ## L3 Current Gap: Maintenance Still Behaves Like Artifact Refresh
 

@@ -33,7 +33,9 @@ use xtask::{
     runtime_evidence_run,
 };
 
-const HISTORICAL_AGENTS: [&str; 4] = ["codex", "claude_code", "opencode", "gemini_cli"];
+/// The agents onboarded before the lifecycle records existed. A later one has its own records, which
+/// this command would replace with reconstructed ones.
+const HISTORICAL_AGENTS: [&str; 2] = ["codex", "claude_code"];
 const APPROVAL_SOURCE: &str = "historical-lifecycle-backfill";
 const DURATION_MISSING_REASON: &str = "Exact duration not recoverable from committed evidence.";
 const EXPLICIT_NONE_REASON: &str =
@@ -41,7 +43,7 @@ const EXPLICIT_NONE_REASON: &str =
 
 #[derive(Debug, Parser, Clone)]
 pub struct Args {
-    /// Agent ids to backfill. Omit with --all to backfill the known malformed closed baselines.
+    /// Agent ids to backfill. Omit with --all to backfill every historical one.
     #[arg(long)]
     pub agent: Vec<String>,
 
@@ -115,9 +117,9 @@ pub(crate) fn prepare_backfill(
     args: &Args,
     scratch_parent: &Path,
 ) -> Result<Vec<PreparedBackfill>, Error> {
-    let agents = select_agents(args)?;
     let registry = AgentRegistry::load(workspace_root)
         .map_err(|err| Error::Internal(format!("load agent registry: {err}")))?;
+    let agents = select_agents(args)?;
     let scratch = scratch_dir(workspace_root, scratch_parent)?;
     agents
         .into_iter()
@@ -215,8 +217,8 @@ fn prepare_agent(
     agent_id: &str,
     scratch: &Path,
 ) -> Result<PreparedBackfill, Error> {
-    xtask::depth_routes::refuse_workspace(workspace_root, "historical-lifecycle-backfill")
-        .map_err(Error::Validation)?;
+    let route = "historical-lifecycle-backfill";
+    let beside = xtask::depth_routes::beside(workspace_root, route).map_err(Error::Validation)?;
     let entry = registry.find(agent_id).ok_or_else(|| {
         Error::Validation(format!("agent `{agent_id}` is not present in the registry"))
     })?;
@@ -277,6 +279,16 @@ fn prepare_agent(
         &closeout_path,
         &normalized_state,
     )?;
+    if let Some(beside) = beside {
+        // The other two files pass the same check in their own writers.
+        beside
+            .check(
+                route,
+                &[(closeout_path.clone().into(), closeout.as_bytes())],
+                &[],
+            )
+            .map_err(Error::Validation)?;
+    }
 
     let mut repaired_state = normalized_state.clone();
     repaired_state.required_evidence =

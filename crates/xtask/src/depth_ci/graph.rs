@@ -19,9 +19,6 @@ pub(super) fn normalize(id: &str) -> String {
                 "unified-agent-api-codex" => "codex",
                 "unified-agent-api-wrapper-events" => "wrapper_events",
                 "unified-agent-api-claude-code" => "claude_code",
-                "unified-agent-api-aider" => "aider",
-                "unified-agent-api-gemini-cli" => "gemini_cli",
-                "unified-agent-api-opencode" => "opencode",
                 "unified-agent-api-depth-fixture" => "depth_fixture",
                 other => other,
             }
@@ -39,7 +36,7 @@ pub(super) fn resolve(
     compiled: &BTreeSet<String>,
     profile: profile::Profile,
 ) -> Result<DependencyGraph, String> {
-    let mut result = resolve_for(root, view, metadata, compiled, profile.package())?;
+    let mut result = resolve_for(root, view, metadata, compiled, &[profile.package()])?;
     for path in ["Cargo.toml", "Cargo.lock", profile.contract()] {
         view.required(path)?;
         result.inputs.push(view.reference(path)?);
@@ -97,7 +94,7 @@ pub(super) fn resolve_for(
     view: &mut GitInputs,
     metadata: &Value,
     compiled: &BTreeSet<String>,
-    package: &str,
+    roots: &[&str],
 ) -> Result<DependencyGraph, String> {
     let packages = metadata["packages"]
         .as_array()
@@ -105,14 +102,7 @@ pub(super) fn resolve_for(
     let nodes = metadata["resolve"]["nodes"]
         .as_array()
         .ok_or("missing Cargo resolved graph")?;
-    let root_package = packages
-        .iter()
-        .find(|p| p["name"] == package)
-        .ok_or("missing affected crate")?;
-    let root_id = root_package["id"]
-        .as_str()
-        .ok_or("missing package id")?
-        .to_owned();
+    let root_ids = root_ids(packages, roots)?;
     let by_id: BTreeMap<_, _> = packages
         .iter()
         .map(|p| Ok((p["id"].as_str().ok_or("invalid package id")?, p)))
@@ -121,7 +111,7 @@ pub(super) fn resolve_for(
         .iter()
         .map(|n| Ok((n["id"].as_str().ok_or("invalid node id")?, n)))
         .collect::<Result<_, String>>()?;
-    let seen = expected_for(metadata, package)?;
+    let seen = expected_for(metadata, roots)?;
     if &seen != compiled {
         return Err("resolved/compiled dependency populations disagree".into());
     }
@@ -132,7 +122,7 @@ pub(super) fn resolve_for(
     let lock = serde_json::to_value(lock).map_err(|e| e.to_string())?;
     let mut result = DependencyGraph {
         schema_version: 1,
-        roots: vec![normalize(&root_id)],
+        roots: root_ids.iter().map(|id| normalize(id)).collect(),
         packages: vec![],
         inputs: vec![],
         scopes: vec![],
@@ -198,9 +188,12 @@ pub(super) fn resolve_for(
             if archives.len() != 1 {
                 return Err("registry archive cannot be uniquely resolved".into());
             }
+            // The helper this binary was built with: the checkout's copy is only measured as an
+            // input, so nothing from it runs before its identity is compared with staging.
             output(
                 Command::new("python3")
-                    .arg(root.join(ARCHIVE))
+                    .args(["-I", "-c"])
+                    .arg(include_str!("../../../../scripts/depth_ci_archive.py"))
                     .arg("registry")
                     .arg(&archives[0])
                     .arg(directory)
@@ -239,27 +232,36 @@ pub(super) fn expected(
     metadata: &Value,
     profile: profile::Profile,
 ) -> Result<BTreeSet<String>, String> {
-    expected_for(metadata, profile.package())
+    expected_for(metadata, &[profile.package()])
 }
-pub(super) fn expected_for(metadata: &Value, package: &str) -> Result<BTreeSet<String>, String> {
+fn root_ids(packages: &[Value], roots: &[&str]) -> Result<Vec<String>, String> {
+    let mut ids = roots
+        .iter()
+        .map(|root| {
+            packages
+                .iter()
+                .find(|p| p["name"] == **root)
+                .and_then(|p| p["id"].as_str())
+                .map(str::to_owned)
+                .ok_or_else(|| "missing affected crate".to_owned())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    ids.sort_by_key(|id| normalize(id));
+    Ok(ids)
+}
+pub(super) fn expected_for(metadata: &Value, roots: &[&str]) -> Result<BTreeSet<String>, String> {
     let packages = metadata["packages"]
         .as_array()
         .ok_or("missing Cargo packages")?;
     let nodes = metadata["resolve"]["nodes"]
         .as_array()
         .ok_or("missing Cargo graph")?;
-    let root_id = packages
-        .iter()
-        .find(|p| p["name"] == package)
-        .and_then(|p| p["id"].as_str())
-        .ok_or("missing affected root")?
-        .to_owned();
     let node_by_id: BTreeMap<_, _> = nodes
         .iter()
         .map(|n| Ok((n["id"].as_str().ok_or("invalid node")?, n)))
         .collect::<Result<_, String>>()?;
     let mut seen = BTreeSet::new();
-    let mut todo = vec![root_id.clone()];
+    let mut todo = root_ids(packages, roots)?;
     while let Some(id) = todo.pop() {
         if seen.insert(id.clone()) {
             let node = node_by_id.get(id.as_str()).ok_or("unresolved Cargo node")?;

@@ -153,7 +153,9 @@ pub(super) fn check_with(
     let tip = resolve(root, revision)?;
     let head = resolve(root, "HEAD")?;
     admit_all(root, &tip, closeout_host, promotion_host, |view| {
-        super::publication::validate_current(root, view)
+        crate::depth_evidence::EvidenceVerdicts::with_authenticated_publication(root, || {
+            super::publication::validate_current(root, view)
+        })
     })?;
     if resolve(root, revision)? != tip || resolve(root, "HEAD")? != head {
         return Err("integration revision moved during admission".into());
@@ -204,6 +206,7 @@ fn admit_all(
         )?;
         generation::check(root, &old, &new).map_err(|e| format!("{agent}: {e}"))?;
         if old.records.is_empty() && new.records.is_empty() {
+            super::check_unrecorded(&old, &new).map_err(|e| format!("{agent}: {e}"))?;
             continue;
         }
         let declaration = new.json(&format!("{}/RULES.json", new.entry.manifest_root))?;
@@ -260,7 +263,7 @@ pub(super) fn admit(
     promotion_host: &impl manual::Host,
 ) -> Result<(), String> {
     let comparison = super::compare_views(old, new)?;
-    let qualifications = super::publication::qualifications(new)?;
+    let qualifications = super::publication::qualifications(&new.source)?;
     let candidate_promotion = candidate_has_promotion(old, new)?;
     for (version, prior) in &old.records {
         let record = new
@@ -273,6 +276,14 @@ pub(super) fn admit(
             || !record.lacking_from(prior).is_empty()
         {
             return Err("integration changed retained entries or shrank selection".into());
+        }
+        if record.event == prior.event
+            && crate::depth_evidence::dropped_native_history(
+                (&old.source, prior),
+                (&new.source, record),
+            )?
+        {
+            return Err("integration dropped native evidence this generation already binds".into());
         }
     }
     for (version, record) in &new.records {

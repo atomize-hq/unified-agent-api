@@ -11,6 +11,7 @@ use codex::{CodexError, ExecStreamError, ThreadEvent};
 use futures_util::{stream, StreamExt};
 
 use super::{
+    custody,
     mapping::{error_event, map_thread_event, status_event},
     validate_and_extract_exec_policy, CodexBackendConfig, CAP_SESSION_HANDLE_V1, EXT_ADD_DIRS_V1,
     PINNED_ADD_DIRS_UNSUPPORTED_FOR_FORK, PINNED_EXTERNAL_SANDBOX_WARNING, PINNED_NO_SESSION_FOUND,
@@ -79,16 +80,21 @@ pub(super) struct CodexHandleFacetState {
     pub(super) thread_id: Option<String>,
     pub(super) handle_facet_emitted: bool,
     pub(super) oversize_warning_emitted: bool,
-    pub(super) oversize_warning_len_bytes: Option<usize>,
 }
 
 #[derive(Debug)]
 pub(super) enum CodexBackendEvent {
     ExternalSandboxWarning,
     Thread(Box<ThreadEvent>),
+    /// The app server named the session of this run. Nothing else is known yet.
+    SessionIdentified(String),
     AppServerNotification(codex::mcp::AppNotification),
-    NonZeroExit { status: ExitStatus },
-    TerminalError { message: String },
+    NonZeroExit {
+        status: ExitStatus,
+    },
+    TerminalError {
+        message: String,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -107,12 +113,17 @@ pub(super) enum CodexBackendError {
         original: Box<CodexBackendError>,
         cleanup: codex::mcp::McpError,
     },
+    /// The `codex exec` of a run was stopped, and it is not known to be gone.
+    ExecCleanup {
+        original: Box<CodexBackendError>,
+    },
     Timeout {
         timeout: Duration,
     },
     AddDirsRejectedByRuntime,
     ForkSelectionEmpty,
     ForkSessionNotFound,
+    ResumedOtherSession,
     CompletionTaskDropped,
     WorkingDirectoryUnresolved,
 }
@@ -243,12 +254,17 @@ pub(super) fn render_backend_error_message(err: &CodexBackendError) -> String {
                 render_backend_error_message(original)
             )
         }
+        CodexBackendError::ExecCleanup { original } => format!(
+            "{}; codex exec cleanup failed",
+            render_backend_error_message(original)
+        ),
         CodexBackendError::Timeout { timeout: _timeout } => PINNED_TIMEOUT.to_string(),
         CodexBackendError::AddDirsRejectedByRuntime => {
             super::PINNED_ADD_DIRS_RUNTIME_REJECTION.to_string()
         }
         CodexBackendError::ForkSelectionEmpty => PINNED_NO_SESSION_FOUND.to_string(),
         CodexBackendError::ForkSessionNotFound => PINNED_SESSION_NOT_FOUND.to_string(),
+        CodexBackendError::ResumedOtherSession => super::PINNED_OTHER_SESSION.to_string(),
         CodexBackendError::CompletionTaskDropped => "codex completion task dropped".to_string(),
         CodexBackendError::WorkingDirectoryUnresolved => {
             "codex backend failed to resolve working directory".to_string()
@@ -278,6 +294,11 @@ pub(super) fn startup_failure_spawn(
         completion,
         events_observability: None,
     }
+}
+
+/// Says that a session id was too long to report, without the id.
+fn oversize_warning(len: usize) -> String {
+    format!("{SESSION_HANDLE_OVERSIZE_WARNING_MARKER}: len_bytes={len}")
 }
 
 fn session_handle_facet(thread_id: &str) -> serde_json::Value {
@@ -356,73 +377,20 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
             // The app-server owner sends turn/interrupt before closing stdin.
             // Killing it here would race that ordered cancellation path.
             let cancel = self.termination.clone();
-            let settle = self.mcp_custody.clone();
-            let observed = self.mcp_custody.clone();
-            let admission_observed = self.mcp_custody.clone();
-            return Some(crate::backend_harness::BackendAttemptCustody {
-                observe_closed_before_any_spawn: Some(Arc::new(move || {
-                    admission_observed.observed_closed_before_any_spawn()
-                })),
-                request_termination: Arc::new(move || {
-                    if let Some(state) = &cancel {
-                        state.request();
-                    }
-                }),
-                observe_processes: Some(Arc::new(move || {
-                    observed
-                        .observed_process_terminations()
-                        .into_iter()
-                        .map(|value| crate::AgentWrapperProcessTerminationObservation {
-                            process_id: value.process_id,
-                            status: value.status,
-                            recovery_status: value.recovery_status,
-                        })
-                        .collect()
-                })),
-                settle: Arc::new(move || {
-                    let settle = settle.clone();
-                    Box::pin(async move {
-                        settle
-                            .settle()
-                            .await
-                            .map_err(|_| AgentWrapperError::Backend {
-                                message: "codex MCP process settlement failed".to_string(),
-                            })
-                    })
-                }),
-            });
+            return Some(custody::app_server(&self.mcp_custody, move || {
+                if let Some(state) = &cancel {
+                    state.request();
+                }
+            }));
         }
-        let cancel = self.custody.clone();
-        let settle = self.custody.clone();
-        let observed = self.custody.clone();
-        let admission_observed = self.custody.clone();
-        Some(crate::backend_harness::BackendAttemptCustody {
-            observe_closed_before_any_spawn: Some(Arc::new(move || {
-                admission_observed.observed_closed_before_any_spawn()
-            })),
-            request_termination: Arc::new(move || cancel.request_termination()),
-            observe_processes: Some(Arc::new(move || {
-                observed
-                    .observed_process_terminations()
-                    .into_iter()
-                    .map(|value| crate::AgentWrapperProcessTerminationObservation {
-                        process_id: value.process_id,
-                        status: value.status,
-                        recovery_status: value.recovery_status,
-                    })
-                    .collect()
-            })),
-            settle: Arc::new(move || {
-                let settle = settle.clone();
-                Box::pin(async move {
-                    settle
-                        .settle()
-                        .await
-                        .map_err(|_| AgentWrapperError::Backend {
-                            message: "codex process settlement failed".to_string(),
-                        })
-                })
-            }),
+        let run = custody::exec(&self.custody);
+        Some(match req.policy.resume {
+            Some(super::SessionSelectorV1::Last) => {
+                let lookup = self.mcp_custody.clone();
+                let stop = move || lookup.request_termination();
+                custody::joined(custody::app_server(&self.mcp_custody, stop), run)
+            }
+            _ => run,
         })
     }
 
@@ -495,6 +463,8 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
             } else {
                 super::exec::spawn_exec_or_resume_flow(super::exec::ExecFlowRequest {
                     custody,
+                    lookup_custody: mcp_custody,
+                    started_at,
                     config,
                     run_start_cwd,
                     termination,
@@ -599,99 +569,35 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
                 }
 
                 if let Some(len) = emit_oversize_warning_len {
-                    mapped.push(status_event(Some(format!(
-                        "{SESSION_HANDLE_OVERSIZE_WARNING_MARKER}: len_bytes={len}"
-                    ))));
+                    mapped.push(status_event(Some(oversize_warning(len))));
                 }
 
                 mapped
             }
-            CodexBackendEvent::AppServerNotification(notification) => {
-                let mut mapped = match notification {
-                    codex::mcp::AppNotification::Raw { method, params } => {
-                        super::fork::map_app_server_notification(&method, &params)
-                            .into_iter()
-                            .collect()
-                    }
-                    codex::mcp::AppNotification::Error { message, .. } => {
-                        vec![error_event(message)]
-                    }
-                    _ => Vec::new(),
-                };
-
-                let emit_handle_facet: Option<String> =
-                    self.handle_state.lock().ok().and_then(|mut state| {
-                        if state.handle_facet_emitted {
-                            return None;
-                        }
-                        let thread_id = state.thread_id.clone()?;
-                        state.handle_facet_emitted = true;
-                        Some(thread_id)
-                    });
-
-                if let Some(thread_id) = emit_handle_facet.as_deref() {
-                    let mut attached = false;
-                    for event in &mut mapped {
-                        if event.kind == AgentWrapperEventKind::Status && event.data.is_none() {
-                            event.data = Some(session_handle_facet(thread_id));
-                            attached = true;
-                            break;
-                        }
-                    }
-
-                    if !attached {
-                        let mut event = status_event(None);
-                        event.data = Some(session_handle_facet(thread_id));
-                        mapped.push(event);
-                    }
+            CodexBackendEvent::SessionIdentified(id) => {
+                let mut event = status_event(None);
+                if id.len() <= SESSION_HANDLE_ID_BOUND_BYTES {
+                    event.data = Some(session_handle_facet(&id));
+                } else {
+                    event.message = Some(oversize_warning(id.len()));
                 }
-
-                let emit_oversize_warning_len: Option<usize> = self
-                    .handle_state
-                    .lock()
-                    .ok()
-                    .and_then(|mut state| state.oversize_warning_len_bytes.take());
-
-                if let Some(len) = emit_oversize_warning_len {
-                    mapped.push(status_event(Some(format!(
-                        "{SESSION_HANDLE_OVERSIZE_WARNING_MARKER}: len_bytes={len}"
-                    ))));
-                }
-
-                mapped
+                vec![event]
             }
-            CodexBackendEvent::NonZeroExit { status } => {
-                let mut mapped = Vec::new();
-                if let Some(len) = self
-                    .handle_state
-                    .lock()
-                    .ok()
-                    .and_then(|mut state| state.oversize_warning_len_bytes.take())
-                {
-                    mapped.push(status_event(Some(format!(
-                        "{SESSION_HANDLE_OVERSIZE_WARNING_MARKER}: len_bytes={len}"
-                    ))));
+            CodexBackendEvent::AppServerNotification(notification) => match notification {
+                codex::mcp::AppNotification::Raw { method, params } => {
+                    super::fork::map_app_server_notification(&method, &params)
+                        .into_iter()
+                        .collect()
                 }
-                mapped.push(error_event(format!(
-                    "codex exited non-zero: {status:?} (stderr redacted)"
-                )));
-                mapped
-            }
-            CodexBackendEvent::TerminalError { message } => {
-                let mut mapped = Vec::new();
-                if let Some(len) = self
-                    .handle_state
-                    .lock()
-                    .ok()
-                    .and_then(|mut state| state.oversize_warning_len_bytes.take())
-                {
-                    mapped.push(status_event(Some(format!(
-                        "{SESSION_HANDLE_OVERSIZE_WARNING_MARKER}: len_bytes={len}"
-                    ))));
+                codex::mcp::AppNotification::Error { .. } => {
+                    vec![error_event(super::PINNED_STREAM_ERROR.to_string())]
                 }
-                mapped.push(error_event(message));
-                mapped
-            }
+                _ => Vec::new(),
+            },
+            CodexBackendEvent::NonZeroExit { status } => vec![error_event(format!(
+                "codex exited non-zero: {status:?} (stderr redacted)"
+            ))],
+            CodexBackendEvent::TerminalError { message } => vec![error_event(message)],
         }
     }
 
@@ -726,6 +632,10 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
             final_text: crate::bounds::enforce_final_text_bound(final_text),
             data: handle_facet,
         })
+    }
+
+    fn reports_cleanup(&self, err: &Self::BackendError) -> bool {
+        matches!(err, CodexBackendError::AppServerCleanup { .. })
     }
 
     fn redact_error(&self, _phase: BackendHarnessErrorPhase, err: &Self::BackendError) -> String {

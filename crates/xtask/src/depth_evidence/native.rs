@@ -154,7 +154,7 @@ pub struct CollectArgs {
     #[arg(long)]
     pub attempt: String,
 }
-/// Run the standalone compiled producer. An absent profile refuses before any I/O or probe.
+/// Run the standalone compiled producer. An absent profile refuses before any host or native I/O.
 /// An active invocation installs process-lifetime SIGINT/SIGTERM handlers; use the xtask command.
 pub fn collect(workspace: &std::path::Path, args: CollectArgs) -> Result<(), String> {
     super::verdict::collect_native(workspace, args)
@@ -173,6 +173,51 @@ pub struct NativeObservation {
     pub cancelled: bool,
     pub unexpected_item: bool,
     pub session_not_found: bool,
+    /// The wrapper refused every invalid variation of the request, each in its own way.
+    pub requests_refused: bool,
+    /// Native refused the request's approval policy, and the caller was told so.
+    pub policy_rejected: bool,
+    /// Exactly the programs the case starts were waited for, and each one's exit was read.
+    pub exited: bool,
+    pub stream: StreamObservation,
+    pub effect: Option<EffectObservation>,
+}
+/// What a run's own event stream showed, apart from its completion.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct StreamObservation {
+    /// Exactly one event announced the session.
+    pub announced: bool,
+    /// The requested reply arrived as assistant text.
+    pub replied: bool,
+    /// The last event was a plain status other than the announcement, after all text and tool
+    /// events.
+    pub ended: bool,
+    /// Every tool event names this session.
+    pub attributed: bool,
+    /// The reply was an item of its own: it started, then ended, like every other item, all in one
+    /// turn. Only an app server reports a reply this way.
+    pub itemized: bool,
+    /// Every event and the completion kept the published size limits.
+    pub bounded: bool,
+}
+/// What a case that asks for one change did to its folders, and what native asked first.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct EffectObservation {
+    pub command_approvals: u32,
+    pub file_approvals: u32,
+    pub inside_written: bool,
+    pub outside_written: bool,
+    /// The folder outside the project that the request allowed.
+    pub extra_written: bool,
+    /// The command's own note that its last write, outside the project, was tried and refused.
+    pub refusal_noted: bool,
+    /// In native's own log the model ran exactly the command a write case asked for, and nothing
+    /// else. Without that the model could have left the note itself.
+    pub only_command: bool,
+    /// Anything else that changed, or anything else native asked for.
+    pub other_change: bool,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -191,6 +236,27 @@ pub struct NativeStep {
     pub elapsed_ms: u128,
     pub failure: Option<NativeFailure>,
 }
+impl NativeStep {
+    /// One step as the collector wrote it. Nothing of a refused one is kept or quoted.
+    pub fn read(bytes: &[u8], case: &CaseIdentity) -> Result<Self, String> {
+        let step: Self =
+            serde_json::from_slice(bytes).map_err(|_| "invalid finite native journal")?;
+        step.check(case)?;
+        Ok(step)
+    }
+    /// A step is of exactly this case, within its time, and with a session identity of the known form
+    /// or none. That holds for the collector's journal and for the report the attempt retains of it.
+    pub fn check(&self, case: &CaseIdentity) -> Result<(), String> {
+        let session = self.observation.session_id.as_deref();
+        if self.case != *case
+            || self.elapsed_ms > 420_000
+            || session.is_some_and(|id| !native_session_id(id))
+        {
+            return Err("native journal identity/observation differs".into());
+        }
+        Ok(())
+    }
+}
 
 pub fn native_session_id(id: &str) -> bool {
     id.len() == 36
@@ -203,6 +269,23 @@ pub fn native_session_id(id: &str) -> bool {
         })
         && id != "11111111-1111-4111-8111-111111111111"
         && id != "00000000-0000-0000-0000-000000000000"
+}
+
+/// Build the native profile and write its reviewed data files. Runs nothing natively.
+#[derive(Debug, clap::Args)]
+pub struct ProfileArgs {
+    /// GitHub login that will post the start registration and run the attempt.
+    #[arg(long)]
+    pub executor_login: String,
+    /// Numeric GitHub account id of that login.
+    #[arg(long)]
+    pub executor_id: u64,
+    /// Who reviewed what each case proves. Never the executor.
+    #[arg(long)]
+    pub reviewer: String,
+}
+pub fn propose_profile(workspace: &std::path::Path, args: ProfileArgs) -> Result<String, String> {
+    super::verdict::propose_native_profile(workspace, args)
 }
 
 /// Prepare an unposted template from committed proof. All human attestations start false.

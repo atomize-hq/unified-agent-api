@@ -218,7 +218,7 @@ class IntegrationTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, job):
                         self.evaluate(candidate, needs, "0")
             del needs[job]
-            with self.assertRaisesRegex(ValueError, "exactly the declared 18 CI jobs"):
+            with self.assertRaisesRegex(ValueError, "exactly the declared 17 CI jobs"):
                 self.evaluate(candidate, needs, "0")
 
     def test_pr_admission_never_requires_or_credits_shard_evidence(self):

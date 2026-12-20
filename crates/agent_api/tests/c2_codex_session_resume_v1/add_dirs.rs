@@ -104,3 +104,37 @@ async fn resume_id_with_model_preserves_add_dir_flags_in_order() {
     )
     .await;
 }
+
+#[tokio::test]
+async fn resumed_request_model_wins_over_the_configured_model() {
+    for (scenario, selector) in [
+        ("resume_last_assert", json!({"selector": "last"})),
+        (
+            "resume_id_assert",
+            json!({"selector": "id", "id": "thread-123"}),
+        ),
+    ] {
+        for (requested, expected) in [(Some("requested"), "requested"), (None, "configured")] {
+            let mut env = base_env();
+            env.insert("FAKE_CODEX_SCENARIO".to_string(), scenario.to_string());
+            env.insert("FAKE_CODEX_EXPECT_PROMPT".to_string(), "hello".to_string());
+            env.insert(
+                "FAKE_CODEX_EXPECT_RESUME_ID".to_string(),
+                "thread-123".to_string(),
+            );
+            env.extend(model_expectations(expected));
+            let mut extensions =
+                vec![("agent_api.session.resume.v1".to_string(), selector.clone())];
+            extensions.extend(
+                requested.map(|model| ("agent_api.config.model.v1".to_string(), json!(model))),
+            );
+            let handle = build_backend(env, Some("configured"), false)
+                .run(run_request("hello", extensions))
+                .await
+                .unwrap();
+            let mut events = handle.events;
+            let _seen = drain_to_none(events.as_mut(), STREAM_TIMEOUT).await;
+            assert_completion_success(handle.completion).await;
+        }
+    }
+}

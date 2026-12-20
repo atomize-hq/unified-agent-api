@@ -117,7 +117,7 @@ fn unchanged_closeout_in_unrelated_depth_agent_is_not_reaccepted() {
         .plan(
             f.root.path(),
             vec![(
-                "docs/agents/lifecycle/opencode-maintenance/HANDOFF.md".into(),
+                "docs/agents/lifecycle/claude_code-maintenance/HANDOFF.md".into(),
                 b"ordinary closeout docs".to_vec(),
             )],
         )
@@ -168,6 +168,56 @@ fn replaced_request_without_durable_old_ownership_refuses() {
     let error = f.plan().unwrap_err();
     assert!(error.contains("generation scope unresolved"), "{error}");
     assert_eq!(fs::read(f.root.path().join(CLOSEOUT)).unwrap(), f.closeout);
+}
+/// The first depth generation meets a closeout from before its agent had depth.
+#[test]
+fn a_superseded_ordinary_closeout_is_attributed_only_through_integration_history() {
+    let integrated = |f: &Fixture| {
+        git(f.root.path(), &["add", "."]);
+        git(f.root.path(), &["commit", "-qm", "integrated"]);
+        git(
+            f.root.path(),
+            &["update-ref", "refs/remotes/origin/staging", "HEAD"],
+        );
+    };
+    for (stamp, depth, integrate, refusal) in [
+        ("2026-09-25T12:00:00Z", "", true, None),
+        (
+            "2026-09-25T12:00:00Z",
+            "",
+            false,
+            Some("unresolved in integration history"),
+        ),
+        (STAMP, "", true, Some("lost its acceptance entry")),
+        (
+            "2026-09-25T12:00:00Z",
+            "[support_depth]\npolicy_identity = \"p\"\n",
+            true,
+            Some("lost its acceptance entry"),
+        ),
+    ] {
+        let f = Fixture::new();
+        let current = fs::read_to_string(f.root.path().join(REQUEST)).unwrap();
+        let earlier = format!("# earlier\n{}{depth}", current.replace(STAMP, stamp));
+        write(f.root.path(), REQUEST, &earlier);
+        let mut closeout: Value = serde_json::from_slice(&f.closeout).unwrap();
+        closeout["request_sha256"] = json!(artifacts::digest(&earlier));
+        write(f.root.path(), CLOSEOUT, closeout.to_string());
+        if integrate {
+            integrated(&f);
+        }
+        write(f.root.path(), REQUEST, &current);
+        if integrate {
+            integrated(&f);
+        }
+        match (refusal, f.plan()) {
+            (None, plan) => assert_eq!(plan.unwrap().len(), 2),
+            (Some(expected), plan) => {
+                let error = plan.unwrap_err();
+                assert!(error.contains(expected), "{error}");
+            }
+        }
+    }
 }
 #[test]
 fn tracked_producer_input_outside_standard_scopes_is_rechecked() {

@@ -806,7 +806,8 @@ The maintenance path MAY be enabled when all of the following hold:
    for the onboarding path the field of the approval artifact that states the version;
 2. the complete maintenance chain of acquisition, frozen obligations, execution, audit, manual
    closeout and separate promotion is proven end to end in an isolated workspace that cannot
-   change production pointers or closeouts;
+   change production pointers or closeouts, or the path is enabled only for its
+   [proving scope](#proving-scope);
 3. every route in Annex A satisfies [Complete mediation](#complete-mediation) and
    [Final depth admission](#final-depth-admission), routes that belong to the onboarding path and
    merges into the integration branch included;
@@ -815,6 +816,21 @@ The maintenance path MAY be enabled when all of the following hold:
 
 Enabling the maintenance path does not require the onboarding path to be proven. A single route
 that fails item 3 blocks it.
+
+### Proving scope
+
+By the maintainer's decision of 2026-12-18 the first real agent proves the maintenance chain in
+place of the isolated workspace. The proving scope is `codex` at its validated version `0.156.1`
+with the operations, selectors and target its registry declaration names, and nothing else.
+
+- Every rule of this contract applies to it unchanged. Its reporting effects MAY land while its
+  chain is incomplete; they state what is unverified. Closeout and promotion still require every due
+  obligation verified by admitted evidence.
+- Its chain completes when that scope is promoted. Until then the maintenance path MUST NOT be
+  enabled for another agent, and the proving scope MUST NOT move to another version.
+- An attempt that fails or stays incomplete proves nothing and is retained like any other.
+- A completed proving scope satisfies item 2 for the maintenance path. It is no evidence for the
+  onboarding path.
 
 The maintainer's authorization under item 5 is recorded in the registry, agent by agent, as the
 [registry contract](agent-registry-contract.md#support-depth) states. Each authorization enables
@@ -924,8 +940,9 @@ snapshots through the existing effect detector (`xtask/agent_maintenance/execute
 `execute/candidate.rs`, `xtask/depth_acceptance/relay.rs`). It refuses acceptance effects,
 request/marker changes and unresolved debt authority before expected-before delivery. Rejected
 candidate outputs are retained outside the caller workspace. This is bounded relay mediation. Annex A.4 records the later closeout, promotion, remaining
-writer and final-admission implementation results. The independent maintenance host proof remains
-due and production depth remains disabled.
+writer and final-admission implementation results. Production depth can be enabled only for the
+[proving scope](#proving-scope), by its registry declaration. That scope's own chain is the
+maintenance proof.
 
 ## Annex A: route inventory
 
@@ -962,17 +979,36 @@ and post-merge depth validation
 
 Three distinctions apply throughout this inventory:
 
-- **Public refusal:** `AgentRegistry::parse` rejects every declared `support_depth` table.
+- **Public refusal:** `AgentRegistry::parse` rejects every declared `support_depth` table except one
+  whose agent's maintenance path is enabled, today the [proving scope](#proving-scope).
   Additional retained-record guards prevent omission of the declaration from bypassing unsupported
   writers. A refused route has no positive production-depth claim.
 - **Owning core:** preparation, relay, closeout and promotion have bounded private/admitted paths
   with independent checks. Their executed synthetic public in-process fixtures establish the bounded writer and
-  admission composition described in A.4. Independent host evidence remains a phase C obligation.
+  admission composition described in A.4. Real host evidence comes from the proving scope.
 - **Final integration:** D7 re-establishes admission against the exact candidate and parent before
   the native queue's conditional ref update. A local plan, caller name, matching digest or existing
-  entry is not an integration receipt. `production_results` currently returns no verified results;
-  the installed authenticated CI profile proves isolated V1 only. Thus no production promise or
-  full acceptance-chain success follows from the installed guards.
+  entry is not an integration receipt. `production_results` returns verified results
+  only from native evidence admitted through the installed production profile, and publication shows
+  them only once closeout or promotion owns exactly that record. The authenticated CI profile proves
+  isolated V1 only. Thus no production promise or full acceptance-chain success follows from the
+  installed guards. Within one generation IN1 also refuses a candidate that no longer binds a native
+  host record its parent binds, whatever it publishes and also when only the receipt file is gone: a
+  failed attempt would disappear that way.
+- **Who needs the evidence host:** closeout, promotion and final integration need its answer, so
+  without access to it they refuse. Everyone else who writes or checks the shared publications asks
+  it when they can, and an answer against the evidence counts for them too. Without an answer, what
+  the last commit published for a record stands
+  (`xtask/depth_evidence/verdict/native/kept.rs`), as long as that commit holds exactly this record,
+  its receipts and everything the attempt retained still match it, and every file they cover is
+  unchanged, with none added beside them. A file's mode is compared where this clone holds the
+  commit the evidence was built from. Anything else reads unverified. Part of an answer is no
+  answer, unless that part already contradicts the evidence: an obligation whose own attempts could
+  be read is not kept once another attempt failed it. Final integration also refuses to let a
+  candidate withdraw an accepted record's result while nobody answers; with an answer, or where the
+  checkout itself no longer matches the evidence, the result may be reported as unverified. This keeps another agent's work independent of access to this
+  agent's evidence. It establishes nothing: a candidate that states a result nobody proved passes
+  those checks, and final integration refuses it.
 
 ### A.1 Routes
 
@@ -987,7 +1023,7 @@ Codex metadata/retention/validation aliases.
 | --- | --- | --- | --- | --- |
 | MA1 | `prepare-agent-maintenance`, open-PR/nightly transport | Request, packet, P/O record, reporting support bundle | `xtask/agent_maintenance/prepare/guard.rs:194` rebuilds and checks the exact reporting plan, snapshots and route before apply | `fr2_ma2_freeze_only_complete_tree_canonical_packet_and_real_in1`, [FR2](../agents/lifecycle/fr2-freeze-planner-report.md) |
 | MA2 | `parity-acquire.yml` reusable/dispatch and re-freeze | Snapshots, coverage/reports, reported metadata, lockfile, MA1 outputs | `xtask/depth_acceptance/admission/freeze.rs:85` and shared planner require independently retained complete acquisition authority and exact tree equality. Checked single-commit transport preserves its destination/token/stand-down checks at `wf/parity-acquire.yml:707`, `:773`, `:819` and `:1064` | `fr2_ma2_combined_acquisition_and_freeze_real_in1`, [FR2](../agents/lifecycle/fr2-freeze-planner-report.md) |
-| MA3 | `refresh-agent --write` and cached apply | Packet docs, aggregate support/runtime/capability projections | `xtask/agent_maintenance/refresh.rs:212` refuses declared/retained depth before neutral delivery | `ma_intake_and_apply_refuse_onboarding_and_later_version_displacement`, [S11](../agents/lifecycle/s11-mediation-matrix-report.md) |
+| MA3 | `refresh-agent --write` and cached apply | Packet docs, aggregate support/runtime/capability projections | `xtask/agent_maintenance/refresh.rs:212` refuses declared/retained depth before neutral delivery. Beside an enabled agent it delivers [reporting output only](#neutral-writers-beside-an-enabled-agent) | `ma_intake_and_apply_refuse_onboarding_and_later_version_displacement`, [S11](../agents/lifecycle/s11-mediation-matrix-report.md) |
 | MA4 | `execute-agent-maintenance --write`, executor generators | Wrapper/adapter source, reporting E/files, reports/metadata/publication and diagnostics within the envelope | `xtask/candidate_execution/candidate.rs:106`, `xtask/depth_acceptance/relay.rs:8` observe every outcome, preserve Event/P/O/entries, refuse acceptance, request/marker and unsupported debt changes | Public onboarding refusal in `ma_intake_and_apply_refuse_onboarding_and_later_version_displacement`, [S11](../agents/lifecycle/s11-mediation-matrix-report.md). Completed unrestricted-host lead gates are recorded in A.4 |
 | MA5 | `close-agent-maintenance`, `prepare-agent-closeout`, lower closeout plan/apply | Exact closeout/entry/docs, optional lifecycle evidence, own agent/version support JSON/Markdown | `xtask/depth_acceptance/manual.rs:163`, `publication.rs:521` require maintenance ownership, parent marker, current P/O/E/debt and fresh post-entry scoped publication. CP-P3 is implemented | `maintenance_and_onboarding_authorities_cannot_substitute`, [S7](../agents/lifecycle/s7-onboarding-predicates-report.md). Public wrong-owner matrix and lead full gates completed the local controls; results in A.4 |
 | MA6 | `manifest-promote`, `parity-promote.yml` | Pointers/current, validated metadata, Promotion entry, marker retirement and aggregate publication | `xtask/manifest_promotion.rs:49`, `xtask/depth_acceptance/promotion.rs:121` bind exact validated HEAD/protected tip, append own entry before fresh rendering and re-admit at apply | `retained_closeout_promotes_after_both_working_files_are_replaced` passed in [S7](../agents/lifecycle/s7-onboarding-predicates-report.md), public wrong-owner/ordinary sibling in `ma_intake_and_apply_refuse_onboarding_and_later_version_displacement`, [S11](../agents/lifecycle/s11-mediation-matrix-report.md) |
@@ -999,22 +1035,24 @@ Codex metadata/retention/validation aliases.
 | ON4 | `refresh-publication --check/--write` | Exact Publication entry, packet-bound published assertion, aggregate support/runtime/capability output and docs | `xtask/publication_refresh/routed.rs:16`, `:216` run fresh post-entry evaluation, aggregate admission, proposal A checks and S/T executor before expected-before delivery | `public_on4_connected_publication_real_in1_and_observation`, [S8](../agents/lifecycle/s8-on4-publication-report.md), `e7_connected_onboarding_qualified_chain`, [S12](../agents/lifecycle/s12-e7-connected-proof-report.md). Completed ON4 preparation/aggregate/restoration and the S/T seam are recorded in A.4 |
 | ON5 | `prepare-proving-run-closeout --check/--write` | Prepared closeout, docs, reporting lifecycle provenance with published assertion preserved | `xtask/prepare_proving_run_closeout/routed.rs:9`, `xtask/depth_acceptance/onboarding/on5.rs:189` check exact prepared transition, retained proving authority and full reporting/relay proposal | `public_on5_refusals_local_final_and_conflict_preservation`, [S9](../agents/lifecycle/s9-on5-closeout-report.md) |
 | ON5 | `close-proving-run` | Exact closed artifact, ProvingRunCloseout entry, closed-baseline/evidence, docs and support bundle | `xtask/close_proving_run/routed.rs:9` and `xtask/depth_acceptance/onboarding/on5.rs:23` bind settlement/runtime/acquisition, derive entry, freshly evaluate and re-admit. Drift clearance and same-version path transfer refuse | `public_on5_refusals_local_final_and_conflict_preservation`, `public_on5_release_watch_prepared_closed_real_in1_and_observation`, [S9](../agents/lifecycle/s9-on5-closeout-report.md), qualified E.7 chain in [S12](../agents/lifecycle/s12-e7-connected-proof-report.md) |
-| NE1 | `support-matrix` write and lower bundle delivery | Complete support JSON/Markdown/runtime bundle | `xtask/support_matrix/publication.rs:130` refuses depth. Renderers serve admitted owners. Check mode independently authenticates committed inputs | `every_ne_command_and_alias_refuses_onboarding_carriers`, [S11](../agents/lifecycle/s11-mediation-matrix-report.md) |
-| NE2 | `capability-matrix` write, explicit `--out` | Aggregate capability Markdown or caller-selected file | `xtask/capability_matrix.rs:29`, `depth_routes/destination.rs:124` check generating workspace, resolved destination, aliases and every caller-directory creation before checked open/write | Same binary neutral matrix and `ne2_missing_prefix_traversal_cannot_hide_a_nested_onboarding_workspace`, [S11](../agents/lifecycle/s11-mediation-matrix-report.md) |
-| NE3 | `manifest-version-metadata`, `codex-version-metadata` | Version status/target outcomes | `xtask/manifest_version_metadata.rs:194` refuses depth before write. Pre-declaration ordinary snapshotted metadata and owning promotion retain their boundaries | Same binary neutral matrix, [S11](../agents/lifecycle/s11-mediation-matrix-report.md), pre-declaration positive in public ON1 chain, S10 |
-| NE4 | `manifest-validate --mode fix`, `codex-validate` alias | Pointer formatting/defaults and current projection | `xtask/manifest_validate/fix_mode.rs:5` refuses depth. Read-only check remains available, `--tip` also invokes all-root IN1 | Same binary neutral matrix, [S11](../agents/lifecycle/s11-mediation-matrix-report.md) |
-| NE5 | `manifest-retain --apply`, `codex-retain` | Snapshot/report directory removals | `xtask/manifest_retain.rs:68` refuses depth before pruning retained records | Same binary neutral matrix, [S11](../agents/lifecycle/s11-mediation-matrix-report.md) |
-| NE6 | Codex/Claude/OpenCode snapshots, legacy `--out-dir` | Snapshot/current output | `xtask/codex_snapshot.rs:82`, `claude_snapshot.rs:86`, `opencode_snapshot.rs:92` guard enclosing destination before upstream execution. Versioned acquisition is input-only | Same binary neutral matrix over all three commands, [S11](../agents/lifecycle/s11-mediation-matrix-report.md) |
-| NE7 | `historical-lifecycle-backfill --all/--agent` | Lifecycle/packet/proving artifacts and docs | `xtask/historical_lifecycle_backfill.rs:218` and public lower storage refuse depth | Same binary neutral matrix, [S11](../agents/lifecycle/s11-mediation-matrix-report.md) |
-| NE8 | `runtime-advertising-model` write | Generated runtime advertising Rust data | `xtask/runtime_advertising/mod.rs:86` refuses depth writes. Both check-mode registry readers authenticate their route | Same binary neutral matrix, [S11](../agents/lifecycle/s11-mediation-matrix-report.md), `readonly_gates_generation_and_neutral_writers_keep_their_controls`, [S10](../agents/lifecycle/s10-readonly-gates-report.md) |
-| LW1 | Public batch and lifecycle/packet storage, every caller | Arbitrary proposed files/removals, lifecycle and packets | `xtask/workspace_mutation/delivery.rs:4`, `agent_lifecycle/storage.rs:54` scan workspace, enclosing/nested scopes and proposed records/registry destinations before mechanics | `onboarding_retained_and_proposed_lower_writer_matrix`, `outer_callers_refuse_enclosed_depth_destinations`, `ordinary_lower_writers_deliver_literal_bytes`, [S11](../agents/lifecycle/s11-mediation-matrix-report.md) |
+| NE1 | `support-matrix` write and lower bundle delivery | Complete support JSON/Markdown/runtime bundle | `xtask/support_matrix/publication.rs:130` refuses depth. Beside an enabled agent it delivers [reporting output only](#neutral-writers-beside-an-enabled-agent). Renderers serve admitted owners. Check mode independently authenticates committed inputs | `every_ne_command_and_alias_refuses_onboarding_carriers`, [S11](../agents/lifecycle/s11-mediation-matrix-report.md) |
+| NE2 | `capability-matrix` write, explicit `--out` | Aggregate capability Markdown or caller-selected file | `xtask/capability_matrix.rs:29`, `depth_routes/destination.rs:124` check generating workspace, resolved destination, aliases and every caller-directory creation before checked open/write. Beside an enabled agent the owned path delivers [reporting output only](#neutral-writers-beside-an-enabled-agent); `--out` is checked against the workspace that contains it | Same binary neutral matrix and `ne2_missing_prefix_traversal_cannot_hide_a_nested_onboarding_workspace`, [S11](../agents/lifecycle/s11-mediation-matrix-report.md) |
+| NE3 | `manifest-version-metadata`, `codex-version-metadata` | Version status/target outcomes | `xtask/manifest_version_metadata.rs:194` refuses depth before write. Beside an enabled agent it delivers [reporting output only](#neutral-writers-beside-an-enabled-agent). Pre-declaration ordinary snapshotted metadata and owning promotion retain their boundaries | Same binary neutral matrix, [S11](../agents/lifecycle/s11-mediation-matrix-report.md), pre-declaration positive in public ON1 chain, S10 |
+| NE4 | `manifest-validate --mode fix`, `codex-validate` alias | Pointer formatting/defaults and current projection | `xtask/manifest_validate/fix_mode.rs:5` refuses depth. Beside an enabled agent it follows [the same rules](#neutral-writers-beside-an-enabled-agent). Read-only check remains available, `--tip` also invokes all-root IN1 | Same binary neutral matrix, [S11](../agents/lifecycle/s11-mediation-matrix-report.md) |
+| NE5 | `manifest-retain --apply`, `codex-retain` | Snapshot/report directory removals | `xtask/manifest_retain.rs:68` refuses depth before pruning retained records. Beside an enabled agent it follows [the same rules](#neutral-writers-beside-an-enabled-agent) and keeps every version that has depth | Same binary neutral matrix, [S11](../agents/lifecycle/s11-mediation-matrix-report.md) |
+| NE6 | Codex/Claude snapshots, legacy `--out-dir` | Snapshot/current output | `xtask/codex_snapshot.rs:82`, `claude_snapshot.rs:86` guard enclosing destination before upstream execution. Beside an enabled agent it follows [the same rules](#neutral-writers-beside-an-enabled-agent). Versioned acquisition is input-only | Same binary neutral matrix over both commands, [S11](../agents/lifecycle/s11-mediation-matrix-report.md) |
+| NE7 | `historical-lifecycle-backfill --all/--agent` | Lifecycle/packet/proving artifacts and docs | `xtask/historical_lifecycle_backfill.rs:218` and public lower storage refuse depth. Beside an enabled agent it follows [the same rules](#neutral-writers-beside-an-enabled-agent) | Same binary neutral matrix, [S11](../agents/lifecycle/s11-mediation-matrix-report.md) |
+| NE8 | `runtime-advertising-model` write | Generated runtime advertising Rust data | `xtask/runtime_advertising/mod.rs:86` refuses depth writes. Beside an enabled agent it delivers [reporting output only](#neutral-writers-beside-an-enabled-agent). Both check-mode registry readers authenticate their route | Same binary neutral matrix, [S11](../agents/lifecycle/s11-mediation-matrix-report.md), `readonly_gates_generation_and_neutral_writers_keep_their_controls`, [S10](../agents/lifecycle/s10-readonly-gates-report.md) |
+| LW1 | Public batch and lifecycle/packet storage, every caller | Arbitrary proposed files/removals, lifecycle and packets | `xtask/workspace_mutation/delivery.rs:4`, `agent_lifecycle/storage.rs:54` scan workspace, enclosing/nested scopes and proposed records/registry destinations before mechanics. Beside an enabled agent it follows [the same rules](#neutral-writers-beside-an-enabled-agent) | `onboarding_retained_and_proposed_lower_writer_matrix`, `outer_callers_refuse_enclosed_depth_destinations`, `ordinary_lower_writers_deliver_literal_bytes`, [S11](../agents/lifecycle/s11-mediation-matrix-report.md) |
 | IN1 | `manifest-validate --tip`, authenticated integration admission and post-tip observation | All depth effects, retained roots, unchanged qualifications, independent admission artifacts | `xtask/manifest_validate/depth/merge.rs:44`, `depth_acceptance/integration.rs:172`, `integration/onboarding.rs:20` compare old/new root union before requested-root narrowing and independently dispatch each owner. `admission/emitter.rs:67` pins classification/history and retains actual decisions | Every primary E.7 checkpoint in `e7_connected_onboarding_qualified_chain`, [S12](../agents/lifecycle/s12-e7-connected-proof-report.md), FR1–FR3 history/context results in A.4 |
 | HE1 | Hand edits, external tools and arbitrary destinations | Every output and invalidating dependency | `xtask/depth_acceptance/integration.rs:172` and `integration/onboarding.rs:20` derive authority from complete candidate values and current evidence | Committed forgery/retarget/downgrade cases in `public_on5_refusals_local_final_and_conflict_preservation`, [S9](../agents/lifecycle/s9-on5-closeout-report.md). Native queue enforcement remains phase C |
 
 The request nesting environment flag is an ergonomic refusal, not a security boundary.
 MA4's host guard applies independently of what the executor invokes. Other branch-local tools
 and restorations prepare candidates; none may present an earlier check as final integration
-admission. Public depth refusal is intentionally broader than the minimal touched tuple.
+admission. Where no enabled agent owns the depth found, public refusal is intentionally broader than
+the minimal touched tuple. Beside an enabled agent it is exactly
+[what the output touches](#neutral-writers-beside-an-enabled-agent).
 
 **Closeout-published qualification (CP-P3, option A).** The maintainer approved CP-P3 option A on
 2026-11-05 ([closeout and promotion design](../agents/lifecycle/support-depth-closeout-promotion-design.md),
@@ -1067,6 +1105,54 @@ the onboarding path: the [onboarding charter](cli-agent-onboarding-charter.md#su
 rule 9 and [Path enablement](#path-enablement) still govern qualified publication on the create
 lane.
 
+#### Neutral writers beside an enabled agent
+
+Depth belongs to one agent and the versions it declares or has recorded. Enabling it for one agent
+MUST NOT change what any command does for another agent. So once every depth record in a production
+workspace belongs to an agent whose maintenance path is enabled, a writer that owns no depth record
+answers for the depth that its own outputs touch, not for the presence of depth
+(`xtask/depth_routes/beside.rs`):
+
+1. **Own outputs only.** MA3, NE1, NE2, NE3 and NE8 deliver only the outputs their command owns
+   (`xtask/depth_routes/reporting.rs`). NE4–NE7, ON1 and LW1 deliver what their command plans.
+2. **Checked before the first write.** The whole proposal is checked together. It refuses when it
+   would add, change or remove a depth record, change an agent's declaration, change or remove a file
+   of that agent's manifest root that a record binds, or remove the directories of a declared or
+   recorded version. Retention keeps those versions instead of refusing. A record also binds shared
+   sources, such as the workspace manifest and the adapter crate. A writer MAY change those: it is an
+   ordinary source change, which puts that agent's results out of date
+   ([Reuse and invalidation](#reuse-and-invalidation)) and never blocks another agent's work. NE6 writes raw help while it discovers commands, so the raw
+   help folder is checked by its place alone. It holds debugging output that no record may bind.
+3. **No acceptance.** Any acceptance effect refuses. A support cell published as verified is derived
+   anew from its evidence, so a proposal prepared earlier cannot repeat a result that has since
+   stopped being true, and no neutral writer publishes a result as verified for the first time.
+   Without access to the evidence host, the derivation repeats what the last commit published while
+   nothing it rests on changed ("Who needs the evidence host" above). The
+   derivation reads the workspace as it is before the write. A batch that also changes a source the
+   evidence covers leaves the published result stale, as any later source change does. It MUST NOT
+   refuse for that, since it may belong to another agent; the `support-matrix` check and IN1 derive
+   the result from the candidate and refuse it there.
+4. **Only what changes.** The check compares what the proposal changes about the agent that has
+   depth. Outputs under another agent's manifest root, lifecycle folders or crate change nothing
+   about it, and neither does a file that stays as it is, even a broken one. Another agent that is
+   registered but not yet compiled in, or promoted but not regenerated, does not refuse it. A depth
+   record that does not read stops work on its own agent. Beyond that it holds up only what describes
+   every agent, the shared support matrix and the check of it, as an unreadable version file does. A
+   shared publication that is missing or cannot be read may be replaced like any other broken file. The last commit
+   in which it can be read then says what it held, and without one nothing counts as published. The
+   owning routes and IN1 still require the whole revision to be coherent.
+5. **Agents with depth.** ON2–ON5 have no production depth steps, so they refuse for an agent that
+   has depth and run as before for every other agent.
+6. **Unchanged between writes.** MA3, NE1–NE3, NE8, ON1 and LW1 deliver one batch. They read the
+   registry and the depth records again before every write, and restore the batch when those moved.
+   NE4–NE7 write their files one by one after the check of rule 2, as they do without depth. Either
+   way this detects interference and is not a lock. The writes prepare a candidate, and IN1 remains
+   the gate ([Final depth admission](#final-depth-admission)).
+
+A foreign or orphaned record, a broken registry, an enclosing depth workspace and an isolated
+workspace keep the plain refusal. A caller-selected destination is checked against the workspace that
+contains it, by the same rules.
+
 ### A.2 Outputs
 
 The backward view below reconciles the forward routes. IN1 and HE1 reach every row.
@@ -1084,8 +1170,8 @@ and evidence limits; they do not assert public production enablement.
 | Acceptance entries | MA5 MaintenanceCloseout, MA6 Promotion, ON4 Publication, final ON5 ProvingRunCloseout, attempted HE1/LW1 | Exact current artifact/digest, fresh post-entry evidence and aggregate admission in `xtask/depth_acceptance/manual.rs:163`, `promotion.rs:121`, `publication_refresh/routed.rs:16`, `close_proving_run/routed.rs:9`. Independent owner dispatch in `integration/onboarding.rs:20` |
 | Runtime run prompt/contract/status/validation/summary/written-paths/handoff | ON2 dry-run/write, repair, attempted executor edits | `xtask/candidate_execution/create_lane.rs:50` protects prepared controller files and authenticates runtime identity. `repair_runtime_evidence/routed.rs:11` preserves recorded digest. ON3/ON4/ON5 validate exact selected runtime bundle |
 | Wrapper/adapter implementation and diagnostics/recovery candidate | MA4, ON2 write, HE1 | Unconditional independent observation, envelope/index checks and reporting-only admission in `xtask/candidate_execution/candidate.rs:106`, `:164`, `create_lane.rs:262`. Failure diagnostics remain attributable |
-| Support JSON/Markdown | MA1/MA2/MA4/MA6, MA5 own rows only, ON2 dry-run, ON3, ON4, final ON5. Unsupported MA3/NE1/LW1 and arbitrary NE2 destinations | Full derived reporting or owning acceptance batch in `xtask/depth_acceptance/publication.rs:521`, `prepare_publication/routed.rs:10`, `publication_refresh/routed.rs:16`, `close_proving_run/routed.rs:9`. Current aggregate validation in `depth_acceptance/integration.rs:231` |
-| Embedded runtime-support projection | MA1/MA2/MA4/MA6, ON2 dry-run, ON3, ON4, final ON5. Unsupported MA3/NE1/LW1 | Same complete support bundles and aggregate guards. MA5 renders it with the bundle but MUST leave it unchanged (CP-P3), `xtask/depth_acceptance/publication.rs:521` |
+| Support JSON/Markdown | MA1/MA2/MA4/MA6, MA5 own rows only, ON2 dry-run, ON3, ON4, final ON5. MA3/NE1/NE2/LW1 only as [neutral writers](#neutral-writers-beside-an-enabled-agent) | Full derived reporting or owning acceptance batch in `xtask/depth_acceptance/publication.rs:521`, `prepare_publication/routed.rs:10`, `publication_refresh/routed.rs:16`, `close_proving_run/routed.rs:9`. Current aggregate validation in `depth_acceptance/integration.rs:231` |
+| Embedded runtime-support projection | MA1/MA2/MA4/MA6, ON2 dry-run, ON3, ON4, final ON5. MA3/NE1/LW1 only as [neutral writers](#neutral-writers-beside-an-enabled-agent) | Same complete support bundles and aggregate guards. MA5 renders it with the bundle but MUST leave it unchanged (CP-P3), `xtask/depth_acceptance/publication.rs:521` |
 | Capability Markdown and runtime advertising | MA4/MA6/ON4 admitted proposals, MA3/NE2/NE8 attempts, HE1 source edits | Raw foreign additions checked before record filtering in `xtask/depth_acceptance/onboarding/advertising.rs:6`. NE2 destination guard and NE8 write refusal remain. Wrapper-only positive has zero capability mappings |
 | Version metadata/status/target outcomes | Acquisition MA2, reporting MA4, promotion MA6, pre-declaration NE3, unsupported post-declaration NE3/LW1, HE1 | `xtask/manifest_version_metadata.rs:194`, `manifest_promotion.rs:49`, `depth_acceptance/promotion.rs:121` and raw effect detectors. ON owners refuse validated/supported/passed-target effects |
 | Root/per-target pointers and current projection | MA6, ON1 initial none/current scaffold, NE4/NE6/LW1 attempts, HE1 | Exact scaffold replay or owning promotion in `xtask/onboard_agent/routing.rs:26`, `manifest_promotion.rs:49`. Fix/legacy/lower depth writes refuse |
@@ -1095,7 +1181,7 @@ and evidence limits; they do not assert public production enablement.
 | Publication-ready packet and lifecycle assertions | ON3 packet/reporting, ON4 published assertion/docs, ON5 provenance/closed assertion, ON1/ON2 earlier stages, NE7/LW1 attempts | `xtask/prepare_publication/routed.rs:10`, `publication_refresh/routed.rs:16`, `depth_acceptance/onboarding/on5.rs:23` bind exact approval/Event/P/O/runtime/packet and preserve raw frozen object. Public storage refuses unsupported depth |
 | Proving closeout and onboarding docs | Prepared and final ON5, NE7/LW1 attempts, bounded human HE1 edits | `xtask/prepare_proving_run_closeout/routed.rs:9`, `close_proving_run/routed.rs:9` share semantic/settlement validation with IN1. Prepared retains published authority, final owns exact closed bytes/entry. Historical proving authority cannot be replaced by preparation |
 | Acquisition snapshots/union/coverage/reports, raw help and lockfile | Versioned snapshot commands, manifest-union/report, wrapper-coverage, MA2 transport, permitted MA4 reporting or HE1 edits | Input-only generation supplies no acceptance. `xtask/depth_acceptance/admission/freeze.rs:85` requires complete authenticated MA2 acquisition bytes. `prepare_publication/acquired_inputs.rs:17` checks every frozen ON input through ON3–ON5 |
-| CI witness/archives, admission records/commitments, reporting contexts | Existing rust-tests collector/upload/bind, IN1 emitter, reporting dispatcher | `xtask/depth_ci/collector.rs:688`, `depth_acceptance/admission/emitter.rs:67`, `depth_ci/reporting/dispatcher.rs:5` bind exact run/job/attempt/source and closing observations. Candidate copies grant no authority. Deployed issuance/transport remains phase C |
+| CI witness/archives, admission records/commitments, reporting contexts | Existing rust-tests collector/upload/bind, IN1 emitter, reporting dispatcher | `xtask/depth_ci/collector.rs:519`, `depth_acceptance/admission/emitter.rs:67`, `depth_ci/reporting/dispatcher.rs:5` bind exact run/job/attempt/source and closing observations. Candidate copies grant no authority. Deployed issuance/transport remains phase C |
 
 Every row also admits HE1 attempts through IN1 and reaches the LW1 refusal if delivered through
 public lower storage. A.1 and A.4 attach executed test names and report results to each owner or
@@ -1125,7 +1211,7 @@ synthetic acquisition/union/coverage/report writers before declaration and real 
 FR2's combined acquisition test authenticates the complete corresponding MA2 output inventory.
 Existing collector forms `depth-ci-collect`, `depth-core-collect` and `depth-synthetic-collect`
 write bounded target witnesses or select the authenticated reporting dispatcher
-(`xtask/depth_ci/collector.rs:636`). The MA4 helper `depth-evidence-assemble` writes only its
+(`xtask/depth_ci/collector.rs:467`). The MA4 helper `depth-evidence-assemble` writes only its
 invocation-bound reporting offer through `xtask/depth_evidence/staged.rs:374`. Its relay and
 IN1 consumers retain independent E authentication. Preview/probe forms remain read-only.
 The owner/refusal results above and A.4 govern acceptance effects from all of these outputs.
@@ -1204,8 +1290,7 @@ checks inside slice 7's borrowed fresh evaluation and requires the exact expecte
 entries. `support-matrix --check` establishes fresh committed evaluation independently. Capability
 check/audit and runtime-advertising check establish their own routed registry boundary and closing
 observations. The shared validator adapter runs complete check mode for required registry roots, including
-roots whose prerequisites disappeared. Only the exact unadopted aider/Gemini root pairs retain
-schema-free exemptions, and depth or partial prerequisites require full validation there too
+roots whose prerequisites disappeared. No root is exempt
 (`xtask/readonly_gates.rs:86`).
 Ordinary validator invocation without `--tip` retains its production verdict behavior. Explicit
 per-root `--tip` validation and all-root IN1 retain their existing owning admission dispatch.
@@ -1310,10 +1395,9 @@ records existing Windows test-compilation failures outside its new platform-gate
 Neither gap is counted as a passing result. Every newly cited test name was checked against the
 current source during slice 13, as recorded in its report.
 
-Only `codex`, `claude_code` and `opencode` currently have Annex-B-adopting validator specs and
-the fixed per-root CI loop. `aider` and `gemini_cli` do not: their validator specs state the
-shared depth checks, but neither root has a `RULES.json` naming the record path, so neither
-adopts Annex B. D7's all-root admission is not a
+`codex` and `claude_code` have Annex-B-adopting validator specs and the fixed per-root CI loop. A
+freshly onboarded root does not: its validator spec states the shared depth checks, but its
+`RULES.json` names no record path, so it does not adopt Annex B. D7's all-root admission is not a
 substitute for adding a root's canonical validator adoption and complete manifest validation
 before that root may hold a depth record. The isolated refusal matrix must include this boundary.
 
@@ -1444,7 +1528,7 @@ encodings of the record, the form in which an operation, its promise and an invo
 stated, and the serialization the digests in B.3 and B.5 are taken over. It is among the
 revisions that [Path enablement](#path-enablement) item 1 requires.
 
-The validator specs of the `codex`, `claude_code` and `opencode` roots adopt this annex and state
+The validator specs of the `codex` and `claude_code` roots adopt this annex and state
 the executable depth-record checks; `--tip` additionally establishes repository-wide admission. A manifest root MUST NOT hold a depth record until its validator spec
 states the checks that [Complete mediation](#complete-mediation) rule 7 requires.
 
@@ -1857,8 +1941,8 @@ supplies the tip-conditional ref update. Resolved HEAD/parent changes during adm
 local read-only validation or cached verdict is not a reusable integration receipt. These changes
 add no CI job, host setting, global lock or alternate integration framework.
 
-Normal production registry loading continues to refuse depth enrollment. Private fixed-producer
-positives establish composition and agreement of the local and integration predicates, not an
-authenticated production promise or complete maintenance-chain conformance. Phase E must still
-re-establish the route inventory and prove that chain in isolation before separately authorized
-production enrollment. D7 does not activate production or merge its own implementation PR.
+Private fixed-producer positives establish composition and agreement of the local and integration
+predicates, not an authenticated production promise or complete maintenance-chain conformance. D7
+activates nothing by itself: production registry loading admits only the enrollment that
+[Path enablement](#path-enablement) and the [proving scope](#proving-scope) allow, and the chain is
+proved by that enrollment's own production run.

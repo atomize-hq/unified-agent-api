@@ -48,7 +48,12 @@ pub(super) fn run(
         .plan_with(root, files, |workspace, before, after, _| {
             // Authenticate the actual proposed lifecycle, record, acquired inputs and aggregate
             // reporting effects. Command names and a copied contract supply no admission.
-            crate::depth_acceptance::check_captured_relay(before, after, workspace)?;
+            crate::depth_acceptance::check_captured_relay(
+                before,
+                after,
+                workspace,
+                &context.approval.descriptor.agent_id,
+            )?;
             Ok(BTreeMap::new())
         })
         .map_err(Error::Validation)?;

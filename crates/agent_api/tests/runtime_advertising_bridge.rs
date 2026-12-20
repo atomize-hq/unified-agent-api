@@ -1,16 +1,10 @@
-#![cfg(all(
-    feature = "codex",
-    feature = "claude_code",
-    feature = "aider",
-    feature = "gemini_cli",
-    feature = "opencode"
-))]
+#![cfg(all(feature = "codex", feature = "claude_code"))]
 
 #[path = "runtime_advertising/expected.rs"]
 mod baseline;
 
 use agent_api::{
-    backends::{aider::*, claude_code::*, codex::*, gemini_cli::*, opencode::*},
+    backends::{claude_code::*, codex::*},
     AgentWrapperBackend,
 };
 
@@ -34,15 +28,6 @@ fn actual_backends_preserve_complete_baseline_sets_and_identity() {
                         allow_external_sandbox_exec: sandbox,
                         ..Default::default()
                     })),
-                ),
-                ("aider", Box::new(AiderBackend::new(Default::default()))),
-                (
-                    "gemini_cli",
-                    Box::new(GeminiCliBackend::new(Default::default())),
-                ),
-                (
-                    "opencode",
-                    Box::new(OpencodeBackend::new(Default::default())),
                 ),
             ];
             for (id, backend) in backends {

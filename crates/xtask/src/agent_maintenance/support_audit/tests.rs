@@ -15,9 +15,8 @@ use super::{
 };
 use crate::agent_registry::AgentRegistry;
 
-// Verbatim from cli_manifests/opencode/reports/1.18.29/coverage.any.json (`deltas.missing_commands[0]`)
-// on the 2026-09-14 packet branch automation/opencode-maintenance-1.18.29 (`57b7a7f2`).
-const OPENCODE_1_18_29_ROOT_COMMAND_ROW: &str =
+// A real coverage report's `deltas.missing_commands[0]`, for a retired agent, renamed.
+const ORCHID_1_18_29_ROOT_COMMAND_ROW: &str =
     r#"{"path": [], "upstream_available_on": ["linux-x64", "darwin-arm64", "win32-x64"]}"#;
 const TEST_TARGETS: [&str; 2] = ["linux-x64", "darwin-arm64"];
 
@@ -65,12 +64,12 @@ fn surfaces(agent_id: &str, deltas: &Value) -> Result<Vec<SurfaceIdentity>, Stri
 }
 
 fn root_row() -> Value {
-    serde_json::from_str(OPENCODE_1_18_29_ROOT_COMMAND_ROW).expect("root row")
+    serde_json::from_str(ORCHID_1_18_29_ROOT_COMMAND_ROW).expect("root row")
 }
 
 #[test]
 fn a_root_command_row_is_identified_as_the_agent_command() {
-    for agent_id in ["opencode", "codex"] {
+    for agent_id in ["orchid", "codex"] {
         let found = surfaces(agent_id, &deltas(json!([root_row()]), json!([]), json!([])))
             .expect("a root command row is valid evidence");
 
@@ -81,7 +80,7 @@ fn a_root_command_row_is_identified_as_the_agent_command() {
 #[test]
 fn root_flags_and_root_args_keep_their_existing_identities() {
     let found = surfaces(
-        "opencode",
+        "orchid",
         &deltas(
             json!([root_row()]),
             json!([{"path": [], "key": "--help"}, {"path": ["run"], "key": "--help"}]),
@@ -93,10 +92,10 @@ fn root_flags_and_root_args_keep_their_existing_identities() {
     assert_eq!(
         found,
         vec![
-            identity("commands", "opencode", "opencode"),
-            identity("flags", "opencode run", "--help"),
-            identity("global_flags", "opencode", "--help"),
-            identity("positional_args", "opencode", "project"),
+            identity("commands", "orchid", "orchid"),
+            identity("flags", "orchid run", "--help"),
+            identity("global_flags", "orchid", "--help"),
+            identity("positional_args", "orchid", "project"),
         ]
     );
 }
@@ -104,9 +103,9 @@ fn root_flags_and_root_args_keep_their_existing_identities() {
 #[test]
 fn the_root_command_stays_distinct_from_commands_that_share_its_name() {
     let found = surfaces(
-        "opencode",
+        "orchid",
         &deltas(
-            json!([root_row(), {"path": ["opencode"]}, {"path": ["tools", "opencode"]}]),
+            json!([root_row(), {"path": ["orchid"]}, {"path": ["tools", "orchid"]}]),
             json!([]),
             json!([]),
         ),
@@ -116,9 +115,9 @@ fn the_root_command_stays_distinct_from_commands_that_share_its_name() {
     assert_eq!(
         found,
         vec![
-            identity("commands", "opencode", "opencode"),
-            identity("commands", "opencode opencode", "opencode"),
-            identity("subcommands", "opencode tools opencode", "opencode"),
+            identity("commands", "orchid", "orchid"),
+            identity("commands", "orchid orchid", "orchid"),
+            identity("subcommands", "orchid tools orchid", "orchid"),
         ]
     );
 }
@@ -128,9 +127,9 @@ fn a_root_command_listed_twice_is_one_surface() {
     let mut report = deltas(json!([root_row()]), json!([]), json!([]));
     report["intentionally_unsupported"] = json!([root_row()]);
 
-    let found = surfaces("opencode", &report).expect("valid rows");
+    let found = surfaces("orchid", &report).expect("valid rows");
 
-    assert_eq!(found, vec![identity("commands", "opencode", "opencode")]);
+    assert_eq!(found, vec![identity("commands", "orchid", "orchid")]);
 }
 
 #[test]
@@ -161,7 +160,7 @@ fn malformed_rows_are_rejected_as_bad_report_evidence() {
     ];
 
     for report in cases {
-        let error = surfaces("opencode", &report).expect_err(&format!("reject {report}"));
+        let error = surfaces("orchid", &report).expect_err(&format!("reject {report}"));
         // The gate must classify it as bad evidence (exit 2), not an internal fault.
         assert!(
             is_bad_support_audit_evidence_message(&error),
@@ -178,8 +177,8 @@ fn only_the_intentionally_unsupported_list_may_be_omitted() {
         .expect("deltas object")
         .remove("intentionally_unsupported");
     assert_eq!(
-        surfaces("opencode", &report).expect("the report writer omits an empty list"),
-        vec![identity("commands", "opencode", "opencode")]
+        surfaces("orchid", &report).expect("the report writer omits an empty list"),
+        vec![identity("commands", "orchid", "orchid")]
     );
 
     for (key, value) in [
@@ -196,7 +195,7 @@ fn only_the_intentionally_unsupported_list_may_be_omitted() {
             Some(value) => object.insert(key.to_string(), value),
             None => object.remove(key),
         };
-        let error = surfaces("opencode", &report).expect_err(&format!("reject {report}"));
+        let error = surfaces("orchid", &report).expect_err(&format!("reject {report}"));
         assert!(
             error.contains(&format!("`deltas.{key}`"))
                 && is_bad_support_audit_evidence_message(&error),
@@ -214,14 +213,14 @@ fn intentionally_unsupported_accepts_every_row_shape() {
         {"path": [], "name": "project"},
     ]);
 
-    let found = surfaces("opencode", &report).expect("valid rows");
+    let found = surfaces("orchid", &report).expect("valid rows");
 
     assert_eq!(
         found,
         vec![
-            identity("commands", "opencode", "opencode"),
-            identity("flags", "opencode run", "--port"),
-            identity("positional_args", "opencode", "project"),
+            identity("commands", "orchid", "orchid"),
+            identity("flags", "orchid run", "--port"),
+            identity("positional_args", "orchid", "project"),
         ]
     );
 }
@@ -264,7 +263,7 @@ fn try_derive_audit(
     union: Option<&Value>,
 ) -> Result<SupportSurfaceAudit, String> {
     let registry =
-        AgentRegistry::parse(registry_fixture::undeclared_registry()).expect("ordinary registry");
+        AgentRegistry::parse(registry_fixture::stand_in_registry()).expect("ordinary registry");
     let entry = registry.find(agent_id).expect("registry entry");
     let workspace = tempfile::TempDir::new().expect("workspace");
     let debt_path = workspace.path().join(NON_TUI_SUPPORT_DEBT_PATH);
@@ -277,11 +276,16 @@ fn try_derive_audit(
     }
     let manifest_root = workspace.path().join(&entry.manifest_root);
     fs::create_dir_all(&manifest_root).expect("create manifest root");
-    fs::copy(
-        repo_root().join(&entry.manifest_root).join("RULES.json"),
-        manifest_root.join("RULES.json"),
-    )
-    .expect("copy rules");
+    let stand_in = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/stand-in")
+        .join(agent_id)
+        .join("RULES.json");
+    let rules = if stand_in.is_file() {
+        stand_in
+    } else {
+        repo_root().join(&entry.manifest_root).join("RULES.json")
+    };
+    fs::copy(rules, manifest_root.join("RULES.json")).expect("copy rules");
     let report_dir = manifest_root.join("reports").join(version);
     fs::create_dir_all(&report_dir).expect("create report dir");
     let mut report = report.clone();
@@ -406,7 +410,7 @@ fn try_derive_audit(
 #[test]
 fn a_missing_root_command_remains_a_required_uplift() {
     let audit = derive_audit(
-        "opencode",
+        "orchid",
         "1.18.29",
         None,
         &any_report(deltas(json!([root_row()]), json!([]), json!([]))),
@@ -414,7 +418,7 @@ fn a_missing_root_command_remains_a_required_uplift() {
         Some(&union(json!([]))),
     );
 
-    let root = identity("commands", "opencode", "opencode");
+    let root = identity("commands", "orchid", "orchid");
     let required = audit
         .required_uplifts_this_run
         .iter()
@@ -515,7 +519,7 @@ fn debt_row(row_id: &str, surface_kind: &str, command_path: &str, surface_id: &s
         surface_id,
         "linux-x64, darwin-arm64",
         "1.18.30",
-        "cli_manifests/opencode/reports/1.18.30/coverage.authorization.json",
+        "cli_manifests/orchid/reports/1.18.30/coverage.authorization.json",
     )
 }
 
@@ -530,7 +534,7 @@ fn scoped_debt_row(
 ) -> String {
     format!(
         concat!(
-            "### `{}`\n\n- `agent_id`: `opencode`\n- `surface_kind`: `{}`\n",
+            "### `{}`\n\n- `agent_id`: `orchid`\n- `surface_kind`: `{}`\n",
             "- `command_path`: `{}`\n- `surface_id`: `{}`\n- `current_reason`: `test`\n",
             "- `blocker_class`: `requires_new_architectural_seam`\n- `owner`: `test`\n",
             "- `milestone`: `test`\n- `follow_on`: `TODOS.md#test`\n- `evidence_ref`: `test`\n",
@@ -552,10 +556,10 @@ fn debt_inventory(rows: &str) -> String {
 fn debt_rows_that_match_no_gap_are_classified_by_what_live_evidence_shows() {
     let debt = format!(
         "# Non-TUI Support Debt Inventory\n\n### `support-debt-authorization-contract-target-version-v1`\n\n## Inventory\n\n{}{}{}{}",
-        debt_row("gap", "commands", "opencode acp", "acp"),
-        debt_row("covered", "flags", "opencode run", "--fork"),
-        debt_row("excluded", "flags", "opencode run", "--attach"),
-        debt_row("unobserved", "commands", "opencode serve", "serve"),
+        debt_row("gap", "commands", "orchid acp", "acp"),
+        debt_row("covered", "flags", "orchid run", "--fork"),
+        debt_row("excluded", "flags", "orchid run", "--attach"),
+        debt_row("unobserved", "commands", "orchid serve", "serve"),
     );
     let mut report = deltas(json!([{"path": ["acp"]}]), json!([]), json!([]));
     report["excluded_flags"] = json!([{"path": ["run"], "key": "--attach"}]);
@@ -566,7 +570,7 @@ fn debt_rows_that_match_no_gap_are_classified_by_what_live_evidence_shows() {
     ]));
 
     let audit = derive_audit(
-        "opencode",
+        "orchid",
         "1.18.30",
         Some(&debt),
         &any_report(report),
@@ -590,17 +594,17 @@ fn debt_rows_that_match_no_gap_are_classified_by_what_live_evidence_shows() {
         unmatched,
         vec![
             (
-                identity("flags", "opencode run", "--fork"),
+                identity("flags", "orchid run", "--fork"),
                 debt_ref("covered"),
                 "covered_by_wrapper"
             ),
             (
-                identity("flags", "opencode run", "--attach"),
+                identity("flags", "orchid run", "--attach"),
                 debt_ref("excluded"),
                 "excluded_by_rules"
             ),
             (
-                identity("commands", "opencode serve", "serve"),
+                identity("commands", "orchid serve", "serve"),
                 debt_ref("unobserved"),
                 "not_observed"
             ),
@@ -611,10 +615,7 @@ fn debt_rows_that_match_no_gap_are_classified_by_what_live_evidence_shows() {
         .iter()
         .map(DebtBackedSurface::identity)
         .collect::<Vec<_>>();
-    assert_eq!(
-        preexisting,
-        vec![identity("commands", "opencode acp", "acp")]
-    );
+    assert_eq!(preexisting, vec![identity("commands", "orchid acp", "acp")]);
     assert_eq!(audit.pre_run_debt_count, 4);
     assert_eq!(audit.expected_post_run_debt_count, 1);
 }
@@ -623,7 +624,7 @@ fn debt_rows_that_match_no_gap_are_classified_by_what_live_evidence_shows() {
 fn unmatched_debt_requires_a_coherent_any_target_report() {
     let debt = format!(
         "# Non-TUI Support Debt Inventory\n\n### `support-debt-authorization-contract-target-version-v1`\n\n## Inventory\n\n{}",
-        debt_row("covered", "flags", "opencode run", "--fork")
+        debt_row("covered", "flags", "orchid run", "--fork")
     );
     let union = union(json!([{"path": ["run"], "flags": [{"key": "--fork"}]}]));
     let base_report = any_report(deltas(json!([]), json!([]), json!([])));
@@ -661,7 +662,7 @@ fn unmatched_debt_requires_a_coherent_any_target_report() {
         ),
     ] {
         let error = try_derive_audit(
-            "opencode",
+            "orchid",
             "1.18.30",
             Some(&debt),
             &report,

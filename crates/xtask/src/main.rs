@@ -17,7 +17,6 @@ pub use xtask::manifest_snapshot_schema;
 pub use xtask::manifest_union;
 pub use xtask::manifest_validate;
 pub use xtask::manifest_version_metadata;
-mod opencode_snapshot;
 mod release_constraint;
 mod version_bump;
 mod wrapper_coverage_shared;
@@ -66,6 +65,8 @@ enum Command {
     IsolatedMaintenanceBindingCheck,
     /// Collect an isolated CI witness into target/depth-ci; grants no admission.
     DepthCiCollect,
+    /// Build the native collector and reviewed tests, and write the profile files for review.
+    DepthNativeProfile(xtask::depth_evidence::native::ProfileArgs),
     /// Foreground packet-bound native attempt; refuses until its reviewed isolated profile is installed.
     DepthNativeCollect(xtask::depth_evidence::native::CollectArgs),
     /// Prepare an unposted completion template from immutable proof, with attestations false.
@@ -76,7 +77,7 @@ enum Command {
     DepthSyntheticCollect,
     /// Read-only authenticated per-obligation CORE preview in a disposable checkout.
     DepthCoreProve,
-    /// MA4 executor only: write reporting E from the evidence the live isolated MA4 invocation
+    /// MA4 executor only: write reporting E from the evidence the live MA4 invocation
     /// staged. Offline and credential-free; refuses outside that invocation. Grants no admission.
     DepthEvidenceAssemble,
     /// Plan or apply a coherent, guarded promotion candidate.
@@ -91,8 +92,6 @@ enum Command {
     CodexSnapshot(codex_snapshot::Args),
     /// Generate a Claude Code CLI snapshot manifest under `cli_manifests/claude_code/`.
     ClaudeSnapshot(claude_snapshot::Args),
-    /// Generate an OpenCode CLI snapshot manifest under `cli_manifests/opencode/`.
-    OpencodeSnapshot(opencode_snapshot::Args),
     /// Snapshot the synthetic `depth_fixture` CLI (isolated support-depth machinery proof only).
     DepthFixtureSnapshot(depth_fixture_snapshot::Args),
     /// Validate a proving-run closeout artifact and refresh the onboarding packet docs.
@@ -195,6 +194,22 @@ fn run_write_side_lifecycle<E: std::fmt::Display>(
     }
 }
 
+fn workspace() -> Result<std::path::PathBuf, String> {
+    std::env::current_dir().map_err(|_| "workspace unavailable".to_owned())
+}
+fn print_or_exit(result: Result<String, String>) -> i32 {
+    match result {
+        Ok(body) => {
+            println!("{body}");
+            0
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+    }
+}
+
 fn main() {
     let cli = Cli::parse();
 
@@ -218,21 +233,13 @@ fn main() {
                 1
             }
         },
-        Command::DepthNativePrepareFinish(args) => {
-            let result = std::env::current_dir()
-                .map_err(|_| "workspace unavailable".to_owned())
-                .and_then(|root| xtask::depth_evidence::native::prepare_finish(&root, args));
-            match result {
-                Ok(body) => {
-                    println!("{body}");
-                    0
-                }
-                Err(error) => {
-                    eprintln!("{error}");
-                    std::process::exit(1);
-                }
-            }
-        }
+        Command::DepthNativeProfile(args) => print_or_exit(
+            workspace()
+                .and_then(|root| xtask::depth_evidence::native::propose_profile(&root, args)),
+        ),
+        Command::DepthNativePrepareFinish(args) => print_or_exit(
+            workspace().and_then(|root| xtask::depth_evidence::native::prepare_finish(&root, args)),
+        ),
         Command::DepthNativeCollect(args) => {
             let result = std::env::current_dir()
                 .map_err(|_| "workspace unavailable".to_owned())
@@ -325,13 +332,6 @@ fn main() {
             }
         },
         Command::ClaudeSnapshot(args) => match claude_snapshot::run(args) {
-            Ok(()) => 0,
-            Err(err) => {
-                eprintln!("{err}");
-                1
-            }
-        },
-        Command::OpencodeSnapshot(args) => match opencode_snapshot::run(args) {
             Ok(()) => 0,
             Err(err) => {
                 eprintln!("{err}");

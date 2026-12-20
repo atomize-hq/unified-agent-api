@@ -5,9 +5,9 @@ use fixtures::*;
 fn source_bypasses_are_refused_without_rewriting_outputs() {
     let cases = [
         (
-            "crates/agent_api/src/backends/opencode/mod.rs",
-            "const AGENT_KIND: &str = \"opencode\";",
-            "const AGENT_KIND: &str = \"aider\";",
+            "crates/agent_api/src/backends/claude_code/mod.rs",
+            "const AGENT_KIND: &str = \"claude_code\";",
+            "const AGENT_KIND: &str = \"codex\";",
             "runtime identity",
         ),
         (
@@ -19,7 +19,7 @@ fn source_bypasses_are_refused_without_rewriting_outputs() {
         (
             "crates/agent_api/src/backends/codex/backend.rs",
             "&crate::runtime_advertising::data::CODEX",
-            "&crate::runtime_advertising::data::OPENCODE",
+            "&crate::runtime_advertising::data::CLAUDE_CODE",
             "capabilities delegate",
         ),
         (
@@ -112,7 +112,7 @@ fn source_bypasses_are_refused_without_rewriting_outputs() {
 #[test]
 fn source_only_added_advertising_and_identity_aliases_are_refused() {
     let temp = fixture();
-    edit(temp.path(), "crates/agent_api/src/backends/opencode/backend.rs", "        AgentWrapperCapabilities {", "        let mut added = std::collections::BTreeSet::new(); added.insert(\"agent_api.exec.add_dirs.v1\".into()); return AgentWrapperCapabilities { ids: added }; AgentWrapperCapabilities {");
+    edit(temp.path(), "crates/agent_api/src/backends/codex/backend.rs", "        AgentWrapperCapabilities {", "        let mut added = std::collections::BTreeSet::new(); added.insert(\"agent_api.exec.add_dirs.v1\".into()); return AgentWrapperCapabilities { ids: added }; AgentWrapperCapabilities {");
     assert!(Revision::workspace(temp.path())
         .err()
         .unwrap()
@@ -176,8 +176,8 @@ fn missing_keys_shared_dependencies_and_root_build_overrides_are_refused() {
     for (path, old, new) in [
         (
             "crates/agent_api/Cargo.toml",
-            "opencode = [",
-            "extra_opencode = [",
+            "claude_code = [",
+            "extra_claude_code = [",
         ),
         (
             "crates/agent_api/Cargo.toml",

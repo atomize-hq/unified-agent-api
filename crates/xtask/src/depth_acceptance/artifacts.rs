@@ -6,10 +6,11 @@ use super::{
 use crate::{
     agent_lifecycle::{self, LifecycleState},
     depth_record::{AcceptanceEntry, Event},
+    runtime_advertising::source::Source,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, path::Path};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -344,6 +345,57 @@ pub(super) fn detect(
         }
     }
     Ok(())
+}
+
+/// A closeout whose request a later packet replaced, from before its agent had depth: no record
+/// entry can name it. Protected integration history still holds both, so the exact request it binds
+/// attributes it. A closeout of a recorded generation is never excused this way.
+pub(super) fn superseded_closeout(root: &Path, tip: &str, view: &View) -> Result<(), String> {
+    let path = maintenance(view);
+    let unproven = || format!("{path}: generation scope unresolved in integration history");
+    let closeout = artifact(view, &path, Kind::Maintenance)?.ok_or_else(unproven)?;
+    if closeout.binding != agent_lifecycle::maintenance_request_path(&view.entry.agent_id)
+        || Source::tip(root, tip)?
+            .optional(&path)?
+            .map(|raw| digest(&raw))
+            .as_ref()
+            != Some(&closeout.digest)
+    {
+        return Err(unproven());
+    }
+    let commits = crate::git_inputs::command(root)
+        .args(["rev-list", "--end-of-options", tip, "--", &closeout.binding])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !commits.status.success() {
+        return Err(unproven());
+    }
+    for commit in String::from_utf8(commits.stdout)
+        .map_err(|e| e.to_string())?
+        .lines()
+    {
+        let Some(raw) = Source::tip(root, commit)?.optional(&closeout.binding)? else {
+            continue;
+        };
+        if digest(&raw) != closeout.binding_digest {
+            continue;
+        }
+        let request: crate::depth_record::request::StandingRequest =
+            toml_edit::de::from_str(&raw).map_err(|_| unproven())?;
+        let event = Event::Maintenance {
+            request_commit: request.request_commit,
+            request_recorded_at: request.request_recorded_at,
+            trigger_kind: request.trigger_kind,
+            opened_from: request.opened_from,
+        };
+        if request.support_depth.is_some() || view.records.values().any(|r| r.event == event) {
+            return Err(format!(
+                "{path}: a recorded generation lost its acceptance entry"
+            ));
+        }
+        return Ok(());
+    }
+    Err(unproven())
 }
 
 /// Attribution is through the actual candidate artifact, including durable retained ownership.

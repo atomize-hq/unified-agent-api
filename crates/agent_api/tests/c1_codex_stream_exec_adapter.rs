@@ -59,6 +59,52 @@ fn fake_codex_binary() -> PathBuf {
     ))
 }
 
+/// A new session, and one that is resumed. The stand-in refuses the other kind.
+const SESSIONS: [Option<&str>; 2] = [None, Some("thread-1")];
+
+fn config(scenario: &str, session: Option<&str>) -> CodexBackendConfig {
+    CodexBackendConfig {
+        binary: Some(fake_codex_binary()),
+        env: [
+            ("FAKE_CODEX_SCENARIO".to_string(), scenario.to_string()),
+            (
+                "FAKE_CODEX_EXPECT_SESSION".to_string(),
+                session.unwrap_or("new").to_string(),
+            ),
+        ]
+        .into(),
+        ..Default::default()
+    }
+}
+
+fn request(session: Option<&str>) -> AgentWrapperRunRequest {
+    let mut request = AgentWrapperRunRequest {
+        prompt: "hello".to_string(),
+        ..Default::default()
+    };
+    if let Some(id) = session {
+        request.extensions.insert(
+            "agent_api.session.resume.v1".into(),
+            serde_json::json!({"selector":"id","id":id}),
+        );
+    }
+    request
+}
+
+async fn run(
+    config: CodexBackendConfig,
+    request: AgentWrapperRunRequest,
+) -> (Vec<AgentWrapperEvent>, agent_api::AgentWrapperCompletion) {
+    let handle = CodexBackend::new(config).run(request).await.unwrap();
+    let mut events = handle.events;
+    let seen = drain_to_none(events.as_mut(), Duration::from_secs(5)).await;
+    let completion = tokio::time::timeout(Duration::from_secs(5), handle.completion)
+        .await
+        .expect("completion resolves")
+        .unwrap();
+    (seen, completion)
+}
+
 fn unique_missing_dir_path(test_name: &str) -> PathBuf {
     let pid = std::process::id();
     let nanos = SystemTime::now()
@@ -209,142 +255,64 @@ async fn non_interactive_true_rejects_contradictory_approval_policy() {
 
 #[tokio::test]
 async fn parse_errors_do_not_leak_raw_lines_and_stream_continues() {
-    let backend = CodexBackend::new(CodexBackendConfig {
-        binary: Some(fake_codex_binary()),
-        env: [(
-            "FAKE_CODEX_SCENARIO".to_string(),
-            "parse_error_midstream".to_string(),
-        )]
-        .into_iter()
-        .collect(),
-        ..Default::default()
-    });
-
-    let handle = backend
-        .run(AgentWrapperRunRequest {
-            prompt: "hello".to_string(),
-            ..Default::default()
-        })
-        .await
-        .unwrap();
-
-    let mut events = handle.events;
-    let completion = handle.completion;
-
-    let seen = drain_to_none(events.as_mut(), Duration::from_secs(2)).await;
-    assert!(
-        find_first_kind(&seen, AgentWrapperEventKind::Error).is_some(),
-        "expected an Error event for the parse failure"
-    );
-    assert!(
-        !any_event_contains(&seen, "RAW-LINE-SECRET-PARSE"),
-        "expected redaction to avoid raw JSONL line content"
-    );
-
-    let first_error = find_first_kind(&seen, AgentWrapperEventKind::Error).unwrap();
-    assert!(
-        seen.iter()
-            .skip(first_error + 1)
-            .any(|ev| ev.kind == AgentWrapperEventKind::Status),
-        "expected the stream to continue after a per-line error"
-    );
-
-    let completion = tokio::time::timeout(Duration::from_secs(2), completion)
-        .await
-        .expect("completion resolves")
-        .unwrap();
-    assert!(completion.status.success());
+    for session in SESSIONS {
+        let (seen, completion) =
+            run(config("parse_error_midstream", session), request(session)).await;
+        let first_error = find_first_kind(&seen, AgentWrapperEventKind::Error)
+            .expect("expected an Error event for the parse failure");
+        assert!(
+            !any_event_contains(&seen, "RAW-LINE-SECRET-PARSE"),
+            "expected redaction to avoid raw JSONL line content"
+        );
+        assert!(
+            seen.iter()
+                .skip(first_error + 1)
+                .any(|ev| ev.kind == AgentWrapperEventKind::Status),
+            "expected the stream to continue after a per-line error"
+        );
+        assert!(completion.status.success());
+    }
 }
 
 #[tokio::test]
 async fn normalize_errors_do_not_leak_raw_lines_and_stream_continues() {
-    let backend = CodexBackend::new(CodexBackendConfig {
-        binary: Some(fake_codex_binary()),
-        env: [(
-            "FAKE_CODEX_SCENARIO".to_string(),
-            "normalize_error_midstream".to_string(),
-        )]
-        .into_iter()
-        .collect(),
-        ..Default::default()
-    });
-
-    let handle = backend
-        .run(AgentWrapperRunRequest {
-            prompt: "hello".to_string(),
-            ..Default::default()
-        })
-        .await
-        .unwrap();
-
-    let mut events = handle.events;
-    let completion = handle.completion;
-
-    let seen = drain_to_none(events.as_mut(), Duration::from_secs(2)).await;
-    assert!(
-        find_first_kind(&seen, AgentWrapperEventKind::Error).is_some(),
-        "expected an Error event for the normalize failure"
-    );
-    assert!(
-        !any_event_contains(&seen, "RAW-LINE-SECRET-NORM"),
-        "expected redaction to avoid raw JSONL line content"
-    );
-
-    let first_error = find_first_kind(&seen, AgentWrapperEventKind::Error).unwrap();
-    assert!(
-        seen.iter()
-            .skip(first_error + 1)
-            .any(|ev| ev.kind == AgentWrapperEventKind::Status),
-        "expected the stream to continue after a per-line error"
-    );
-
-    let completion = tokio::time::timeout(Duration::from_secs(2), completion)
-        .await
-        .expect("completion resolves")
-        .unwrap();
-    assert!(completion.status.success());
+    for session in SESSIONS {
+        let (seen, completion) = run(
+            config("normalize_error_midstream", session),
+            request(session),
+        )
+        .await;
+        let first_error = find_first_kind(&seen, AgentWrapperEventKind::Error)
+            .expect("expected an Error event for the normalize failure");
+        assert!(
+            !any_event_contains(&seen, "RAW-LINE-SECRET-NORM"),
+            "expected redaction to avoid raw JSONL line content"
+        );
+        assert!(
+            seen.iter()
+                .skip(first_error + 1)
+                .any(|ev| ev.kind == AgentWrapperEventKind::Status),
+            "expected the stream to continue after a per-line error"
+        );
+        assert!(completion.status.success());
+    }
 }
 
 #[tokio::test]
 async fn nonzero_exit_is_redacted_and_completion_is_ok_with_nonzero_status() {
-    let backend = CodexBackend::new(CodexBackendConfig {
-        binary: Some(fake_codex_binary()),
-        env: [(
-            "FAKE_CODEX_SCENARIO".to_string(),
-            "nonzero_exit".to_string(),
-        )]
-        .into_iter()
-        .collect(),
-        ..Default::default()
-    });
-
-    let handle = backend
-        .run(AgentWrapperRunRequest {
-            prompt: "hello".to_string(),
-            ..Default::default()
-        })
-        .await
-        .unwrap();
-
-    let mut events = handle.events;
-    let completion = handle.completion;
-
-    let seen = drain_to_none(events.as_mut(), Duration::from_secs(2)).await;
-    assert!(
-        find_first_kind(&seen, AgentWrapperEventKind::Error).is_some(),
-        "expected an Error event for the non-zero exit"
-    );
-    assert!(
-        !any_event_contains(&seen, "RAW-STDERR-SECRET"),
-        "expected stderr redaction on non-zero exit"
-    );
-
-    let completion = tokio::time::timeout(Duration::from_secs(2), completion)
-        .await
-        .expect("completion resolves")
-        .unwrap();
-    assert!(!completion.status.success());
-    assert_eq!(completion.final_text, None);
+    for session in SESSIONS {
+        let (seen, completion) = run(config("nonzero_exit", session), request(session)).await;
+        assert!(
+            find_first_kind(&seen, AgentWrapperEventKind::Error).is_some(),
+            "expected an Error event for the non-zero exit"
+        );
+        assert!(
+            !any_event_contains(&seen, "RAW-STDERR-SECRET"),
+            "expected stderr redaction on non-zero exit"
+        );
+        assert!(!completion.status.success());
+        assert_eq!(completion.final_text, None);
+    }
 }
 
 #[tokio::test]
@@ -394,11 +362,12 @@ async fn short_model_ids_do_not_reclassify_transport_failures_as_runtime_rejecti
 
         let seen = drain_to_none(events.as_mut(), Duration::from_secs(2)).await;
         assert!(
-            any_event_contains(
-                &seen,
-                &format!("transport failure while routing request for model {requested_model}")
-            ),
-            "expected original transport error event for model {requested_model}; events: {seen:?}"
+            any_event_contains(&seen, "codex stream error (details redacted)"),
+            "expected the transport error event for model {requested_model}; events: {seen:?}"
+        );
+        assert!(
+            !any_event_contains(&seen, "transport failure while routing request"),
+            "expected Codex's own words to be left out; events: {seen:?}"
         );
         assert!(
             !any_event_contains(&seen, "model rejected by runtime"),

@@ -145,9 +145,11 @@ native and hermetic case groups, binding each actual executable independently. R
 helpers/assertions where practical; do not turn Cargo's overall exit status into invented individual
 case outcomes. Keep locally executed hermetic outcomes labeled as such under NE-P1's local execution
 trust. An existing CI run is reuse only if the current evaluator independently admits its exact
-scope/provenance; never splice a favorable CI case into native execution. The shared fixed `native/cases.rs` population now contains 28 native continuity/cancellation/no-match
-cases; any further population/harness expansion must update pre-registration equality before
-registration.
+scope/provenance; never splice a favorable CI case into native execution. The shared fixed
+`native/cases.rs` population now contains 61 live cases: continuity, cancellation, no-match, strict
+settings, refused requests, a policy native rejects, and approved or denied effects. The case table
+`depth-native-cases-v1.toml` maps them, and the controlled tests, to the obligations below. Any
+further population/harness expansion must update pre-registration equality before registration.
 There is no generic arbitrary-test command or second evidence evaluator.
 
 Mappings may factor independent dimensions only where substantive independent review establishes
@@ -229,8 +231,9 @@ a reviewed plan alone does not make `complete:false` true or the full pipeline p
 Actual owning-child thread replies and turn acceptance now have separate finite, content-bound
 partial observations. Bounded disposable-project metadata sampling detects scenario changes while
 withholding file contents and auth/native-home state. These do not clear any of the six complete
-context facts. The native population is 28 fixed cases, adding resume/fork last/id cancellation and
-fresh-project no-match controls to both existing regimes. All original baselines remain bound during
+context facts. The native population was then 28 fixed cases (the
+[native evidence spec](../../specs/support-depth-native-evidence-v2.md) describes today's), adding
+resume/fork last/id cancellation and fresh-project no-match controls to both existing regimes. All original baselines remain bound during
 those controls. Cancellation means owned request cancellation; accepted-turn timeout/drop/exit and
 bounded command/file allow/deny effects remain separate assertions.
 

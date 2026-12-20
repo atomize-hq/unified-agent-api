@@ -3,7 +3,7 @@ use serde_json::Value;
 
 use crate::{AgentWrapperEvent, AgentWrapperEventKind, AgentWrapperKind};
 
-use super::TOOLS_FACET_SCHEMA;
+use super::{PINNED_STREAM_ERROR, TOOLS_FACET_SCHEMA};
 
 pub(super) fn map_thread_event(event: &ThreadEvent) -> AgentWrapperEvent {
     match event {
@@ -14,7 +14,7 @@ pub(super) fn map_thread_event(event: &ThreadEvent) -> AgentWrapperEvent {
         ThreadEvent::TurnStarted(_) => status_event(None),
         ThreadEvent::TurnCompleted(_) => status_event(None),
         ThreadEvent::TurnFailed(_) => status_event(Some("turn failed".to_string())),
-        ThreadEvent::Error(err) => error_event(err.message.clone()),
+        ThreadEvent::Error(_) => stream_error(),
         ThreadEvent::ItemStarted(envelope) => map_item_snapshot_event(envelope, ToolPhase::Start),
         ThreadEvent::ItemCompleted(envelope) => {
             map_item_snapshot_event(envelope, ToolPhase::Complete)
@@ -44,6 +44,12 @@ pub(super) fn error_event(message: String) -> AgentWrapperEvent {
         message: Some(message),
         data: None,
     }
+}
+
+/// Codex's own words can hold anything, a credential too, so none of them are passed on. What the run
+/// itself concludes from them is read before this.
+fn stream_error() -> AgentWrapperEvent {
+    error_event(PINNED_STREAM_ERROR.to_string())
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -299,7 +305,7 @@ fn map_item_snapshot_event(
             }
         }
         codex::ItemPayload::TodoList(_) => status_event(None),
-        codex::ItemPayload::Error(err) => error_event(err.message.clone()),
+        codex::ItemPayload::Error(_) => stream_error(),
     }
 }
 
@@ -417,7 +423,7 @@ fn map_item_delta_event(delta: &codex::ItemDelta) -> AgentWrapperEvent {
             }
         }
         codex::ItemDeltaPayload::TodoList(_) => status_event(None),
-        codex::ItemDeltaPayload::Error(err) => error_event(err.message.clone()),
+        codex::ItemDeltaPayload::Error(_) => stream_error(),
     }
 }
 
@@ -426,10 +432,10 @@ fn map_item_failed_event(envelope: &codex::ItemEnvelope<codex::ItemFailure>) -> 
     // on the `item.failed` JSON object, not from a nested `{ "extra": { ... } }` object.
     let item_type = envelope.item.extra.get("item_type").and_then(Value::as_str);
     let Some(item_type) = item_type else {
-        return error_event(envelope.item.error.message.clone());
+        return stream_error();
     };
     if !is_toolish_item_type(item_type) {
-        return error_event(envelope.item.error.message.clone());
+        return stream_error();
     }
 
     AgentWrapperEvent {

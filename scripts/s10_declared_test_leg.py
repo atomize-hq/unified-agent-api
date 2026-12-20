@@ -181,10 +181,8 @@ def main():
     approval = approval.replace("{{APPROVAL_COMMIT}}", "abc1234").replace(
         "{{APPROVAL_RECORDED_AT}}", "2026-11-05T00:00:00Z")
     (governance / "approved-agent.toml").write_text(approval)
-    state = json.loads((root / "docs/agents/lifecycle/aider-onboarding/governance/lifecycle-state.json")
-                       .read_text().replace("aider-onboarding", "depth-fixture-cli-onboarding"))
-    state["agent_id"] = "depth_fixture"
-    state["onboarding_pack_prefix"] = "depth-fixture-cli-onboarding"
+    state = json.loads(
+        (root / "crates/xtask/tests/fixtures/s10/closed-lifecycle-state.json").read_text())
     state["approval_artifact_sha256"] = hashlib.sha256(approval.encode()).hexdigest()
     state["support_depth"] = {"policy_identity": "0" * 64}
     (governance / "lifecycle-state.json").write_text(json.dumps(state, indent=2) + "\n")

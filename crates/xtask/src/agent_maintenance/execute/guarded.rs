@@ -26,13 +26,9 @@ pub(super) fn execute_write_mode<W: Write>(
         .map(|captured| captured.bind_candidate(&candidate.root))
         .transpose()
         .map_err(Error::Validation)?;
-    // Under the captured route only, stage authenticated evidence outside the candidate and serve
-    // it to this candidate alone while the executor runs. Production stages nothing.
-    let staged = context
-        .registry
-        .as_ref()
-        .map(|captured| stage_evidence(caller, captured, &candidate.root, context))
-        .transpose()?;
+    // For a depth packet, stage authenticated evidence outside the candidate and serve it to this
+    // candidate alone while the executor runs. An ordinary packet stages nothing.
+    let staged = stage_evidence(caller, &candidate.root, context)?;
     candidate.context.evidence_channel = staged.as_ref().map(|s| s.channel());
     candidate.staged_evidence = staged.as_ref().map(|s| s.files().clone());
     let mut output = Vec::new();
@@ -178,16 +174,25 @@ pub(super) fn execute_write_mode<W: Write>(
     Ok(())
 }
 
-/// The bundle is assembled by the host from the captured route's evidence host. An assembly
-/// failure is served to the executor as a refusal; only a staging failure stops the run, before
-/// anything executed.
-fn stage_evidence(
+/// The bundle is assembled by the host: from the captured route's evidence host, or for a production
+/// depth packet from production's own. An assembly failure is served to the executor as a refusal;
+/// only a staging failure stops the run, before anything executed.
+pub(super) fn stage_evidence(
     caller: &Path,
-    captured: &crate::isolated_maintenance::CapturedRegistry,
     candidate: &Path,
     context: &Context,
-) -> Result<crate::depth_evidence::Staged, Error> {
+) -> Result<Option<crate::depth_evidence::Staged>, Error> {
     let request = &context.envelope.request;
+    let production;
+    let registry = match &context.registry {
+        Some(captured) => captured.registry(),
+        None => {
+            production = crate::agent_registry::AgentRegistry::load(caller)
+                .map_err(|e| Error::Validation(e.to_string()))?;
+            &production
+        }
+    };
+    let entry = registry.find(&request.agent_id);
     let target = crate::depth_evidence::StagedTarget {
         agent_id: request.agent_id.clone(),
         version: request
@@ -195,19 +200,29 @@ fn stage_evidence(
             .as_ref()
             .map(|release| release.target_version.clone())
             .unwrap_or_default(),
-        manifest_root: captured
-            .registry()
-            .find(&request.agent_id)
+        manifest_root: entry
             .map(|entry| entry.manifest_root.clone())
             .unwrap_or_default(),
     };
-    crate::depth_evidence::stage_isolated_evidence(
-        caller,
-        candidate,
-        captured.evidence_host(caller),
-        &target,
-    )
-    .map_err(|e| Error::Validation(format!("isolated evidence staging: {e}")))
+    match &context.registry {
+        Some(captured) => crate::depth_evidence::stage_isolated_evidence(
+            caller,
+            candidate,
+            captured.evidence_host(caller),
+            &target,
+        )
+        .map(Some)
+        .map_err(|e| Error::Validation(format!("isolated evidence staging: {e}"))),
+        // An ordinary packet of the same agent carries no depth binding and stages nothing.
+        None if request.support_depth.is_some()
+            && entry.is_some_and(|entry| entry.depth_maintenance_enabled()) =>
+        {
+            crate::depth_evidence::stage_production_evidence(caller, candidate, &target)
+                .map(Some)
+                .map_err(|e| Error::Validation(format!("evidence staging: {e}")))
+        }
+        None => Ok(None),
+    }
 }
 
 /// The run's diagnostics, serialized by the host into its own private directory from what it

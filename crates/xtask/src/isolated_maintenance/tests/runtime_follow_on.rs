@@ -416,7 +416,7 @@ fn runtime_follow_on_changed_p_and_post_integration_dry_runs_refuse() {
         s["active_runtime_evidence_run_id"] = json!("passed-write");
         s["implementation_summary"] = json!({
             "requested_runtime_profile":"default", "achieved_runtime_profile":"default",
-            "primary_template":"opencode", "template_lineage":["opencode"],
+            "primary_template":"claude_code", "template_lineage":["claude_code"],
             "landed_surfaces":[], "deferred_surfaces":[],
         });
         s["required_evidence"] = json!(life::required_evidence_for_stage(

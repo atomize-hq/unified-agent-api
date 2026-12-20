@@ -37,8 +37,9 @@ use crate::{
     depth_record::{part_identity, DepthRecord, Event, ObligationsPart, PolicyPart},
 };
 use serde_json::json;
+use std::collections::BTreeMap;
 
-const VERSION: &str = "1.2.3";
+const VERSION: &str = "0.156.1";
 
 fn event() -> Event {
     Event::Maintenance {
@@ -58,22 +59,46 @@ fn fixture(agent: &str, with_o: bool) -> (tempfile::TempDir, AgentRegistry, Dept
         .iter_mut()
         .find(|e| e.agent_id == agent)
         .unwrap();
-    let target = entry.canonical_targets[0].clone();
-    let depth: SupportDepth = serde_json::from_value(json!({"enabled_paths":["maintenance"],"enrollments":[{
+    // Codex has the one declaration its route enforces; any agent's record can be bound.
+    let depth: SupportDepth = if agent == "codex" {
+        let declared = registry_fixture::with_codex_depth(registry_fixture::undeclared_registry());
+        let declared = AgentRegistry::parse(&declared).unwrap();
+        declared.find(agent).unwrap().support_depth.clone().unwrap()
+    } else {
+        let target = entry.canonical_targets[0].clone();
+        serde_json::from_value(json!({"enabled_paths":["maintenance"],"enrollments":[{
         "lifecycle_path":"maintenance","version":VERSION,"targets":[target],
         "modes":[{"selector":"run","command_path":format!("{agent} run"),"mode":"headless","predicates":[]}],
         "operations":[{"id":"run","serves":["run"],"templates":["CORE"],"shared_mapping":"wrapper_only","forwarding":false,
-        "promise":{"r1":"r","v1":"v","g1":"g","e1":"e","a1":"a","x1":"x","x2":"x","x3":"x","x4":"x"}}]}]})).unwrap();
+        "promise":{"r1":"r","v1":"v","g1":"g","e1":"e","a1":"a","x1":"x","x2":"x","x3":"x","x4":"x"}}]}]})).unwrap()
+    };
     entry.support_depth = Some(depth.clone());
+    let enrollment = depth.enrollments.unwrap()[0].clone();
+    let targets = enrollment.targets.clone();
+    let selected: BTreeMap<_, _> = enrollment
+        .operations
+        .iter()
+        .flat_map(|o| &o.templates)
+        .map(|t| (json!(t).to_string(), t))
+        .collect();
+    let templates: Vec<_> = selected
+        .into_values()
+        .map(|template| {
+            let mut due: Vec<_> = template.obligations().iter().map(|o| json!(o)).collect();
+            due.sort_by_key(|o| o.to_string());
+            json!({"template":template,"obligations":due})
+        })
+        .collect();
     let mut policy: PolicyPart = serde_json::from_value(json!({
-        "identity":"a".repeat(64),"selection":{"agent_id":agent,"enrollment":depth.enrollments.unwrap()[0]},
+        "identity":"a".repeat(64),"selection":{"agent_id":agent,"enrollment":enrollment},
         "rules_revision":"1","base":["A1","E1","G1","R1","V1","X1","X2","X3","X4"],
-        "templates":[{"template":"CORE","obligations":["LC2","OUT3"]}],"path_enabled":true,"debt_baseline":[]
-    })).unwrap();
+        "templates":templates,"path_enabled":true,"debt_baseline":[]
+    }))
+    .unwrap();
     policy.identity = part_identity(&policy).unwrap();
     let obligations = with_o.then(|| {
         let mut o: ObligationsPart = serde_json::from_value(json!({
-            "identity":"a".repeat(64),"policy_identity":policy.identity,"targets":[target],
+            "identity":"a".repeat(64),"policy_identity":policy.identity,"targets":targets,
             "acquired_inputs":[{"path":"fixtures/input.json","sha256":"a".repeat(64)}],
             "operations":[],"classification_required":[],"acceptance_work":[]
         }))
@@ -130,7 +155,7 @@ fn validate(
 
 #[test]
 fn depth_bindings_round_trip_p_only_and_p_o_for_all_adopted_roots() {
-    for agent in ["codex", "claude_code", "opencode"] {
+    for agent in ["codex", "claude_code"] {
         for with_o in [false, true] {
             let (root, registry, record) = fixture(agent, with_o);
             let binding = table(&record);
@@ -359,15 +384,15 @@ fn seed_loader_request(
         r#"{}
 [detected_release]
 detected_by = "fixture"
-current_validated = "1.2.2"
-target_version = "1.2.3"
-latest_stable = "1.2.4"
+current_validated = "0.156.0"
+target_version = "0.156.1"
+latest_stable = "0.157.0"
 version_policy = "{}"
 source_kind = "{}"
 source_ref = "{}"
 dispatch_kind = "{}"
 dispatch_workflow = "{}"
-branch_name = "automation/codex-maintenance-1.2.3"
+branch_name = "automation/codex-maintenance-0.156.1"
 "#,
         table.map(|t| t.render().unwrap()).unwrap_or_default(),
         derived.version_policy,
@@ -385,7 +410,7 @@ branch_name = "automation/codex-maintenance-1.2.3"
 }
 
 #[test]
-fn both_loader_policies_check_depth_bindings_before_audit_drift_and_keep_production_refusal() {
+fn both_loader_policies_check_depth_bindings_before_audit_drift_on_the_enabled_route() {
     let (root, registry, record) = fixture("codex", true);
     for policy in [AuditDriftPolicy::Reject, AuditDriftPolicy::Tolerate] {
         for case in ["missing", "p", "o", "event", "matching"] {
@@ -431,15 +456,16 @@ fn both_loader_policies_check_depth_bindings_before_audit_drift_and_keep_product
             let request_before = fs::read(root.path().join(&path)).unwrap();
             let record_path = root
                 .path()
-                .join("cli_manifests/codex/reports/1.2.3/depth-record.json");
+                .join("cli_manifests/codex/reports/0.156.1/depth-record.json");
             let record_before = fs::read(&record_path).unwrap();
             let public_error =
                 load_request_envelope_validated_with_policy(root.path(), &path, policy)
                     .unwrap_err()
                     .to_string();
+            // Codex maintenance is enabled, so the public loader enforces the same binding.
             assert!(
-                public_error.contains("which no command enforces yet"),
-                "{public_error}"
+                public_error.contains(expected),
+                "case={case}: {public_error}"
             );
             assert_eq!(fs::read(root.path().join(&path)).unwrap(), request_before);
             assert_eq!(fs::read(&record_path).unwrap(), record_before);
@@ -459,7 +485,7 @@ fn private_loader_core_preserves_the_typed_binding_when_the_ordinary_audit_is_va
         json!({"union":{"expected_targets":entry.canonical_targets}}).to_string(),
     )
     .unwrap();
-    let reports = root.path().join("cli_manifests/codex/reports/1.2.3");
+    let reports = root.path().join("cli_manifests/codex/reports/0.156.1");
     let mut report = json!({"inputs":{"upstream":{"semantic_version":VERSION,"targets":entry.canonical_targets}},
         "platform_filter":{"mode":"any"},"deltas":{"missing_commands":[],"missing_flags":[],"missing_args":[],"intentionally_unsupported":[]}});
     fs::write(reports.join("coverage.any.json"), report.to_string()).unwrap();

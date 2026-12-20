@@ -10,7 +10,7 @@ use harness::{fixture_root, run_xtask, snapshot_files, wrapper_scaffold_args, wr
 
 fn scaffold_fixture(prefix: &str) -> PathBuf {
     let fixture = fixture_root(prefix);
-    fs::remove_dir_all(fixture.join("crates/gemini_cli")).expect("remove seeded gemini crate");
+    fs::remove_dir_all(fixture.join("crates/hazel_cli")).expect("remove seeded hazel crate");
     fixture
 }
 
@@ -44,11 +44,11 @@ fn scaffold_wrapper_crate_rejects_unknown_agent() {
 fn scaffold_wrapper_crate_rejects_missing_crate_path() {
     let fixture = scaffold_fixture("wrapper-scaffold-missing-crate-path");
     rewrite_registry(&fixture, |registry| {
-        registry.replacen("crate_path = \"crates/gemini_cli\"\n", "", 1)
+        registry.replacen("crate_path = \"crates/hazel_cli\"\n", "", 1)
     });
     let before = snapshot_files(&fixture);
 
-    let output = run_xtask(&fixture, wrapper_scaffold_args("--dry-run", "gemini_cli"));
+    let output = run_xtask(&fixture, wrapper_scaffold_args("--dry-run", "hazel_cli"));
     let after = snapshot_files(&fixture);
 
     assert_eq!(output.exit_code, 2, "stderr:\n{}", output.stderr);
@@ -65,14 +65,14 @@ fn scaffold_wrapper_crate_rejects_invalid_crate_path() {
     let fixture = scaffold_fixture("wrapper-scaffold-invalid-crate-path");
     rewrite_registry(&fixture, |registry| {
         registry.replacen(
-            "crate_path = \"crates/gemini_cli\"\n",
+            "crate_path = \"crates/hazel_cli\"\n",
             "crate_path = \"\"\n",
             1,
         )
     });
     let before = snapshot_files(&fixture);
 
-    let output = run_xtask(&fixture, wrapper_scaffold_args("--dry-run", "gemini_cli"));
+    let output = run_xtask(&fixture, wrapper_scaffold_args("--dry-run", "hazel_cli"));
     let after = snapshot_files(&fixture);
 
     assert_eq!(output.exit_code, 2, "stderr:\n{}", output.stderr);
@@ -89,21 +89,21 @@ fn scaffold_wrapper_crate_rejects_invalid_lib_target_basename_in_dry_run() {
     let fixture = scaffold_fixture("wrapper-scaffold-invalid-lib-basename-dry-run");
     rewrite_registry(&fixture, |registry| {
         registry.replacen(
-            "crate_path = \"crates/gemini_cli\"\n",
-            "crate_path = \"crates/gemini.cli\"\n",
+            "crate_path = \"crates/hazel_cli\"\n",
+            "crate_path = \"crates/hazel.cli\"\n",
             1,
         )
     });
     let before = snapshot_files(&fixture);
 
-    let output = run_xtask(&fixture, wrapper_scaffold_args("--dry-run", "gemini_cli"));
+    let output = run_xtask(&fixture, wrapper_scaffold_args("--dry-run", "hazel_cli"));
     let after = snapshot_files(&fixture);
 
     assert_eq!(output.exit_code, 2, "stderr:\n{}", output.stderr);
     assert!(
         output
             .stderr
-            .contains("normalized lib name candidate `gemini.cli`"),
+            .contains("normalized lib name candidate `hazel.cli`"),
         "stderr did not mention invalid lib target normalization:\n{}",
         output.stderr
     );
@@ -115,21 +115,21 @@ fn scaffold_wrapper_crate_rejects_invalid_lib_target_basename_in_write_mode() {
     let fixture = scaffold_fixture("wrapper-scaffold-invalid-lib-basename-write");
     rewrite_registry(&fixture, |registry| {
         registry.replacen(
-            "crate_path = \"crates/gemini_cli\"\n",
-            "crate_path = \"crates/gemini.cli\"\n",
+            "crate_path = \"crates/hazel_cli\"\n",
+            "crate_path = \"crates/hazel.cli\"\n",
             1,
         )
     });
     let before = snapshot_files(&fixture);
 
-    let output = run_xtask(&fixture, wrapper_scaffold_args("--write", "gemini_cli"));
+    let output = run_xtask(&fixture, wrapper_scaffold_args("--write", "hazel_cli"));
     let after = snapshot_files(&fixture);
 
     assert_eq!(output.exit_code, 2, "stderr:\n{}", output.stderr);
     assert!(
         output
             .stderr
-            .contains("crate_path `crates/gemini.cli` has unsupported lib target basename"),
+            .contains("crate_path `crates/hazel.cli` has unsupported lib target basename"),
         "stderr did not mention invalid lib target basename:\n{}",
         output.stderr
     );
@@ -141,14 +141,14 @@ fn scaffold_wrapper_crate_rejects_path_escape() {
     let fixture = scaffold_fixture("wrapper-scaffold-path-escape");
     rewrite_registry(&fixture, |registry| {
         registry.replacen(
-            "crate_path = \"crates/gemini_cli\"\n",
+            "crate_path = \"crates/hazel_cli\"\n",
             "crate_path = \"../escape\"\n",
             1,
         )
     });
     let before = snapshot_files(&fixture);
 
-    let output = run_xtask(&fixture, wrapper_scaffold_args("--write", "gemini_cli"));
+    let output = run_xtask(&fixture, wrapper_scaffold_args("--write", "hazel_cli"));
     let after = snapshot_files(&fixture);
 
     assert_eq!(output.exit_code, 2, "stderr:\n{}", output.stderr);
@@ -169,10 +169,10 @@ fn scaffold_wrapper_crate_rejects_symlinked_crate_path() {
     let outside = fixture_root("wrapper-scaffold-symlink-outside");
     let outside_before = snapshot_files(&outside);
     fs::create_dir_all(fixture.join("crates")).expect("create crates dir");
-    symlink(&outside, fixture.join("crates/gemini_cli")).expect("create symlink");
+    symlink(&outside, fixture.join("crates/hazel_cli")).expect("create symlink");
     let before = snapshot_files(&fixture);
 
-    let output = run_xtask(&fixture, wrapper_scaffold_args("--write", "gemini_cli"));
+    let output = run_xtask(&fixture, wrapper_scaffold_args("--write", "hazel_cli"));
     let after = snapshot_files(&fixture);
     let outside_after = snapshot_files(&outside);
 

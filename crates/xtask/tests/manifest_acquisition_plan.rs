@@ -38,7 +38,7 @@ fn expected_targets(agent: &str) -> Vec<String> {
 
 #[test]
 fn every_enrolled_union_model_agent_plans_a_complete_matrix() {
-    for agent in ["codex", "claude_code", "opencode"] {
+    for agent in ["codex", "claude_code"] {
         let plan = plan_for_agent(&repo_root(), agent, "1.2.3")
             .unwrap_or_else(|err| panic!("{agent} must resolve an acquisition plan: {err}"));
 
@@ -131,40 +131,41 @@ fn npm_agents_resolve_platform_package_tarballs() {
         "scoped npm tarballs drop the scope from the filename only"
     );
     assert_eq!(linux.archive_member.as_deref(), Some("package/claude"));
+}
 
-    // opencode publishes `windows-x64`, not `win32-x64`: the descriptor owns that mapping so the
-    // union target model never has to rename its committed targets.
-    let opencode = plan_for_agent(&repo_root(), "opencode", "2.6.3").expect("opencode plan");
+#[test]
+fn the_descriptor_maps_a_target_to_a_differently_named_platform_package() {
+    // Upstreams may publish `windows-x64` for our `win32-x64`: the descriptor owns that mapping so
+    // the union target model never has to rename its committed targets.
+    let fixture = tempfile::tempdir().expect("tempdir");
+    let mut rules = rules_with_acquisition();
+    rules["acquisition"]["npm"]["package"] = "@fixture/cli".into();
+    rules["union"]["expected_targets"] = serde_json::json!(["linux-x64", "win32-x64"]);
+    let targets = rules["acquisition"]["targets"].as_object_mut().unwrap();
+    let mut windows = targets.remove("darwin-arm64").unwrap();
+    windows["runs_on"] = "windows-latest".into();
+    windows["platform_package"] = "@fixture/cli-windows-x64".into();
+    windows["archive_member"] = "package/bin/fixture.exe".into();
+    targets.insert("win32-x64".into(), windows);
+    write_fixture_workspace(fixture.path(), &rules);
+
+    let plan = plan_for_agent(fixture.path(), "fixture", "2.6.3").expect("fixture plan");
     assert_eq!(
-        opencode.release_metadata_url,
-        "https://registry.npmjs.org/@opencode/cli"
+        plan.release_metadata_url,
+        "https://registry.npmjs.org/@fixture/cli"
     );
-    for (target, package) in [
-        ("linux-x64", "cli-linux-x64"),
-        ("darwin-arm64", "cli-darwin-arm64"),
-    ] {
-        let planned = opencode
-            .include
-            .iter()
-            .find(|t| t.target_triple == target)
-            .expect(target);
-        assert_eq!(
-            planned.download_url,
-            format!("https://registry.npmjs.org/@opencode/{package}/-/{package}-2.6.3.tgz")
-        );
-    }
-    let windows = opencode
+    let windows = plan
         .include
         .iter()
         .find(|t| t.target_triple == "win32-x64")
         .expect("win32-x64");
     assert_eq!(
         windows.download_url,
-        "https://registry.npmjs.org/@opencode/cli-windows-x64/-/cli-windows-x64-2.6.3.tgz"
+        "https://registry.npmjs.org/@fixture/cli-windows-x64/-/cli-windows-x64-2.6.3.tgz"
     );
     assert_eq!(
         windows.archive_member.as_deref(),
-        Some("package/bin/opencode.exe")
+        Some("package/bin/fixture.exe")
     );
 }
 
@@ -177,8 +178,8 @@ fn acquisition_is_gated_on_release_watch_enrollment_and_a_descriptor() {
         "got {err:?}"
     );
 
-    // `gemini_cli` is registered but carries no `maintenance.release_watch` block.
-    let err = plan_for_agent(&repo_root(), "gemini_cli", "1.2.3")
+    let fixture = unenrolled_workspace();
+    let err = plan_for_agent(fixture.path(), "fixture", "1.2.3")
         .expect_err("unenrolled agents must not acquire");
     assert!(
         matches!(err, AcquisitionError::NotEnrolled(_)),
@@ -308,6 +309,21 @@ package = "fixture"
 dist_tag = "latest"
 "#;
 
+/// A registered agent that carries no `maintenance.release_watch` block.
+fn unenrolled_workspace() -> tempfile::TempDir {
+    let fixture = tempfile::tempdir().expect("tempdir");
+    write_fixture_workspace(fixture.path(), &rules_with_acquisition());
+    let (registry, _) = FIXTURE_REGISTRY
+        .split_once("[agents.maintenance.release_watch]")
+        .expect("release watch block");
+    fs::write(
+        fixture.path().join("crates/xtask/data/agent_registry.toml"),
+        registry,
+    )
+    .expect("write unenrolled registry");
+    fixture
+}
+
 fn rules_without_acquisition() -> serde_json::Value {
     serde_json::json!({
         "rules_schema_version": 1,
@@ -376,7 +392,7 @@ fn write_fixture_workspace(root: &Path, rules: &serde_json::Value) {
 fn every_descriptor_names_a_real_xtask_subcommand() {
     // A descriptor that names a nonexistent command would otherwise only fail after four runners
     // had each downloaded a release binary.
-    for agent in ["codex", "claude_code", "opencode"] {
+    for agent in ["codex", "claude_code"] {
         let plan = plan_for_agent(&repo_root(), agent, "1.2.3").expect("plan");
 
         let mut commands = vec![plan.snapshot.command.clone(), plan.union_command.clone()];
@@ -399,7 +415,7 @@ fn every_descriptor_names_a_real_xtask_subcommand() {
 fn every_enrolled_agent_carries_the_rules_blocks_its_engines_need() {
     // `manifest-union` and `manifest-report` deserialize these blocks; a manifest missing them
     // resolves a valid-looking plan and then dies mid-run.
-    for agent in ["codex", "claude_code", "opencode"] {
+    for agent in ["codex", "claude_code"] {
         let rules: serde_json::Value = serde_json::from_slice(
             &fs::read(
                 repo_root()
@@ -453,8 +469,9 @@ fn gate_misses_and_real_failures_use_distinguishable_exit_codes() {
     // The packet opener uses the planner as a boolean gate. If a malformed descriptor exited the
     // same way as "this agent is docs-only", a real regression would silently downgrade an
     // enrolled agent instead of failing the run.
-    let expected_gate_miss = plan_for_agent(&repo_root(), "gemini_cli", "1.2.3")
-        .expect_err("gemini_cli is not enrolled");
+    let unenrolled = unenrolled_workspace();
+    let expected_gate_miss =
+        plan_for_agent(unenrolled.path(), "fixture", "1.2.3").expect_err("not enrolled");
     assert_eq!(expected_gate_miss.exit_code(), 3);
 
     let fixture = tempfile::tempdir().expect("tempdir");
@@ -487,8 +504,10 @@ fn promotion_stance_is_carried_from_the_manifest_not_assumed() {
         );
     }
 
-    // opencode declares no stance, so it does not get one.
-    let plan = plan_for_agent(&repo_root(), "opencode", "1.2.3").expect("plan");
+    // The fixture declares no stance, so it does not get one.
+    let fixture = tempfile::tempdir().expect("tempdir");
+    write_fixture_workspace(fixture.path(), &rules_with_acquisition());
+    let plan = plan_for_agent(fixture.path(), "fixture", "1.2.3").expect("plan");
     assert!(
         !plan.allow_promote_when_incomplete,
         "an agent with no declared promotion policy must not be permitted an incomplete promotion"
@@ -497,7 +516,7 @@ fn promotion_stance_is_carried_from_the_manifest_not_assumed() {
 
 #[test]
 fn acquisition_transport_lists_only_exact_owned_files() {
-    for agent in ["codex", "claude_code", "opencode"] {
+    for agent in ["codex", "claude_code"] {
         let plan = plan_for_agent(&repo_root(), agent, "1.2.3").unwrap();
         let json = serde_json::to_value(&plan).unwrap();
         let inputs = json["input_paths"]

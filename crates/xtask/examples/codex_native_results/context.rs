@@ -12,7 +12,7 @@ use tracing::{
 };
 use xtask::depth_evidence::{
     native::context::{
-        self, guard::LocalGuard, CaseContext, Config, Launch, Route, ThreadSettings,
+        self, expected, guard::LocalGuard, CaseContext, Config, Launch, Route, ThreadSettings,
     },
     CaseIdentity,
 };
@@ -20,7 +20,9 @@ use xtask::depth_evidence::{
 struct State {
     current: Option<CaseContext>,
     requirements_seen: bool,
+    /// The program whose records count now; the next one takes over once this one has started.
     owner: Option<u64>,
+    programs: Vec<Route>,
 }
 #[derive(Clone, Default)]
 pub struct Capture(Arc<Mutex<State>>);
@@ -75,12 +77,15 @@ impl Subscriber for Capture {
         };
         event.record(&mut fields);
         let Ok(mut state) = self.0.lock() else { return };
+        let launch = fields.kind.as_deref() == Some("launch");
+        let launches = state.current.as_ref().map_or(0, |c| c.launches.len());
+        let (next, room) = (launches % 2 == 0, launches < 2 * state.programs.len());
         let owner_matches = match (state.owner, fields.owner) {
-            (None, Some(owner)) if fields.kind.as_deref() == Some("launch") => {
+            (current, Some(owner)) if launch && next && room && current != Some(owner) => {
                 state.owner = Some(owner);
                 true
             }
-            (Some(current), Some(owner)) => current == owner,
+            (Some(current), Some(owner)) => current == owner && !(launch && next),
             _ => false,
         };
         let duplicate_requirements = fields.kind.as_deref() == Some("requirements")
@@ -94,12 +99,10 @@ impl Subscriber for Capture {
             return;
         }
         match fields.kind.as_deref() {
-            Some("launch") if fields.valid && c.launches.len() < 2 => {
-                match serde_json::from_str::<Launch>(raw) {
-                    Ok(l) => c.launches.push(l),
-                    Err(_) => c.diagnostics_valid = false,
-                }
-            }
+            Some("launch") if fields.valid && room => match serde_json::from_str::<Launch>(raw) {
+                Ok(l) => c.launches.push(l),
+                Err(_) => c.diagnostics_valid = false,
+            },
             Some("config") if fields.valid && c.config.is_none() => {
                 match serde_json::from_str::<Config>(raw) {
                     Ok(p) => c.config = Some(p),
@@ -109,7 +112,7 @@ impl Subscriber for Capture {
             Some("thread")
                 if fields.valid
                     && c.route == Route::AppServer
-                    && c.launches.len() == 2
+                    && !room
                     && c.thread_settings.is_none()
                     && c.turn_accepted.is_none() =>
             {
@@ -147,6 +150,7 @@ impl Capture {
         let mut state = self.0.lock().unwrap();
         state.requirements_seen = false;
         state.owner = None;
+        state.programs = expected::programs(&case, route);
         state.current = Some(CaseContext {
             case,
             route,
@@ -157,6 +161,9 @@ impl Capture {
             thread_settings: None,
             turn_accepted: None,
             project_unchanged: None,
+            authentication: None,
+            self_contained: false,
+            turn: None,
             bindings: vec![],
             missing: context::Fact::ALL.to_vec(),
             derived_defaults: vec![],
@@ -170,27 +177,8 @@ impl Capture {
         if c.config.is_some() && !state.requirements_seen {
             c.diagnostics_valid = false;
         }
-        c.diagnostics_valid &= c.launches.len() == 2
-            && !c.launches[0].spawned
-            && c.launches[1].spawned
-            && c.launches.iter().all(|l| {
-                l.route == c.route
-                    && l.binary_matches
-                    && l.cwd_matches
-                    && l.home_matches
-                    && l.environment_known
-            });
+        c.diagnostics_valid &= context::launched(&c.launches, &state.programs);
         c
-    }
-}
-pub fn route(interactive: bool, step: &str) -> Route {
-    let step = xtask::depth_evidence::native::cases::operation(step);
-    if interactive || step.starts_with("fork") {
-        Route::AppServer
-    } else if step.starts_with("resume") {
-        Route::ResumeExec
-    } else {
-        Route::InitialExec
     }
 }
 pub fn guard(home: Option<&Path>, project: &Path) -> Result<LocalGuard, String> {
@@ -199,7 +187,9 @@ pub fn guard(home: Option<&Path>, project: &Path) -> Result<LocalGuard, String> 
         .or_else(|| std::env::var_os("CODEX_HOME").map(PathBuf::from))
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".codex")))
         .ok_or("native context refused: home")?;
-    LocalGuard::inspect(&home, project, &environment()).map_err(|e| e.to_string())
+    let guard = LocalGuard::inspect(&home, project, &environment()).map_err(|e| e.to_string())?;
+    guard.reviewed().map_err(|e| e.to_string())?;
+    Ok(guard)
 }
 pub fn environment() -> BTreeMap<OsString, OsString> {
     std::env::vars_os().collect()
@@ -214,9 +204,12 @@ mod tests {
         }
     }
     fn pair(owner: u64) {
+        program(owner, Route::AppServer);
+    }
+    fn program(owner: u64, route: Route) {
         for spawned in [false, true] {
             let projection = serde_json::to_string(&Launch {
-                route: Route::AppServer,
+                route,
                 spawned,
                 binary_matches: true,
                 cwd_matches: true,
@@ -247,7 +240,95 @@ mod tests {
             pair(9);
             pair(9);
             assert!(!capture.finish(true).diagnostics_valid);
+            // Every other kind comes once as well. The second one says the same, so only counting tells.
+            let config = serde_json::to_string(&config()).unwrap();
+            let thread = serde_json::to_string(&thread()).unwrap();
+            let complete = [
+                ("config", config.as_str()),
+                ("requirements", "true"),
+                ("thread", thread.as_str()),
+                ("turn", "true"),
+            ];
+            let valid = |owner: u64, told: &[(&str, &str)]| {
+                capture.begin(case(), Route::AppServer, true);
+                pair(owner);
+                for (kind, projection) in told {
+                    tracing::trace!(target:context::TRACE_TARGET,kind=*kind,owner,projection=*projection);
+                }
+                capture.finish(true).diagnostics_valid
+            };
+            assert!(valid(20, &complete));
+            for (n, (kind, _)) in complete.iter().enumerate() {
+                let mut repeated = complete.to_vec();
+                repeated.insert(n, complete[n]);
+                assert!(!valid(21 + n as u64, &repeated), "{kind}");
+            }
         });
+    }
+    fn config() -> Config {
+        Config {
+            model_gpt5: true,
+            provider_openai: true,
+            approval: Some(context::Approval::Never),
+            sandbox: Some(context::Sandbox::WorkspaceWrite),
+            origins_present: true,
+            layers_complete: false,
+            requirements_empty: false,
+        }
+    }
+    fn thread() -> ThreadSettings {
+        ThreadSettings {
+            operation: context::ThreadOperation::Start,
+            model_gpt5: true,
+            provider_openai: true,
+            service_tier_default: true,
+            approval: Some(context::ThreadApproval::OnRequest),
+            reviewer_user: true,
+            sandbox_mode: Some(context::Sandbox::WorkspaceWrite),
+            cwd_matches: true,
+            runtime_roots_match: true,
+            instructions_empty: true,
+        }
+    }
+    #[test]
+    fn an_unattended_resume_of_the_last_session_is_two_programs_in_order() {
+        use Route::{AppServer, ResumeExec};
+        let capture = Capture::default();
+        let dispatch = tracing::Dispatch::new(capture.clone());
+        let valid = |step: &str, programs: &[(u64, Route)]| {
+            let case = CaseIdentity {
+                name: context_case(step),
+                executable_sha256: "a".repeat(64),
+            };
+            capture.begin(case, ResumeExec, true);
+            for (owner, route) in programs {
+                program(*owner, *route);
+            }
+            capture.finish(true).diagnostics_valid
+        };
+        tracing::dispatcher::with_default(&dispatch, || {
+            assert!(valid("resume-last", &[(1, AppServer), (2, ResumeExec)]));
+            assert!(valid("no-match-resume-last", &[(3, AppServer)]));
+            assert!(valid("resume-id", &[(4, ResumeExec)]));
+            for (step, programs) in [
+                ("resume-last", &[][..]),
+                ("resume-last", &[(5, AppServer)]),
+                ("resume-last", &[(5, ResumeExec)]),
+                ("resume-last", &[(5, ResumeExec), (6, AppServer)]),
+                ("resume-last", &[(5, AppServer), (5, ResumeExec)]),
+                (
+                    "resume-last",
+                    &[(5, AppServer), (6, ResumeExec), (7, ResumeExec)],
+                ),
+                ("no-match-resume-last", &[(5, AppServer), (6, ResumeExec)]),
+                ("resume-id", &[(5, AppServer), (6, ResumeExec)]),
+            ] {
+                assert!(!valid(step, programs), "{step} {programs:?}");
+            }
+        });
+    }
+    fn context_case(step: &str) -> String {
+        xtask::depth_evidence::native::cases::live_name("unattended", step)
     }
     #[test]
     fn late_foreign_connection_cannot_supply_current_case_configuration() {
@@ -256,18 +337,19 @@ mod tests {
         tracing::dispatcher::with_default(&dispatch, || {
             capture.begin(case(), Route::AppServer, true);
             pair(11);
-            let projection = serde_json::to_string(&Config {
-                model_gpt5: true,
-                provider_openai: true,
-                approval: Some(context::Approval::Never),
-                sandbox: Some(context::Sandbox::WorkspaceWrite),
-                origins_present: true,
-                layers_complete: false,
-                requirements_empty: false,
-            })
-            .unwrap();
-            tracing::trace!(target:context::TRACE_TARGET,kind="config",owner=10u64,projection=projection.as_str());
-            assert!(!capture.finish(true).diagnostics_valid);
+            let projection = serde_json::to_string(&config()).unwrap();
+            // Both diagnostics come from the program this case started, or they do not count.
+            for (owner, valid) in [(11u64, true), (10, false)] {
+                if !valid {
+                    capture.begin(case(), Route::AppServer, true);
+                    pair(11);
+                }
+                tracing::trace!(target:context::TRACE_TARGET,kind="config",owner=owner,projection=projection.as_str());
+                tracing::trace!(target:context::TRACE_TARGET,kind="requirements",owner=owner,projection="true");
+                let seen = capture.finish(true);
+                assert_eq!(seen.diagnostics_valid, valid, "{owner}");
+                assert_eq!(seen.config.is_some(), valid, "{owner}");
+            }
             capture.begin(case(), Route::AppServer, true);
             pair(12);
             tracing::trace!(target:context::TRACE_TARGET,kind="config",owner=12u64,projection=projection.as_str());

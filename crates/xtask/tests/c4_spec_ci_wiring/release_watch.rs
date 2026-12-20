@@ -112,15 +112,15 @@ fn one_failed_lookup_is_reported_even_when_other_agents_are_dispatched() {
     };
 
     let healthy = report(Some(
-        r#"{"stale_agents":[{"agent_id":"opencode"}],"failed_agents":[]}"#,
+        r#"{"stale_agents":[{"agent_id":"claude_code"}],"failed_agents":[]}"#,
     ));
-    assert!(healthy.contains(r#""agent_id":"opencode""#));
+    assert!(healthy.contains(r#""agent_id":"claude_code""#));
     assert!(healthy.contains("\nfailed_agents=\"\"\nlookups_ok=true\n"));
 
     let partial = report(Some(
-        r#"{"stale_agents":[{"agent_id":"opencode"}],"failed_agents":[{"agent_id":"codex","error":"504\nlookups_ok=true"}]}"#,
+        r#"{"stale_agents":[{"agent_id":"claude_code"}],"failed_agents":[{"agent_id":"codex","error":"504\nlookups_ok=true"}]}"#,
     ));
-    assert!(partial.contains(r#""agent_id":"opencode""#));
+    assert!(partial.contains(r#""agent_id":"claude_code""#));
     assert!(
         partial.contains("\nfailed_agents=\"codex: 504\\nlookups_ok=true\"\nlookups_ok=false\n")
     );

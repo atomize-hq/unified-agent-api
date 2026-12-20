@@ -45,9 +45,9 @@ fn approval(commit: &str, recorded_at: &str, version: Option<&str>) -> Onboardin
     OnboardingApproval {
         event: onboarding_event(commit, recorded_at),
         support_depth_version: version.map(str::to_string),
-        agent_id: "aider".to_string(),
-        manifest_root: "cli_manifests/aider".to_string(),
-        onboarding_pack_prefix: "aider-onboarding".to_string(),
+        agent_id: "claude_code".to_string(),
+        manifest_root: "cli_manifests/claude_code".to_string(),
+        onboarding_pack_prefix: "claude-code-cli-onboarding".to_string(),
     }
 }
 
@@ -216,27 +216,43 @@ fn the_object_holds_exactly_two_digests() {
 
 #[test]
 fn the_approval_states_its_event_and_depth_version() {
-    let path = "docs/agents/lifecycle/aider-onboarding/governance/approved-agent.toml";
+    let path = "docs/agents/lifecycle/claude-code-cli-onboarding/governance/approved-agent.toml";
     let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let text = std::fs::read_to_string(repo.join(path)).expect("read committed approval");
     let committed = OnboardingApproval::parse(&text, path).expect("parse committed approval");
     assert_eq!(
         committed.event,
         onboarding_event(
-            "ebbc04aec5f723e63b527351c5c1629d22489180",
-            "2026-04-28T00:00:35Z"
+            "aacbbe83213b3d221e90e4427ce72127918d4879",
+            "2026-02-12T09:34:04-05:00"
         )
     );
     assert_eq!(committed.support_depth_version, None);
     // The approval is bound to the agent whose registry entry it is read for.
     assert_eq!(
-        committed.attribution_mismatch("aider", "cli_manifests/aider", "aider-onboarding"),
+        committed.attribution_mismatch(
+            "claude_code",
+            "cli_manifests/claude_code",
+            "claude-code-cli-onboarding"
+        ),
         None
     );
     for (agent, root, pack) in [
-        ("codex", "cli_manifests/aider", "aider-onboarding"),
-        ("aider", "cli_manifests/codex", "aider-onboarding"),
-        ("aider", "cli_manifests/aider", "codex-cli-onboarding"),
+        (
+            "codex",
+            "cli_manifests/claude_code",
+            "claude-code-cli-onboarding",
+        ),
+        (
+            "claude_code",
+            "cli_manifests/codex",
+            "claude-code-cli-onboarding",
+        ),
+        (
+            "claude_code",
+            "cli_manifests/claude_code",
+            "codex-cli-onboarding",
+        ),
     ] {
         let why = committed
             .attribution_mismatch(agent, root, pack)

@@ -146,7 +146,7 @@ fn hidden_changes_outside_selection_and_new_ids_refuse() {
 fn every_immutable_field_and_expanded_scope_refuse_even_with_same_row_id() {
     for (key, value) in [
         ("row_id", json!("new-id")),
-        ("agent_id", json!("opencode")),
+        ("agent_id", json!("claude_code")),
         ("surface_kind", json!("commands")),
         ("command_path", json!("codex other")),
         ("surface_id", json!("--new")),
@@ -367,7 +367,7 @@ fn workspace_evaluation_is_read_only_and_rejects_dirty_untracked_or_symlink_inpu
 
 #[test]
 fn all_adopted_roots_use_the_same_debt_transition_rules() {
-    for agent in ["codex", "claude_code", "opencode"] {
+    for agent in ["codex", "claude_code"] {
         let r = record(vec![row("legacy", &["linux"])]);
         let raw = serde_json::to_string(&r).unwrap().replace("codex", agent);
         let mut r: DepthRecord = serde_json::from_str(&raw).unwrap();

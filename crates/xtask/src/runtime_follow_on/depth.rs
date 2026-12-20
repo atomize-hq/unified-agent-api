@@ -294,6 +294,7 @@ pub(crate) fn dry_run_at(
         workspace,
         freeze.captured.registry(),
         proposed,
+        &freeze.plan.record.policy.selection.agent_id,
     )
     .map_err(Error::Validation)?;
     // The owning LW1 path admits only this record/object and these reporting artifacts. The

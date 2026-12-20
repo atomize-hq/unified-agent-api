@@ -6,7 +6,7 @@ mod conformance;
 #[allow(dead_code)]
 #[path = "../../../agent_api/src/runtime_advertising/evaluator.rs"]
 mod evaluator;
-mod features;
+pub(crate) mod features;
 mod graph;
 pub mod projection;
 pub mod revision;
@@ -48,8 +48,8 @@ impl Error {
 
 fn prepare(root: &std::path::Path, check: bool) -> Result<String, String> {
     let source = source::Source::workspace(root)?;
-    conformance::check(&source)?;
-    features::Features::load(&source)?;
+    conformance::check(&source, &projection::AGENTS)?;
+    features::Features::load(&source, &projection::AGENTS)?;
     source.optional(DATA)?;
     let registry = if check {
         check_registry(root, &source)?
@@ -87,9 +87,16 @@ pub fn run_in_workspace(root: &std::path::Path, args: Args) -> Result<(), Error>
     if args.check {
         return check_in_workspace(root).map_err(Error::Invalid);
     }
-    xtask::depth_routes::refuse_workspace(root, "runtime-advertising-model")
-        .map_err(Error::Invalid)?;
+    let reporting =
+        xtask::depth_routes::reporting(root, xtask::depth_routes::Route::RuntimeAdvertising)
+            .map_err(Error::Invalid)?;
     let source = prepare(root, false).map_err(Error::Invalid)?;
+    if let Some(reporting) = reporting {
+        return reporting
+            .deliver(vec![(DATA.into(), source.into_bytes())])
+            .map(drop)
+            .map_err(Error::Invalid);
+    }
     fs::create_dir_all(root.join(DATA).parent().unwrap())
         .map_err(|e| Error::Operational(e.to_string()))?;
     fs::write(root.join(DATA), source).map_err(|e| Error::Operational(e.to_string()))?;

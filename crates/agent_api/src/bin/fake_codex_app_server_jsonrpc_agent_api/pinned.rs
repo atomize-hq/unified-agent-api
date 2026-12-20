@@ -7,6 +7,7 @@ pub(super) fn run(scenario: &str) -> io::Result<()> {
     let mut out = io::stdout().lock();
     let mut page = 0;
     let mut approval = false;
+    let mut stages: Vec<String> = Vec::new();
     #[cfg(unix)]
     let mut exit_gate = None;
     for line in stdin.lock().lines() {
@@ -44,6 +45,16 @@ pub(super) fn run(scenario: &str) -> io::Result<()> {
                 );
             }
         }
+        // A client that skips, repeats or reorders a setup step is refused here.
+        let seen = |stage: &str| stages.iter().filter(|seen| *seen == stage).count();
+        match method {
+            "initialize" => assert!(stages.is_empty()),
+            "thread/list" => assert_eq!((seen("initialize"), seen("thread/fork")), (1, 0)),
+            "thread/fork" => assert_eq!((seen("initialize"), seen("thread/fork")), (1, 0)),
+            "turn/start" => assert_eq!((seen("thread/fork"), seen("turn/start")), (1, 0)),
+            _ => {}
+        }
+        stages.push(method.into());
         match method {
             "initialize" => write_result(&mut out, id, json!({"userAgent":"codex/0.156.1"}))?,
             "initialized" => {}

@@ -12,6 +12,10 @@ pub(super) fn closed() -> Fixture {
     assert!(paths.status.success());
     for path in paths.stdout.split(|b| *b == 0).filter(|p| !p.is_empty()) {
         let path = std::str::from_utf8(path).unwrap();
+        // The generated profile belongs to the enrolled Codex version. This registry enrolls none.
+        if path.starts_with("crates/xtask/data/depth-native-") && path.ends_with(".json") {
+            continue;
+        }
         if !f.root.path().join(path).exists() || path == "cli_manifests/codex/RULES.json" {
             write(f.root.path(), path, fs::read(repo.join(path)).unwrap());
         }
@@ -172,4 +176,53 @@ fn another_agents_retained_destination_is_not_hidden_by_the_requested_agent() {
         .contains("retained maintenance closeout entry"));
     assert!(!f.root.path().join(path).exists());
     assert!(f.root.path().join(MARKER).exists());
+}
+
+/// Codex's declaration has landed and its first record has not. Codex itself cannot be promoted to
+/// the declared version then; every other agent can.
+#[test]
+fn a_declaration_without_its_record_holds_back_only_its_own_version() {
+    let f = closed();
+    let registry = fs::read_to_string(f.root.path().join(REGISTRY_RELATIVE_PATH)).unwrap();
+    let registry = registry_fixture::with_codex_depth(&registry).replace(
+        "version = \"0.156.1\"\ntargets = [\"x86_64-unknown-linux-musl\"]",
+        "version = \"1.2.3\"\ntargets = [\"x86_64-unknown-linux-musl\"]",
+    );
+    write(f.root.path(), REGISTRY_RELATIVE_PATH, &registry);
+    let registry = AgentRegistry::parse_unenforced(&registry).unwrap();
+    let depth = registry.find("codex").unwrap().support_depth.as_ref();
+    assert_eq!(
+        depth.unwrap().enrollments.as_ref().unwrap()[0].version,
+        "1.2.3"
+    );
+    fs::remove_file(f.root.path().join(RECORD)).unwrap();
+    let promote = |agent: &str, real: &str, version: &str| {
+        let versions = f
+            .root
+            .path()
+            .join(format!("cli_manifests/{agent}/versions"));
+        let bytes = fs::read_to_string(versions.join(format!("{real}.json"))).unwrap();
+        let bytes = bytes.replace(real, version);
+        let metadata = format!("cli_manifests/{agent}/versions/{version}.json");
+        Proposal::capture(f.root.path())?.plan_changes(
+            f.root.path(),
+            vec![(metadata.into(), Some(bytes.into_bytes()))],
+            |root, before, after, paths| {
+                crate::depth_acceptance::promotion::plan_with(
+                    root,
+                    before,
+                    after,
+                    paths,
+                    &f.producer,
+                )
+            },
+        )
+    };
+    let planned = promote("claude_code", "2.1.274", "9.9.9").unwrap();
+    assert_eq!(planned.len(), 1);
+    let error = promote("codex", "0.156.1", "1.2.3").unwrap_err();
+    assert!(
+        error.contains("no destination depth record") || error.contains("no depth record"),
+        "{error}"
+    );
 }

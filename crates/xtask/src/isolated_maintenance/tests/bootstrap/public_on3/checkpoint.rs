@@ -116,6 +116,9 @@ pub(super) fn fork_checkpoint(release_watch: bool) -> (Fixture, SyntheticHost) {
         root.path(),
         &["config", "user.email", "binding@example.invalid"],
     );
+    // A clone does not copy the template's settings; see `Fixture::new_for`.
+    git(root.path(), &["config", "maintenance.auto", "false"]);
+    git(root.path(), &["config", "gc.auto", "0"]);
     let api = Arc::new(super::super::super::fixture::Fake(
         std::sync::Mutex::new(template.api.0.lock().unwrap().clone()),
         Default::default(),

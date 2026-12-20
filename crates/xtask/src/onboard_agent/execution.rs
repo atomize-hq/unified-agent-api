@@ -27,7 +27,8 @@ pub(super) fn run<W: Write>(
         routing::plan(workspace_root, &scaffold)?
     } else {
         if !args.dry_run {
-            xtask::depth_routes::refuse_workspace(workspace_root, "onboard_agent")
+            // A new agent cannot have depth yet, and its outputs are checked when they are applied.
+            xtask::depth_routes::beside(workspace_root, "onboard_agent")
                 .map_err(Error::Validation)?;
         }
         build_plan(workspace_root, || {

@@ -52,6 +52,44 @@ fn terminal_failures_and_nonterminal_native_outcomes_are_preserved() {
         assert_eq!(f.evaluate().unwrap().result, expected);
     }
 }
+/// A signed-off report is read like the collector's own journal, step by step and run by run.
+#[test]
+fn a_retained_report_is_held_to_what_each_run_could_have_written() {
+    type Change = fn(&mut serde_json::Value);
+    let changes: [(&str, Change); 6] = [
+        ("session", |r| {
+            r["runs"][0]["results"][0]["observation"]["session_id"] = json!("thread-1")
+        }),
+        ("time", |r| {
+            r["runs"][0]["results"][0]["elapsed_ms"] = json!(420_001)
+        }),
+        ("the other run", |r| {
+            let step = r["runs"][0]["results"].as_array_mut().unwrap().remove(0);
+            r["runs"][1]["results"] = json!([step]);
+        }),
+        ("no run at all", |r| {
+            let step = r["runs"][0]["results"].as_array_mut().unwrap().remove(0);
+            r["tests"] = json!([{"case":step["case"],"outcome":step["outcome"]}]);
+        }),
+        ("a third run", |r| {
+            let run = r["runs"][1].clone();
+            r["runs"].as_array_mut().unwrap().push(run);
+        }),
+        ("another case", |r| {
+            r["runs"][0]["results"][0]["case"]["name"] = json!("live::unattended/other")
+        }),
+    ];
+    for (name, change) in changes {
+        let mut f = NativeFixture::new();
+        f.install(30, CaseOutcome::Passed);
+        f.select(1);
+        assert_eq!(f.evaluate().unwrap().result, DepthResult::Verified);
+        f.retained = change;
+        f.install(50, CaseOutcome::Passed);
+        f.select(2);
+        assert!(f.evaluate().is_err(), "{name}");
+    }
+}
 #[test]
 fn native_host_identity_permission_tree_and_packet_guards_refuse() {
     for attack in 0..8 {

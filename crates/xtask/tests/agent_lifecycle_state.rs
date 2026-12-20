@@ -100,9 +100,8 @@ fn required_publication_command_set_is_frozen() {
 
 #[test]
 fn publication_ready_next_command_templates_match_refresh_then_prepare_closeout_contract() {
-    let approval_path =
-        "docs/agents/lifecycle/gemini-cli-onboarding/governance/approved-agent.toml";
-    let expected = publication_ready_expected_next_commands(approval_path, "gemini-cli-onboarding");
+    let approval_path = "docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml";
+    let expected = publication_ready_expected_next_commands(approval_path, "hazel-cli-onboarding");
     assert_eq!(
         expected,
         [
@@ -168,21 +167,6 @@ fn backfilled_lifecycle_states_validate_for_registry_targets() {
             "claude_code",
             LifecycleStage::ClosedBaseline,
             SupportTier::FirstClass,
-        ),
-        (
-            "opencode",
-            LifecycleStage::ClosedBaseline,
-            SupportTier::PublicationBacked,
-        ),
-        (
-            "gemini_cli",
-            LifecycleStage::ClosedBaseline,
-            SupportTier::PublicationBacked,
-        ),
-        (
-            "aider",
-            LifecycleStage::ClosedBaseline,
-            SupportTier::PublicationBacked,
         ),
     ];
 
@@ -279,7 +263,7 @@ fn backfilled_lifecycle_states_validate_for_registry_targets() {
                     vec![lifecycle_path.clone(), packet_path.clone()]
                 );
 
-                if expected_stage == LifecycleStage::ClosedBaseline && agent_id != "aider" {
+                if expected_stage == LifecycleStage::ClosedBaseline && agent_id != "acorn" {
                     let historical_publication_state =
                         reconstruct_publication_ready_state_from_closed_baseline(&state);
                     historical_publication_state
@@ -352,7 +336,7 @@ fn runtime_integrated_requires_active_runtime_evidence_run_id() {
 fn non_runtime_integrated_forbids_active_runtime_evidence_run_id() {
     let mut state = sample_closed_baseline_state();
     state.active_runtime_evidence_run_id =
-        Some("historical-gemini_cli-runtime-follow-on".to_string());
+        Some("historical-hazel_cli-runtime-follow-on".to_string());
     let err = state
         .validate()
         .expect_err("closed_baseline selector should fail");
@@ -372,9 +356,9 @@ fn runtime_integrated_rejects_invalid_active_runtime_evidence_run_id_shape() {
 }
 
 fn sample_closed_baseline_state() -> LifecycleState {
-    let registry = AgentRegistry::parse(registry_fixture::undeclared_registry())
+    let registry = AgentRegistry::parse(registry_fixture::stand_in_registry())
         .expect("load ordinary registry");
-    let entry = registry.find("gemini_cli").expect("gemini entry");
+    let entry = registry.find("hazel_cli").expect("hazel entry");
     registry_fixture::ordinary_lifecycle_state(&entry.agent_id)
 }
 
@@ -397,7 +381,7 @@ fn claude_adoption_requires_current_watch_and_unchanged_historical_evidence() {
     }
     fs::write(
         root.join("crates/xtask/data/agent_registry.toml"),
-        registry_fixture::undeclared_registry(),
+        registry_fixture::stand_in_registry(),
     )
     .expect("ordinary adoption registry");
     let state_path =
@@ -542,9 +526,9 @@ fn claude_adoption_requires_current_watch_and_unchanged_historical_evidence() {
 }
 
 fn sample_runtime_integrated_state() -> LifecycleState {
-    let registry = AgentRegistry::parse(registry_fixture::undeclared_registry())
+    let registry = AgentRegistry::parse(registry_fixture::stand_in_registry())
         .expect("load ordinary registry");
-    let entry = registry.find("aider").expect("aider entry");
+    let entry = registry.find("acorn").expect("acorn entry");
     let mut state = registry_fixture::ordinary_lifecycle_state(&entry.agent_id);
     state.lifecycle_stage = LifecycleStage::RuntimeIntegrated;
     state.support_tier = SupportTier::BaselineRuntime;

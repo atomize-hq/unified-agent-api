@@ -68,23 +68,23 @@ use request::{load_request, load_request_envelope};
 fn seed_publication_inputs(root: &Path) {
     refresh_harness::seed_publication_inputs(root);
     let registry = agent_registry::AgentRegistry::load(root).expect("load registry");
-    let entry = registry.find("opencode").expect("opencode registry entry");
+    let entry = registry.find("orchid").expect("orchid registry entry");
     write_text(
-        &root.join("cli_manifests/opencode/RULES.json"),
+        &root.join("cli_manifests/orchid/RULES.json"),
         &serde_json::json!({"union": {"expected_targets": entry.canonical_targets}}).to_string(),
     );
-    write_opencode_coverage_reports(root, "0.98.0", false);
+    write_orchid_coverage_reports(root, "0.98.0", false);
     write_text(
         &root.join("docs/specs/unified-agent-api/non-tui-support-debt.md"),
         "# Non-TUI Support Debt Inventory\n\n### `support-debt-authorization-contract-target-version-v1`\n\n## Inventory\n",
     );
 }
 
-fn write_opencode_coverage_reports(root: &Path, version: &str, missing_status: bool) {
+fn write_orchid_coverage_reports(root: &Path, version: &str, missing_status: bool) {
     let registry = agent_registry::AgentRegistry::load(root).expect("load registry");
     let targets = &registry
-        .find("opencode")
-        .expect("opencode registry entry")
+        .find("orchid")
+        .expect("orchid registry entry")
         .canonical_targets;
     let missing_commands = if missing_status {
         serde_json::json!([{
@@ -94,7 +94,7 @@ fn write_opencode_coverage_reports(root: &Path, version: &str, missing_status: b
     } else {
         serde_json::json!([])
     };
-    let reports = root.join("cli_manifests/opencode/reports").join(version);
+    let reports = root.join("cli_manifests/orchid/reports").join(version);
     let mut report = serde_json::json!({
         "inputs": {"upstream": {"semantic_version": version, "targets": targets}},
         "platform_filter": {"mode": "any"},

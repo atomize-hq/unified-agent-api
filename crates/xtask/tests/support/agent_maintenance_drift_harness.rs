@@ -7,42 +7,42 @@ use std::{
 use xtask::{release_doc, support_matrix};
 
 use crate::harness::{
-    seed_gemini_approval_artifact, seed_release_touchpoints, sha256_hex, write_text,
+    seed_hazel_approval_artifact, seed_release_touchpoints, sha256_hex, write_text,
 };
 
-const GEMINI_APPROVAL_PATH: &str =
-    "docs/agents/lifecycle/gemini-cli-onboarding/governance/approved-agent.toml";
-const GEMINI_LIFECYCLE_PATH: &str =
-    "docs/agents/lifecycle/gemini-cli-onboarding/governance/lifecycle-state.json";
-const GEMINI_PUBLICATION_READY_PATH: &str =
-    "docs/agents/lifecycle/gemini-cli-onboarding/governance/publication-ready.json";
-const GEMINI_CLOSEOUT_PATH: &str =
-    "docs/agents/lifecycle/gemini-cli-onboarding/governance/proving-run-closeout.json";
-const GEMINI_PACK_PREFIX: &str = "gemini-cli-onboarding";
-const GEMINI_REQUIRED_COMMANDS: &[&str] = &[
+const HAZEL_APPROVAL_PATH: &str =
+    "docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml";
+const HAZEL_LIFECYCLE_PATH: &str =
+    "docs/agents/lifecycle/hazel-cli-onboarding/governance/lifecycle-state.json";
+const HAZEL_PUBLICATION_READY_PATH: &str =
+    "docs/agents/lifecycle/hazel-cli-onboarding/governance/publication-ready.json";
+const HAZEL_CLOSEOUT_PATH: &str =
+    "docs/agents/lifecycle/hazel-cli-onboarding/governance/proving-run-closeout.json";
+const HAZEL_PACK_PREFIX: &str = "hazel-cli-onboarding";
+const HAZEL_REQUIRED_COMMANDS: &[&str] = &[
     "cargo run -p xtask -- support-matrix --check",
     "cargo run -p xtask -- capability-matrix --check",
     "cargo run -p xtask -- capability-matrix-audit",
     "make preflight",
 ];
-const GEMINI_REQUIRED_PUBLICATION_OUTPUTS: &[&str] = &[
+const HAZEL_REQUIRED_PUBLICATION_OUTPUTS: &[&str] = &[
     "cli_manifests/support_matrix/current.json",
     "docs/specs/unified-agent-api/support-matrix.md",
     "docs/specs/unified-agent-api/capability-matrix.md",
 ];
-const GEMINI_HISTORICAL_RUNTIME_EVIDENCE_PATHS: &[&str] = &[
-    "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-gemini_cli-runtime-follow-on/input-contract.json",
-    "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-gemini_cli-runtime-follow-on/run-status.json",
-    "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-gemini_cli-runtime-follow-on/run-summary.md",
-    "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-gemini_cli-runtime-follow-on/validation-report.json",
-    "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-gemini_cli-runtime-follow-on/written-paths.json",
-    "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-gemini_cli-runtime-follow-on/handoff.json",
+const HAZEL_HISTORICAL_RUNTIME_EVIDENCE_PATHS: &[&str] = &[
+    "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-hazel_cli-runtime-follow-on/input-contract.json",
+    "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-hazel_cli-runtime-follow-on/run-status.json",
+    "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-hazel_cli-runtime-follow-on/run-summary.md",
+    "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-hazel_cli-runtime-follow-on/validation-report.json",
+    "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-hazel_cli-runtime-follow-on/written-paths.json",
+    "docs/agents/.uaa-temp/runtime-follow-on/runs/historical-hazel_cli-runtime-follow-on/handoff.json",
 ];
 
 pub fn seed_publication_inputs(root: &Path) {
     write_text(
         &root.join("Cargo.toml"),
-        "[workspace]\nmembers = [\n  \"crates/agent_api\",\n  \"crates/codex\",\n  \"crates/claude_code\",\n  \"crates/opencode\",\n  \"crates/gemini_cli\",\n  \"crates/aider\",\n  \"crates/wrapper_events\",\n  \"crates/xtask\",\n]\n",
+        "[workspace]\nmembers = [\n  \"crates/agent_api\",\n  \"crates/codex\",\n  \"crates/claude_code\",\n  \"crates/orchid\",\n  \"crates/hazel_cli\",\n  \"crates/acorn\",\n  \"crates/wrapper_events\",\n  \"crates/xtask\",\n]\n",
     );
     seed_release_touchpoints(root);
     write_text(
@@ -50,7 +50,7 @@ pub fn seed_publication_inputs(root: &Path) {
         "# Support matrix\n\nManual contract text.\n",
     );
 
-    seed_publishable_workspace_member(root, "crates/gemini_cli", "unified-agent-api-gemini-cli");
+    seed_publishable_workspace_member(root, "crates/hazel_cli", "unified-agent-api-hazel-cli");
     seed_cli_manifest_root(
         root,
         "cli_manifests/codex",
@@ -63,9 +63,9 @@ pub fn seed_publication_inputs(root: &Path) {
         &["linux-x64"],
         &[(&["mcp", "list"], &["linux-x64"])],
     );
-    seed_cli_manifest_root(root, "cli_manifests/opencode", &["linux-x64"], &[]);
-    seed_cli_manifest_root(root, "cli_manifests/gemini_cli", &["darwin-arm64"], &[]);
-    seed_cli_manifest_root(root, "cli_manifests/aider", &["darwin-arm64"], &[]);
+    seed_cli_manifest_root(root, "cli_manifests/orchid", &["linux-x64"], &[]);
+    seed_cli_manifest_root(root, "cli_manifests/hazel_cli", &["darwin-arm64"], &[]);
+    seed_cli_manifest_root(root, "cli_manifests/acorn", &["darwin-arm64"], &[]);
 
     let support_bundle =
         support_matrix::generate_publication_artifacts(root).expect("generate support publication");
@@ -87,22 +87,22 @@ pub fn seed_publication_inputs(root: &Path) {
         &default_capability_matrix_markdown(),
     );
 
-    seed_gemini_approval_artifact(
+    seed_hazel_approval_artifact(
         root,
-        "docs/agents/lifecycle/gemini-cli-onboarding/governance/approved-agent.toml",
-        "gemini-cli-onboarding",
+        "docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml",
+        "hazel-cli-onboarding",
     );
 
     let release_doc = release_doc::render_release_doc(root).expect("render release doc");
     write_text(&root.join(release_doc::RELEASE_DOC_PATH), &release_doc);
 }
 
-fn gemini_implementation_summary() -> serde_json::Value {
+fn hazel_implementation_summary() -> serde_json::Value {
     serde_json::json!({
         "requested_runtime_profile": "default",
         "achieved_runtime_profile": "default",
-        "primary_template": "gemini_cli",
-        "template_lineage": ["gemini_cli"],
+        "primary_template": "claude_code",
+        "template_lineage": ["claude_code"],
         "landed_surfaces": [
             "wrapper_runtime",
             "backend_harness",
@@ -113,7 +113,7 @@ fn gemini_implementation_summary() -> serde_json::Value {
     })
 }
 
-fn gemini_publication_packet(
+fn hazel_publication_packet(
     approval_sha: &str,
     lifecycle_rel: &str,
     lifecycle_sha: &str,
@@ -121,26 +121,26 @@ fn gemini_publication_packet(
 ) -> serde_json::Value {
     serde_json::json!({
         "schema_version": "1",
-        "agent_id": "gemini_cli",
-        "approval_artifact_path": GEMINI_APPROVAL_PATH,
+        "agent_id": "hazel_cli",
+        "approval_artifact_path": HAZEL_APPROVAL_PATH,
         "approval_artifact_sha256": approval_sha,
         "lifecycle_state_path": lifecycle_rel,
         "lifecycle_state_sha256": lifecycle_sha,
         "lifecycle_stage": "publication_ready",
         "support_tier_at_emit": "baseline_runtime",
-        "manifest_root": "cli_manifests/gemini_cli",
+        "manifest_root": "cli_manifests/hazel_cli",
         "expected_targets": ["darwin-arm64"],
         "capability_publication_enabled": true,
         "support_publication_enabled": true,
         "capability_matrix_target": serde_json::Value::Null,
-        "required_commands": GEMINI_REQUIRED_COMMANDS,
-        "required_publication_outputs": GEMINI_REQUIRED_PUBLICATION_OUTPUTS,
-        "runtime_evidence_paths": GEMINI_HISTORICAL_RUNTIME_EVIDENCE_PATHS,
+        "required_commands": HAZEL_REQUIRED_COMMANDS,
+        "required_publication_outputs": HAZEL_REQUIRED_PUBLICATION_OUTPUTS,
+        "runtime_evidence_paths": HAZEL_HISTORICAL_RUNTIME_EVIDENCE_PATHS,
         "publication_owned_paths": publication_owned_paths,
         "blocking_issues": [],
         "retryable_failures": [],
         "active_runtime_evidence_run_id": serde_json::Value::Null,
-        "implementation_summary": gemini_implementation_summary()
+        "implementation_summary": hazel_implementation_summary()
     })
 }
 
@@ -161,21 +161,21 @@ pub enum RuntimeEvidenceTruth {
 }
 
 #[allow(dead_code)]
-pub fn seed_gemini_lifecycle_baseline(root: &Path, gap: LifecycleBaselineGap) {
-    let approval_sha = sha256_hex(&root.join(GEMINI_APPROVAL_PATH));
-    let lifecycle_path = root.join(GEMINI_LIFECYCLE_PATH);
-    let packet_path = root.join(GEMINI_PUBLICATION_READY_PATH);
-    let closeout_path = root.join(GEMINI_CLOSEOUT_PATH);
+pub fn seed_hazel_lifecycle_baseline(root: &Path, gap: LifecycleBaselineGap) {
+    let approval_sha = sha256_hex(&root.join(HAZEL_APPROVAL_PATH));
+    let lifecycle_path = root.join(HAZEL_LIFECYCLE_PATH);
+    let packet_path = root.join(HAZEL_PUBLICATION_READY_PATH);
+    let closeout_path = root.join(HAZEL_CLOSEOUT_PATH);
 
     write_text(
         &packet_path,
         &format!(
             "{}\n",
-            serde_json::to_string_pretty(&gemini_publication_packet(
+            serde_json::to_string_pretty(&hazel_publication_packet(
                 &approval_sha,
-                GEMINI_LIFECYCLE_PATH,
+                HAZEL_LIFECYCLE_PATH,
                 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-                &[GEMINI_LIFECYCLE_PATH, GEMINI_PUBLICATION_READY_PATH],
+                &[HAZEL_LIFECYCLE_PATH, HAZEL_PUBLICATION_READY_PATH],
             ))
             .expect("serialize publication-ready packet")
         ),
@@ -186,7 +186,7 @@ pub fn seed_gemini_lifecycle_baseline(root: &Path, gap: LifecycleBaselineGap) {
             "{}\n",
             serde_json::to_string_pretty(&serde_json::json!({
                 "state": "closed",
-                "approval_ref": GEMINI_APPROVAL_PATH,
+                "approval_ref": HAZEL_APPROVAL_PATH,
                 "approval_sha256": approval_sha,
                 "approval_source": "historical-lifecycle-backfill",
                 "manual_control_plane_edits": 0,
@@ -205,7 +205,7 @@ pub fn seed_gemini_lifecycle_baseline(root: &Path, gap: LifecycleBaselineGap) {
     let publication_packet_path = match gap {
         LifecycleBaselineGap::MissingPublicationPacketPath => serde_json::Value::Null,
         _ => serde_json::Value::String(
-            "docs/agents/lifecycle/gemini-cli-onboarding/governance/publication-ready.json"
+            "docs/agents/lifecycle/hazel-cli-onboarding/governance/publication-ready.json"
                 .to_string(),
         ),
     };
@@ -216,7 +216,7 @@ pub fn seed_gemini_lifecycle_baseline(root: &Path, gap: LifecycleBaselineGap) {
     let closeout_baseline_path = match gap {
         LifecycleBaselineGap::MissingCloseoutBaselinePath => serde_json::Value::Null,
         _ => serde_json::Value::String(
-            "docs/agents/lifecycle/gemini-cli-onboarding/governance/proving-run-closeout.json"
+            "docs/agents/lifecycle/hazel-cli-onboarding/governance/proving-run-closeout.json"
                 .to_string(),
         ),
     };
@@ -226,15 +226,15 @@ pub fn seed_gemini_lifecycle_baseline(root: &Path, gap: LifecycleBaselineGap) {
             "{}\n",
             serde_json::to_string_pretty(&serde_json::json!({
                 "schema_version": "1",
-                "agent_id": "gemini_cli",
-                "onboarding_pack_prefix": GEMINI_PACK_PREFIX,
-                "approval_artifact_path": GEMINI_APPROVAL_PATH,
+                "agent_id": "hazel_cli",
+                "onboarding_pack_prefix": HAZEL_PACK_PREFIX,
+                "approval_artifact_path": HAZEL_APPROVAL_PATH,
                 "approval_artifact_sha256": approval_sha,
                 "lifecycle_stage": "closed_baseline",
                 "support_tier": "publication_backed",
                 "side_states": [],
                 "current_owner_command": "close-proving-run --write",
-                "expected_next_command": "check-agent-drift --agent gemini_cli",
+                "expected_next_command": "check-agent-drift --agent hazel_cli",
                 "last_transition_at": "2026-04-21T11:23:09Z",
                 "last_transition_by": "historical-lifecycle-backfill",
                 "required_evidence": [
@@ -266,7 +266,7 @@ pub fn seed_gemini_lifecycle_baseline(root: &Path, gap: LifecycleBaselineGap) {
                 "blocking_issues": [],
                 "retryable_failures": [],
                 "active_runtime_evidence_run_id": serde_json::Value::Null,
-                "implementation_summary": gemini_implementation_summary(),
+                "implementation_summary": hazel_implementation_summary(),
                 "publication_packet_path": publication_packet_path,
                 "publication_packet_sha256": publication_packet_sha,
                 "closeout_baseline_path": closeout_baseline_path
@@ -277,32 +277,32 @@ pub fn seed_gemini_lifecycle_baseline(root: &Path, gap: LifecycleBaselineGap) {
 }
 
 #[allow(dead_code)]
-pub fn seed_gemini_published_baseline(root: &Path) {
-    let approval_sha = sha256_hex(&root.join(GEMINI_APPROVAL_PATH));
-    let lifecycle_path = root.join(GEMINI_LIFECYCLE_PATH);
-    let packet_path = root.join(GEMINI_PUBLICATION_READY_PATH);
+pub fn seed_hazel_published_baseline(root: &Path) {
+    let approval_sha = sha256_hex(&root.join(HAZEL_APPROVAL_PATH));
+    let lifecycle_path = root.join(HAZEL_LIFECYCLE_PATH);
+    let packet_path = root.join(HAZEL_PUBLICATION_READY_PATH);
 
     let packet_json = |lifecycle_sha: &str| {
-        gemini_publication_packet(
+        hazel_publication_packet(
             &approval_sha,
-            GEMINI_LIFECYCLE_PATH,
+            HAZEL_LIFECYCLE_PATH,
             lifecycle_sha,
-            &[GEMINI_LIFECYCLE_PATH, GEMINI_PUBLICATION_READY_PATH],
+            &[HAZEL_LIFECYCLE_PATH, HAZEL_PUBLICATION_READY_PATH],
         )
     };
     let lifecycle_json = |packet_sha: &str| {
         serde_json::json!({
             "schema_version": "1",
-            "agent_id": "gemini_cli",
-            "onboarding_pack_prefix": GEMINI_PACK_PREFIX,
-            "approval_artifact_path": GEMINI_APPROVAL_PATH,
+            "agent_id": "hazel_cli",
+            "onboarding_pack_prefix": HAZEL_PACK_PREFIX,
+            "approval_artifact_path": HAZEL_APPROVAL_PATH,
             "approval_artifact_sha256": approval_sha,
             "lifecycle_stage": "published",
             "support_tier": "publication_backed",
             "side_states": [],
             "current_owner_command": "refresh-publication --write",
             "expected_next_command": format!(
-                "close-proving-run --approval {GEMINI_APPROVAL_PATH} --closeout {GEMINI_CLOSEOUT_PATH}"
+                "close-proving-run --approval {HAZEL_APPROVAL_PATH} --closeout {HAZEL_CLOSEOUT_PATH}"
             ),
             "last_transition_at": "2026-04-21T11:23:09Z",
             "last_transition_by": "xtask refresh-publication --write",
@@ -333,8 +333,8 @@ pub fn seed_gemini_published_baseline(root: &Path) {
             "blocking_issues": [],
             "retryable_failures": [],
             "active_runtime_evidence_run_id": serde_json::Value::Null,
-            "implementation_summary": gemini_implementation_summary(),
-            "publication_packet_path": GEMINI_PUBLICATION_READY_PATH,
+            "implementation_summary": hazel_implementation_summary(),
+            "publication_packet_path": HAZEL_PUBLICATION_READY_PATH,
             "publication_packet_sha256": packet_sha,
             "closeout_baseline_path": serde_json::Value::Null
         })
@@ -379,24 +379,24 @@ pub fn seed_gemini_published_baseline(root: &Path) {
     );
 }
 
-pub fn seed_gemini_runtime_integrated_state(root: &Path) {
-    let approval_sha = sha256_hex(&root.join(GEMINI_APPROVAL_PATH));
+pub fn seed_hazel_runtime_integrated_state(root: &Path) {
+    let approval_sha = sha256_hex(&root.join(HAZEL_APPROVAL_PATH));
     write_text(
-        &root.join(GEMINI_LIFECYCLE_PATH),
+        &root.join(HAZEL_LIFECYCLE_PATH),
         &format!(
             "{}\n",
             serde_json::to_string_pretty(&serde_json::json!({
                 "schema_version": "1",
-                "agent_id": "gemini_cli",
-                "onboarding_pack_prefix": GEMINI_PACK_PREFIX,
-                "approval_artifact_path": GEMINI_APPROVAL_PATH,
+                "agent_id": "hazel_cli",
+                "onboarding_pack_prefix": HAZEL_PACK_PREFIX,
+                "approval_artifact_path": HAZEL_APPROVAL_PATH,
                 "approval_artifact_sha256": approval_sha,
                 "lifecycle_stage": "runtime_integrated",
                 "support_tier": "baseline_runtime",
                 "side_states": [],
                 "current_owner_command": "runtime-follow-on --write",
                 "expected_next_command": format!(
-                    "prepare-publication --approval {GEMINI_APPROVAL_PATH} --write"
+                    "prepare-publication --approval {HAZEL_APPROVAL_PATH} --write"
                 ),
                 "last_transition_at": "2026-05-01T00:00:00Z",
                 "last_transition_by": "agent-maintenance-drift-test",
@@ -416,8 +416,8 @@ pub fn seed_gemini_runtime_integrated_state(root: &Path) {
                 ],
                 "blocking_issues": [],
                 "retryable_failures": [],
-                "active_runtime_evidence_run_id": "repair-gemini_cli-runtime-follow-on",
-                "implementation_summary": gemini_implementation_summary(),
+                "active_runtime_evidence_run_id": "repair-hazel_cli-runtime-follow-on",
+                "implementation_summary": hazel_implementation_summary(),
                 "publication_packet_path": serde_json::Value::Null,
                 "publication_packet_sha256": serde_json::Value::Null,
                 "closeout_baseline_path": serde_json::Value::Null
@@ -428,9 +428,9 @@ pub fn seed_gemini_runtime_integrated_state(root: &Path) {
 }
 
 pub fn seed_runtime_evidence_run(root: &Path, truth: RuntimeEvidenceTruth) {
-    let approval_sha = sha256_hex(&root.join(GEMINI_APPROVAL_PATH));
+    let approval_sha = sha256_hex(&root.join(HAZEL_APPROVAL_PATH));
     let run_root = root
-        .join("docs/agents/.uaa-temp/runtime-follow-on/runs/repair-gemini_cli-runtime-follow-on");
+        .join("docs/agents/.uaa-temp/runtime-follow-on/runs/repair-hazel_cli-runtime-follow-on");
     let input_sha = match truth {
         RuntimeEvidenceTruth::Stale => {
             "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
@@ -443,8 +443,8 @@ pub fn seed_runtime_evidence_run(root: &Path, truth: RuntimeEvidenceTruth) {
         &format!(
             "{}\n",
             serde_json::to_string_pretty(&serde_json::json!({
-                "approval_artifact_path": GEMINI_APPROVAL_PATH,
-                "agent_id": "gemini_cli",
+                "approval_artifact_path": HAZEL_APPROVAL_PATH,
+                "agent_id": "hazel_cli",
                 "status": "write_validated",
                 "validation_passed": true,
                 "handoff_ready": true,
@@ -458,11 +458,11 @@ pub fn seed_runtime_evidence_run(root: &Path, truth: RuntimeEvidenceTruth) {
         &format!(
             "{}\n",
             serde_json::to_string_pretty(&serde_json::json!({
-                "approval_artifact_path": GEMINI_APPROVAL_PATH,
+                "approval_artifact_path": HAZEL_APPROVAL_PATH,
                 "approval_artifact_sha256": input_sha,
-                "agent_id": "gemini_cli",
-                "manifest_root": "cli_manifests/gemini_cli",
-                "required_handoff_commands": GEMINI_REQUIRED_COMMANDS
+                "agent_id": "hazel_cli",
+                "manifest_root": "cli_manifests/hazel_cli",
+                "required_handoff_commands": HAZEL_REQUIRED_COMMANDS
             }))
             .expect("serialize runtime input contract")
         ),
@@ -476,11 +476,11 @@ pub fn seed_runtime_evidence_run(root: &Path, truth: RuntimeEvidenceTruth) {
         &format!(
             "{}\n",
             serde_json::to_string_pretty(&serde_json::json!({
-                "agent_id": "gemini_cli",
-                "manifest_root": "cli_manifests/gemini_cli",
+                "agent_id": "hazel_cli",
+                "manifest_root": "cli_manifests/hazel_cli",
                 "runtime_lane_complete": true,
                 "publication_refresh_required": true,
-                "required_commands": GEMINI_REQUIRED_COMMANDS,
+                "required_commands": HAZEL_REQUIRED_COMMANDS,
                 "blockers": []
             }))
             .expect("serialize runtime handoff")
@@ -490,8 +490,8 @@ pub fn seed_runtime_evidence_run(root: &Path, truth: RuntimeEvidenceTruth) {
         &run_root.join("written-paths.json"),
         concat!(
             "[\n",
-            "  \"crates/gemini_cli/src/lib.rs\",\n",
-            "  \"cli_manifests/gemini_cli/snapshots/default.json\"\n",
+            "  \"crates/hazel_cli/src/lib.rs\",\n",
+            "  \"cli_manifests/hazel_cli/snapshots/default.json\"\n",
             "]\n"
         ),
     );
@@ -504,42 +504,40 @@ pub fn seed_runtime_evidence_run(root: &Path, truth: RuntimeEvidenceTruth) {
 #[allow(dead_code)]
 pub fn seed_governance_closeouts(
     root: &Path,
-    opencode_capabilities: &[&str],
+    orchid_capabilities: &[&str],
     support_unsupported: bool,
 ) {
-    let capability_lines = opencode_capabilities
+    let capability_lines = orchid_capabilities
         .iter()
         .map(|capability| format!("`{capability}`"))
         .collect::<Vec<_>>()
         .join(", ");
     write_text(
-        &root.join("docs/integrations/opencode/governance/seam-2-closeout.md"),
+        &root.join("docs/integrations/orchid/governance/seam-2-closeout.md"),
         &format!(
-            "# Closeout\n\n- capability advertisement is intentionally conservative and now matches the landed backend contract and generated capability inventory:\n  <!-- xtask-governance-check:opencode-capabilities:start -->\n  {capability_lines}\n  <!-- xtask-governance-check:opencode-capabilities:end -->\n  are the claimed OpenCode v1 capability ids under the current runtime evidence\n"
+            "# Closeout\n\n- capability advertisement is intentionally conservative and now matches the landed backend contract and generated capability inventory:\n  <!-- xtask-governance-check:orchid-capabilities:start -->\n  {capability_lines}\n  <!-- xtask-governance-check:orchid-capabilities:end -->\n  are the claimed Orchid v1 capability ids under the current runtime evidence\n"
         ),
     );
 
     let seam3_text = if support_unsupported {
-        "# Closeout\n\n- the support publication artifacts now show OpenCode as manifest-supported only where committed root evidence justifies it, while\n  <!-- xtask-governance-check:opencode-support:start -->\n  backend_support = unsupported\n  uaa_support = unsupported\n  <!-- xtask-governance-check:opencode-support:end -->\n  under the current backend evidence and pointer posture\n"
+        "# Closeout\n\n- the support publication artifacts now show Orchid as manifest-supported only where committed root evidence justifies it, while\n  <!-- xtask-governance-check:orchid-support:start -->\n  backend_support = unsupported\n  uaa_support = unsupported\n  <!-- xtask-governance-check:orchid-support:end -->\n  under the current backend evidence and pointer posture\n"
     } else {
-        "# Closeout\n\n- the support publication artifacts now show OpenCode as manifest-supported only where committed root evidence justifies it, while\n  <!-- xtask-governance-check:opencode-support:start -->\n  backend_support = supported\n  uaa_support = supported\n  <!-- xtask-governance-check:opencode-support:end -->\n  under the current backend evidence and pointer posture\n"
+        "# Closeout\n\n- the support publication artifacts now show Orchid as manifest-supported only where committed root evidence justifies it, while\n  <!-- xtask-governance-check:orchid-support:start -->\n  backend_support = supported\n  uaa_support = supported\n  <!-- xtask-governance-check:orchid-support:end -->\n  under the current backend evidence and pointer posture\n"
     };
     write_text(
-        &root.join("docs/integrations/opencode/governance/seam-3-closeout.md"),
+        &root.join("docs/integrations/orchid/governance/seam-3-closeout.md"),
         seam3_text,
     );
 }
 
 fn default_capability_matrix_markdown() -> String {
-    include_str!("../../../../docs/specs/unified-agent-api/capability-matrix.md").to_string()
+    include_str!("../fixtures/stand-in/capability-matrix.md").to_string()
 }
 
 #[allow(dead_code)]
 pub fn seed_closed_governance_maintenance(root: &Path, resolved_surface: &str) {
     write_text(
-        &root.join(
-            "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-closeout.json",
-        ),
+        &root.join("docs/agents/lifecycle/orchid-maintenance/governance/maintenance-closeout.json"),
         &serde_json::to_string_pretty(&serde_json::json!({
             "resolved_findings": [{
                 "category_id": "governance_doc_drift",

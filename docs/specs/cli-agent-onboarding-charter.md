@@ -682,10 +682,7 @@ execution evidence are recorded above.
   freshly onboarded root. It writes no version metadata for any version: it refuses an approval
   whose `[support_depth]` table states a version, because no surface of that version has been
   acquired, and it refuses a descriptor with more than one canonical target, because no policy
-  names the required target. The `aider` and `gemini_cli` roots, onboarded before the scaffold,
-  have no `RULES.json`. Their validator specs were written by hand; each states the shared depth
-  checks and says that its root adopts no Annex B record until a `RULES.json` names the record
-  path. The `aider` root's only version is the placeholder `0.0.0`.
+  names the required target.
 - `runtime-follow-on --dry-run` writes a frozen prompt and input contract under
   `docs/agents/.uaa-temp/runtime-follow-on/runs/<run_id>/`, and `--write` requires the run id of a
   prepared dry run (`crates/xtask/src/runtime_follow_on.rs:165-169,235-238`). Both modes require

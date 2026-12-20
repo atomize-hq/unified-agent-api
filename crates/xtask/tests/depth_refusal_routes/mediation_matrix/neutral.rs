@@ -85,7 +85,6 @@ fn every_ne_command_and_alias_refuses_onboarding_carriers() {
         for (command, binary) in [
             ("codex-snapshot", "--codex-binary"),
             ("claude-snapshot", "--claude-binary"),
-            ("opencode-snapshot", "--opencode-binary"),
         ] {
             for destination in [MANIFEST_ROOT, "nested/inner/not-yet/created"] {
                 ws.assert_refuses(
@@ -96,7 +95,7 @@ fn every_ne_command_and_alias_refuses_onboarding_carriers() {
         }
         for args in [
             vec!["historical-lifecycle-backfill", "--all"],
-            vec!["historical-lifecycle-backfill", "--agent", "opencode"],
+            vec!["historical-lifecycle-backfill", "--agent", "claude_code"],
         ] {
             ws.assert_refuses(
                 &args,

@@ -39,15 +39,107 @@ impl EvidenceVerdicts {
     }
 }
 
-/// Official publication requests production-origin proof. The initial D2 profile is isolated;
-/// it cannot authorize production results or turn legacy records into production enrollments.
+/// Production-origin proof for exactly `record`, from production's own installed profile. Isolated
+/// evidence never reaches it, and whatever cannot be authenticated reads unverified.
 pub(crate) fn production_results(
-    _workspace: &std::path::Path,
-    _record: &DepthRecord,
+    workspace: &std::path::Path,
+    record: &DepthRecord,
 ) -> Result<EvidenceVerdicts, String> {
-    Ok(EvidenceVerdicts::default())
+    #[cfg(test)]
+    match STAND_IN.get() {
+        Some(StandIn::Proved) => return Ok(test_results(Some(record))),
+        Some(StandIn::Refuted | StandIn::Silent) => return Ok(EvidenceVerdicts::default()),
+        None => {}
+    }
+    sealed(
+        record,
+        super::verdict::production_native_results(workspace, record)?,
+    )
+}
+/// The same for final integration, which refuses while the evidence host gives no answer: results
+/// that merely could not be looked up must not pass for results that no longer hold.
+pub(crate) fn integration_results(
+    workspace: &std::path::Path,
+    record: &DepthRecord,
+) -> Result<EvidenceVerdicts, String> {
+    #[cfg(test)]
+    if let Some(stand_in) = STAND_IN.get() {
+        return match stand_in {
+            StandIn::Silent => Err("no answer from the evidence host".into()),
+            _ => production_results(workspace, record),
+        };
+    }
+    sealed(
+        record,
+        super::verdict::integration_native_results(workspace, record)?,
+    )
+}
+/// What the shared publications state for `record`, for whoever regenerates or checks them. Without
+/// an answer from the evidence host the last commit's publication stands while nothing it rests on
+/// changed. Only for readers: the owning routes use [`production_results`], and final integration
+/// [`integration_results`].
+pub(crate) fn publication_results(
+    workspace: &std::path::Path,
+    record: &DepthRecord,
+) -> Result<EvidenceVerdicts, String> {
+    #[cfg(test)]
+    if let Some(stand_in) = STAND_IN.get() {
+        return match stand_in {
+            StandIn::Refuted => Ok(EvidenceVerdicts::default()),
+            _ => Ok(test_results(Some(record))),
+        };
+    }
+    sealed(
+        record,
+        super::verdict::publication_native_results(workspace, record)?,
+    )
+}
+fn sealed(
+    record: &DepthRecord,
+    results: BTreeMap<ObligationRef, DepthResult>,
+) -> Result<EvidenceVerdicts, String> {
+    if results.is_empty() {
+        return Ok(EvidenceVerdicts::default());
+    }
+    evaluated_many(record, results)
 }
 
+#[cfg(test)]
+#[derive(Clone, Copy)]
+enum StandIn {
+    Proved,
+    Refuted,
+    Silent,
+}
+#[cfg(test)]
+thread_local! { static STAND_IN: std::cell::Cell<Option<StandIn>> = const { std::cell::Cell::new(None) }; }
+#[cfg(test)]
+fn with_stand_in<T>(stand_in: StandIn, body: impl FnOnce() -> T) -> T {
+    struct Restore(Option<StandIn>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            STAND_IN.set(self.0);
+        }
+    }
+    let _restore = Restore(STAND_IN.replace(Some(stand_in)));
+    body()
+}
+/// Stand in for an answering evidence host: `body` sees production confirm exactly what E states.
+/// Only the host answer is replaced; every consumer still runs its own production route.
+#[cfg(test)]
+pub(crate) fn with_proved_production<T>(body: impl FnOnce() -> T) -> T {
+    with_stand_in(StandIn::Proved, body)
+}
+/// Stand in for a host whose answer no longer supports the evidence.
+#[cfg(test)]
+pub(crate) fn with_refuted_production<T>(body: impl FnOnce() -> T) -> T {
+    with_stand_in(StandIn::Refuted, body)
+}
+/// Stand in for a host nobody can ask after the last commit published exactly what E states.
+#[cfg(test)]
+pub(crate) fn with_silent_production<T>(body: impl FnOnce() -> T) -> T {
+    with_stand_in(StandIn::Silent, body)
+}
 #[cfg(test)]
 pub(crate) fn test_results(record: Option<&DepthRecord>) -> EvidenceVerdicts {
     let Some(record) = record else {

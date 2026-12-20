@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 
 use super::*;
 
-const ROOT: &str = "cli_manifests/aider";
+const ROOT: &str = "cli_manifests/acorn";
 
 fn write(path: &Path, text: &str) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -45,7 +45,7 @@ fn bound_to(record: Value, path: &str, sha256: &str) -> Value {
     record
 }
 
-/// An aider root that expects linux only and has metadata and a clean coverage report for
+/// An acorn root that expects linux only and has metadata and a clean coverage report for
 /// `1.2.3` there. Its `RULES.json` adopts Annex B, and it holds `record` with every evidence file
 /// bound at the content identity the revision holds: the workspace is a git repository that
 /// tracks the evidence.
@@ -87,7 +87,7 @@ fn write_record(workspace: &Path, record: &Value) {
 }
 
 fn rows(workspace: &Path) -> Result<Vec<SupportRow>, String> {
-    derive_rows_for_test_roots(workspace, &[("aider", ROOT)])
+    derive_rows_for_test_roots(workspace, &[("acorn", ROOT)])
 }
 
 fn row<'a>(rows: &'a [SupportRow], target: &str) -> &'a SupportRow {
@@ -174,8 +174,8 @@ fn depth_facts_lower_a_supported_row_and_never_raise_one() {
     // Present files without a regular stage-0 binding refuse the observation. They cannot be
     // qualified by hashing their working bytes: untracked, a tracked link, and Git's own files.
     for (path, prepare) in [
-        ("crates/aider/tests/untracked.rs", "write"),
-        ("crates/aider/tests/link.rs", "symlink"),
+        ("crates/acorn/tests/untracked.rs", "write"),
+        ("crates/acorn/tests/link.rs", "symlink"),
         (".git/description", "none"),
     ] {
         let temp = workspace(record(), true);
@@ -245,11 +245,11 @@ fn publication_fails_on_a_record_it_cannot_read_or_that_its_root_does_not_adopt(
             "depth_record": "cli_manifests/codex/reports/<version>/depth-record.json" } } } }),
         // The root's own path names where it holds its records only in exactly this form.
         json!({ "storage": { "committed": { "reports": {
-            "depth_record": "cli_manifests/aider/reports/<version>/other.json" } } } }),
+            "depth_record": "cli_manifests/acorn/reports/<version>/other.json" } } } }),
         json!({ "storage": { "committed": { "reports": {
-            "depth_record": "cli_manifests/aider/reports/1.2.3/depth-record.json" } } } }),
+            "depth_record": "cli_manifests/acorn/reports/1.2.3/depth-record.json" } } } }),
         json!({ "storage": { "committed": { "reports": {
-            "depth_record": "cli_manifests/aider/depth-record.json" } } } }),
+            "depth_record": "cli_manifests/acorn/depth-record.json" } } } }),
     ] {
         write(
             &temp.path().join(ROOT).join("RULES.json"),
@@ -262,8 +262,8 @@ fn publication_fails_on_a_record_it_cannot_read_or_that_its_root_does_not_adopt(
     // A root the support matrix does not publish holds no record, since its depth facts would be
     // published nowhere.
     let temp = workspace(record(), true);
-    let registry = registry_fixture::undeclared_registry();
-    let at = registry.find("agent_id = \"aider\"").unwrap();
+    let registry = registry_fixture::stand_in_registry();
+    let at = registry.find("agent_id = \"acorn\"").unwrap();
     let unpublished = format!(
         "{}{}",
         &registry[..at],
@@ -279,7 +279,7 @@ fn publication_fails_on_a_record_it_cannot_read_or_that_its_root_does_not_adopt(
         &unpublished,
     );
     let err = derive_rows(temp.path()).unwrap_err();
-    assert!(err.contains("does not publish agent `aider`"), "{err}");
+    assert!(err.contains("does not publish agent `acorn`"), "{err}");
 }
 
 #[test]
@@ -290,7 +290,7 @@ fn a_derivation_failure_names_the_row_it_fails_on() {
     let temp = workspace(shorter, true);
     let err = rows(temp.path()).unwrap_err();
     assert!(
-        err.starts_with("agent `aider` version `1.2.3` target `"),
+        err.starts_with("agent `acorn` version `1.2.3` target `"),
         "{err}"
     );
     assert!(err.contains("not the one its policy resolves"), "{err}");
@@ -386,7 +386,7 @@ fn evidence_is_a_regular_file_in_the_index_and_in_the_working_tree() {
                     .join("reports/1.2.3/depth-record.json"),
             )
             .unwrap(),
-            "aider",
+            "acorn",
             "1.2.3",
         )
         .unwrap();
@@ -397,7 +397,7 @@ fn evidence_is_a_regular_file_in_the_index_and_in_the_working_tree() {
     };
 
     // An executable file is a regular file.
-    let script = "crates/aider/tests/run.sh";
+    let script = "crates/acorn/tests/run.sh";
     assert!(!qualified_with(script, &|workspace| {
         write(&workspace.join(script), "echo run\n");
         fs::set_permissions(workspace.join(script), fs::Permissions::from_mode(0o755)).unwrap();
@@ -415,7 +415,7 @@ fn evidence_is_a_regular_file_in_the_index_and_in_the_working_tree() {
     .contains("symlink"));
 
     // A link in the index that the working tree holds as a regular file.
-    let link = "crates/aider/tests/link.rs";
+    let link = "crates/acorn/tests/link.rs";
     assert!(qualified_with(link, &|workspace| {
         symlink(workspace.join(EVIDENCE), workspace.join(link)).unwrap();
         git(workspace, &["add", link]);
@@ -437,8 +437,8 @@ fn publication_fails_where_git_cannot_say_what_the_revision_holds() {
 #[test]
 fn evidence_in_several_files_and_several_records_is_all_looked_up() {
     let temp = workspace(record(), true);
-    let second = "crates/aider/tests/second.rs";
-    let third = "crates/aider/tests/third.rs";
+    let second = "crates/acorn/tests/second.rs";
+    let third = "crates/acorn/tests/third.rs";
     for path in [second, third] {
         write(&temp.path().join(path), &format!("// {path}\n"));
         git(temp.path(), &["add", path]);
@@ -480,7 +480,7 @@ fn evidence_in_several_files_and_several_records_is_all_looked_up() {
                     .join(format!("reports/{v}/depth-record.json")),
             )
             .unwrap(),
-            "aider",
+            "acorn",
             v,
         )
         .unwrap()

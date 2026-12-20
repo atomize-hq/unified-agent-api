@@ -1,0 +1,517 @@
+{
+  "rules_schema_version": 1,
+  "scope": "orchid-cli-parity",
+  "identity": {
+    "command": "path",
+    "flag": "prefer_long_else_short",
+    "arg": "name"
+  },
+  "versioning": {
+    "pointers": {
+      "stable_semver_pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "root_pointers_allow_none": true
+    }
+  },
+  "globals": {
+    "root_path": [],
+    "meaning": "The root command entry (path=[]) is the canonical location for orchid's global flags. orchid repeats its global flags in every subcommand's help output, so without this model the union records one copy per subcommand and the coverage report counts each copy as a distinct missing surface.",
+    "effective_flags_model": {
+      "enabled": false,
+      "definition": "A command's effective flag set is the union of root flags and that command's own flags.",
+      "reporting": "Coverage deltas for global flags are reported only under the root path ([]). Enforced in two places, neither of which reads this key: manifest_union's normalize_union_commands removes a subcommand's copy of a root flag, which keeps the upstream side at root, and manifest_report credits a wrapper claim at a subcommand path against the root flag of the same key, which keeps the wrapper side there too (uaa-0051). Before uaa-0051 only the first half existed, so a wrapper claim at a subcommand scope was reported as wrapper-only against a union this model had already emptied.",
+      "union_normalization": {
+        "dedupe_per_command_flags_against_root": true,
+        "dedupe_key": "flag_key",
+        "meaning": "If a command help listing repeats a global flag already present in root flags (same canonical key), omit it from that command's flags in the union snapshot. The flag remains globally available via the effective_flags_model."
+      }
+    },
+    "notes": [
+      "The model is declared and disabled, deliberately. It is incompatible with this descriptor's parity exclusions, which remove the root command and all 20 of its flags because the root command starts the interactive TUI. The model relocates a global flag's coverage reporting to the root path; those root entries are parity-excluded; so an enabled model reports the surface nowhere at all. See uaa-0052.",
+      "Measured against orchid 1.18.30 on 2026-09-21, rebuilding the pinned packet with the model on and off: missing_flags 394 -> 49, and excluded_flags stayed at 20 both ways. All 345 removed rows were subcommand copies of the 20 parity-excluded root keys, and they appeared under no delta list at all - not missing, not excluded. Each of those 20 exclusion units carries the note 'where a subcommand accepts the same flag, that copy stays in parity', which is the policy the dedupe inverts.",
+      "The 345 repeated rows are real work items, not noise, because orchid's wrapper covers one command. Suppressing them is a coverage decision that belongs in parity_exclusions, where an excluded unit keeps a visible excluded_* row with a category and a reason, and not in a structural switch that leaves no record. Doing that per unit is 345 hand-written entries today, so the enabling change is an exclusion form that can cover a path pattern. Until that exists, the honest number stands.",
+      "positional_args_model is deliberately not declared. orchid's only root positional arg (project) is parity-excluded as interactive, and no consumer deserializes the key."
+    ]
+  },
+  "parity_exclusions": {
+    "schema_version": 1,
+    "units": [
+      {
+        "unit": "arg",
+        "path": [],
+        "name": "project",
+        "category": "interactive",
+        "note": "Interactive TUI project selection is outside the canonical run --format json wrapper surface."
+      },
+      {
+        "unit": "command",
+        "path": [],
+        "category": "interactive",
+        "note": "The root command starts the interactive TUI (orchid [project]), which is outside the canonical run --format json wrapper surface."
+      },
+      {
+        "unit": "flag",
+        "path": [],
+        "key": "--agent",
+        "category": "interactive",
+        "note": "Flag of the root command, which starts the interactive TUI; where a subcommand accepts the same flag, that copy stays in parity."
+      },
+      {
+        "unit": "flag",
+        "path": [],
+        "key": "--auto",
+        "category": "interactive",
+        "note": "Flag of the root command, which starts the interactive TUI; where a subcommand accepts the same flag, that copy stays in parity."
+      },
+      {
+        "unit": "flag",
+        "path": [],
+        "key": "--continue",
+        "category": "interactive",
+        "note": "Flag of the root command, which starts the interactive TUI; where a subcommand accepts the same flag, that copy stays in parity."
+      },
+      {
+        "unit": "flag",
+        "path": [],
+        "key": "--cors",
+        "category": "interactive",
+        "note": "Flag of the root command, which starts the interactive TUI; where a subcommand accepts the same flag, that copy stays in parity."
+      },
+      {
+        "unit": "flag",
+        "path": [],
+        "key": "--fork",
+        "category": "interactive",
+        "note": "Flag of the root command, which starts the interactive TUI; where a subcommand accepts the same flag, that copy stays in parity."
+      },
+      {
+        "unit": "flag",
+        "path": [],
+        "key": "--help",
+        "category": "interactive",
+        "note": "Flag of the root command, which starts the interactive TUI; where a subcommand accepts the same flag, that copy stays in parity."
+      },
+      {
+        "unit": "flag",
+        "path": [],
+        "key": "--hostname",
+        "category": "interactive",
+        "note": "Flag of the root command, which starts the interactive TUI; where a subcommand accepts the same flag, that copy stays in parity."
+      },
+      {
+        "unit": "flag",
+        "path": [],
+        "key": "--log-level",
+        "category": "interactive",
+        "note": "Flag of the root command, which starts the interactive TUI; where a subcommand accepts the same flag, that copy stays in parity."
+      },
+      {
+        "unit": "flag",
+        "path": [],
+        "key": "--mdns",
+        "category": "interactive",
+        "note": "Flag of the root command, which starts the interactive TUI; where a subcommand accepts the same flag, that copy stays in parity."
+      },
+      {
+        "unit": "flag",
+        "path": [],
+        "key": "--mdns-domain",
+        "category": "interactive",
+        "note": "Flag of the root command, which starts the interactive TUI; where a subcommand accepts the same flag, that copy stays in parity."
+      },
+      {
+        "unit": "flag",
+        "path": [],
+        "key": "--mini",
+        "category": "interactive",
+        "note": "Flag of the root command, which starts the interactive TUI; where a subcommand accepts the same flag, that copy stays in parity."
+      },
+      {
+        "unit": "flag",
+        "path": [],
+        "key": "--model",
+        "category": "interactive",
+        "note": "Flag of the root command, which starts the interactive TUI; where a subcommand accepts the same flag, that copy stays in parity."
+      },
+      {
+        "unit": "flag",
+        "path": [],
+        "key": "--no-replay",
+        "category": "interactive",
+        "note": "Flag of the root command, which starts the interactive TUI; where a subcommand accepts the same flag, that copy stays in parity."
+      },
+      {
+        "unit": "flag",
+        "path": [],
+        "key": "--port",
+        "category": "interactive",
+        "note": "Flag of the root command, which starts the interactive TUI; where a subcommand accepts the same flag, that copy stays in parity."
+      },
+      {
+        "unit": "flag",
+        "path": [],
+        "key": "--print-logs",
+        "category": "interactive",
+        "note": "Flag of the root command, which starts the interactive TUI; where a subcommand accepts the same flag, that copy stays in parity."
+      },
+      {
+        "unit": "flag",
+        "path": [],
+        "key": "--prompt",
+        "category": "interactive",
+        "note": "Flag of the root command, which starts the interactive TUI; where a subcommand accepts the same flag, that copy stays in parity."
+      },
+      {
+        "unit": "flag",
+        "path": [],
+        "key": "--pure",
+        "category": "interactive",
+        "note": "Flag of the root command, which starts the interactive TUI; where a subcommand accepts the same flag, that copy stays in parity."
+      },
+      {
+        "unit": "flag",
+        "path": [],
+        "key": "--replay-limit",
+        "category": "interactive",
+        "note": "Flag of the root command, which starts the interactive TUI; where a subcommand accepts the same flag, that copy stays in parity."
+      },
+      {
+        "unit": "flag",
+        "path": [],
+        "key": "--session",
+        "category": "interactive",
+        "note": "Flag of the root command, which starts the interactive TUI; where a subcommand accepts the same flag, that copy stays in parity."
+      },
+      {
+        "unit": "flag",
+        "path": [],
+        "key": "--version",
+        "category": "interactive",
+        "note": "Flag of the root command, which starts the interactive TUI; where a subcommand accepts the same flag, that copy stays in parity."
+      }
+    ]
+  },
+  "union": {
+    "tool_name": "orchid-cli",
+    "raw_help_layout": "path_tokens",
+    "required_target": "linux-x64",
+    "expected_targets": [
+      "linux-x64",
+      "darwin-arm64",
+      "win32-x64"
+    ],
+    "platform_mapping": {
+      "linux-x64": "linux",
+      "darwin-arm64": "macos",
+      "win32-x64": "windows"
+    },
+    "promotion_policy": {
+      "allow_promote_when_incomplete": false,
+      "notes": [
+        "This block declares the one field a consumer reads: manifest_acquisition.rs resolves allow_promote_when_incomplete and .github/workflows/parity-promote.yml gates on the resolved value. It states explicitly the stance orchid previously held by omitting the key, and changes no behaviour.",
+        "orchid does not adopt codex's mode/requirements_for_latest_validated_and_current keys: nothing deserializes them, so declaring them here would document promotion behaviour this descriptor does not control."
+      ]
+    }
+  },
+  "acquisition": {
+    "acquisition_schema_version": 1,
+    "source_kind": "npm",
+    "npm": {
+      "package": "@orchid/cli"
+    },
+    "snapshot": {
+      "command": "orchid-snapshot",
+      "binary_arg": "--orchid-binary",
+      "extra_args": []
+    },
+    "lockfile_version_key": "semantic_version",
+    "union_command": "manifest-union",
+    "targets": {
+      "linux-x64": {
+        "runs_on": "ubuntu-latest",
+        "binary_path": "./orchid-{target}",
+        "archive": "npm_tgz",
+        "platform_package": "@orchid/cli-linux-x64",
+        "archive_member": "package/bin/orchid"
+      },
+      "darwin-arm64": {
+        "runs_on": "macos-latest",
+        "binary_path": "./orchid-{target}",
+        "archive": "npm_tgz",
+        "platform_package": "@orchid/cli-darwin-arm64",
+        "archive_member": "package/bin/orchid"
+      },
+      "win32-x64": {
+        "runs_on": "windows-latest",
+        "binary_path": "./orchid-{target}.exe",
+        "archive": "npm_tgz",
+        "platform_package": "@orchid/cli-windows-x64",
+        "archive_member": "package/bin/orchid.exe"
+      }
+    },
+    "validation": {
+      "env": {
+        "OPENCODE_BINARY": "{binary_path}"
+      },
+      "commands": [
+        "cargo test -p unified-agent-api-orchid"
+      ]
+    }
+  },
+  "wrapper_coverage": {
+    "scope_semantics": {
+      "defaults": {
+        "no_scope_means": "all_expected_targets"
+      },
+      "platforms_expand_to_expected_targets": true,
+      "platforms_expand_using": "union.platform_mapping",
+      "scope_set_resolution": {
+        "mode": "union"
+      }
+    },
+    "validation": {
+      "disallow_overlapping_scopes": true,
+      "overlap_units": [
+        "command_path",
+        "command_flag_key",
+        "command_arg_name"
+      ]
+    }
+  },
+  "report": {
+    "schema_version": 1,
+    "file_naming": {
+      "dir": "cli_manifests/orchid/reports/<version>/",
+      "any": "coverage.any.json",
+      "all": "coverage.all.json",
+      "per_target": "coverage.<target_triple>.json",
+      "markdown_optional_suffix": ".md"
+    },
+    "required_deltas": [
+      "missing_commands",
+      "missing_flags",
+      "missing_args"
+    ],
+    "optional_deltas": [
+      "excluded_commands",
+      "excluded_flags",
+      "excluded_args",
+      "passthrough_candidates",
+      "unsupported",
+      "intentionally_unsupported",
+      "wrapper_only_commands",
+      "wrapper_only_flags",
+      "wrapper_only_args"
+    ],
+    "platform_filter": {
+      "modes": [
+        "any",
+        "all",
+        "exact_target"
+      ]
+    },
+    "filter_semantics": {
+      "any": "Surface is considered present if it appears on at least one available input target.",
+      "all": "Surface is considered present only if it appears on all expected_targets.",
+      "exact_target": "Surface is considered present only if it appears on the specified target_triple.",
+      "when_union_incomplete": {
+        "all": "error",
+        "any": "allowed",
+        "exact_target": "allowed"
+      }
+    },
+    "wrapper_only_policy": {
+      "mode": "report",
+      "meaning": "Wrapper coverage entries with no corresponding upstream surface (after platform filtering). Treat as stale or wrapper-only and surface for cleanup/review."
+    }
+  },
+  "storage": {
+    "committed": {
+      "snapshots": {
+        "union": "cli_manifests/orchid/snapshots/<version>/union.json",
+        "per_target": "cli_manifests/orchid/snapshots/<version>/<target_triple>.json",
+        "current_union_pointer": "cli_manifests/orchid/current.json"
+      },
+      "reports": {
+        "json": "cli_manifests/orchid/reports/<version>/coverage.<filter>.json",
+        "depth_record": "cli_manifests/orchid/reports/<version>/depth-record.json"
+      }
+    },
+    "pointers": {
+      "latest_validated_by_target": "cli_manifests/orchid/pointers/latest_validated/<target_triple>.txt",
+      "latest_supported_by_target": "cli_manifests/orchid/pointers/latest_supported/<target_triple>.txt",
+      "compat": {
+        "latest_validated": "cli_manifests/orchid/latest_validated.txt"
+      }
+    }
+  },
+  "version_metadata": {
+    "path": "cli_manifests/orchid/versions/<version>.json",
+    "schema": "cli_manifests/orchid/VERSION_METADATA_SCHEMA.json",
+    "statuses": {
+      "snapshotted": "Snapshots generated and schema-valid; no wrapper claims.",
+      "reported": "Coverage report generated; work queue available; no wrapper validation claim.",
+      "validated": "Passed validation matrix (promotion-grade for latest_validated/current.json).",
+      "supported": "Wrapper coverage meets the support-matrix policy requirements for this version (stronger than validated)."
+    },
+    "supported_policy": {
+      "requires_union_complete": true,
+      "requires_semantic_version": true,
+      "coverage_requirement": {
+        "applies_to": "all_upstream_surfaces_on_all_targets_where_available",
+        "allowed_levels": [
+          "explicit",
+          "passthrough",
+          "intentionally_unsupported"
+        ],
+        "disallowed_levels": [
+          "unsupported",
+          "unknown"
+        ],
+        "treat_missing_as": "unknown"
+      },
+      "intentionally_unsupported_requires_note": true,
+      "notes": [
+        "supported means there are no uncovered (missing/unknown/unsupported) upstream surfaces on any expected target under the support-matrix contract; every surfaced command/flag/arg is either supported (explicit/passthrough) or explicitly waived (intentionally_unsupported with rationale).",
+        "supported is a documentation/policy guarantee derived from coverage mapping; it does not replace real-binary validation (validated) for promotion."
+      ]
+    },
+    "validation_contract": {
+      "required_target": "union.required_target",
+      "targets_source": "union.expected_targets",
+      "disjoint_sets_required": true,
+      "require_explicit_outcome_for_required_target": true,
+      "meaning": "versions/<v>.json.validation.{passed_targets,failed_targets,skipped_targets} must be disjoint subsets of expected_targets, and the required target must appear in exactly one of the sets (never implicit)."
+    },
+    "promotion_gate": {
+      "latest_validated_requires": "validated"
+    },
+    "status_gates": {
+      "validated_requires": [
+        "validation_passed_on_required_target",
+        "supported_on_required_target"
+      ],
+      "supported_requires": [
+        "supported_on_all_expected_targets"
+      ]
+    },
+    "pointer_update_policy": {
+      "latest_supported_by_target": {
+        "requires": [
+          "supported_on_target"
+        ]
+      },
+      "latest_validated_by_target": {
+        "requires": [
+          "validation_passed_on_target",
+          "supported_on_target"
+        ]
+      }
+    }
+  },
+  "automation": {
+    "pr_loop": {
+      "enabled": true,
+      "allowed_actions": [
+        "open_pr_with_snapshots_and_reports",
+        "push_commits_back_to_pr_branch",
+        "re_run_ci_until_supported_and_validated"
+      ],
+      "coverage_gap_resolution": [
+        "implement_wrapper_support",
+        "mark_intentionally_unsupported_with_rationale"
+      ],
+      "branch_policy": {
+        "require_dedicated_branch_per_version": true,
+        "disallow_direct_push_to": [
+          "main",
+          "master",
+          "feat/*"
+        ],
+        "notes": [
+          "Automation must only push commits to the dedicated PR branch for the target upstream version.",
+          "Human approval gates can be applied at merge time or via a separate staging branch."
+        ]
+      }
+    }
+  },
+  "ci_validation": {
+    "mode": "hard_fail",
+    "schemas": {
+      "schema_file": "cli_manifests/orchid/SCHEMA.json",
+      "rules_file": "cli_manifests/orchid/RULES.json"
+    },
+    "validate_committed_artifacts": [
+      "cli_manifests/orchid/VERSION_METADATA_SCHEMA.json",
+      "cli_manifests/orchid/versions/<version>.json",
+      "cli_manifests/orchid/current.json",
+      "cli_manifests/orchid/snapshots/<version>/union.json",
+      "cli_manifests/orchid/snapshots/<version>/<target_triple>.json",
+      "cli_manifests/orchid/wrapper_coverage.json",
+      "cli_manifests/orchid/reports/<version>/coverage.any.json",
+      "cli_manifests/orchid/reports/<version>/coverage.all.json",
+      "cli_manifests/orchid/reports/<version>/coverage.<target_triple>.json"
+    ],
+    "notes": [
+      "CI must fail if any committed artifact does not validate against SCHEMA.json.",
+      "Raw help artifacts are not committed and are not schema-validated."
+    ]
+  },
+  "timestamps": {
+    "snapshots": {
+      "field": "collected_at",
+      "policy": "deterministic_in_ci",
+      "notes": [
+        "To avoid churn in committed artifacts, CI should set collected_at deterministically (e.g., from SOURCE_DATE_EPOCH)."
+      ]
+    },
+    "reports": {
+      "generated_at_field": "generated_at",
+      "policy": "deterministic_or_omit",
+      "notes": [
+        "Prefer omitting report timestamps from committed reports; if present, make them deterministic in CI."
+      ]
+    },
+    "version_metadata": {
+      "field": "updated_at",
+      "policy": "deterministic_in_ci",
+      "notes": [
+        "updated_at should be deterministic in CI to keep diffs stable across reruns."
+      ]
+    }
+  },
+  "sorting": {
+    "commands": "lexicographic_path",
+    "flags": "by_key_then_long_then_short",
+    "args": "by_name",
+    "expected_targets": "rules_expected_targets_order",
+    "inputs": "rules_expected_targets_order",
+    "available_on": "rules_expected_targets_order",
+    "conflicts": "by_unit_then_path_then_key_or_name_then_field",
+    "report": {
+      "missing_commands": "by_path",
+      "missing_flags": "by_path_then_key",
+      "missing_args": "by_path_then_name",
+      "excluded_commands": "by_path",
+      "excluded_flags": "by_path_then_key",
+      "excluded_args": "by_path_then_name",
+      "passthrough_candidates": "by_path",
+      "unsupported": "by_path",
+      "intentionally_unsupported": "by_kind_then_path_then_key_or_name",
+      "wrapper_only_commands": "by_path",
+      "wrapper_only_flags": "by_path_then_key",
+      "wrapper_only_args": "by_path_then_name"
+    }
+  },
+  "validation": {
+    "require_root_path_entry": true,
+    "require_unique_command_paths": true,
+    "require_unique_flag_keys_per_command": true,
+    "require_unique_arg_names_per_command": true,
+    "uniqueness_scope": {
+      "commands": "path",
+      "flags": "path_plus_flag_key",
+      "args": "path_plus_arg_name",
+      "note": "Collisions across different command paths are expected and allowed; uniqueness is enforced only within a single command scope."
+    }
+  }
+}

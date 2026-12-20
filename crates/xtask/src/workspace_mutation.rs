@@ -245,6 +245,15 @@ pub(crate) fn apply_admitted_mutations(
     apply_with_hook(workspace_root, mutations, |_| Ok(()))
 }
 
+/// The same, repeating the route's own admission check before every write.
+pub(crate) fn apply_checked_mutations(
+    workspace_root: &Path,
+    mutations: &[PlannedMutation],
+    mut admitted: impl FnMut() -> Result<(), WorkspaceMutationError>,
+) -> Result<ApplySummary, WorkspaceMutationError> {
+    apply_with_hook(workspace_root, mutations, |_| admitted())
+}
+
 fn apply_with_hook(
     workspace_root: &Path,
     mutations: &[PlannedMutation],

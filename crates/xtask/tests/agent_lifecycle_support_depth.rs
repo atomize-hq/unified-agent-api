@@ -16,7 +16,7 @@ use xtask::agent_lifecycle::{write_lifecycle_state, LifecycleDepth, LifecycleSta
 
 const SHA: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 const OTHER: &str = "1111111111111111111111111111111111111111111111111111111111111111";
-const STATE: &str = "docs/agents/lifecycle/gemini-cli-onboarding/governance/lifecycle-state.json";
+const STATE: &str = "docs/agents/lifecycle/hazel-cli-onboarding/governance/lifecycle-state.json";
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -37,7 +37,7 @@ fn committed_states() -> Vec<PathBuf> {
 fn sample() -> Value {
     ordinary_states()
         .into_iter()
-        .find(|state| state["agent_id"] == "gemini_cli")
+        .find(|state| state["agent_id"] == "hazel_cli")
         .unwrap()
 }
 
@@ -66,7 +66,7 @@ fn parse(text: &str) -> Result<LifecycleState, String> {
 #[test]
 fn every_committed_lifecycle_state_parses_and_is_written_back_unchanged() {
     let states = committed_states();
-    assert!(states.len() >= 5, "found {states:?}");
+    assert!(states.len() >= 2, "found {states:?}");
     let candidate = candidate_registry::registry(&repo_root());
     for path in states {
         let bytes = fs::read(&path).unwrap();

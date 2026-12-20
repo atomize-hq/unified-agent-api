@@ -60,7 +60,7 @@ fn first_freeze_without_acquisition_is_p_only_and_read_only() {
 
 #[test]
 fn adopted_roots_reconcile_acquisition_and_include_all_coverage_levels() {
-    for agent in ["codex", "claude_code", "opencode"] {
+    for agent in ["codex", "claude_code"] {
         let root = fixture::workspace(agent);
         fixture::acquire(root.path(), agent);
         let mut req = request();
@@ -502,8 +502,8 @@ fn acquisition_extends_p_only_without_changing_event_or_policy() {
 #[test]
 fn selected_target_without_observation_and_external_schema_inputs_refuse() {
     for case in ["target", "schema", "widened-union"] {
-        let root = fixture::workspace("opencode");
-        fixture::acquire(root.path(), "opencode");
+        let root = fixture::workspace("claude_code");
+        fixture::acquire(root.path(), "claude_code");
         match case {
             "target" => {
                 let path = root.path().join("crates/xtask/data/agent_registry.toml");
@@ -513,14 +513,14 @@ fn selected_target_without_observation_and_external_schema_inputs_refuse() {
                 fs::write(path, raw).unwrap();
             }
             "schema" => {
-                fixture::change_json(root.path(), "cli_manifests/opencode/SCHEMA.json", |v| {
+                fixture::change_json(root.path(), "cli_manifests/claude_code/SCHEMA.json", |v| {
                     v["$defs"]["UpstreamSnapshotV1"]["$ref"] =
                         serde_json::json!("https://example.invalid/policy.json")
                 })
             }
             "widened-union" => fixture::change_json(
                 root.path(),
-                "cli_manifests/opencode/snapshots/1.2.3/union.json",
+                "cli_manifests/claude_code/snapshots/1.2.3/union.json",
                 |v| {
                     v["expected_targets"]
                         .as_array_mut()
@@ -532,7 +532,7 @@ fn selected_target_without_observation_and_external_schema_inputs_refuse() {
         }
         git(root.path(), &["add", "."]);
         assert!(
-            plan_freeze(root.path(), &request_for("opencode")).is_err(),
+            plan_freeze(root.path(), &request_for("claude_code")).is_err(),
             "{case}"
         );
     }
@@ -572,7 +572,7 @@ fn fixture_generation_is_deterministic_in_ci_without_an_inherited_epoch() {
 
     assert_eq!(std::env::var("CI").unwrap(), "true");
     assert!(std::env::var_os("SOURCE_DATE_EPOCH").is_none());
-    for agent in ["codex", "claude_code", "opencode"] {
+    for agent in ["codex", "claude_code"] {
         let root = fixture::workspace(agent);
         fixture::acquire(root.path(), agent);
         let before = plan_freeze(root.path(), &request_for(agent))

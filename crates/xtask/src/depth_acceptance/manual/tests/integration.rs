@@ -221,6 +221,89 @@ fn invalidated_evidence_can_be_reported_unverified_without_reacceptance() {
     publish(&f, false);
     check(&f, &tip).unwrap();
 }
+/// The retained receipt of one live attempt, named by its host records.
+fn attempt(root: &Path, id: u64) -> FileRef {
+    let raw = include_str!("../../../../tests/fixtures/depth-evidence-v1.json");
+    let mut receipt: Value = serde_json::from_str(raw).unwrap();
+    let body = "c".repeat(64);
+    receipt["schema_version"] = json!(2);
+    receipt["producer"] = json!({"kind":"maintainer_native",
+        "repository":{"id":1, "owner_id":2, "name":"atomize-hq/unified-agent-api"}, "pull_request":8,
+        "registration":{"id":id, "body_sha256":body}, "completion":{"id":id + 1, "body_sha256":body},
+        "collector":receipt["producer"]["collector"]});
+    let raw = receipt.to_string();
+    crate::depth_evidence::native::NativeReceipt::parse(&raw).unwrap();
+    let path = format!("cli_manifests/codex/reports/1.2.3/evidence/{id}.json");
+    write(root, &path, &raw);
+    FileRef {
+        path,
+        sha256: artifacts::digest(&raw),
+    }
+}
+#[test]
+fn a_packet_keeps_every_live_attempt_its_generation_already_binds() {
+    let (mut f, _) = baseline();
+    let root = f.root.path().to_owned();
+    let first = attempt(&root, 10);
+    let second = attempt(&root, 20);
+    let states = |f: &mut Fixture, evidence: &[&FileRef]| {
+        let mut value = serde_json::to_value(&f.record).unwrap();
+        for row in value["execution"]["results"].as_array_mut().unwrap() {
+            row["evidence"] = json!(evidence);
+        }
+        f.record = seal(value);
+        f.producer.current = f.record.clone();
+        f.save();
+        git(&root, &["add", "."]);
+        git(&root, &["commit", "-qm", "attempts"]);
+        git(&root, &["rev-parse", "HEAD"])
+    };
+    let tip = states(&mut f, &[&first]);
+    check(&f, &tip).unwrap();
+    states(&mut f, &[&first, &second]);
+    check(&f, &tip).unwrap();
+    // Leaving out the first attempt, or every result, would hide how it ended.
+    states(&mut f, &[&second]);
+    let newest_only = check(&f, &tip).unwrap_err();
+    f.record.execution = None;
+    f.save();
+    for error in [newest_only, check(&f, &tip).unwrap_err()] {
+        assert!(error.contains("dropped native evidence"), "{error}");
+    }
+}
+/// Every reader takes a missing receipt for an unverified result. So without a change to the record,
+/// only this comparison notices that one was removed.
+#[test]
+fn a_receipt_the_record_still_names_may_not_be_removed() {
+    let (mut f, _) = baseline();
+    let root = f.root.path().to_owned();
+    let receipts = [attempt(&root, 10), attempt(&root, 20)];
+    let mut value = serde_json::to_value(&f.record).unwrap();
+    for row in value["execution"]["results"].as_array_mut().unwrap() {
+        row["evidence"] = json!(receipts);
+    }
+    f.record = seal(value);
+    f.producer.current = f.record.clone();
+    f.save();
+    let commit = || {
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-q", "--allow-empty", "-m", "attempts"]);
+        git(&root, &["rev-parse", "HEAD"])
+    };
+    let tip = commit();
+    check(&f, &tip).unwrap();
+    fs::remove_file(root.join(&receipts[1].path)).unwrap();
+    let without = commit();
+    let error = check(&f, &tip).unwrap_err();
+    assert!(error.contains("dropped native evidence"), "{error}");
+    // A later change does not answer for what its parent already lacks.
+    commit();
+    let later = check(&f, &without);
+    assert!(
+        !matches!(&later, Err(error) if error.contains("native")),
+        "{later:?}"
+    );
+}
 #[test]
 fn wrong_lifecycle_entry_refuses_even_alongside_an_admitted_closeout() {
     let (mut f, tip) = baseline();

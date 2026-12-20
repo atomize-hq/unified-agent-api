@@ -10,7 +10,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::{json, Value};
 use xtask::support_matrix::derive_rows;
 
-const SEEDED_REGISTRY: &str = registry_fixture::undeclared_registry();
 const VERSION: &str = "0.61.0";
 const TS: &str = "1970-01-01T00:00:00Z";
 
@@ -62,7 +61,7 @@ fn write_workspace_manifest(workspace_root: &Path) {
     );
     write_text(
         &workspace_root.join("crates/xtask/data/agent_registry.toml"),
-        SEEDED_REGISTRY,
+        registry_fixture::undeclared_registry(),
     );
 }
 
@@ -73,40 +72,6 @@ fn copy_from_repo(manifest_dir: &Path, agent: &str, filename: &str) {
         fs::create_dir_all(parent).expect("mkdir dst parent");
     }
     fs::copy(&src, &dst).unwrap_or_else(|e| panic!("copy {:?} -> {:?}: {}", src, dst, e));
-}
-
-fn copy_dir_recursive(src: &Path, dst: &Path) {
-    fs::create_dir_all(dst).expect("create destination directory");
-    for entry in fs::read_dir(src).unwrap_or_else(|e| panic!("read_dir {:?}: {}", src, e)) {
-        let entry = entry.unwrap_or_else(|e| panic!("read_dir entry {:?}: {}", src, e));
-        let src_path = entry.path();
-        let dst_path = dst.join(entry.file_name());
-        if entry
-            .file_type()
-            .unwrap_or_else(|e| panic!("file_type {:?}: {}", src_path, e))
-            .is_dir()
-        {
-            copy_dir_recursive(&src_path, &dst_path);
-        } else {
-            fs::copy(&src_path, &dst_path)
-                .unwrap_or_else(|e| panic!("copy {:?} -> {:?}: {}", src_path, dst_path, e));
-        }
-    }
-}
-
-fn materialize_committed_opencode_dir(opencode_dir: &Path) {
-    let src = repo_root().join("cli_manifests").join("opencode");
-    copy_dir_recursive(&src, opencode_dir);
-}
-
-fn materialize_committed_gemini_dir(gemini_dir: &Path) {
-    let src = repo_root().join("cli_manifests").join("gemini_cli");
-    copy_dir_recursive(&src, gemini_dir);
-}
-
-fn materialize_committed_aider_dir(aider_dir: &Path) {
-    let src = repo_root().join("cli_manifests").join("aider");
-    copy_dir_recursive(&src, aider_dir);
 }
 
 fn materialize_minimal_valid_codex_dir(codex_dir: &Path) {

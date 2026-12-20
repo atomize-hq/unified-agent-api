@@ -14,7 +14,7 @@ import sys
 JOBS = frozenset("""pr-purpose repo-version-guards publish-readiness preflight rust-tests
 rust-workspace-shards
 agent-api-all-features loc-check agent-api-backend-type-leak-guard capability-matrix
-codex-validate-artifacts claude-validate-artifacts opencode-validate-artifacts
+codex-validate-artifacts claude-validate-artifacts
 versions claude-versions linux-latest-validated linux-min-supported
 linux-claude-latest-validated
 """.split())

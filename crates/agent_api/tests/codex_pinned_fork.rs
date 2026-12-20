@@ -8,6 +8,10 @@ use serde_json::json;
 use std::time::Duration;
 use tempfile::tempdir;
 
+const TIMEOUT: &str = "codex backend error: timeout (details redacted when unsafe)";
+const PROTOCOL: &str = "codex app-server rpc error";
+const UNANSWERED: [&str; 2] = ["pinned_block", "pinned_wrong_response"];
+
 async fn exercise(
     scenario: &str,
     last: bool,
@@ -16,6 +20,16 @@ async fn exercise(
     Result<agent_api::AgentWrapperCompletion, agent_api::AgentWrapperError>,
 ) {
     exercise_with_policy(scenario, last, None).await
+}
+
+/// The program's exit was read before the result arrived, not merely asked for.
+fn assert_exit_was_read(cancel: &agent_api::AgentWrapperCancelHandle, what: &str) {
+    let settlement = cancel.process_settlement().expect("app-server custody");
+    let observed = futures_util::FutureExt::now_or_never(settlement)
+        .unwrap_or_else(|| panic!("{what}: the result arrived before the exit was read"));
+    let waits = observed.observations.unwrap();
+    assert_eq!(waits.len(), 1, "{what}");
+    assert!(waits[0].status.is_some(), "{what}");
 }
 
 async fn exercise_with_policy(
@@ -72,17 +86,22 @@ async fn exercise_with_policy(
         }
     }
     let run = backend
-        .run(AgentWrapperRunRequest {
+        .run_control(AgentWrapperRunRequest {
             prompt: "hello".into(),
             working_dir: Some(dir.path().into()),
-            timeout: Some(Duration::from_millis(800)),
+            // Only a server that never answers may run out of time.
+            timeout: Some(if UNANSWERED.contains(&scenario) {
+                Duration::from_millis(800)
+            } else {
+                Duration::from_secs(8)
+            }),
             extensions,
             ..Default::default()
         })
         .await
         .unwrap();
-    let (events, completion) = tokio::time::timeout(Duration::from_secs(5), async {
-        tokio::join!(run.events.collect::<Vec<_>>(), run.completion)
+    let (events, completion) = tokio::time::timeout(Duration::from_secs(12), async {
+        tokio::join!(run.handle.events.collect::<Vec<_>>(), run.handle.completion)
     })
     .await
     .expect("bounded protocol lifecycle");
@@ -90,6 +109,7 @@ async fn exercise_with_policy(
         exit.exists(),
         "{scenario}: completion must follow actual child exit"
     );
+    assert_exit_was_read(&run.cancel, scenario);
     let methods = std::fs::read_to_string(log).unwrap();
     assert!(!methods.contains("$/cancelRequest"));
     if matches!(
@@ -156,24 +176,56 @@ async fn pinned_server_approval_fails_safely_without_hanging() {
 
 #[tokio::test]
 async fn pinned_adverse_terminal_paths_never_succeed() {
-    for scenario in [
-        "pinned_failed",
-        "pinned_disconnect",
-        "pinned_malformed_acceptance",
-        "pinned_block",
-        "pinned_empty",
-        "pinned_cursor",
-        "pinned_fork_approval",
-        "pinned_wrong_response",
-        "pinned_malformed_terminal",
-        "pinned_error",
+    for (scenario, expected) in [
+        ("pinned_failed", PROTOCOL),
+        ("pinned_malformed_acceptance", PROTOCOL),
+        ("pinned_malformed_terminal", PROTOCOL),
+        ("pinned_error", PROTOCOL),
+        ("pinned_cursor", PROTOCOL),
+        ("pinned_empty", "no session found"),
+        ("pinned_block", TIMEOUT),
+        ("pinned_wrong_response", TIMEOUT),
     ] {
-        let (_, completion) = exercise(
+        let (events, completion) = exercise(
             scenario,
             matches!(scenario, "pinned_empty" | "pinned_cursor"),
         )
         .await;
-        assert!(completion.is_err(), "{scenario} incorrectly succeeded");
+        assert_eq!(
+            completion.unwrap_err().to_string(),
+            format!("backend error: {expected}"),
+            "{scenario}"
+        );
+        let errors: Vec<_> = events
+            .iter()
+            .filter(|e| e.kind == AgentWrapperEventKind::Error)
+            .map(|e| e.message.as_deref())
+            .collect();
+        assert_eq!(errors, [Some(expected)], "{scenario}");
+        assert!(!format!("{events:?}").contains("SECRET"), "{scenario}");
+    }
+}
+
+/// A lost connection is not a refusal, and an approval nobody can answer is one at once, although the
+/// fork it was asked for is still unanswered.
+#[tokio::test]
+async fn pinned_disconnect_and_early_approval_are_told_apart() {
+    for (scenario, expected) in [
+        ("pinned_disconnect", PROTOCOL),
+        ("pinned_fork_approval", "approval required"),
+    ] {
+        let (events, completion) = exercise(scenario, false).await;
+        let error = completion.unwrap_err().to_string();
+        // Writing to a program that is gone can fail too. That is reported beside the reason.
+        let reason = error.split(';').next().unwrap();
+        assert_eq!(reason, format!("backend error: {expected}"), "{scenario}");
+        let errors: Vec<_> = events
+            .iter()
+            .filter(|e| e.kind == AgentWrapperEventKind::Error)
+            .map(|e| format!("backend error: {}", e.message.as_deref().unwrap()))
+            .collect();
+        assert_eq!(errors, [error], "{scenario}");
+        assert!(!format!("{events:?}").contains("SECRET"), "{scenario}");
     }
 }
 
@@ -222,10 +274,11 @@ async fn pinned_explicit_cancel_interrupts_the_accepted_turn_and_waits_for_exit(
         .await
         .unwrap();
     let mut events = run.handle.events;
-    assert!(tokio::time::timeout(Duration::from_secs(3), events.next())
-        .await
-        .unwrap()
-        .is_some());
+    // The session is known first. Only what follows it shows that the turn was accepted.
+    for named in [true, false] {
+        let event = tokio::time::timeout(Duration::from_secs(3), events.next()).await;
+        assert_eq!(event.unwrap().unwrap().data.is_some(), named);
+    }
     run.cancel.cancel();
     run.cancel.cancel();
     let (_, completion) = tokio::time::timeout(Duration::from_secs(3), async {
@@ -238,6 +291,7 @@ async fn pinned_explicit_cancel_interrupts_the_accepted_turn_and_waits_for_exit(
         "backend error: cancelled"
     );
     assert!(exit.exists());
+    assert_exit_was_read(&run.cancel, "explicit cancel");
     let methods = std::fs::read_to_string(log).unwrap();
     assert_eq!(
         methods.lines().filter(|m| *m == "turn/interrupt").count(),
@@ -352,6 +406,10 @@ async fn terminal_nested_identity_cannot_be_missing_blank_or_shadowed() {
         "pinned_terminal_conflict",
     ] {
         let (_, completion) = exercise(scenario, false).await;
-        assert!(completion.is_err(), "{scenario} supplied false success");
+        assert_eq!(
+            completion.unwrap_err().to_string(),
+            format!("backend error: {PROTOCOL}"),
+            "{scenario}"
+        );
     }
 }

@@ -1,13 +1,12 @@
-//! ON1–ON5: the onboarding write entrypoints refuse a depth workspace before any write.
-//! Public depth refusal is workspace-wide (Annex A.1), so an approval of an agent other than the
-//! depth subject is refused too.
+//! ON1–ON5: the onboarding write entrypoints refuse a workspace whose depth no enabled production
+//! agent owns, before any write. Nothing says whose that depth is, so the approved agent does not
+//! matter here. `beside.rs` covers depth that does have an owner.
 
 use super::support::{Depth, Workspace};
 
-const APPROVAL: &str =
-    "docs/agents/lifecycle/opencode-cli-onboarding/governance/approved-agent.toml";
+const APPROVAL: &str = "docs/agents/lifecycle/orchid-cli-onboarding/governance/approved-agent.toml";
 const CLOSEOUT: &str =
-    "docs/agents/lifecycle/opencode-cli-onboarding/governance/proving-run-closeout.json";
+    "docs/agents/lifecycle/orchid-cli-onboarding/governance/proving-run-closeout.json";
 
 fn refuses(invocations: &[(&str, &[&str])]) {
     for depth in Depth::ALL {

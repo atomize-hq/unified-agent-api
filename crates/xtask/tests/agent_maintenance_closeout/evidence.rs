@@ -371,33 +371,25 @@ fn a_merge_commit_is_refused_by_parent_count_with_the_reason_named() {
 ///
 /// A resolver whose only caller is its own tests has never met the real response: nullable fields,
 /// fields the parser does not name, and the `total_count`/`workflow_runs` envelope are all places a
-/// hand-written fixture agrees with itself. These two bodies are the verbatim responses for the
-/// heads of two live packets, frozen so a policy change shows up as a changed verdict here.
+/// hand-written fixture agrees with itself. This body is the verbatim response for the
+/// head of a live packet, frozen so a policy change shows up as a changed verdict here.
 ///
 /// | packet | PR | head | selected | conclusion |
 /// |---|---|---|---|---|
 /// | claude_code 2.1.267 | #211 | `552f3928` | run 35838332532 attempt 1 | `success` |
-/// | opencode 1.18.31 | #223 | `86df54af` | run 35838395186 attempt 1 | `success` |
 ///
-/// Both runs are `pull_request` runs from before the PR admission profile. Under the current
-/// policy those refuse with the dispatch command; the same responses with a dispatched event
-/// still resolve, which proves the real envelope parses.
+/// The run is a `pull_request` run from before the PR admission profile. Under the current
+/// policy that refuses with the dispatch command; the same response with a dispatched event
+/// still resolves, which proves the real envelope parses.
 ///
 /// Read-only: no stand-down marker is needed to resolve evidence, only to write a closeout.
 #[test]
-fn the_policy_resolves_two_live_packet_heads_from_their_frozen_responses() {
-    let cases = [
-        (
-            "552f39282647671bb1652808a9bf75520bf29fba",
-            include_str!("../fixtures/t4/workflow-runs-claude-code-2.1.267-head.json"),
-            35838332532u64,
-        ),
-        (
-            "86df54afa75c3fe9467ca4371c527a186d4faf60",
-            include_str!("../fixtures/t4/workflow-runs-opencode-1.18.31-head.json"),
-            35838395186u64,
-        ),
-    ];
+fn the_policy_resolves_a_live_packet_head_from_its_frozen_response() {
+    let cases = [(
+        "552f39282647671bb1652808a9bf75520bf29fba",
+        include_str!("../fixtures/t4/workflow-runs-claude-code-2.1.267-head.json"),
+        35838332532u64,
+    )];
 
     for (head, body, expected_run) in cases {
         let message = expect_refusal(

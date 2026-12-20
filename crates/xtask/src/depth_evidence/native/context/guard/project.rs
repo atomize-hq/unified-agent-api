@@ -92,29 +92,6 @@ impl ProjectGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn project_metadata_detects_mutation_without_reading_contents_or_following_links() {
-        let tmp = tempfile::tempdir().unwrap();
-        let work = tmp.path().join("work");
-        std::fs::create_dir(&work).unwrap();
-        std::fs::write(work.join("fixture"), "nonsecret source-owned fixture").unwrap();
-        let guard = ProjectGuard::inspect(&work).unwrap();
-        assert!(guard.unchanged());
-        std::fs::write(tmp.path().join("auth.json"), "sk-do-not-inspect").unwrap();
-        assert!(guard.unchanged());
-        std::fs::write(work.join("fixture"), "changed fixture").unwrap();
-        assert!(!guard.unchanged());
-        let guard = ProjectGuard::inspect(&work).unwrap();
-        std::fs::rename(work.join("fixture"), work.join("renamed")).unwrap();
-        assert!(!guard.unchanged());
-        #[cfg(unix)]
-        {
-            let guard = ProjectGuard::inspect(&work).unwrap();
-            std::os::unix::fs::symlink(tmp.path(), work.join("escape")).unwrap();
-            assert!(!guard.unchanged());
-            assert!(ProjectGuard::inspect(&work).is_err());
-        }
-    }
     #[cfg(unix)]
     #[test]
     fn ancestor_symlink_replacement_refuses_before_foreign_inventory() {

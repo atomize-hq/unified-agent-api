@@ -6,8 +6,14 @@ use crate::{
 };
 use std::path::Path;
 
+mod beside;
 mod destination;
-pub use destination::{refuse_file_destination, write_file_destination};
+mod reporting;
+pub use beside::{beside, refuse_agent, Beside};
+pub use destination::{
+    check_destination, check_location, refuse_file_destination, write_file_destination,
+};
+pub use reporting::{reporting, Reporting, Route};
 
 #[cfg(all(test, unix))]
 mod tests;
@@ -114,8 +120,9 @@ fn refuse_proposed(full: &Path, bytes: &[u8], route: &str) -> Result<(), String>
     Ok(())
 }
 
-/// Resolve an output directory that may not exist yet without following a symlink.
-pub fn refuse_destination(path: &Path, route: &str) -> Result<(), String> {
+/// Resolve an output directory that may not exist yet without following a symlink, and say whose
+/// depth is beside it.
+pub fn beside_destination(path: &Path, route: &str) -> Result<Option<Beside>, String> {
     let full = if path.is_absolute() {
         path.to_owned()
     } else {
@@ -125,9 +132,7 @@ pub fn refuse_destination(path: &Path, route: &str) -> Result<(), String> {
     };
     for ancestor in full.ancestors() {
         match std::fs::symlink_metadata(ancestor) {
-            Ok(m) if m.is_dir() && !m.file_type().is_symlink() => {
-                return refuse_manifest(ancestor, route)
-            }
+            Ok(m) if m.is_dir() && !m.file_type().is_symlink() => return beside(ancestor, route),
             Ok(_) => return Err("unsupported output ancestor type".into()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.to_string()),

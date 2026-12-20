@@ -1,6 +1,6 @@
 # Unified Agent API (Rust)
 
-This repository provides a unified Rust API over coding-agent CLIs, including Codex, Claude Code, Gemini CLI, and OpenCode.
+This repository provides a unified Rust API over coding-agent CLIs, currently Codex and Claude Code.
 
 ## Start here
 
@@ -16,8 +16,6 @@ Use the operator guide for the shipped create-mode onboarding flow, maintenance-
 - `crates/agent_api/` - unified API surface and backend harness
 - `crates/codex/` - Codex backend crate
 - `crates/claude_code/` - Claude Code backend crate
-- `crates/gemini_cli/` - Gemini CLI backend crate
-- `crates/opencode/` - OpenCode backend crate
 - `crates/wrapper_events/` - shared event and adapter utilities
 - `crates/xtask/` - repo automation and validation commands
 - `cli_manifests/` - committed parity artifacts and publication evidence

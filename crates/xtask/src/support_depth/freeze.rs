@@ -69,7 +69,7 @@ fn plan(
     workspace: &Path,
     request: &FreezeRequest,
     fresh_required: &[(String, String, String)],
-    pilot: bool,
+    require_pilot: bool,
 ) -> Result<Option<FreezePlan>, String> {
     let version = semver::Version::parse(&request.version).map_err(|e| e.to_string())?;
     if !version.pre.is_empty()
@@ -87,6 +87,7 @@ fn plan(
         AgentRegistry::parse_unenforced(text(&raw_registry)?).map_err(|e| e.to_string())?;
     let entry = registry.find(&request.agent).ok_or("unknown agent")?;
     let root = &entry.manifest_root;
+    let pilot = require_pilot || super::codex_pilot::declared(entry, &request.version);
     let record_path = format!("{root}/reports/{}/depth-record.json", request.version);
     let previous_record = view.optional(&record_path)?;
     let prior = previous_record
@@ -180,19 +181,13 @@ fn plan(
         .map(|o| o.acceptance_work.clone())
         .unwrap_or_default();
     required.extend(carried_work.iter().map(|w| w.surface.clone()));
-    let pilot_facts = if pilot {
-        Some(super::codex_pilot::load(&mut view)?)
-    } else {
-        None
-    };
-    let acquired = acquisition::derive_with_pilot(
+    let acquired = super::codex_pilot::derive(
         &mut view,
         root,
         &rules,
         &policy,
         carried_work.clone(),
         &required,
-        pilot_facts.as_ref(),
     )?;
     let (obligations, classification_bases) = match acquired {
         Some(acquired) => (Some(acquired.obligations), acquired.classification_bases),

@@ -18,8 +18,13 @@ use crate::{
     backends::spawn_path::resolve_effective_working_dir,
 };
 
+mod last_session;
+
 pub(super) struct ExecFlowRequest {
     pub(super) custody: codex::ExecProcessCustody,
+    /// Owns the app server that names the last session, when the run has to ask for it.
+    pub(super) lookup_custody: codex::mcp::McpProcessCustody,
+    pub(super) started_at: tokio::time::Instant,
     pub(super) config: super::CodexBackendConfig,
     pub(super) run_start_cwd: Option<PathBuf>,
     pub(super) termination:
@@ -164,6 +169,8 @@ pub(super) async fn spawn_exec_or_resume_flow(
 > {
     let ExecFlowRequest {
         custody,
+        lookup_custody,
+        started_at,
         config,
         run_start_cwd,
         termination,
@@ -227,16 +234,22 @@ pub(super) async fn spawn_exec_or_resume_flow(
     .ok_or(super::CodexBackendError::WorkingDirectoryUnresolved)?;
     builder = builder.working_dir(working_dir.clone());
 
+    // A run that a lookup comes before is several programs, and one limit covers all of them, from the
+    // caller's request on.
+    let budget = last_session::Budget::new(effective_timeout, started_at);
     let has_add_dirs = !add_dirs.is_empty();
     if has_add_dirs {
         let probe_client = builder.clone().build();
-        let capabilities = probe_client
+        let probe = probe_client
             .probe_capabilities_with_env_overrides_for_current_dir_with_custody(
                 &env,
                 &working_dir,
                 Some(&custody),
-            )
-            .await;
+            );
+        let capabilities = match &resume {
+            Some(super::SessionSelectorV1::Last) => budget.bounds(&custody, probe).await?,
+            _ => probe.await,
+        };
         if !capabilities.guard_add_dir().is_supported() {
             return Err(super::CodexBackendError::AddDirsRejectedByRuntime);
         }
@@ -246,17 +259,41 @@ pub(super) async fn spawn_exec_or_resume_flow(
         builder = builder.capability_snapshot(capabilities);
     }
 
-    // Codex crate treats `Duration::ZERO` as “no timeout”.
-    builder = builder.timeout(effective_timeout.unwrap_or(Duration::ZERO));
+    // Codex crate treats `Duration::ZERO` as “no timeout”. It counts from the moment the program
+    // exists, so a run that a lookup comes before leaves the limit to the budget.
+    let mut run_timeout = effective_timeout.unwrap_or(Duration::ZERO);
+    let mut found_id = None;
+    let resume_request = match &resume {
+        None => None,
+        Some(super::SessionSelectorV1::Id { id }) if !last_session::is_session_id(id) => {
+            return Err(super::CodexBackendError::ForkSessionNotFound);
+        }
+        Some(super::SessionSelectorV1::Id { id }) => Some(codex::ResumeRequest::with_id(id)),
+        Some(super::SessionSelectorV1::Last) => {
+            let id = last_session::find(&config, &env, &working_dir, lookup_custody, budget);
+            let id = id.await?;
+            run_timeout = Duration::ZERO;
+            found_id = Some(id.clone());
+            Some(codex::ResumeRequest::with_id(id))
+        }
+    };
+    builder = builder.timeout(run_timeout);
     builder = builder.add_dirs(add_dirs);
 
     let client = builder.build();
 
+    // Codex also resumes by a name a user gave, and then reports an id the caller never asked for.
+    let expected_id = match &resume {
+        Some(super::SessionSelectorV1::Id { id }) if super::fork::thread_digits(id).is_some() => {
+            Some(id.clone())
+        }
+        _ => found_id.clone(),
+    };
     let resume_selector = resume.clone();
     let suppress_transport_errors = resume_selector.is_some();
     let stream_state = Arc::new(Mutex::new(CodexStreamState::default()));
 
-    let handle = match resume {
+    let handle = match resume_request {
         None => {
             client
                 .stream_exec_with_env_overrides_custody(
@@ -275,23 +312,17 @@ pub(super) async fn spawn_exec_or_resume_flow(
                 )
                 .await
         }
-        Some(super::SessionSelectorV1::Last) => {
-            client
-                .stream_resume_with_env_overrides_custody(
-                    codex::ResumeRequest::last().prompt(prompt),
-                    &env,
-                    &custody,
-                )
-                .await
-        }
-        Some(super::SessionSelectorV1::Id { id }) => {
-            client
-                .stream_resume_with_env_overrides_custody(
-                    codex::ResumeRequest::with_id(id).prompt(prompt),
-                    &env,
-                    &custody,
-                )
-                .await
+        Some(request) => {
+            let run = client.stream_resume_with_env_overrides_custody(
+                request.prompt(prompt),
+                &env,
+                &custody,
+            );
+            if found_id.is_some() {
+                budget.bounds(&custody, run).await?
+            } else {
+                run.await
+            }
         }
     }
     .map_err(super::CodexBackendError::Exec)?;
@@ -302,6 +333,8 @@ pub(super) async fn spawn_exec_or_resume_flow(
         termination: termination_handle,
     } = handle;
 
+    let limited = found_id.is_some();
+    let stop = termination_handle.clone();
     if let Some(state) = termination.as_ref() {
         state.set_handle(super::CodexTerminationHandle::Exec(termination_handle));
     }
@@ -317,7 +350,19 @@ pub(super) async fn spawn_exec_or_resume_flow(
     let events_observability = waits_on_event_classification.then(EventObservabilitySignal::new);
     tokio::spawn(async move {
         let mut events_done_rx = Some(events_done_rx);
-        let outcome = completion.await;
+        let outcome = if limited {
+            budget.bounds(&custody, completion).await
+        } else {
+            Ok(completion.await)
+        };
+        let outcome = match outcome {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                let _ = completion_tx.send(Err(error));
+                let _ = tail_tx.send(None);
+                return;
+            }
+        };
 
         match outcome {
             Ok(exec_completion) => {
@@ -427,6 +472,22 @@ pub(super) async fn spawn_exec_or_resume_flow(
         while let Some(item) = events.next().await {
             match item {
                 Ok(thread_ev) => {
+                    // Codex was told which session to resume. Another one is not this run.
+                    let expected = expected_id.as_deref();
+                    if expected.is_some_and(|id| {
+                        thread_ev
+                            .thread_id()
+                            .is_some_and(|got| !super::fork::same_thread(id, got))
+                    }) {
+                        if let Ok(mut snapshot) = stream_state.lock() {
+                            snapshot.saw_thread_id = true;
+                            snapshot.backend_error_message =
+                                Some(super::PINNED_OTHER_SESSION.to_string());
+                        }
+                        stop.request_termination();
+                        continue;
+                    }
+
                     let suppress_add_dirs_runtime_rejection = has_add_dirs
                         && matches!(
                             &thread_ev,

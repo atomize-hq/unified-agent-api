@@ -161,6 +161,9 @@ This facet is emitted:
 - The id MUST come from typed parsed backend events and MUST NOT be derived by parsing raw
   stdout/stderr lines.
 - The facet is metadata-only and MUST NOT include raw backend lines.
+- The facet says which session a run uses and nothing more. Callers MUST NOT conclude from it that
+  the turn was accepted or that the run will succeed, and a run that fails afterwards does not take
+  it back.
 
 Emission points:
 

@@ -21,7 +21,8 @@ pub(super) fn relay(root: &Path) {
             None => fs::remove_file(root.join(&path)).unwrap(),
         }
         unchanged(root, reason, || {
-            crate::depth_acceptance::check_reporting_relay(root, &parent).unwrap_err()
+            crate::depth_acceptance::check_reporting_relay(root, &parent, "depth_fixture")
+                .unwrap_err()
         });
         write(root, &path, original);
     }
@@ -79,7 +80,7 @@ pub(super) fn committed(root: &Path, parent: &str, commit: impl Fn()) {
     );
     commit();
     unchanged(root, "relay acceptance effects forbidden:", || {
-        crate::depth_acceptance::check_reporting_relay(root, parent).unwrap_err()
+        crate::depth_acceptance::check_reporting_relay(root, parent, "depth_fixture").unwrap_err()
     });
     git(root, &["reset", "--hard", parent]);
 }

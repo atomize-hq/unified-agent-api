@@ -12,4 +12,3 @@ Obligations frozen: yes
 | promise | templates | qualified | outcomes | obligations |
 |---|---|---|---|---|
 | `run` | `CORE` | no | insufficient_depth; classification_required | `R1` unverified; `V1` unverified; `G1` unverified; `E1` unverified; `A1` unverified; `X1` unverified; `X2` unverified; `X3` unverified; `X4` unverified; `OUT3` unverified; `LC2` unverified |
-

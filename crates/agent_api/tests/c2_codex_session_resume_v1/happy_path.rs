@@ -2,11 +2,12 @@ use agent_api::AgentWrapperBackend;
 use serde_json::json;
 
 use super::support::{
-    assert_completion_success, base_env, build_backend, drain_to_none, run_request, STREAM_TIMEOUT,
+    assert_completion_success, base_env, build_backend, drain_to_none, handle_facet_index,
+    run_request, STREAM_TIMEOUT,
 };
 
 #[tokio::test]
-async fn resume_last_maps_to_exec_json_resume_last_dash_and_stdin_prompt() {
+async fn resume_last_resumes_the_listed_session_by_id_with_stdin_prompt() {
     let prompt = "hello world";
     let mut env = base_env();
     env.insert(
@@ -28,8 +29,15 @@ async fn resume_last_maps_to_exec_json_resume_last_dash_and_stdin_prompt() {
         .unwrap();
 
     let mut events = handle.events;
-    let _seen = drain_to_none(events.as_mut(), STREAM_TIMEOUT).await;
-    assert_completion_success(handle.completion).await;
+    let seen = drain_to_none(events.as_mut(), STREAM_TIMEOUT).await;
+    // Both places a caller reads the identity from name the session the lookup selected.
+    let event = &seen[handle_facet_index(&seen).expect("a session handle event")];
+    assert_eq!(
+        event.data.as_ref().unwrap()["session"]["id"],
+        "last-session"
+    );
+    let completion = assert_completion_success(handle.completion).await;
+    assert_eq!(completion.data.unwrap()["session"]["id"], "last-session");
 }
 
 #[tokio::test]
@@ -61,6 +69,9 @@ async fn resume_id_maps_to_exec_json_resume_id_dash_and_stdin_prompt() {
         .unwrap();
 
     let mut events = handle.events;
-    let _seen = drain_to_none(events.as_mut(), STREAM_TIMEOUT).await;
-    assert_completion_success(handle.completion).await;
+    let seen = drain_to_none(events.as_mut(), STREAM_TIMEOUT).await;
+    let event = &seen[handle_facet_index(&seen).expect("a session handle event")];
+    assert_eq!(event.data.as_ref().unwrap()["session"]["id"], resume_id);
+    let completion = assert_completion_success(handle.completion).await;
+    assert_eq!(completion.data.unwrap()["session"]["id"], resume_id);
 }

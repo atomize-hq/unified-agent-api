@@ -1,6 +1,6 @@
 use super::*;
 
-// Appended to the seeded registry, this table belongs to its last agent entry, `aider`.
+// Appended to the seeded registry, this table belongs to its last agent entry, `acorn`.
 const SUPPORT_DEPTH: &str = r#"
 [agents.support_depth]
 enabled_paths = ["maintenance"]
@@ -12,13 +12,13 @@ targets = ["linux-x64", "darwin-arm64"]
 
 [[agents.support_depth.enrollments.modes]]
 selector = "run-json"
-command_path = "aider run"
+command_path = "acorn run"
 mode = "headless"
 predicates = [{ flag = "--output-format", value = "json" }]
 
 [[agents.support_depth.enrollments.modes]]
 selector = "tui"
-command_path = "aider"
+command_path = "acorn"
 mode = "interactive"
 targets = ["linux-x64"]
 
@@ -53,7 +53,7 @@ operations = ["run"]
 "#;
 
 const EXTRA_MODE: &str = "\n[[agents.support_depth.enrollments.modes]]\nselector = \"extra\"\n\
-                          command_path = \"aider extra\"\nmode = \"headless\"\n";
+                          command_path = \"acorn extra\"\nmode = \"headless\"\n";
 
 fn with_support_depth(edit: impl Fn(&str) -> String) -> Result<AgentRegistry, String> {
     AgentRegistry::parse_unenforced(&format!("{SEEDED_REGISTRY}{}", edit(SUPPORT_DEPTH)))
@@ -61,20 +61,82 @@ fn with_support_depth(edit: impl Fn(&str) -> String) -> Result<AgentRegistry, St
 }
 
 #[test]
-fn seeded_registry_carries_no_support_depth() {
+fn only_a_declared_codex_is_enabled_in_the_checked_in_registry() {
     let registry = AgentRegistry::parse(SEEDED_REGISTRY).expect("parse seeded registry");
     assert!(registry.agents.iter().all(|a| a.support_depth.is_none()));
-    assert_eq!(registry.agents.last().unwrap().agent_id, "aider");
+    assert_eq!(registry.agents.last().unwrap().agent_id, "acorn");
     let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let candidate = candidate_registry::registry(&workspace);
     for entry in &candidate.agents {
+        let declared = entry.agent_id == "codex" && entry.support_depth.is_some();
+        assert_eq!(entry.depth_maintenance_enabled(), declared);
         if let Some(depth) = &entry.support_depth {
-            assert_eq!(entry.agent_id, "depth_fixture");
+            assert!(matches!(entry.agent_id.as_str(), "codex" | "depth_fixture"));
             assert!(depth
                 .enabled_paths
                 .as_ref()
                 .is_some_and(|paths| !paths.is_empty()));
         }
+    }
+}
+
+/// Production enforces depth for the reviewed Codex declaration alone, so anything else that would
+/// widen or narrow it is refused instead of being read as an agent without depth.
+#[test]
+fn only_the_exact_reviewed_codex_declaration_enables_maintenance() {
+    let declared = registry_fixture::with_codex_depth(SEEDED_REGISTRY);
+    let registry = AgentRegistry::parse(&declared).expect("the reviewed declaration is enforced");
+    for entry in &registry.agents {
+        assert_eq!(entry.depth_maintenance_enabled(), entry.agent_id == "codex");
+    }
+    let enrollment = &declared[declared
+        .find("[[agents.support_depth.enrollments]]")
+        .unwrap()..];
+    let enrollment = enrollment.split("\n[[agents]]\n").next().unwrap();
+    let second = enrollment.replace("version = \"0.156.1\"", "version = \"0.157.0\"");
+    for (case, from, to) in [
+        ("no enabled path", "enabled_paths = [\"maintenance\"]\n", ""),
+        (
+            "onboarding alone",
+            "enabled_paths = [\"maintenance\"]",
+            "enabled_paths = [\"onboarding\"]",
+        ),
+        (
+            "onboarding as well",
+            "enabled_paths = [\"maintenance\"]",
+            "enabled_paths = [\"maintenance\", \"onboarding\"]",
+        ),
+        (
+            "another version",
+            "version = \"0.156.1\"",
+            "version = \"0.157.0\"",
+        ),
+        (
+            "another target",
+            "version = \"0.156.1\"\ntargets = [\"x86_64-unknown-linux-musl\"]",
+            "version = \"0.156.1\"\ntargets = [\"aarch64-unknown-linux-musl\"]",
+        ),
+        (
+            "a dropped effect",
+            "templates = [\"CORE\", \"ADMIN\", \"MANAGED\"]",
+            "templates = [\"CORE\", \"ADMIN\"]",
+        ),
+        (
+            "a second declaration",
+            enrollment,
+            &format!("{enrollment}\n{second}"),
+        ),
+    ] {
+        assert_eq!(declared.matches(from).count(), 1, "{case}");
+        let changed = declared.replace(from, to);
+        let codex = AgentRegistry::parse_unenforced(&changed)
+            .unwrap_or_else(|error| panic!("{case}: {error}"));
+        assert!(
+            !codex.find("codex").unwrap().depth_maintenance_enabled(),
+            "{case}"
+        );
+        let error = AgentRegistry::parse(&changed).expect_err(case).to_string();
+        assert!(error.contains("no command enforces"), "{case}: {error}");
     }
 }
 
@@ -139,7 +201,7 @@ fn support_depth_accepts_what_the_registry_alone_does_not_decide() {
         ),
         ("enabled_paths = [\"maintenance\"]\n", ""),
         // One command path under two mode names.
-        ("command_path = \"aider\"", "command_path = \"aider run\""),
+        ("command_path = \"acorn\"", "command_path = \"acorn run\""),
         (
             "targets = [\"linux-x64\"]",
             "targets = [\"linux-x64\", \"darwin-arm64\"]",
@@ -207,11 +269,11 @@ fn support_depth_rejects_invalid_tables() {
         ("selector = \"tui\"", "selector = \"t ui\"", "lowercase"),
         ("selector = \"tui\"", "selector = \"run-json\"", "declared more than once"),
         ("mode = \"interactive\"", "mode = \"Interactive\"", "lowercase"),
-        ("command_path = \"aider\"", "command_path = \"aider \"", "single spaces"),
-        ("command_path = \"aider\"", "command_path = \"aider\\trun\"", "single spaces"),
-        ("command_path = \"aider\"", "command_path = \"aider run\\tx\"", "single spaces"),
-        ("command_path = \"aider\"", "command_path = \"claude\"", "must be `aider`"),
-        ("command_path = \"aider\"", "command_path = \"aider --json\"", "none of them a flag"),
+        ("command_path = \"acorn\"", "command_path = \"acorn \"", "single spaces"),
+        ("command_path = \"acorn\"", "command_path = \"acorn\\trun\"", "single spaces"),
+        ("command_path = \"acorn\"", "command_path = \"acorn run\\tx\"", "single spaces"),
+        ("command_path = \"acorn\"", "command_path = \"claude\"", "must be `acorn`"),
+        ("command_path = \"acorn\"", "command_path = \"acorn --json\"", "none of them a flag"),
         (PREDICATES, "predicates = [{ flag = \"output-format\" }]", "start with `-`"),
         (PREDICATES, "predicates = [{ flag = \"--\" }]", "name a flag"),
         (PREDICATES, "predicates = [{ flag = \"--a=b\" }]", "whitespace or `=`"),
@@ -293,7 +355,7 @@ fn support_depth_rejects_invalid_tables() {
                 failures.push(format!("`{to}`: expected `{expected}` in `{err}`"))
             }
             Err(err) => assert!(
-                err.contains("agent `aider`") || err.contains("TOML"),
+                err.contains("agent `acorn`") || err.contains("TOML"),
                 "{err}"
             ),
         }
@@ -335,7 +397,7 @@ fn support_depth_rejects_invalid_tables() {
         ),
         (
             SUPPORT_DEPTH
-                .replace("command_path = \"aider\"", "command_path = \"aider run\"")
+                .replace("command_path = \"acorn\"", "command_path = \"acorn run\"")
                 .replace("mode = \"interactive\"", "mode = \"headless\""),
             "overlaps another selector",
         ),

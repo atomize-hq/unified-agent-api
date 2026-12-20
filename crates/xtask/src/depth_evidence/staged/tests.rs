@@ -112,6 +112,34 @@ fn refused(root: &Path, bundle: &Bundle) -> String {
     error
 }
 
+/// Every obligation's receipt holds the complete build inventory, so a run in which everything
+/// passed is the largest bundle there is. Two attempts of that size must still be delivered.
+#[test]
+fn a_complete_run_of_real_size_fits_through_the_channel() {
+    const OBLIGATIONS: usize = 53;
+    let root = candidate();
+    let mut bundle = crafted();
+    for n in 0..2 * OBLIGATIONS {
+        let receipt = vec![b'0' + (n % 10) as u8; 200 * 1024];
+        let path = format!(
+            "cli_manifests/depth_fixture/reports/0.2.0/evidence/synthetic-wrapper-v1/1-1/{n}.json"
+        );
+        bundle.files.push(BundleFile {
+            sha256: crate::depth_ci::reference(&path, &receipt).sha256,
+            path,
+            hex: hex::encode(receipt),
+        });
+    }
+    let staged = staged(root.path(), &bundle);
+    assemble(
+        root.path(),
+        Some(staged.locator().to_owned()),
+        &staged.nonce(),
+    )
+    .unwrap();
+    assert_eq!(snapshot(root.path()).len(), 2 * OBLIGATIONS + 2);
+}
+
 #[test]
 fn writes_only_e_and_its_files_through_the_live_channel() {
     let root = candidate();

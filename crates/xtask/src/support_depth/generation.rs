@@ -1,5 +1,5 @@
 //! Re-derive a maintenance generation through the approved policy and acquisition logic.
-use super::{acquisition, acquisition_inputs::Inputs, *};
+use super::{acquisition_inputs::Inputs, *};
 use crate::agent_maintenance::support_audit::SurfaceIdentity;
 
 pub(crate) fn check(
@@ -27,7 +27,7 @@ pub(crate) fn check(
         ResolutionContext {
             baseline: Some(&record.policy.debt_baseline),
             intake: true,
-            pilot: false,
+            pilot: codex_pilot::declared(entry, version),
         },
     )?
     .ok_or("maintenance generation lost enrollment")?;
@@ -37,7 +37,7 @@ pub(crate) fn check(
         .as_ref()
         .map(|o| o.acceptance_work.clone())
         .unwrap_or_default();
-    let obligations = acquisition::derive(
+    let obligations = codex_pilot::derive(
         inputs,
         &entry.manifest_root,
         &rules,

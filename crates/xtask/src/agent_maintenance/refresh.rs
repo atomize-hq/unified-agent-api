@@ -213,8 +213,46 @@ pub fn apply_refresh_plan(
     workspace_root: &Path,
     plan: &RefreshPlan,
 ) -> Result<ApplySummary, Error> {
-    xtask::depth_routes::refuse_workspace(workspace_root, "refresh apply")
-        .map_err(Error::Validation)?;
+    // Depth that this command may not write beside refuses before the plan is read any further.
+    xtask::depth_routes::beside(workspace_root, "refresh apply").map_err(Error::Validation)?;
+    // The plan may have been prepared earlier or elsewhere, so only its request counts, as it is in
+    // the workspace now. That request alone says whose packet this is and which files belong to it.
+    let request =
+        load_request_envelope_validated(workspace_root, Path::new(&plan.request.relative_path))?
+            .envelope
+            .request;
+    if request != plan.request {
+        return Err(Error::Validation(format!(
+            "refresh plan does not match its request `{}`",
+            request.relative_path
+        )));
+    }
+    let mut owned = packet_doc_relative_paths(workspace_root, &request)
+        .map_err(|err| Error::Internal(format!("render maintenance packet doc paths: {err}")))?
+        .into_iter()
+        .collect::<BTreeSet<_>>();
+    for file in &plan.files {
+        ensure_allowed_write_path(&owned, &file.relative_path)?;
+    }
+    owned.insert(release_doc::RELEASE_DOC_PATH.to_string());
+    if let Some(reporting) =
+        xtask::depth_routes::reporting(workspace_root, xtask::depth_routes::Route::Refresh(owned))
+            .map_err(Error::Validation)?
+    {
+        return reporting
+            .deliver(
+                plan.files
+                    .iter()
+                    .map(|file| (PathBuf::from(&file.relative_path), file.contents.clone()))
+                    .collect(),
+            )
+            .map(|applied| ApplySummary {
+                total: applied.total,
+                written: applied.written,
+                identical: applied.identical,
+            })
+            .map_err(Error::Validation);
+    }
     let jail = WorkspacePathJail::new(workspace_root)?;
     let mutations = plan
         .files

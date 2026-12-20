@@ -9,6 +9,10 @@ fn actual_codex_packet_retains_54_units_with_30_approved_and_24_unresolved() {
         let directory = format!("cli_manifests/codex/{directory}");
         for entry in fs::read_dir(repo.join(&directory)).unwrap() {
             let entry = entry.unwrap();
+            // This packet freezes its own narrower declaration, not the checkout's enrolled record.
+            if !entry.file_type().unwrap().is_file() || entry.file_name() == "depth-record.json" {
+                continue;
+            }
             fixture::write(
                 root.path(),
                 &format!("{directory}/{}", entry.file_name().to_str().unwrap()),
@@ -21,11 +25,8 @@ fn actual_codex_packet_retains_54_units_with_30_approved_and_24_unresolved() {
         fixture::write(root.path(), &path, fs::read(repo.join(&path)).unwrap());
     }
     let request_path = xtask::agent_lifecycle::maintenance_request_path("codex");
-    fixture::write(
-        root.path(),
-        &request_path,
-        fs::read(repo.join(&request_path)).unwrap(),
-    );
+    let uplift = include_str!("../fixtures/codex_uplift_request.toml");
+    fixture::write(root.path(), &request_path, uplift);
     policy(root.path(), |d| {
         d["version"] = json!("0.156.1");
         d["modes"][0]["command_path"] = json!("codex exec");

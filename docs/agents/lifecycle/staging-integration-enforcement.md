@@ -22,7 +22,7 @@ These are policy parameters and are compared exactly, never discarded as server 
 See [GitHub's approval-setting documentation](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#additional-approval-for-unattributed-copilot-pull-requests).
 
 Required checks are `Staging integration gate`, `Preflight`, `Capability matrix (fresh + audit)`,
-and the three `Validate <agent> committed artifacts` contexts for Codex, Claude Code and OpenCode.
+and the two `Validate <agent> committed artifacts` contexts for Codex and Claude Code.
 Each is pinned to GitHub Actions App **15368**. This is an App ID, not an installation ID.
 App pinning identifies the producer, not a trusted workflow definition; authorized maintainers
 still review changes to workflows, validators and this artifact.
@@ -110,7 +110,7 @@ candidate/base/tree, hosted run, final parents/tree and observed accept/refuse r
 A local Git experiment or this comparator's exit 0 cannot replace those host scenarios. If exact
 base/result correspondence cannot be proved, keep production depth disabled and correct the design.
 
-Immediately before an authorized installation, obtain fresh successful observations of all six
+Immediately before an authorized installation, obtain fresh successful observations of all five
 exact check names from GitHub Actions App 15368; do not substitute any-source binding. Read both
 repository/inherited rules and legacy protection, and preserve a baseline of main's configuration.
 After explicit authorization, a maintainer applies the reviewed JSON using GitHub's ruleset API,

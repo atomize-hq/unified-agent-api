@@ -110,7 +110,7 @@ fn workspace() -> tempfile::TempDir {
     fixture::write(
         root.path(),
         &standing,
-        fs::read(repo.join(&standing)).unwrap(),
+        include_str!("fixtures/codex_uplift_request.toml"),
     );
     policy(root.path(), |d| *d = declaration());
     root
@@ -366,8 +366,10 @@ fn real_acquisition_binds_all_routes_ancestry_protocol_source_and_carried_work()
         ));
     assert!(preview.plan.record.execution.is_none());
     assert!(preview.plan.record.acceptance_entries.is_empty());
-    // The ordinary planner has no permission to use this finite diagnostic scope.
-    assert!(plan_freeze(root.path(), &request()).is_err());
+    // The ordinary planner reads the complete declaration through the same route, so preparation
+    // and the diagnostic never disagree about the frozen P/O.
+    let ordinary = plan_freeze(root.path(), &request()).unwrap().unwrap();
+    assert_eq!(ordinary.record, preview.plan.record);
     assert_eq!(git(root.path(), &["status", "--porcelain=v1"]), before);
     assert_eq!(fs::read(root.path().join(".git/index")).unwrap(), index);
     let bases: Vec<_> = preview

@@ -28,31 +28,6 @@
 **Owner:** wrappers team
 **Milestone:** after packet-pr transport convergence for `claude_code`
 
-### Close OpenCode Non-TUI Maintenance Gaps
-
-**What:** Expand OpenCode beyond the current `run --format json` seam so shared maintenance can close the tracked `acp`, `attach`, `models`, `providers`, `serve`, and `web` gaps plus the `run` flags `--agent` and `--attach`.
-
-**Why:** OpenCode proved the shared packet-pr path, but its non-TUI support posture is still far below the steady-state maintenance contract. Those v1 restrictions are now explicit debt, not an accepted plateau.
-
-**Context:** The support debt baseline records each current OpenCode non-TUI gap under `requires_new_architectural_seam` with this TODO as the follow-on reference. The `run` command and its `--format`, `--dir`, `--model`, `--continue`, `--session`, and `--fork` flags left the baseline on 2026-09-15: the `run --format json` seam has passed them since #92 (2026-04-18), `wrapper_coverage.json` declares them explicit, and the opencode 1.18.30 help lists them, so no coverage report counted them as gaps.
-
-**Effort:** L
-**Priority:** P1
-**Owner:** wrappers team
-**Milestone:** follow the shared packet-pr maintenance convergence proof
-
-### Make Goose The Explicit P1 End-To-End Lifecycle Validation
-
-**What:** Take `docs/agents/lifecycle/goose/governance/approved-agent.toml` through the full repo-owned create lane: `scaffold-wrapper-crate`, `runtime-follow-on`, `prepare-publication`, `refresh-publication`, `prepare-proving-run-closeout`, and `close-proving-run`.
-
-**Why:** The remaining open design gap is agent maintenance CI enrollment and release-watch orchestration for onboarded CLI agents. Once that lands, `goose` should be the first explicit end-to-end proving target so the repo validates the whole lifecycle on a real approved agent instead of treating the approval artifact as the finish line.
-
-**Context:** Recommendation research already promoted `goose` and recorded the final approval handoff at `docs/agents/lifecycle/goose/governance/approved-agent.toml`. The publication and closeout machinery is now landed. The follow-up after landing agent-maintenance CI work is to run one honest full-lifecycle proving pass for `goose`.
-
-**Effort:** M
-**Priority:** P1
-**Depends on:** Deciding and landing the agent-maintenance CI architecture, either per-agent maintenance automation enrollment or one shared watcher/orchestrator driven from registry truth
-
 ### Decide Whether Capability Matrix Markdown Stays Canonical After M5
 
 **What:** After M5 lands, decide whether `docs/specs/unified-agent-api/capability-matrix.md` remains the canonical published truth surface or becomes a rendered view over a more structured canonical artifact.

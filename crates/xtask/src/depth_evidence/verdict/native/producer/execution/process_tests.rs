@@ -1,4 +1,28 @@
 use super::*;
+pub(in crate::depth_evidence::verdict::native) fn scope() -> Scope {
+    let mut record = crate::depth_ci::profile::Profile::Core
+        .record(include_str!(
+            "../../../../../../tests/fixtures/depth-core/record.json"
+        ))
+        .unwrap();
+    let obligation = crate::depth_record::due(&record)
+        .unwrap()
+        .into_iter()
+        .next()
+        .unwrap();
+    Scope {
+        agent_id: "codex".into(),
+        version: "0.156.1".into(),
+        event: record.event.clone(),
+        enrollment_origin: EnrollmentOrigin::Isolated,
+        obligation,
+        policy_identity: record.policy.identity.clone(),
+        obligations_identity: record.obligations.take().unwrap().identity,
+        rules_revision: "1".into(),
+        trust_revision: "maintainer-native-v1".into(),
+        review_revision: "maintainer-mapping-v1".into(),
+    }
+}
 #[test]
 fn fake_collector_uses_foreground_child_and_retains_only_finite_journal_fields() {
     use std::os::unix::fs::PermissionsExt;
@@ -7,11 +31,13 @@ fn fake_collector_uses_foreground_child_and_retains_only_finite_journal_fields()
     let prefix = "cli_manifests/codex/reports/0.156.1/evidence/native-v1/attempt";
     fs::create_dir_all(root.join(prefix)).unwrap();
     let project = tempfile::tempdir().unwrap();
+    // Its own home, so that the result does not depend on whether this machine has one.
+    let home = tempfile::tempdir().unwrap();
     let executable = root.join("fake-closed-collector");
     // This fake only produces a finite failed case. Neither it nor the test invokes Codex.
     let sha = "b".repeat(64);
     let step = form::NativeStep {
-        case: requested(&sha)[0].clone(),
+        case: form::cases::requested(&sha)[0].clone(),
         observation: form::NativeObservation::default(),
         outcome: CaseOutcome::Failed,
         elapsed_ms: 1,
@@ -26,28 +52,6 @@ fn fake_collector_uses_foreground_child_and_retains_only_finite_journal_fields()
     let digest = fingerprint(&executable).unwrap();
     let binary = root.join("native-not-executed");
     fs::write(&binary, b"native bytes only").unwrap();
-    let mut record = crate::depth_ci::profile::Profile::Core
-        .record(include_str!(
-            "../../../../../../tests/fixtures/depth-core/record.json"
-        ))
-        .unwrap();
-    let obligation = crate::depth_record::due(&record)
-        .unwrap()
-        .into_iter()
-        .next()
-        .unwrap();
-    let scope = Scope {
-        agent_id: "codex".into(),
-        version: "0.156.1".into(),
-        event: record.event.clone(),
-        enrollment_origin: EnrollmentOrigin::Isolated,
-        obligation,
-        policy_identity: record.policy.identity.clone(),
-        obligations_identity: record.obligations.take().unwrap().identity,
-        rules_revision: "1".into(),
-        trust_revision: "maintainer-native-v1".into(),
-        review_revision: "maintainer-mapping-v1".into(),
-    };
     let file = crate::depth_ci::reference("source", b"source");
     let build = Build {
         source_commit: "a".repeat(40),
@@ -62,7 +66,7 @@ fn fake_collector_uses_foreground_child_and_retains_only_finite_journal_fields()
     };
     let plan = form::Plan {
         schema_version: 1,
-        scope,
+        scope: scope(),
         packet_head: "c".repeat(40),
         build: build.clone(),
         native: form::Runtime {
@@ -73,55 +77,73 @@ fn fake_collector_uses_foreground_child_and_retains_only_finite_journal_fields()
         },
         context: crate::depth_ci::reference(format!("{prefix}/intent.json"), b"intent"),
         collector: file,
-        requested: requested(&digest),
+        requested: form::cases::synthetic_population(&digest),
     };
-    let built = crate::depth_ci::native::Built {
-        _target: tempfile::tempdir().unwrap(),
-        executable,
-        executable_sha256: digest,
-        build,
-        payloads: vec![],
-    };
-    let args = CollectArgs {
+    let built = crate::depth_ci::native::Built::fixture(executable, digest, build, vec![]);
+    let args = |working_dir: &Path| CollectArgs {
         live: true,
         register: true,
         binary: binary.clone(),
-        working_dir: project.path().into(),
-        codex_home: None,
+        working_dir: working_dir.into(),
+        codex_home: Some(home.path().into()),
         attempt: "attempt".into(),
     };
-    let result = run(
-        root,
-        &args,
-        &binary,
-        &built,
-        &plan,
-        &std::sync::atomic::AtomicBool::new(false),
-    )
-    .unwrap();
-    assert!(!result.complete);
-    assert!(!result.context.complete);
-    assert_eq!(result.cases.requested.len(), 28);
-    assert_eq!(result.cases.executed.len(), 1);
-    assert_eq!(result.cases.executed[0].outcome, CaseOutcome::Failed);
-    let retained = serde_json::to_string(&result.observations).unwrap();
-    assert!(!retained.contains("sk-secret"));
     let alias = root.join("project-alias");
     std::os::unix::fs::symlink(project.path(), &alias).unwrap();
-    let mut args = args;
-    for path in [alias, project.path().join(".")] {
-        args.working_dir = path;
-        let error = match run(
-            root,
-            &args,
-            &binary,
-            &built,
-            &plan,
-            &std::sync::atomic::AtomicBool::new(false),
-        ) {
-            Err(error) => error,
-            Ok(_) => panic!("aliased project must refuse before spawn"),
-        };
+    let aliased = [args(&alias), args(&project.path().join("."))];
+    let args = args(project.path());
+    let expected = form::context::Expectations { cases: vec![] };
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let native = |args| Native {
+        root,
+        args,
+        binary: &binary,
+        built: &built,
+        plan: &plan,
+        expected: &expected,
+        approved: &[],
+        cancel: &cancel,
+    };
+    let attempt = |args, executed| native(args).after(executed);
+    let tests: Vec<_> = plan
+        .requested
+        .iter()
+        .filter(|case| form::cases::live(case).is_none())
+        .map(|case| CaseResult {
+            case: case.clone(),
+            outcome: CaseOutcome::Passed,
+        })
+        .collect();
+    // One missing or failed test keeps the collector, and the caller's usage, untouched.
+    let mut failed = tests.clone();
+    failed[0].outcome = CaseOutcome::Failed;
+    for incomplete in [tests[1..].to_vec(), failed] {
+        let result = attempt(&args, incomplete.clone()).unwrap();
+        assert!(!result.complete);
+        assert_eq!(result.cases.executed, incomplete);
+        assert!(!root.join(prefix).join("execution").exists());
+    }
+    let result = attempt(&args, tests.clone()).unwrap();
+    assert!(!result.complete);
+    assert!(!result.context.complete);
+    assert_eq!(result.cases.requested.len(), form::cases::rows().len());
+    assert_eq!(result.cases.executed.len(), tests.len() + 1);
+    assert_eq!(
+        result.cases.executed.last().unwrap().outcome,
+        CaseOutcome::Failed
+    );
+    assert!(!root.join(prefix).join("external").exists());
+    let retained = serde_json::to_string(&result.observations).unwrap();
+    assert!(!retained.contains("sk-secret"));
+    for args in &aliased {
+        // Refused before any reviewed test runs.
+        let error = native(args).run().err().expect("an aliased project");
         assert_eq!(error, "native working directory role refused");
+        // Aliased only once the tests had passed: no collector starts, and their outcomes stay.
+        let result = attempt(args, tests.clone()).unwrap();
+        assert!(!result.complete);
+        assert_eq!(result.cases.executed, tests);
+        assert_eq!(result.observations.tests, tests);
+        assert!(result.observations.runs.is_empty());
     }
 }

@@ -14,7 +14,7 @@ mod harness;
 mod lifecycle_depth;
 
 use harness::{
-    fixture_root, seed_gemini_approval_artifact, sha256_hex, snapshot_files, write_text,
+    fixture_root, seed_hazel_approval_artifact, sha256_hex, snapshot_files, write_text,
     HarnessOutput,
 };
 
@@ -81,31 +81,28 @@ where
 
 fn prepare_fixture(prefix: &str) -> (PathBuf, String) {
     let fixture = fixture_root(prefix);
-    let approval_path = seed_gemini_approval_artifact(
+    let approval_path = seed_hazel_approval_artifact(
         &fixture,
-        "docs/agents/lifecycle/gemini-cli-onboarding/governance/approved-agent.toml",
-        "gemini-cli-onboarding",
+        "docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml",
+        "hazel-cli-onboarding",
     );
     let approval_sha = sha256_hex(&fixture.join(&approval_path));
     let registry = AgentRegistry::load(&fixture).expect("load seeded registry");
-    let entry = registry
-        .find("gemini_cli")
-        .expect("gemini_cli entry present");
+    let entry = registry.find("hazel_cli").expect("hazel_cli entry present");
 
     write_json(
-        &fixture
-            .join("docs/agents/lifecycle/gemini-cli-onboarding/governance/lifecycle-state.json"),
+        &fixture.join("docs/agents/lifecycle/hazel-cli-onboarding/governance/lifecycle-state.json"),
         &serde_json::json!({
             "schema_version": "1",
-            "agent_id": "gemini_cli",
-            "onboarding_pack_prefix": "gemini-cli-onboarding",
+            "agent_id": "hazel_cli",
+            "onboarding_pack_prefix": "hazel-cli-onboarding",
             "approval_artifact_path": approval_path,
             "approval_artifact_sha256": approval_sha,
             "lifecycle_stage": "runtime_integrated",
             "support_tier": "baseline_runtime",
             "side_states": [],
             "current_owner_command": "runtime-follow-on --write",
-            "expected_next_command": "prepare-publication --approval docs/agents/lifecycle/gemini-cli-onboarding/governance/approved-agent.toml --write",
+            "expected_next_command": "prepare-publication --approval docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml --write",
             "last_transition_at": "2026-05-01T00:00:00Z",
             "last_transition_by": "prepare-publication-entrypoint-test",
             "required_evidence": [
@@ -128,8 +125,8 @@ fn prepare_fixture(prefix: &str) -> (PathBuf, String) {
             "implementation_summary": {
                 "requested_runtime_profile": "default",
                 "achieved_runtime_profile": "default",
-                "primary_template": "gemini_cli",
-                "template_lineage": ["gemini_cli"],
+                "primary_template": "claude_code",
+                "template_lineage": ["claude_code"],
                 "landed_surfaces": [
                     "wrapper_runtime",
                     "backend_harness",
@@ -144,7 +141,7 @@ fn prepare_fixture(prefix: &str) -> (PathBuf, String) {
         }),
     );
     write_json(
-        &fixture.join("cli_manifests/gemini_cli/current.json"),
+        &fixture.join("cli_manifests/hazel_cli/current.json"),
         &serde_json::json!({
             "expected_targets": entry.canonical_targets,
             "commands": []
@@ -156,10 +153,10 @@ fn prepare_fixture(prefix: &str) -> (PathBuf, String) {
     write_json(
         &run_root.join("input-contract.json"),
         &serde_json::json!({
-            "approval_artifact_path": "docs/agents/lifecycle/gemini-cli-onboarding/governance/approved-agent.toml",
+            "approval_artifact_path": "docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml",
             "approval_artifact_sha256": approval_sha,
-            "agent_id": "gemini_cli",
-            "manifest_root": "cli_manifests/gemini_cli",
+            "agent_id": "hazel_cli",
+            "manifest_root": "cli_manifests/hazel_cli",
             "required_handoff_commands": [
                 "cargo run -p xtask -- support-matrix --check",
                 "cargo run -p xtask -- capability-matrix --check",
@@ -171,8 +168,8 @@ fn prepare_fixture(prefix: &str) -> (PathBuf, String) {
     write_json(
         &run_root.join("run-status.json"),
         &serde_json::json!({
-            "approval_artifact_path": "docs/agents/lifecycle/gemini-cli-onboarding/governance/approved-agent.toml",
-            "agent_id": "gemini_cli",
+            "approval_artifact_path": "docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml",
+            "agent_id": "hazel_cli",
             "status": "write_validated",
             "validation_passed": true,
             "handoff_ready": true,
@@ -188,8 +185,8 @@ fn prepare_fixture(prefix: &str) -> (PathBuf, String) {
     write_json(
         &run_root.join("handoff.json"),
         &serde_json::json!({
-            "agent_id": "gemini_cli",
-            "manifest_root": "cli_manifests/gemini_cli",
+            "agent_id": "hazel_cli",
+            "manifest_root": "cli_manifests/hazel_cli",
             "runtime_lane_complete": true,
             "publication_refresh_required": true,
             "required_commands": [
@@ -204,8 +201,8 @@ fn prepare_fixture(prefix: &str) -> (PathBuf, String) {
     write_json(
         &run_root.join("written-paths.json"),
         &serde_json::json!([
-            "crates/gemini_cli/src/lib.rs",
-            "cli_manifests/gemini_cli/snapshots/default.json"
+            "crates/hazel_cli/src/lib.rs",
+            "cli_manifests/hazel_cli/snapshots/default.json"
         ]),
     );
     write_text(
@@ -227,11 +224,11 @@ fn publication_args(mode_flag: &str, approval_path: &str) -> Vec<String> {
 }
 
 fn publication_packet_path(fixture: &Path) -> PathBuf {
-    fixture.join("docs/agents/lifecycle/gemini-cli-onboarding/governance/publication-ready.json")
+    fixture.join("docs/agents/lifecycle/hazel-cli-onboarding/governance/publication-ready.json")
 }
 
 fn lifecycle_state_path(fixture: &Path) -> PathBuf {
-    fixture.join("docs/agents/lifecycle/gemini-cli-onboarding/governance/lifecycle-state.json")
+    fixture.join("docs/agents/lifecycle/hazel-cli-onboarding/governance/lifecycle-state.json")
 }
 
 fn read_json(path: &Path) -> Value {
@@ -260,7 +257,7 @@ fn promote_to_post_refresh_publication_ready(fixture: &Path, approval_path: &str
     lifecycle_state["current_owner_command"] =
         Value::String("refresh-publication --write".to_string());
     lifecycle_state["expected_next_command"] = Value::String(
-        agent_lifecycle::publication_ready_closeout_command(approval_path, "gemini-cli-onboarding"),
+        agent_lifecycle::publication_ready_closeout_command(approval_path, "hazel-cli-onboarding"),
     );
     lifecycle_state["last_transition_by"] =
         Value::String("xtask refresh-publication --write".to_string());
@@ -326,7 +323,7 @@ fn assert_prepare_publication_write(approval_symlink: bool) {
         lifecycle_state
             .get("expected_next_command")
             .and_then(Value::as_str),
-        Some("refresh-publication --approval docs/agents/lifecycle/gemini-cli-onboarding/governance/approved-agent.toml --write")
+        Some("refresh-publication --approval docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml --write")
     );
     assert!(lifecycle_state
         .get("satisfied_evidence")
@@ -505,7 +502,7 @@ fn prepare_publication_rejects_legacy_runtime_input_commands_with_repair_guidanc
         "runtime input-contract required_handoff_commands must match the frozen publication command set exactly"
     ));
     assert!(output.stderr.contains(
-        "cargo run -p xtask -- repair-runtime-evidence --approval docs/agents/lifecycle/gemini-cli-onboarding/governance/approved-agent.toml --write"
+        "cargo run -p xtask -- repair-runtime-evidence --approval docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml --write"
     ));
     assert_eq!(
         read_json(&lifecycle_state_path(&fixture))
@@ -539,7 +536,7 @@ fn prepare_publication_rejects_legacy_runtime_handoff_commands_with_repair_guida
         "runtime handoff required_commands must match the frozen publication command set exactly"
     ));
     assert!(output.stderr.contains(
-        "cargo run -p xtask -- repair-runtime-evidence --approval docs/agents/lifecycle/gemini-cli-onboarding/governance/approved-agent.toml --write"
+        "cargo run -p xtask -- repair-runtime-evidence --approval docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml --write"
     ));
     assert_eq!(
         read_json(&lifecycle_state_path(&fixture))
@@ -629,7 +626,7 @@ fn prepare_publication_check_ignores_newer_valid_sibling_runs_after_publication(
 fn prepare_publication_rejects_capability_continuity_drift() {
     let (fixture, approval_path) = prepare_fixture("prepare-publication-capability-drift");
     write_json(
-        &fixture.join("cli_manifests/gemini_cli/current.json"),
+        &fixture.join("cli_manifests/hazel_cli/current.json"),
         &serde_json::json!({
             "expected_targets": [],
             "commands": []

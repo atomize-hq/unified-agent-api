@@ -1,7 +1,7 @@
 //! Bind acquired schemas and the current implementation without treating either as runtime proof.
 use crate::{
     depth_record::{part_identity, FileRef},
-    git_inputs::GitInputs,
+    support_depth::acquisition_inputs::Inputs,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -10,7 +10,7 @@ const PROTOCOL: &str = "cli_manifests/codex/reports/0.156.1/pilot-protocol-facts
 const PROTOCOL_SHA256: &str = "964601de43f695ef07f1d992c4c14a7418346bdd8dbe90c4ac9123ec0a5e1fb2";
 
 pub(in crate::support_depth) fn load(
-    view: &mut GitInputs,
+    view: &mut impl Inputs,
 ) -> Result<(Value, Vec<FileRef>), String> {
     let raw = view.required(PROTOCOL)?;
     if hex::encode(Sha256::digest(&raw)) != PROTOCOL_SHA256 {

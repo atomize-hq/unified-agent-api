@@ -9,18 +9,18 @@ mod harness;
 #[path = "support/lifecycle_depth.rs"]
 mod lifecycle_depth;
 
-use harness::{fixture_root, seed_gemini_approval_artifact, sha256_hex, write_text, HarnessOutput};
+use harness::{fixture_root, seed_hazel_approval_artifact, sha256_hex, write_text, HarnessOutput};
 
 const APPROVAL_PATH: &str =
-    "docs/agents/lifecycle/gemini-cli-onboarding/governance/approved-agent.toml";
+    "docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml";
 const CLOSEOUT_PATH: &str =
-    "docs/agents/lifecycle/gemini-cli-onboarding/governance/proving-run-closeout.json";
-const HANDOFF_PATH: &str = "docs/agents/lifecycle/gemini-cli-onboarding/HANDOFF.md";
-const README_PATH: &str = "docs/agents/lifecycle/gemini-cli-onboarding/README.md";
+    "docs/agents/lifecycle/hazel-cli-onboarding/governance/proving-run-closeout.json";
+const HANDOFF_PATH: &str = "docs/agents/lifecycle/hazel-cli-onboarding/HANDOFF.md";
+const README_PATH: &str = "docs/agents/lifecycle/hazel-cli-onboarding/README.md";
 const LIFECYCLE_STATE_PATH: &str =
-    "docs/agents/lifecycle/gemini-cli-onboarding/governance/lifecycle-state.json";
+    "docs/agents/lifecycle/hazel-cli-onboarding/governance/lifecycle-state.json";
 const PUBLICATION_PACKET_PATH: &str =
-    "docs/agents/lifecycle/gemini-cli-onboarding/governance/publication-ready.json";
+    "docs/agents/lifecycle/hazel-cli-onboarding/governance/publication-ready.json";
 
 #[derive(Debug, Parser)]
 #[command(name = "xtask")]
@@ -91,7 +91,7 @@ fn prepare_args(mode_flag: &str) -> Vec<String> {
 fn prepare_published_fixture(prefix: &str) -> PathBuf {
     let fixture = fixture_root(prefix);
     let approval_path =
-        seed_gemini_approval_artifact(&fixture, APPROVAL_PATH, "gemini-cli-onboarding");
+        seed_hazel_approval_artifact(&fixture, APPROVAL_PATH, "hazel-cli-onboarding");
     seed_published_baseline(&fixture, &approval_path);
     init_git_repo(&fixture);
     fixture
@@ -127,14 +127,14 @@ fn seed_published_baseline(root: &Path, approval_path: &str) {
     let packet_json = |lifecycle_sha256: &str| {
         json!({
             "schema_version": "1",
-            "agent_id": "gemini_cli",
+            "agent_id": "hazel_cli",
             "approval_artifact_path": approval_path,
             "approval_artifact_sha256": approval_sha256,
             "lifecycle_state_path": LIFECYCLE_STATE_PATH,
             "lifecycle_state_sha256": lifecycle_sha256,
             "lifecycle_stage": "publication_ready",
             "support_tier_at_emit": "baseline_runtime",
-            "manifest_root": "cli_manifests/gemini_cli",
+            "manifest_root": "cli_manifests/hazel_cli",
             "expected_targets": ["darwin-arm64"],
             "capability_publication_enabled": true,
             "support_publication_enabled": true,
@@ -166,8 +166,8 @@ fn seed_published_baseline(root: &Path, approval_path: &str) {
             "implementation_summary": {
                 "requested_runtime_profile": "default",
                 "achieved_runtime_profile": "default",
-                "primary_template": "gemini_cli",
-                "template_lineage": ["gemini_cli"],
+                "primary_template": "claude_code",
+                "template_lineage": ["claude_code"],
                 "landed_surfaces": [
                     "wrapper_runtime",
                     "backend_harness",
@@ -181,8 +181,8 @@ fn seed_published_baseline(root: &Path, approval_path: &str) {
     let lifecycle_json = |packet_sha256: &str| {
         json!({
             "schema_version": "1",
-            "agent_id": "gemini_cli",
-            "onboarding_pack_prefix": "gemini-cli-onboarding",
+            "agent_id": "hazel_cli",
+            "onboarding_pack_prefix": "hazel-cli-onboarding",
             "approval_artifact_path": approval_path,
             "approval_artifact_sha256": approval_sha256,
             "lifecycle_stage": "published",
@@ -202,8 +202,8 @@ fn seed_published_baseline(root: &Path, approval_path: &str) {
             "implementation_summary": {
                 "requested_runtime_profile": "default",
                 "achieved_runtime_profile": "default",
-                "primary_template": "gemini_cli",
-                "template_lineage": ["gemini_cli"],
+                "primary_template": "claude_code",
+                "template_lineage": ["claude_code"],
                 "landed_surfaces": [
                     "wrapper_runtime",
                     "backend_harness",
@@ -359,7 +359,7 @@ fn prepare_proving_run_closeout_write_refreshes_prepared_closeout_and_packet_doc
         Some(
             agent_lifecycle::publication_ready_closeout_command(
                 APPROVAL_PATH,
-                "gemini-cli-onboarding",
+                "hazel-cli-onboarding",
             )
             .as_str()
         )
@@ -490,7 +490,7 @@ fn prepare_proving_run_closeout_rejects_non_published_lifecycle_state_without_wr
 fn prepare_proving_run_closeout_write_preserves_the_lifecycle_depth_object() {
     let fixture = prepare_published_fixture("prepare-closeout-depth-object");
     let lifecycle_path =
-        fixture.join("docs/agents/lifecycle/gemini-cli-onboarding/governance/lifecycle-state.json");
+        fixture.join("docs/agents/lifecycle/hazel-cli-onboarding/governance/lifecycle-state.json");
 
     let object = lifecycle_depth::inject_noncanonical_depth_object(&lifecycle_path);
     let output = run_cli(prepare_args("--write"), &fixture);

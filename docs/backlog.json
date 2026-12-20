@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at_utc": "2026-09-28T15:08:16Z",
+  "updated_at_utc": "2026-12-19T00:00:00Z",
   "items": [
     {
       "id": "uaa-0022",
@@ -1379,7 +1379,7 @@
           "Trigger — resolve before the first of: (1) a `not_observed` debt row for a flag or positional argument that upstream still ships but hides; (2) a hidden flag or argument the wrapper must keep claiming across releases. Pointer: field invariant 6 in `docs/specs/maintenance-request-contract-v1.md`.",
           "Steps:",
           "1) Define supplement format v2 with flag and argument entries (command path, key or name, platforms, note).",
-          "2) Apply v2 in the codex, claude_code, and opencode snapshot commands and record each applied entry in `known_omissions`.",
+          "2) Apply v2 in the codex and claude_code snapshot commands and record each applied entry in `known_omissions`.",
           "3) Validate v2 in `manifest-validate` and add a snapshot test per agent.",
           "4) Remove the pointer once resolved."
         ],
@@ -1387,7 +1387,6 @@
           "crates/xtask/src/manifest_snapshot_schema.rs",
           "crates/xtask/src/codex_snapshot/supplements.rs",
           "crates/xtask/src/claude_snapshot/discovery/mod.rs",
-          "crates/xtask/src/opencode_snapshot/discovery/mod.rs",
           "docs/specs/maintenance-request-contract-v1.md"
         ],
         "deliverables": [
@@ -1411,7 +1410,7 @@
       "kickoff": {
         "prompt": [
           "Work item: uaa-0041 — support-surface identity is name-only.",
-          "Context: surface identity in `docs/specs/maintenance-request-contract-v1.md` is `surface_kind`, `command_path`, and `surface_id`. The audit never compares a flag's accepted values, arity, default, or output shape. A flag the wrapper supports for only some values therefore counts as covered: opencode `run --format` accepts more than `json` upstream, but the wrapper passes only `json` (`crates/opencode/src/run_json.rs`). An upstream change to an existing flag's values or output shape never reaches the work queue.",
+          "Context: surface identity in `docs/specs/maintenance-request-contract-v1.md` is `surface_kind`, `command_path`, and `surface_id`. The audit never compares a flag's accepted values, arity, default, or output shape. A flag the wrapper supports for only some values therefore counts as covered: the OpenCode wrapper, since removed, passed only `json` to `run --format`, which accepts more upstream. An upstream change to an existing flag's values or output shape never reaches the work queue.",
           "Why deferred: found 2026-09-15 while retiring the seven opencode debt rows the wrapper already covers. The maintainer chose a backlog item over keeping stale debt rows.",
           "Trigger — resolve before the first of: (1) a surface whose partial value support must count as a gap; (2) an upstream release that changes the values or output shape of a flag the wrapper depends on. Pointer: the identity paragraph under \"Surface identity rules\" in `docs/specs/maintenance-request-contract-v1.md`.",
           "Steps:",
@@ -1423,8 +1422,8 @@
         "files_to_read": [
           "docs/specs/maintenance-request-contract-v1.md",
           "crates/xtask/src/manifest_report/report.rs",
-          "cli_manifests/opencode/wrapper_coverage.json",
-          "crates/opencode/src/run_json.rs"
+          "cli_manifests/codex/wrapper_coverage.json",
+          "cli_manifests/claude_code/wrapper_coverage.json"
         ],
         "deliverables": [
           "A decision on value-level and output-shape parity",
@@ -1905,7 +1904,7 @@
     {
       "id": "uaa-0053",
       "title": "opencode's wrapper covers one command, so 481 upstream surfaces are unwrapped",
-      "status": "todo",
+      "status": "done",
       "bucket": "agent_api.onboarding",
       "type": "task",
       "kickoff": {
@@ -1935,7 +1934,8 @@
       "notes": [
         "Raised 2026-09-22 while resolving uaa-0052. The 481 figure was briefly mistaken for reporting noise; it is the honest size of an unfinished agent.",
         "Blocks nothing in the acquisition-maintenance lifecycle spec. uaa-0039 treats opencode as the empty case for wrapper-only rows, which stays true while the wrapper claims one command.",
-        "2026-09-23: `uaa-0042` is a prerequisite for step 1. A command whose wrapper coverage level is `unsupported` is never a support-audit gap today, and a debt row for one is misclassified `covered_by_wrapper`. Deciding that some of opencode's 60 unwrapped commands stay unwrapped is the first realistic way to declare one, so settle `uaa-0042` before that decision rather than discovering it through a wrong classification."
+        "2026-09-23: `uaa-0042` is a prerequisite for step 1. A command whose wrapper coverage level is `unsupported` is never a support-audit gap today, and a debt row for one is misclassified `covered_by_wrapper`. Deciding that some of opencode's 60 unwrapped commands stay unwrapped is the first realistic way to declare one, so settle `uaa-0042` before that decision rather than discovering it through a wrong classification.",
+        "2026-12-19: closed without the work. The OpenCode backend, manifests and packets were removed from the repository; only Codex and Claude Code remain, and branch `backup/all-agents-2026-12-19` keeps what was here."
       ],
       "priority": "P2"
     },
@@ -1989,7 +1989,7 @@
         ],
         "files_to_read": [
           "crates/xtask/src/manifest_report/report/parity.rs",
-          "cli_manifests/opencode/RULES.json",
+          "cli_manifests/codex/RULES.json",
           "docs/specs/unified-agent-api/acquisition-maintenance-lifecycle-spec.md"
         ],
         "deliverables": [
@@ -2290,7 +2290,7 @@
     {
       "id": "uaa-0066",
       "title": "Acceptance criterion 5 requires closing opencode, which cannot close without `uaa-0053` or `uaa-0055`",
-      "status": "todo",
+      "status": "done",
       "bucket": "agent_api.maintenance",
       "type": "task",
       "kickoff": {
@@ -2308,14 +2308,15 @@
       "notes": [
         "This is the maintainer's §7 Ask first decision, not an implementation choice.",
         "The contradiction is between criterion 5 and opencode's current 473 newly discovered, non-debt uplifts; uaa-0053 remains off the T4-T8 critical path unless the maintainer changes that decision.",
-        "Under the current derivation, the 481 report gaps are the uplift queue: every gap is an uplift unless a debt row authorizes it at the target version. That is why the queue is 481: 473 new surfaces plus 8 debt rows not yet re-authorized. This supersedes the `uaa-0045` caution written when the queue was empty."
+        "Under the current derivation, the 481 report gaps are the uplift queue: every gap is an uplift unless a debt row authorizes it at the target version. That is why the queue is 481: 473 new surfaces plus 8 debt rows not yet re-authorized. This supersedes the `uaa-0045` caution written when the queue was empty.",
+        "2026-12-19: closed without the work. The OpenCode backend, manifests and packets were removed from the repository; only Codex and Claude Code remain, and branch `backup/all-agents-2026-12-19` keeps what was here."
       ],
       "priority": "P2"
     },
     {
       "id": "uaa-0067",
       "title": "run_json_timeout_after_stdout_eof_reaps_child flakes under load on its one-second event timeouts",
-      "status": "todo",
+      "status": "done",
       "bucket": "agent_api.exec",
       "type": "defect",
       "kickoff": {
@@ -2341,7 +2342,8 @@
       },
       "notes": [
         "Raised 2026-09-24 during the post-acquisition freeze work. P4 until it reproduces.",
-        "Does not gate the maintenance lifecycle work."
+        "Does not gate the maintenance lifecycle work.",
+        "2026-12-19: closed without the work. The OpenCode backend, manifests and packets were removed from the repository; only Codex and Claude Code remain, and branch `backup/all-agents-2026-12-19` keeps what was here."
       ],
       "priority": "P4"
     },

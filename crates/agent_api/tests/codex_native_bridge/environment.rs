@@ -1,4 +1,4 @@
-use super::{request, CodexBackend, CodexBackendConfig};
+use super::{request, Begin, CodexBackend, CodexBackendConfig};
 use agent_api::AgentWrapperBackend;
 use serde_json::json;
 
@@ -40,15 +40,17 @@ async fn ambient_binary_selection_is_tested_in_an_isolated_process() {
             let backend = CodexBackend::new(CodexBackendConfig {
                 binary: explicit.then(|| env!("CARGO_BIN_EXE_fake_codex_native_bridge").into()),
                 // Per-call env must not change which executable the wrapper selected.
-                env: [("CODEX_BINARY".into(), "/not/the/selected/binary".into())]
-                    .into_iter()
-                    .collect(),
+                env: [
+                    ("CODEX_BINARY".into(), "/not/the/selected/binary".into()),
+                    ("NATIVE_SOURCE".into(), "owned".into()),
+                ]
+                .into(),
                 ..Default::default()
             });
-            let mut req = request();
+            let mut req = request(Begin::Initial);
             if let Some(selector) = selector {
                 req.extensions
-                    .insert(selector.into(), json!({"selector":"id","id":"source"}));
+                    .insert(selector.into(), json!({"selector":"id","id":"owned"}));
             }
             let run = backend.run(req).await.unwrap();
             drop(run.events);

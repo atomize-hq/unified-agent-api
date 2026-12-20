@@ -133,7 +133,12 @@ pub fn apply_depth(uaa_support: UaaSupportState, facts: Option<&DepthFacts>) -> 
 /// The targets on which the record's selection selects a mode: those it covers, each of which
 /// implies a row (rule 4).
 pub fn covered_targets(record: &DepthRecord) -> BTreeSet<&str> {
-    let enrollment = &record.policy.selection.enrollment;
+    enrolled_targets(&record.policy.selection.enrollment)
+}
+/// The same for a declaration, frozen or not.
+pub(crate) fn enrolled_targets(
+    enrollment: &crate::agent_registry::support_depth::DepthEnrollmentDeclaration,
+) -> BTreeSet<&str> {
     enrollment
         .modes
         .iter()

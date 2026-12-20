@@ -16,15 +16,15 @@ use serde_json::{json, Value};
 use crate::{
     closeout_harness::{automated_maintenance_request_toml, init_git_fixture},
     harness::{fixture_root, write_text},
-    load_linked_closeout, seed_opencode_basis,
+    load_linked_closeout, seed_orchid_basis,
 };
 
 const REQUEST_PATH: &str =
-    "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml";
+    "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml";
 const CLOSEOUT_PATH: &str =
-    "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-closeout.json";
-const BASIS_REF: &str = "docs/integrations/opencode/governance/seam-2-closeout.md";
-const BASELINE_REF: &str = "cli_manifests/opencode/reports/1.14.47/coverage.any.json";
+    "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-closeout.json";
+const BASIS_REF: &str = "docs/integrations/orchid/governance/seam-2-closeout.md";
+const BASELINE_REF: &str = "cli_manifests/orchid/reports/1.14.47/coverage.any.json";
 const RECORDED_AT: &str = "2026-09-24T12:00:00Z";
 
 /// One page of workflow runs whose `head_sha` is `commit`, all agreeing on `conclusion`.
@@ -45,7 +45,7 @@ fn runs_page(commit: &str, conclusion: &str) -> String {
 
 fn seed_packet(name: &str, wrapper_only: &[Value]) -> (std::path::PathBuf, String) {
     let fixture = fixture_root(name);
-    seed_opencode_basis(&fixture);
+    seed_orchid_basis(&fixture);
     write_text(
         &fixture.join(".github/workflows/agent-maintenance-open-pr.yml"),
         "name: Packet PR worker\n",
@@ -53,7 +53,7 @@ fn seed_packet(name: &str, wrapper_only: &[Value]) -> (std::path::PathBuf, Strin
     set_wrapper_only_flags(&fixture, wrapper_only);
     write_text(
         &fixture.join(REQUEST_PATH),
-        &automated_maintenance_request_toml("opencode", BASIS_REF),
+        &automated_maintenance_request_toml("orchid", BASIS_REF),
     );
     let head = init_git_fixture(&fixture);
     (fixture, head)
@@ -188,7 +188,7 @@ fn a_recorded_disposition_is_carried_forward_into_the_new_artifact() {
         &json!({
             "wrapper_only_dispositions": [{
                 "surface_kind": "flags",
-                "command_path": "opencode status",
+                "command_path": "orchid status",
                 "surface_id": "--json",
                 "category": "hidden_upstream_supported",
                 "evidence_ref": BASIS_REF,
@@ -217,7 +217,7 @@ fn a_withdrawn_unsubstantiated_claim_is_carried_forward_after_regeneration() {
         &json!({
             "wrapper_only_dispositions": [{
                 "surface_kind": "flags",
-                "command_path": "opencode status",
+                "command_path": "orchid status",
                 "surface_id": "--json",
                 "category": "unsubstantiated_wrapper_claim",
                 "evidence_ref": BASIS_REF,
@@ -255,7 +255,7 @@ fn a_carried_disposition_with_dangling_evidence_refuses() {
         &json!({
             "wrapper_only_dispositions": [{
                 "surface_kind": "flags",
-                "command_path": "opencode status",
+                "command_path": "orchid status",
                 "surface_id": "--json",
                 "category": "hidden_upstream_supported",
                 "evidence_ref": "docs/evidence/this-file-does-not-exist.md",
@@ -300,7 +300,7 @@ fn a_refused_generation_leaves_a_prior_closeout_untouched() {
     let prior = json!({
         "wrapper_only_dispositions": [{
             "surface_kind": "flags",
-            "command_path": "opencode status",
+            "command_path": "orchid status",
             "surface_id": "--json",
             "category": "hidden_upstream_supported",
             "evidence_ref": BASIS_REF,
@@ -327,7 +327,7 @@ fn a_request_without_a_detected_release_refuses_with_the_reason() {
     let (fixture, head) = seed_packet("t6-no-release", &[]);
     write_text(
         &fixture.join(REQUEST_PATH),
-        &crate::closeout_harness::maintenance_request_toml("opencode", BASIS_REF),
+        &crate::closeout_harness::maintenance_request_toml("orchid", BASIS_REF),
     );
 
     let err = prepare(&fixture, &head, "success", true).expect_err("no release, no closeout");

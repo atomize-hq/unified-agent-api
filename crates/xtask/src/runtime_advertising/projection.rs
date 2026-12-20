@@ -37,8 +37,32 @@ fn config_key(key: &str) -> Result<&'static str, String> {
 }
 
 pub fn project(registry: &AgentRegistry) -> Result<Vec<Model>, String> {
+    let models = project_agents(registry, &AGENTS)?;
+    // A new built-in must add supported identity/module/feature interpretation in the same change.
+    if built_in(registry).len() != AGENTS.len() {
+        return Err("unsupported built-in inventory".into());
+    }
+    Ok(models)
+}
+
+/// The agents a registry gives a backend, in the order of the generated data. Entries without a
+/// `backend_module` carry no capability claims and are not built-ins.
+pub(super) fn built_in(registry: &AgentRegistry) -> Vec<&str> {
+    let with_backend = registry
+        .agents
+        .iter()
+        .filter(|a| a.backend_module.is_some());
+    let mut agents: Vec<_> = with_backend.map(|a| a.agent_id.as_str()).collect();
+    agents.sort_unstable();
+    agents
+}
+
+pub(super) fn project_agents(
+    registry: &AgentRegistry,
+    agents: &[&str],
+) -> Result<Vec<Model>, String> {
     let mut models = Vec::new();
-    for agent in AGENTS {
+    for &agent in agents {
         let entry = registry
             .find(agent)
             .ok_or_else(|| format!("missing built-in {agent}"))?;
@@ -95,17 +119,6 @@ pub fn project(registry: &AgentRegistry) -> Result<Vec<Model>, String> {
                 .collect(),
             gates,
         });
-    }
-    // A new built-in must add supported identity/module/feature interpretation in the same change.
-    // Non-runtime entries (no `backend_module`) carry no capability claims and are not built-ins.
-    if registry
-        .agents
-        .iter()
-        .filter(|agent| agent.backend_module.is_some())
-        .count()
-        != AGENTS.len()
-    {
-        return Err("unsupported built-in inventory".into());
     }
     Ok(models)
 }

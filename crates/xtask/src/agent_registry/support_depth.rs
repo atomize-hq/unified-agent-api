@@ -22,6 +22,19 @@ pub struct SupportDepth {
     pub enrollments: Option<Vec<DepthEnrollmentDeclaration>>,
 }
 
+impl super::AgentRegistryEntry {
+    /// Whether the maintainer has enabled production depth maintenance for this agent. The
+    /// registry records the authorization, and only the contract's proving scope has an enforcing
+    /// route today: the maintenance path alone, for exactly the reviewed Codex declaration.
+    pub fn depth_maintenance_enabled(&self) -> bool {
+        self.support_depth.as_ref().is_some_and(|depth| {
+            depth.enabled_paths.as_deref() == Some(&[LifecyclePath::Maintenance])
+                && matches!(depth.enrollments.as_deref(), Some([declaration])
+                    if pilot_scope::selection(&self.agent_id, declaration).is_ok())
+        })
+    }
+}
+
 impl SupportDepth {
     pub(super) fn validate(&self, agent_id: &str) -> Result<(), AgentRegistryError> {
         self.validate_table(agent_id).map_err(|err| match err {

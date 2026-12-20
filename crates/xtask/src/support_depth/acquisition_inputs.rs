@@ -11,6 +11,9 @@ pub(crate) trait Inputs {
     fn reference(&mut self, path: &str) -> Result<FileRef, String> {
         Ok(crate::depth_ci::reference(path, &self.required(path)?))
     }
+    /// Every regular file below `path`, recursively, as workspace-relative paths.
+    fn files_under(&mut self, path: &str) -> Result<Vec<String>, String>;
+    fn executable(&mut self, path: &str) -> Result<bool, String>;
 }
 impl Inputs for GitInputs {
     fn optional(&mut self, path: &str) -> Result<Option<Vec<u8>>, String> {
@@ -18,6 +21,12 @@ impl Inputs for GitInputs {
     }
     fn list(&mut self, path: &str) -> Result<Vec<String>, String> {
         GitInputs::list(self, path)
+    }
+    fn files_under(&mut self, path: &str) -> Result<Vec<String>, String> {
+        GitInputs::files_under(self, path)
+    }
+    fn executable(&mut self, path: &str) -> Result<bool, String> {
+        GitInputs::executable(self, path)
     }
 }
 impl Inputs for Source {
@@ -35,5 +44,12 @@ impl Inputs for Source {
                     .map(str::to_owned)
             })
             .collect())
+    }
+    fn files_under(&mut self, path: &str) -> Result<Vec<String>, String> {
+        // `paths` also names directories; only regular committed files are inputs.
+        self.committed_files(path)
+    }
+    fn executable(&mut self, path: &str) -> Result<bool, String> {
+        Source::executable(self, path)
     }
 }

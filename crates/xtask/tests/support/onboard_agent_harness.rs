@@ -13,12 +13,12 @@ use std::{
 
 use sha2::{Digest, Sha256};
 
-const SEEDED_REGISTRY: &str = registry_fixture::undeclared_registry();
+const SEEDED_REGISTRY: &str = registry_fixture::stand_in_registry();
 const ROOT_LICENSE_APACHE: &str = include_str!("../../../../LICENSE-APACHE");
 const ROOT_LICENSE_MIT: &str = include_str!("../../../../LICENSE-MIT");
-pub const SEEDED_GEMINI_CRATE_PATH: &str = "crates/gemini_cli";
-pub const NESTED_GEMINI_CRATE_PATH: &str = "crates/runtime/gemini_shell";
-pub const HYPHENATED_GEMINI_CRATE_PATH: &str = "crates/gemini-cli";
+pub const SEEDED_HAZEL_CRATE_PATH: &str = "crates/hazel_cli";
+pub const NESTED_HAZEL_CRATE_PATH: &str = "crates/runtime/hazel_shell";
+pub const HYPHENATED_HAZEL_CRATE_PATH: &str = "crates/hazel-cli";
 
 #[derive(Debug)]
 pub struct HarnessOutput {
@@ -186,29 +186,29 @@ where
     }
 }
 
-pub fn gemini_dry_run_args() -> Vec<String> {
+pub fn hazel_dry_run_args() -> Vec<String> {
     vec![
         "xtask".to_string(),
         "onboard-agent".to_string(),
         "--dry-run".to_string(),
         "--agent-id".to_string(),
-        "gemini_cli".to_string(),
+        "hazel_cli".to_string(),
         "--display-name".to_string(),
-        "Gemini CLI".to_string(),
+        "Hazel CLI".to_string(),
         "--crate-path".to_string(),
-        "crates/gemini_cli".to_string(),
+        "crates/hazel_cli".to_string(),
         "--backend-module".to_string(),
-        "crates/agent_api/src/backends/gemini_cli".to_string(),
+        "crates/agent_api/src/backends/hazel_cli".to_string(),
         "--manifest-root".to_string(),
-        "cli_manifests/gemini_cli".to_string(),
+        "cli_manifests/hazel_cli".to_string(),
         "--package-name".to_string(),
-        "unified-agent-api-gemini-cli".to_string(),
+        "unified-agent-api-hazel-cli".to_string(),
         "--canonical-target".to_string(),
         "darwin-arm64".to_string(),
         "--wrapper-coverage-binding-kind".to_string(),
         "generated_from_wrapper_crate".to_string(),
         "--wrapper-coverage-source-path".to_string(),
-        "crates/gemini_cli".to_string(),
+        "crates/hazel_cli".to_string(),
         "--always-on-capability".to_string(),
         "agent_api.config.model.v1".to_string(),
         "--always-on-capability".to_string(),
@@ -224,11 +224,11 @@ pub fn gemini_dry_run_args() -> Vec<String> {
         "--docs-release-track".to_string(),
         "crates-io".to_string(),
         "--onboarding-pack-prefix".to_string(),
-        "gemini-cli-onboarding".to_string(),
+        "hazel-cli-onboarding".to_string(),
     ]
 }
 
-pub fn seed_gemini_approval_artifact(
+pub fn seed_hazel_approval_artifact(
     root: &Path,
     relative_path: &str,
     onboarding_pack_prefix: &str,
@@ -238,21 +238,21 @@ pub fn seed_gemini_approval_artifact(
             "artifact_version = \"1\"\n",
             "comparison_ref = \"docs/agents/selection/cli-agent-selection-packet.md\"\n",
             "selection_mode = \"factory_validation\"\n",
-            "recommended_agent_id = \"gemini_cli\"\n",
-            "approved_agent_id = \"gemini_cli\"\n",
+            "recommended_agent_id = \"hazel_cli\"\n",
+            "approved_agent_id = \"hazel_cli\"\n",
             "approval_commit = \"deadbeef\"\n",
             "approval_recorded_at = \"2026-04-21T11:23:09Z\"\n",
             "\n",
             "[descriptor]\n",
-            "agent_id = \"gemini_cli\"\n",
-            "display_name = \"Gemini CLI\"\n",
-            "crate_path = \"crates/gemini_cli\"\n",
-            "backend_module = \"crates/agent_api/src/backends/gemini_cli\"\n",
-            "manifest_root = \"cli_manifests/gemini_cli\"\n",
-            "package_name = \"unified-agent-api-gemini-cli\"\n",
+            "agent_id = \"hazel_cli\"\n",
+            "display_name = \"Hazel CLI\"\n",
+            "crate_path = \"crates/hazel_cli\"\n",
+            "backend_module = \"crates/agent_api/src/backends/hazel_cli\"\n",
+            "manifest_root = \"cli_manifests/hazel_cli\"\n",
+            "package_name = \"unified-agent-api-hazel-cli\"\n",
             "canonical_targets = [\"darwin-arm64\"]\n",
             "wrapper_coverage_binding_kind = \"generated_from_wrapper_crate\"\n",
-            "wrapper_coverage_source_path = \"crates/gemini_cli\"\n",
+            "wrapper_coverage_source_path = \"crates/hazel_cli\"\n",
             "always_on_capabilities = [\n",
             "  \"agent_api.config.model.v1\",\n",
             "  \"agent_api.events\",\n",
@@ -306,8 +306,8 @@ pub fn fixture_root(prefix: &str) -> PathBuf {
             "  \"crates/agent_api\",\n",
             "  \"crates/codex\",\n",
             "  \"crates/claude_code\",\n",
-            "  \"crates/opencode\",\n",
-            "  \"crates/gemini_cli\",\n",
+            "  \"crates/orchid\",\n",
+            "  \"crates/hazel_cli\",\n",
             "  \"crates/wrapper_events\",\n",
             "  \"crates/xtask\",\n",
             "]\n",
@@ -335,16 +335,11 @@ pub fn fixture_root(prefix: &str) -> PathBuf {
         "unified-agent-api-claude-code",
         false,
     );
+    seed_workspace_member(&root, "crates/orchid", "unified-agent-api-orchid", false);
     seed_workspace_member(
         &root,
-        "crates/opencode",
-        "unified-agent-api-opencode",
-        false,
-    );
-    seed_workspace_member(
-        &root,
-        "crates/gemini_cli",
-        "unified-agent-api-gemini-cli",
+        "crates/hazel_cli",
+        "unified-agent-api-hazel-cli",
         false,
     );
     seed_workspace_member(
@@ -363,7 +358,7 @@ pub fn fixture_root(prefix: &str) -> PathBuf {
 
 pub fn scaffold_fixture_root(prefix: &str) -> PathBuf {
     let fixture = fixture_root(prefix);
-    fs::remove_dir_all(fixture.join(SEEDED_GEMINI_CRATE_PATH)).expect("remove seeded gemini crate");
+    fs::remove_dir_all(fixture.join(SEEDED_HAZEL_CRATE_PATH)).expect("remove seeded hazel crate");
     fixture
 }
 
@@ -371,13 +366,13 @@ pub fn nested_scaffold_fixture_root(prefix: &str) -> PathBuf {
     let fixture = scaffold_fixture_root(prefix);
     replace_text_once(
         &fixture.join("crates/xtask/data/agent_registry.toml"),
-        "crate_path = \"crates/gemini_cli\"\n",
-        "crate_path = \"crates/runtime/gemini_shell\"\n",
+        "crate_path = \"crates/hazel_cli\"\n",
+        "crate_path = \"crates/runtime/hazel_shell\"\n",
     );
     replace_text_once(
         &fixture.join("Cargo.toml"),
-        "  \"crates/gemini_cli\",\n",
-        "  \"crates/runtime/gemini_shell\",\n",
+        "  \"crates/hazel_cli\",\n",
+        "  \"crates/runtime/hazel_shell\",\n",
     );
     fixture
 }
@@ -386,13 +381,13 @@ pub fn hyphenated_scaffold_fixture_root(prefix: &str) -> PathBuf {
     let fixture = scaffold_fixture_root(prefix);
     replace_text_once(
         &fixture.join("crates/xtask/data/agent_registry.toml"),
-        "crate_path = \"crates/gemini_cli\"\n",
-        "crate_path = \"crates/gemini-cli\"\n",
+        "crate_path = \"crates/hazel_cli\"\n",
+        "crate_path = \"crates/hazel-cli\"\n",
     );
     replace_text_once(
         &fixture.join("Cargo.toml"),
-        "  \"crates/gemini_cli\",\n",
-        "  \"crates/gemini-cli\",\n",
+        "  \"crates/hazel_cli\",\n",
+        "  \"crates/hazel-cli\",\n",
     );
     fixture
 }

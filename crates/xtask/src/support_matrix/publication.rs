@@ -131,15 +131,27 @@ pub fn write_publication_artifacts(
     workspace_root: &Path,
     bundle: &PublicationBundle,
 ) -> Result<(), String> {
-    xtask::depth_routes::refuse_workspace(workspace_root, "support-matrix writer")?;
+    let reporting =
+        xtask::depth_routes::reporting(workspace_root, xtask::depth_routes::Route::SupportMatrix)?;
     let json_path = workspace_root.join(JSON_OUTPUT_PATH);
     let markdown_path = workspace_root.join(MARKDOWN_OUTPUT_PATH);
     let runtime_support_data_path = workspace_root.join(AGENT_API_RUNTIME_SUPPORT_DATA_OUTPUT_PATH);
-    write_file(&json_path, &bundle.json)?;
-
     let existing_markdown = fs::read_to_string(&markdown_path)
         .map_err(|err| format!("read({}): {err}", markdown_path.display()))?;
     let updated_markdown = splice_markdown_projection(&existing_markdown, &bundle.markdown);
+    if let Some(reporting) = reporting {
+        return reporting
+            .deliver(vec![
+                (JSON_OUTPUT_PATH.into(), bundle.json.clone().into_bytes()),
+                (MARKDOWN_OUTPUT_PATH.into(), updated_markdown.into_bytes()),
+                (
+                    AGENT_API_RUNTIME_SUPPORT_DATA_OUTPUT_PATH.into(),
+                    bundle.runtime_support_data.clone().into_bytes(),
+                ),
+            ])
+            .map(drop);
+    }
+    write_file(&json_path, &bundle.json)?;
     write_file(&markdown_path, &updated_markdown)?;
     write_file(&runtime_support_data_path, &bundle.runtime_support_data)?;
     Ok(())

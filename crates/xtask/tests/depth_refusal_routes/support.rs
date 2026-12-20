@@ -13,6 +13,10 @@ use std::{
 
 use sha2::{Digest, Sha256};
 
+#[path = "../support/registry_fixture.rs"]
+#[allow(clippy::duplicate_mod)]
+mod registry_fixture;
+
 pub const REGISTRY: &str = xtask::agent_registry::REGISTRY_RELATIVE_PATH;
 pub const MANIFEST_ROOT: &str = "cli_manifests/depth_fixture";
 pub const RECORD: &str = "cli_manifests/depth_fixture/reports/0.2.0/depth-record.json";
@@ -112,6 +116,11 @@ pub fn registry_with_subject(with_depth: bool) -> String {
 
 /// Ordinary copied inputs are explicit even when the source checkout declares depth.
 /// Validate that source registry before changing fixture inputs.
+/// The committed agents and the made-up ones.
+pub fn stand_in_registry() -> &'static str {
+    registry_fixture::stand_in_registry()
+}
+
 pub fn ordinary_registry() -> String {
     // Recognize the source checkout's specific production refusal before making an ordinary
     // fixture. Malformed source bindings must still fail. Commands resolve the copied root.
@@ -121,7 +130,16 @@ pub fn ordinary_registry() -> String {
         fs::read_to_string(repo().join(REGISTRY)).unwrap()
     };
     xtask::agent_registry::AgentRegistry::parse(&raw).unwrap();
-    raw
+    without_enrollment(&raw)
+}
+
+/// The same registry with no production enrollment, so a fixture's depth is only its own.
+fn without_enrollment(raw: &str) -> String {
+    let mut doc: toml_edit::DocumentMut = raw.parse().unwrap();
+    for agent in doc["agents"].as_array_of_tables_mut().unwrap().iter_mut() {
+        agent.remove("support_depth");
+    }
+    doc.to_string()
 }
 
 pub fn declared_build_refusal() -> Option<String> {
@@ -170,6 +188,18 @@ pub fn snapshot(root: &Path) -> Tree {
     out
 }
 
+pub const MATRIX: &str = xtask::support_matrix::JSON_OUTPUT_PATH;
+
+/// What the support matrix publishes about every agent but Codex.
+pub fn published_about_others(root: &Path) -> Vec<serde_json::Value> {
+    let text = fs::read_to_string(root.join(MATRIX)).unwrap();
+    let mut matrix: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let mut rows = std::mem::take(matrix["rows"].as_array_mut().unwrap());
+    rows.retain(|row| row["agent"] != "codex");
+    assert!(!rows.is_empty());
+    rows
+}
+
 /// The paths that differ between two snapshots, for a readable failure.
 pub fn changed(before: &Tree, after: &Tree) -> Vec<PathBuf> {
     let mut paths: Vec<_> = before
@@ -188,13 +218,45 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    /// A copy of every tracked file, with no depth anywhere (the canonical repository has none).
+    /// A copy of every tracked file, with no depth anywhere: production's own is left out.
     pub fn plain() -> Self {
+        let ws = Self::copied();
+        write(ws.root(), REGISTRY, ordinary_registry());
+        for path in tracked()
+            .iter()
+            .filter(|p| p.starts_with("cli_manifests/") && p.ends_with("/depth-record.json"))
+        {
+            fs::remove_file(ws.root().join(path)).unwrap();
+        }
+        ws.published()
+    }
+
+    /// A copy of every tracked file, production's enabled depth enrollment included.
+    pub fn enrolled() -> Self {
+        let ws = Self::copied();
+        // Enabled here also while this checkout itself does not enable it.
+        let own = fs::read_to_string(ws.root().join(REGISTRY)).unwrap();
+        write(
+            ws.root(),
+            REGISTRY,
+            registry_fixture::with_codex_depth(&own),
+        );
+        ws.published()
+    }
+
+    /// Whoever declares depth, or takes it back, also publishes that.
+    fn published(self) -> Self {
+        let out = self.xtask(&["support-matrix"]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{stderr}");
+        self
+    }
+
+    fn copied() -> Self {
         let dir = tempfile::tempdir().unwrap();
         for path in tracked() {
             write(dir.path(), path, fs::read(repo().join(path)).unwrap());
         }
-        write(dir.path(), REGISTRY, ordinary_registry());
         Self {
             dir,
             scratch: tempfile::tempdir().unwrap(),
@@ -238,6 +300,31 @@ impl Workspace {
             .args(args)
             .output()
             .unwrap()
+    }
+
+    /// The same, with Git as its only tool, in a repository whose one commit holds the workspace.
+    pub fn commit(&self) {
+        let git = self.empty_path.path().join("git");
+        if !git.exists() {
+            let path = std::env::var_os("PATH").unwrap();
+            let found = std::env::split_paths(&path).map(|dir| dir.join("git"));
+            let found = found.into_iter().find(|git| git.is_file()).unwrap();
+            std::os::unix::fs::symlink(found, &git).unwrap();
+        }
+        let run = |args: &[&str]| {
+            let mut command = Command::new(&git);
+            command.current_dir(self.root()).args([
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+            ]);
+            let out = command.args(args).output().unwrap();
+            assert!(out.status.success(), "{args:?}");
+        };
+        run(&["init", "-q"]);
+        run(&["add", "-A"]);
+        run(&["commit", "-qm", "workspace"]);
     }
 
     /// Assert the invocation fails with `reason` and leaves the workspace and scratch untouched.

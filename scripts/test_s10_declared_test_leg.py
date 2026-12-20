@@ -27,7 +27,7 @@ class DeclaredTestLegTests(unittest.TestCase):
         for relative in [
             "crates/xtask/tests/fixtures/depth-synthetic",
             "crates/xtask/data/agent_registry.toml",
-            "docs/agents/lifecycle/aider-onboarding/governance/lifecycle-state.json",
+            "crates/xtask/tests/fixtures/s10/closed-lifecycle-state.json",
             "Makefile",
         ]:
             source = REPOSITORY / relative

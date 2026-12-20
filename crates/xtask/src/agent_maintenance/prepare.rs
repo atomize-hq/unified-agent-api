@@ -251,8 +251,13 @@ pub(crate) fn build_with_registry(
             ))
         })
         .collect::<Result<_, Error>>()?;
-    crate::depth_acceptance::check_reporting_preparation(workspace_root, registry, proposed)
-        .map_err(Error::Validation)?;
+    crate::depth_acceptance::check_reporting_preparation(
+        workspace_root,
+        registry,
+        proposed,
+        &request.agent_id,
+    )
+    .map_err(Error::Validation)?;
     context.bind_outputs(workspace_root, &files)?;
     let after = guard::Context::capture(workspace_root, registry, args)?;
     if context.inputs != after.inputs || context.index != after.index {

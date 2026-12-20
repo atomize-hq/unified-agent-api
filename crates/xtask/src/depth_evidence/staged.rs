@@ -1,7 +1,7 @@
 //! MA4 staged evidence (B.4 part 2, design option A).
 //!
-//! The guarded MA4 host, under its captured isolated route only, authenticates the complete
-//! applicable run/attempt population and stages a bounded, read-only, temporary bundle outside the
+//! The guarded MA4 host, under its captured isolated route or for a production agent whose depth
+//! maintenance is enabled, authenticates the complete applicable run/attempt population and stages a bounded, read-only, temporary bundle outside the
 //! candidate. The executor runs `xtask depth-evidence-assemble` inside the candidate: with no
 //! network and no credentials it writes reporting E and the referenced receipt/payload files into
 //! the packet's normal reporting destinations. The bundle is reachable only through a channel the
@@ -9,7 +9,7 @@
 //! or a restored origin is never an installed route. E stays an untrusted claim: the relay keeps
 //! its checks and every consumer re-authenticates the full population.
 use crate::{
-    depth_record::{DepthRecord, Event, ExecutionPart, DEPTH_RECORD_FILE_NAME},
+    depth_record::{DepthRecord, Event, ExecutionPart, FileRef, DEPTH_RECORD_FILE_NAME},
     workspace_mutation::{apply_admitted_mutations, PlannedMutation, WorkspacePathJail},
 };
 use serde::{Deserialize, Serialize};
@@ -38,7 +38,9 @@ pub const CHANNEL_ENV: &str = "XTASK_AGENT_MAINTENANCE_EVIDENCE_CHANNEL";
 /// The invocation's random nonce, which the host gives only to its executor.
 pub const NONCE_ENV: &str = "XTASK_AGENT_MAINTENANCE_EVIDENCE_NONCE";
 const SCHEMA: &str = "depth-evidence-bundle-v1";
-const BUNDLE_LIMIT: u64 = 16 * 1024 * 1024;
+/// Room for every obligation's receipt from two attempts. A receipt is at most 1 MiB, holds the
+/// complete build inventory (about 180 KiB today) and is hex-encoded here.
+const BUNDLE_LIMIT: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -68,6 +70,28 @@ pub(crate) struct Target {
     pub agent_id: String,
     pub version: String,
     pub manifest_root: String,
+}
+
+/// Reporting E with every file it references, for one frozen generation. An attributed claim:
+/// whoever consumes it re-authenticates the population.
+pub(crate) struct Reporting {
+    pub agent_id: String,
+    pub version: String,
+    /// The frozen generation (Event/P/O) the population was authenticated for.
+    pub original: DepthRecord,
+    pub execution: ExecutionPart,
+    pub files: Vec<(FileRef, Vec<u8>)>,
+}
+impl From<super::verdict::Assembly> for Reporting {
+    fn from(assembly: super::verdict::Assembly) -> Self {
+        Self {
+            agent_id: assembly.profile.agent_id().into(),
+            version: assembly.profile.version().into(),
+            original: assembly.original,
+            execution: assembly.execution,
+            files: assembly.files,
+        }
+    }
 }
 
 /// A staged bundle and the channel serving it. Dropping it stops the channel and removes both.
@@ -126,12 +150,26 @@ pub(crate) fn stage(
     target: &Target,
 ) -> Result<Staged, String> {
     let assembly = host.and_then(|host| super::verdict::isolated_assembly(caller, &host));
-    stage_answer(candidate, assembly, target)
+    stage_answer(candidate, assembly.map(Into::into), target)
+}
+
+/// Production's host side: the caller's own packet, source-owned profile and GitHub. Until a live
+/// attempt is signed off the executor is served that reason, and E stays absent.
+pub(crate) fn stage_production(
+    caller: &Path,
+    candidate: &Path,
+    target: &Target,
+) -> Result<Staged, String> {
+    stage_answer(
+        candidate,
+        super::verdict::production_native_assembly(caller),
+        target,
+    )
 }
 
 fn stage_answer(
     candidate: &Path,
-    assembly: Result<super::verdict::Assembly, String>,
+    assembly: Result<Reporting, String>,
     target: &Target,
 ) -> Result<Staged, String> {
     let dir = private_dir()?;
@@ -196,13 +234,8 @@ fn invocation(dir: &Path) -> String {
     hex::encode(Sha256::digest(seed.as_bytes()))
 }
 
-fn bundle(
-    assembly: &super::verdict::Assembly,
-    target: &Target,
-    invocation: &str,
-) -> Result<Bundle, String> {
-    let p = assembly.profile;
-    if p.agent_id() != target.agent_id || p.version() != target.version {
+fn bundle(assembly: &Reporting, target: &Target, invocation: &str) -> Result<Bundle, String> {
+    if assembly.agent_id != target.agent_id || assembly.version != target.version {
         return Err("authenticated evidence names another agent or version than the packet".into());
     }
     let reports = format!("{}/reports/{}", target.manifest_root, target.version);
@@ -271,7 +304,7 @@ pub(crate) fn assemble(
     nonce: &str,
 ) -> Result<String, String> {
     let locator = locator.ok_or(
-        "depth-evidence-assemble runs only inside a live isolated MA4 execution; no invocation \
+        "depth-evidence-assemble runs only inside a live MA4 execution; no invocation \
          channel is present",
     )?;
     let root = fs::canonicalize(root).map_err(|e| e.to_string())?;

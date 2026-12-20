@@ -72,10 +72,10 @@ pub fn run_with_default_root(args: Args, default_root: Option<&str>) -> Result<(
         .or_else(|| default_root.map(PathBuf::from))
         .ok_or(RetainError::MissingRoot)?;
     let root = fs::canonicalize(&requested_root).unwrap_or(requested_root);
-    if args.apply {
-        xtask::depth_routes::refuse_manifest(&root, "manifest-retain")
-            .map_err(RetainError::Depth)?;
-    }
+    let beside = match xtask::depth_routes::beside(&root, "manifest-retain") {
+        Err(refusal) if args.apply => return Err(RetainError::Depth(refusal)),
+        found => found.ok().flatten(),
+    };
     let rules_path = args
         .rules
         .clone()
@@ -102,6 +102,15 @@ pub fn run_with_default_root(args: Args, default_root: Option<&str>) -> Result<(
     let snapshots_versions = list_semver_dirs(&root.join("snapshots"))?;
     let reports_versions = list_semver_dirs(&root.join("reports"))?;
 
+    // Keep every version with support depth: its record names files in both directories.
+    let depth = beside.as_ref().map(|beside| beside.versions(&root));
+    keep.extend(
+        depth
+            .iter()
+            .flatten()
+            .filter_map(|version| Version::parse(version).ok()),
+    );
+
     let mut delete: BTreeSet<Version> = BTreeSet::new();
     for v in snapshots_versions.union(&reports_versions) {
         if !keep.contains(v) {
@@ -123,13 +132,17 @@ pub fn run_with_default_root(args: Args, default_root: Option<&str>) -> Result<(
         return Ok(());
     }
 
-    for v in &delete {
-        let name = v.to_string();
-        let snap_dir = root.join("snapshots").join(&name);
-        let rep_dir = root.join("reports").join(&name);
-
-        remove_dir_all_safe(&snap_dir)?;
-        remove_dir_all_safe(&rep_dir)?;
+    let directories: Vec<_> = delete
+        .iter()
+        .flat_map(|v| ["snapshots", "reports"].map(|dir| root.join(dir).join(v.to_string())))
+        .collect();
+    if let Some(beside) = &beside {
+        beside
+            .check("manifest-retain", &[], &directories)
+            .map_err(RetainError::Depth)?;
+    }
+    for directory in &directories {
+        remove_dir_all_safe(directory)?;
     }
 
     Ok(())

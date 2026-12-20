@@ -40,6 +40,9 @@ pub(super) fn workspace() -> (Fixture, Args) {
     ] {
         copy(&repo().join(path), &root.join(path));
     }
+    for manifest_root in fs::read_dir(root.join("cli_manifests")).unwrap() {
+        registry_fixture::drop_retained_records(&manifest_root.unwrap().path());
+    }
     let templates = Path::new(env!("CARGO_MANIFEST_DIR")).join(GOVERNING);
     copy(
         &templates.join("manifest-root"),

@@ -98,9 +98,10 @@ fn parse_codex_approval_policy(value: &Value) -> Result<CodexApprovalPolicy, Age
         "on-failure" => Ok(CodexApprovalPolicy::OnFailure),
         "on-request" => Ok(CodexApprovalPolicy::OnRequest),
         "never" => Ok(CodexApprovalPolicy::Never),
-        other => Err(AgentWrapperError::InvalidRequest {
+        // What was sent instead is never repeated.
+        _ => Err(AgentWrapperError::InvalidRequest {
             message: format!(
-                "{EXT_CODEX_APPROVAL_POLICY} must be one of: untrusted | on-failure | on-request | never (got {other:?})"
+                "{EXT_CODEX_APPROVAL_POLICY} must be one of: untrusted | on-failure | on-request | never"
             ),
         }),
     }
@@ -112,9 +113,9 @@ fn parse_codex_sandbox_mode(value: &Value) -> Result<CodexSandboxMode, AgentWrap
         "read-only" => Ok(CodexSandboxMode::ReadOnly),
         "workspace-write" => Ok(CodexSandboxMode::WorkspaceWrite),
         "danger-full-access" => Ok(CodexSandboxMode::DangerFullAccess),
-        other => Err(AgentWrapperError::InvalidRequest {
+        _ => Err(AgentWrapperError::InvalidRequest {
             message: format!(
-                "{EXT_CODEX_SANDBOX_MODE} must be one of: read-only | workspace-write | danger-full-access (got {other:?})"
+                "{EXT_CODEX_SANDBOX_MODE} must be one of: read-only | workspace-write | danger-full-access"
             ),
         }),
     }

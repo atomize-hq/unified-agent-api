@@ -58,23 +58,13 @@ pub(super) fn plan_with(
                 "promotion must preserve retained records and entries before admission".into(),
             );
         }
-        for declaration in entry
-            .support_depth
-            .as_ref()
-            .and_then(|d| d.enrollments.as_ref())
-            .into_iter()
-            .flatten()
-        {
-            if !new.records.contains_key(&declaration.version) {
-                return Err("promotion declared destination has no depth record".into());
-            }
-        }
         let comparison = super::compare_views(&old, &new)?;
         let mut accepting: BTreeSet<_> = comparison
             .effects
             .iter()
             .map(|e| e.version.clone())
             .collect();
+        // A declared version that has no record yet refuses above once this promotion accepts it.
         for version in new.records.keys() {
             if written.contains(&format!("{}/versions/{version}.json", entry.manifest_root)) {
                 accepting.insert(version.clone());

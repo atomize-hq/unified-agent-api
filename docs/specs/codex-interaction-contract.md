@@ -58,9 +58,19 @@ existing event-finality gate.
 
 No handler is required when native Codex completes without a client request, including native
 AutoReview selected through existing home/configuration. An actual request without a handler,
-or an interaction during noninteractive mode, produces the safe `approval required` failure,
-interrupts an accepted turn when applicable, and cleans up. Registration alone does not select
+or an interaction during noninteractive mode, produces the safe `approval required` failure at once,
+whatever its scope and whichever acknowledgement is still outstanding, interrupts an accepted turn
+when applicable, and cleans up. Registration alone does not select
 AutoReview or authorize an automatic decision.
+
+`approval required` is kept for a refusal: a request nobody may answer, a malformed or unsupported
+one, or an exceeded interaction limit, an app-server frame over 1 MiB included. A lost connection, or
+output that is not JSON or not a message, is `codex app-server rpc error`. While the server is not
+ready yet a lost connection is `codex app-server handshake failed`. Cancellation and the timeout keep
+their own messages.
+
+When ending the process fails as well, `; codex app-server cleanup failed (transport)` or
+`(protocol)` follows the reason. The terminal error event and the completion carry the same message.
 
 Protocol fixtures establish adapter behavior and source correspondence. They do not establish
 successful native model execution, real command/file approval execution, pilot qualification,

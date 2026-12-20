@@ -355,19 +355,19 @@ fn packet_prompt_and_contract_pin_debt_reauthorization_semantics() {
 #[test]
 fn placeholder_is_identity_ordered_distinct_and_can_reconcile_satisfied() {
     let fixture = fixture_root("prepare-agent-maintenance-placeholder-canonical");
-    seed_registry(&fixture);
-    seed_opencode_support_files(&fixture);
-    seed_opencode_debt(&fixture, "1.18.30", "coverage.authorization.json");
+    seed_registry_with(&fixture, STAND_IN_REGISTRY);
+    seed_orchid_support_files(&fixture);
+    seed_orchid_debt(&fixture, "1.18.30", "coverage.authorization.json");
     write_agent_report(
         &fixture,
-        "opencode",
+        "orchid",
         "1.18.30",
         "coverage.authorization.json",
         &["alpha", "zeta"],
         false,
     );
 
-    let initial = build_prepare_plan(&fixture, &opencode_args()).expect("build placeholder");
+    let initial = build_prepare_plan(&fixture, &orchid_args()).expect("build placeholder");
     let audit = initial
         .request
         .support_surface_audit
@@ -384,17 +384,17 @@ fn placeholder_is_identity_ordered_distinct_and_can_reconcile_satisfied() {
     assert_eq!(audit.deferred_preexisting_gaps.len(), 2);
     apply_prepare_plan(&fixture, &initial).expect("freeze placeholder");
 
-    seed_opencode_debt(&fixture, "1.18.31", "coverage.any.json");
+    seed_orchid_debt(&fixture, "1.18.31", "coverage.any.json");
     write_agent_report(
         &fixture,
-        "opencode",
+        "orchid",
         "1.18.31",
         "coverage.any.json",
         &["alpha", "zeta"],
         true,
     );
     let request_path =
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml";
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml";
     let loaded = request::load_request_envelope_validated(&fixture, Path::new(request_path))
         .expect("perfect relay reconciles");
     assert_eq!(
@@ -403,9 +403,9 @@ fn placeholder_is_identity_ordered_distinct_and_can_reconcile_satisfied() {
     );
 }
 
-fn opencode_args() -> Args {
+fn orchid_args() -> Args {
     Args {
-        agent: "opencode".to_string(),
+        agent: "orchid".to_string(),
         current_version: "1.18.30".to_string(),
         latest_stable: "1.18.32".to_string(),
         target_version: "1.18.31".to_string(),
@@ -413,7 +413,7 @@ fn opencode_args() -> Args {
         detected_by: ".github/workflows/agent-maintenance-release-watch.yml".to_string(),
         dispatch_kind: "packet_pr".to_string(),
         dispatch_workflow: None,
-        branch_name: "automation/opencode-maintenance-1.18.31".to_string(),
+        branch_name: "automation/orchid-maintenance-1.18.31".to_string(),
         request_recorded_at: "2026-09-24T08:00:00Z".to_string(),
         request_commit: "abcdef1".to_string(),
         dry_run: true,
@@ -490,36 +490,30 @@ fn seed_debt_for_version(root: &Path, split_zeta: bool, version: &str, report: &
     );
 }
 
-fn seed_opencode_support_files(root: &Path) {
-    let registry = agent_registry::AgentRegistry::parse(SEEDED_REGISTRY).expect("registry");
-    let targets = &registry
-        .find("opencode")
-        .expect("opencode")
-        .canonical_targets;
+fn seed_orchid_support_files(root: &Path) {
+    let registry = agent_registry::AgentRegistry::parse(STAND_IN_REGISTRY).expect("registry");
+    let targets = &registry.find("orchid").expect("orchid").canonical_targets;
     write_text(
         &root.join(".github/workflows/agent-maintenance-open-pr.yml"),
         "name: Packet PR worker\n",
     );
     write_text(
-        &root.join("cli_manifests/opencode/latest_validated.txt"),
+        &root.join("cli_manifests/orchid/latest_validated.txt"),
         "1.18.30\n",
     );
     write_text(
-        &root.join("cli_manifests/opencode/RULES.json"),
+        &root.join("cli_manifests/orchid/RULES.json"),
         &json!({"union": {"expected_targets": targets}}).to_string(),
     );
 }
 
-fn seed_opencode_debt(root: &Path, version: &str, report: &str) {
-    let registry = agent_registry::AgentRegistry::parse(SEEDED_REGISTRY).expect("registry");
-    let targets = &registry
-        .find("opencode")
-        .expect("opencode")
-        .canonical_targets;
-    let evidence = format!("cli_manifests/opencode/reports/{version}/{report}");
+fn seed_orchid_debt(root: &Path, version: &str, report: &str) {
+    let registry = agent_registry::AgentRegistry::parse(STAND_IN_REGISTRY).expect("registry");
+    let targets = &registry.find("orchid").expect("orchid").canonical_targets;
+    let evidence = format!("cli_manifests/orchid/reports/{version}/{report}");
     let rows = [
         agent_debt_row(
-            "opencode",
+            "orchid",
             "zeta-b",
             "zeta",
             &targets[1..].join(", "),
@@ -527,21 +521,14 @@ fn seed_opencode_debt(root: &Path, version: &str, report: &str) {
             &evidence,
         ),
         agent_debt_row(
-            "opencode",
+            "orchid",
             "alpha",
             "alpha",
             &targets.join(", "),
             version,
             &evidence,
         ),
-        agent_debt_row(
-            "opencode",
-            "zeta-a",
-            "zeta",
-            &targets[0],
-            version,
-            &evidence,
-        ),
+        agent_debt_row("orchid", "zeta-a", "zeta", &targets[0], version, &evidence),
     ];
     write_text(
         &root.join(support_audit::NON_TUI_SUPPORT_DEBT_PATH),
@@ -616,7 +603,7 @@ fn write_agent_report(
     surfaces: &[&str],
     write_exact: bool,
 ) {
-    let registry = agent_registry::AgentRegistry::parse(SEEDED_REGISTRY).expect("registry");
+    let registry = agent_registry::AgentRegistry::parse(STAND_IN_REGISTRY).expect("registry");
     let targets = &registry.find(agent).expect("agent").canonical_targets;
     let rows = surfaces
         .iter()

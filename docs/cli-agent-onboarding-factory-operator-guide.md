@@ -266,10 +266,10 @@ After the approval artifact exists, continue with the existing create lane exact
 
 ## Naming and path rules
 
-- `agent_id` is the machine identifier used by code, manifests, registry entries, and command flags. Example: `gemini_cli`.
-- `agent_id` spelling carries through underscored code and manifest paths such as `crates/gemini_cli`, `crates/agent_api/src/backends/gemini_cli`, `cli_manifests/gemini_cli`, and `cargo run -p xtask -- scaffold-wrapper-crate --agent gemini_cli --write`.
-- `onboarding_pack_prefix` is the docs-pack path prefix owned by onboarding metadata. It is a path prefix, not a full path. Example: `gemini-cli-onboarding`.
-- Create-mode docs paths come from `onboarding_pack_prefix`, so they are often hyphenated even when `agent_id` is underscored. Example: `docs/agents/lifecycle/gemini-cli-onboarding/governance/approved-agent.toml`.
+- `agent_id` is the machine identifier used by code, manifests, registry entries, and command flags. Example: `example_cli`.
+- `agent_id` spelling carries through underscored code and manifest paths such as `crates/example_cli`, `crates/agent_api/src/backends/example_cli`, `cli_manifests/example_cli`, and `cargo run -p xtask -- scaffold-wrapper-crate --agent example_cli --write`.
+- `onboarding_pack_prefix` is the docs-pack path prefix owned by onboarding metadata. It is a path prefix, not a full path. Example: `example-cli-onboarding`.
+- Create-mode docs paths come from `onboarding_pack_prefix`, so they are often hyphenated even when `agent_id` is underscored. Example: `docs/agents/lifecycle/example-cli-onboarding/governance/approved-agent.toml`.
 - Create-mode lifecycle state artifact: `docs/agents/lifecycle/<onboarding_pack_prefix>/governance/lifecycle-state.json`.
 - Create-mode publication handoff artifact: `docs/agents/lifecycle/<onboarding_pack_prefix>/governance/publication-ready.json`.
 - Maintenance packet roots do not use `onboarding_pack_prefix`. They are derived from `agent_id` as `docs/agents/lifecycle/<agent_id>-maintenance/`.
@@ -385,8 +385,9 @@ reviewed edit to `RULES.json` and `VALIDATOR_SPEC.md`.
   for that version would claim a snapshot that does not exist yet, and onboarding depth enablement
   is not available.
 
-`onboard-agent` enables no depth path: `--write` still refuses a workspace that declares or
-retains depth state.
+`onboard-agent` enables no support depth for the new agent. An agent in the repository that already
+has depth does not get in its way: see
+[step 7](#7-maintain-an-agent-that-has-support-depth).
 
 ### 4. Finish the runtime follow-on
 
@@ -491,19 +492,19 @@ The expected stale-bundle failure shape is now explicit. Operators will see eith
 - `prepare-publication --check` fail with a message like `runtime input-contract required_handoff_commands must match the frozen publication command set exactly`, plus direct `repair-runtime-evidence` guidance
 - `check-agent-drift --agent <agent_id>` report `category_id: runtime_evidence_drift` with the exact repair commands and deterministic repair run directory
 
-Concrete `aider` repair sequence:
+Repair sequence, shown for an agent named `example_cli`:
 
 ```sh
-cargo run -p xtask -- check-agent-drift --agent aider
-cargo run -p xtask -- repair-runtime-evidence --approval docs/agents/lifecycle/aider-onboarding/governance/approved-agent.toml --check
-cargo run -p xtask -- repair-runtime-evidence --approval docs/agents/lifecycle/aider-onboarding/governance/approved-agent.toml --write
-cargo run -p xtask -- prepare-publication --approval docs/agents/lifecycle/aider-onboarding/governance/approved-agent.toml --check
-cargo run -p xtask -- check-agent-drift --agent aider
+cargo run -p xtask -- check-agent-drift --agent example_cli
+cargo run -p xtask -- repair-runtime-evidence --approval docs/agents/lifecycle/example-cli-onboarding/governance/approved-agent.toml --check
+cargo run -p xtask -- repair-runtime-evidence --approval docs/agents/lifecycle/example-cli-onboarding/governance/approved-agent.toml --write
+cargo run -p xtask -- prepare-publication --approval docs/agents/lifecycle/example-cli-onboarding/governance/approved-agent.toml --check
+cargo run -p xtask -- check-agent-drift --agent example_cli
 ```
 
-For the committed `aider` repair run, the bundle lives at:
+The repair bundle lives at:
 
-`docs/agents/.uaa-temp/runtime-follow-on/runs/repair-aider-runtime-follow-on/`
+`docs/agents/.uaa-temp/runtime-follow-on/runs/repair-example_cli-runtime-follow-on/`
 
 ### 6. Run post-proof target validation
 
@@ -652,8 +653,7 @@ Use maintenance mode for an already-onboarded agent when drift is detected or a 
 
 The procedure below documents the live committed workflow surfaces.
 
-That convergence has landed. The `opencode` `packet_pr` proving run established the direction —
-shared watcher, shared packet PR opener, shared prepared request schema, shared relay, and
+That convergence has landed: shared watcher, shared packet PR opener, shared prepared request schema, shared relay, and
 explicit manual closeout — and multi-target parity acquisition and promotion now follow it too.
 The per-agent `codex` and `claude_code` acquisition/promotion workflows have been deleted and
 replaced by two reusable, agent-agnostic lanes:
@@ -973,13 +973,75 @@ gh pr checks <main_pr_number>
 
 If another purpose label is already present, remove it when selecting its replacement so exactly one remains. The maintainer reviews the full staging → main diff and merges only after the required checks pass.
 
+### 7. Maintain an agent that has support depth
 
+Name coverage says that the wrapper knows a command or flag. Support depth says how well the wrapper
+handles it: what it checks, parses, reports and cleans up. Each such promise needs evidence. The
+rules are in the [support-depth contract](specs/support-depth-contract.md) and the
+[native evidence spec](specs/support-depth-native-evidence-v2.md). This step says when to do what.
+
+An agent has support depth for a version when its entry in `crates/xtask/data/agent_registry.toml`
+holds a `support_depth` table that declares that version. Today the registry accepts one such
+declaration: Codex `0.156.1`, on the maintenance path. Every other version and agent follows steps 1
+to 6 alone, also while that declaration is there.
+
+The [packet](#2-author-or-prepare-the-request-artifact) of a declared version carries a depth record
+and its own `## Support depth` section in `HANDOFF.md`, with the exact commands in order. Steps 1 to 6
+stay as they are, with these additions:
+
+| When | Additional work | Who |
+| --- | --- | --- |
+| Before preparing | The version needs its acquired snapshots and reports, and an ordinary packet that leaves no required uplift. Then land the declaration and prepare the packet again | Maintainer approves the declaration |
+| After preparing | Classify every surface that the record lists under `obligations.classification_required`, in the registry. `prepare-agent-maintenance` prints the `classification_basis` that each operation's rows must carry. Prepare once more with a new `--request-recorded-at` | Maintainer approves the rows |
+| Before the live run | Generate the native profile with `depth-native-profile` and land it through a reviewed pull request. The reviewer of the test links may be an independent AI review lane, but never the executor | Maintainer approves the summary |
+| Before the relay | Run `depth-native-collect` once, commit its evidence, then post the comment that `depth-native-prepare-finish` prints, after correcting its attestations | Maintainer, signed in |
+| At closeout and promotion | No extra command. Both read the evidence and the comments on the packet pull request again, and refuse while any due obligation is not `verified` | As in steps 5 and 6 |
+
+Prepare the live run like this:
+
+- Use the pinned native binary for the declared version and a Linux host with `/usr/bin/bwrap`.
+- Make a new native home whose `config.toml` is exactly the reviewed one (`HOME_CONFIG` in
+  `crates/xtask/src/depth_evidence/native/context/expected.rs`), sign in there, and pass it with
+  `--codex-home`. The sign-in is stored in a file. Never use your everyday Codex home.
+- Make a new, empty project for `--working-dir`, outside this checkout. No folder above the home or
+  the project may hold `.codex`, `.agents` or `AGENTS.md`, and `/etc/codex` must be absent or empty.
+- Work from a clean checkout of the packet branch, whose code must already be on `staging`. From the
+  start of the live run until the promotion has merged, merge nothing into `staging` that changes the
+  wrapper, adapter or `xtask` sources: it makes the evidence stale.
+- The run posts one start comment, uses real model turns and is never repeated to get a pass. An
+  attempt that fails or stops is kept. Correct its cause and start a new attempt under a new name.
+
+Support depth belongs to one agent and its versions. Turning it on for one agent changes nothing for
+the others: their onboarding and maintenance commands run as before. Every command that writes first
+checks the depth that its own output touches, and refuses, before it writes anything, only when it
+would:
+
+- change or remove a depth record, a file of that agent's manifest folder that a record binds, or the
+  agent's declaration;
+- remove the snapshots or reports of a version that has depth (`manifest-retain` keeps them);
+- publish a depth result as accepted, which only closeout and promotion may do.
+
+A record also lists shared sources, such as `Cargo.toml` and the adapter crate. Anyone may change
+those. The agent's results then count as out of date until they are proven again, and whoever made the
+change reruns `support-matrix`, which publishes that.
+
+The evidence itself sits in GitHub comments, so `close-agent-maintenance`, the promotion and the merge
+check (`manifest-validate --tip`) need a signed-in `gh` or a token. Nobody else does. Without one,
+`support-matrix` and the ordinary checks keep what the last commit published, as long as the record
+and the files its evidence covers are unchanged.
+
+For an agent that has depth itself, the onboarding commands (`runtime-follow-on`,
+`repair-runtime-evidence`, and the publication and proving-run commands) have no depth steps yet, so
+they refuse for that agent alone.
 
 ## Generated packet roots
 
 The current repo contains two important generated examples:
 
-- create-mode proving-run packet: `docs/agents/lifecycle/gemini-cli-onboarding/`
-- maintenance-mode packet: `docs/agents/lifecycle/opencode-maintenance/`
+- create-mode packet: `docs/agents/lifecycle/codex-cli-onboarding/` (its governance files). To see the
+  `HANDOFF.md`, README and review files a new packet gets, run the `onboard-agent --dry-run` preview of
+  create mode with the approval of the agent you are adding. Codex's own approval no longer previews:
+  it names one target, and its manifest has since grown to four.
+- maintenance-mode packet: `docs/agents/lifecycle/codex-maintenance/`
 
 Use those roots as evidence for artifact shape and expected outputs. Use this guide for the procedure.

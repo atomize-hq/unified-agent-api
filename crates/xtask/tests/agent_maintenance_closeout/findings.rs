@@ -8,10 +8,10 @@ use super::*;
 
 use crate::closeout::{derive_findings, derive_findings_from_report, DeferredFindingsTruth};
 
-const AGENT: &str = "opencode";
+const AGENT: &str = "orchid";
 const VERSION: &str = "1.14.47";
 const CLOSEOUT_PATH: &str =
-    "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-closeout.json";
+    "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-closeout.json";
 
 fn clean_report() -> drift::AgentDriftReport {
     drift::AgentDriftReport {
@@ -36,7 +36,7 @@ fn closeout_from(
     derived: crate::closeout::DerivedFindings,
 ) -> crate::closeout::MaintenanceCloseout {
     let mut closeout = valid_closeout_struct(
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml",
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml",
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     );
     closeout.resolved_findings = derived.resolved_findings;
@@ -48,7 +48,7 @@ fn closeout_from(
 #[test]
 fn a_clean_report_derives_explicit_none_that_the_validator_accepts() {
     let fixture = fixture_root("t5-clean");
-    seed_opencode_basis(&fixture);
+    seed_orchid_basis(&fixture);
     let live = clean_report();
 
     let derived = derive_findings_from_report(&fixture, AGENT, VERSION, &live)
@@ -78,12 +78,12 @@ fn a_clean_report_derives_explicit_none_that_the_validator_accepts() {
 #[test]
 fn a_drifting_report_derives_deferred_findings_the_validator_accepts() {
     let fixture = fixture_root("t5-drift");
-    seed_opencode_basis(&fixture);
+    seed_orchid_basis(&fixture);
     let live = report_with(
         drift::DriftCategory::GovernanceDoc,
         &[
-            "docs/integrations/opencode/governance/seam-2-closeout.md",
-            "docs/agents/lifecycle/opencode-maintenance/HANDOFF.md",
+            "docs/integrations/orchid/governance/seam-2-closeout.md",
+            "docs/agents/lifecycle/orchid-maintenance/HANDOFF.md",
         ],
     );
 
@@ -117,10 +117,10 @@ fn a_drifting_report_derives_deferred_findings_the_validator_accepts() {
 #[test]
 fn a_live_category_the_schema_cannot_express_refuses_rather_than_emitting_it() {
     let fixture = fixture_root("t5-inexpressible");
-    seed_opencode_basis(&fixture);
+    seed_orchid_basis(&fixture);
     let live = report_with(
         drift::DriftCategory::RuntimeEvidence,
-        &["docs/agents/lifecycle/opencode-cli-onboarding/governance/lifecycle-state.json"],
+        &["docs/agents/lifecycle/orchid-cli-onboarding/governance/lifecycle-state.json"],
     );
 
     let err = derive_findings_from_report(&fixture, AGENT, VERSION, &live)
@@ -136,10 +136,10 @@ fn a_live_category_the_schema_cannot_express_refuses_rather_than_emitting_it() {
 #[test]
 fn claiming_a_category_resolved_while_live_drift_reports_it_refuses() {
     let fixture = fixture_root("t5-contradiction");
-    seed_opencode_basis(&fixture);
+    seed_orchid_basis(&fixture);
     let live = report_with(
         drift::DriftCategory::RegistryManifest,
-        &["cli_manifests/opencode/artifacts.lock.json"],
+        &["cli_manifests/orchid/artifacts.lock.json"],
     );
 
     let err = derive_findings_from_report(&fixture, AGENT, VERSION, &live)
@@ -154,7 +154,7 @@ fn claiming_a_category_resolved_while_live_drift_reports_it_refuses() {
 #[test]
 fn only_surfaces_that_exist_are_claimed() {
     let fixture = fixture_root("t5-surfaces-exist");
-    seed_opencode_basis(&fixture);
+    seed_orchid_basis(&fixture);
 
     let derived =
         derive_findings_from_report(&fixture, AGENT, VERSION, &clean_report()).expect("derives");
@@ -177,7 +177,7 @@ fn only_surfaces_that_exist_are_claimed() {
         registry
             .surfaces
             .iter()
-            .any(|s| s.starts_with(&format!("cli_manifests/opencode/reports/{VERSION}/"))),
+            .any(|s| s.starts_with(&format!("cli_manifests/orchid/reports/{VERSION}/"))),
         "{:?}",
         registry.surfaces
     );
@@ -188,7 +188,7 @@ fn only_surfaces_that_exist_are_claimed() {
 #[test]
 fn no_version_scoped_artifact_refuses_and_names_both_causes() {
     let fixture = fixture_root("t5-no-artifacts");
-    seed_opencode_basis(&fixture);
+    seed_orchid_basis(&fixture);
 
     let err = derive_findings_from_report(&fixture, AGENT, "9.9.9", &clean_report())
         .expect_err("a version with no artifacts must refuse")
@@ -201,7 +201,7 @@ fn no_version_scoped_artifact_refuses_and_names_both_causes() {
 #[test]
 fn a_live_finding_with_no_surfaces_refuses() {
     let fixture = fixture_root("t5-no-surfaces");
-    seed_opencode_basis(&fixture);
+    seed_orchid_basis(&fixture);
     let live = report_with(drift::DriftCategory::GovernanceDoc, &[]);
 
     let err = derive_findings_from_report(&fixture, AGENT, VERSION, &live)
@@ -224,7 +224,7 @@ fn a_drift_check_that_cannot_run_refuses_instead_of_recording_none() {
 #[test]
 fn an_unknown_agent_refuses_rather_than_deriving_an_empty_envelope() {
     let fixture = fixture_root("t5-unknown-agent");
-    seed_opencode_basis(&fixture);
+    seed_orchid_basis(&fixture);
     let live = drift::AgentDriftReport {
         agent_id: "nosuchagent".to_string(),
         findings: vec![],
@@ -237,18 +237,18 @@ fn an_unknown_agent_refuses_rather_than_deriving_an_empty_envelope() {
 }
 
 /// The write envelope comes from the registry entry, not from a path list that happens to match
-/// opencode. Each agent's surfaces must sit under its own `manifest_root` — the failure this
+/// orchid. Each agent's surfaces must sit under its own `manifest_root` — the failure this
 /// catches is a derivation that is correct for the agent it was written against and silently wrong
 /// for the other two.
 #[test]
 fn each_agent_derives_surfaces_under_its_own_manifest_root() {
     let fixture = fixture_root("t5-per-agent-envelope");
-    seed_opencode_basis(&fixture);
+    seed_orchid_basis(&fixture);
 
     for (agent, version, manifest_root) in [
         ("codex", "1.0.0", "cli_manifests/codex"),
         ("claude_code", "1.0.0", "cli_manifests/claude_code"),
-        (AGENT, VERSION, "cli_manifests/opencode"),
+        (AGENT, VERSION, "cli_manifests/orchid"),
     ] {
         let live = drift::AgentDriftReport {
             agent_id: agent.to_string(),

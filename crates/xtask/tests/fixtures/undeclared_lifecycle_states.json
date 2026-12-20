@@ -1,15 +1,15 @@
 [
   {
     "schema_version": "1",
-    "agent_id": "aider",
-    "onboarding_pack_prefix": "aider-onboarding",
-    "approval_artifact_path": "docs/agents/lifecycle/aider-onboarding/governance/approved-agent.toml",
+    "agent_id": "acorn",
+    "onboarding_pack_prefix": "acorn-onboarding",
+    "approval_artifact_path": "docs/agents/lifecycle/acorn-onboarding/governance/approved-agent.toml",
     "approval_artifact_sha256": "ad18273a921eea57f6faa6e22dbc1b9f428e0d46d266f6151038cf322e497a9f",
     "lifecycle_stage": "closed_baseline",
     "support_tier": "publication_backed",
     "side_states": [],
     "current_owner_command": "close-proving-run --write",
-    "expected_next_command": "check-agent-drift --agent aider",
+    "expected_next_command": "check-agent-drift --agent acorn",
     "last_transition_at": "2026-05-11T16:12:03.432687Z",
     "last_transition_by": "xtask close-proving-run --write",
     "required_evidence": [
@@ -46,9 +46,9 @@
     "implementation_summary": {
       "requested_runtime_profile": "default",
       "achieved_runtime_profile": "default",
-      "primary_template": "aider",
+      "primary_template": "claude_code",
       "template_lineage": [
-        "aider"
+        "claude_code"
       ],
       "landed_surfaces": [
         "wrapper_runtime",
@@ -59,9 +59,9 @@
       "deferred_surfaces": [],
       "minimal_profile_justification": null
     },
-    "publication_packet_path": "docs/agents/lifecycle/aider-onboarding/governance/publication-ready.json",
+    "publication_packet_path": "docs/agents/lifecycle/acorn-onboarding/governance/publication-ready.json",
     "publication_packet_sha256": "b6aeb89d1aaab4f99acc8224d68fd47055bde95ae8f6289cda5d160fc3ea3b8c",
-    "closeout_baseline_path": "docs/agents/lifecycle/aider-onboarding/governance/proving-run-closeout.json"
+    "closeout_baseline_path": "docs/agents/lifecycle/acorn-onboarding/governance/proving-run-closeout.json"
   },
   {
     "schema_version": "1",
@@ -209,15 +209,15 @@
   },
   {
     "schema_version": "1",
-    "agent_id": "gemini_cli",
-    "onboarding_pack_prefix": "gemini-cli-onboarding",
-    "approval_artifact_path": "docs/agents/lifecycle/gemini-cli-onboarding/governance/approved-agent.toml",
+    "agent_id": "hazel_cli",
+    "onboarding_pack_prefix": "hazel-cli-onboarding",
+    "approval_artifact_path": "docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml",
     "approval_artifact_sha256": "171a77096888823d50c175b52a95d2876ddfe56fdd99271f7429e9aa01da600b",
     "lifecycle_stage": "closed_baseline",
     "support_tier": "publication_backed",
     "side_states": [],
     "current_owner_command": "close-proving-run --write",
-    "expected_next_command": "check-agent-drift --agent gemini_cli",
+    "expected_next_command": "check-agent-drift --agent hazel_cli",
     "last_transition_at": "2026-04-21T11:23:09Z",
     "last_transition_by": "historical-lifecycle-backfill",
     "required_evidence": [
@@ -254,9 +254,9 @@
     "implementation_summary": {
       "requested_runtime_profile": "default",
       "achieved_runtime_profile": "default",
-      "primary_template": "gemini_cli",
+      "primary_template": "claude_code",
       "template_lineage": [
-        "gemini_cli"
+        "claude_code"
       ],
       "landed_surfaces": [
         "wrapper_runtime",
@@ -267,21 +267,21 @@
       "deferred_surfaces": [],
       "minimal_profile_justification": null
     },
-    "publication_packet_path": "docs/agents/lifecycle/gemini-cli-onboarding/governance/publication-ready.json",
+    "publication_packet_path": "docs/agents/lifecycle/hazel-cli-onboarding/governance/publication-ready.json",
     "publication_packet_sha256": "ea495f3ca1b53f51edc2f661e1997a591d430a2f98a470dfe3e2e4c4a677401e",
-    "closeout_baseline_path": "docs/agents/lifecycle/gemini-cli-onboarding/governance/proving-run-closeout.json"
+    "closeout_baseline_path": "docs/agents/lifecycle/hazel-cli-onboarding/governance/proving-run-closeout.json"
   },
   {
     "schema_version": "1",
-    "agent_id": "opencode",
-    "onboarding_pack_prefix": "opencode-cli-onboarding",
-    "approval_artifact_path": "docs/agents/lifecycle/opencode-cli-onboarding/governance/approved-agent.toml",
+    "agent_id": "orchid",
+    "onboarding_pack_prefix": "orchid-cli-onboarding",
+    "approval_artifact_path": "docs/agents/lifecycle/orchid-cli-onboarding/governance/approved-agent.toml",
     "approval_artifact_sha256": "905bdfd0cd7ee72169fb36c546c8448619ecd5e72c98b59421c584386b1feb1f",
     "lifecycle_stage": "closed_baseline",
     "support_tier": "publication_backed",
     "side_states": [],
     "current_owner_command": "close-proving-run --write",
-    "expected_next_command": "check-agent-drift --agent opencode",
+    "expected_next_command": "check-agent-drift --agent orchid",
     "last_transition_at": "2026-04-18T19:31:24-05:00",
     "last_transition_by": "historical-lifecycle-backfill",
     "required_evidence": [
@@ -320,9 +320,9 @@
     "implementation_summary": {
       "requested_runtime_profile": "default",
       "achieved_runtime_profile": "default",
-      "primary_template": "opencode",
+      "primary_template": "claude_code",
       "template_lineage": [
-        "opencode"
+        "claude_code"
       ],
       "landed_surfaces": [
         "wrapper_runtime",
@@ -335,8 +335,8 @@
       "deferred_surfaces": [],
       "minimal_profile_justification": null
     },
-    "publication_packet_path": "docs/agents/lifecycle/opencode-cli-onboarding/governance/publication-ready.json",
+    "publication_packet_path": "docs/agents/lifecycle/orchid-cli-onboarding/governance/publication-ready.json",
     "publication_packet_sha256": "bfaa4b191a8dc832c5891c5bf4b74646b1085e06737fe1fcf37fc012018f0f95",
-    "closeout_baseline_path": "docs/agents/lifecycle/opencode-cli-onboarding/governance/proving-run-closeout.json"
+    "closeout_baseline_path": "docs/agents/lifecycle/orchid-cli-onboarding/governance/proving-run-closeout.json"
   }
 ]

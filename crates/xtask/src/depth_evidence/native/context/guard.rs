@@ -1,7 +1,8 @@
 //! Producer-only local checks. Never read, inventory, hash or copy authentication stores.
 use super::environment_known;
-mod assets;
+pub mod assets;
 mod project;
+pub mod runtime;
 pub use project::ProjectGuard;
 use std::{
     collections::BTreeMap,
@@ -65,6 +66,8 @@ pub struct LocalGuard {
     environment: BTreeMap<OsString, OsString>,
     home_stamp: Stamp,
     project_stamp: Stamp,
+    /// Which sign-in store was there. Native may refresh its content, never its presence.
+    signed_in: Option<super::Authentication>,
 }
 // Retained only in memory. Bind nonsecret input values and auth-channel presence,
 // never credential bytes or reviewed non-effect channel values.
@@ -190,6 +193,8 @@ fn loaders(
         "hooks",
         "plugins",
         "mcp.json",
+        // Native writes this for every company account that receives settings from the cloud.
+        "cloud-config-bundle-cache.json",
     ] {
         if present(home.join(name)) {
             return Err(Refusal::ForeignLoader);
@@ -210,10 +215,15 @@ fn loaders(
         }
     }
     assets::bundled(home)?;
-    if present(system.to_path_buf()) {
+    if present(system.to_path_buf()) && !empty(system) {
         return Err(Refusal::ForeignLoader);
     }
     Ok(())
+}
+/// A real directory with nothing in it loads nothing. One that cannot be read is not known empty.
+fn empty(dir: &Path) -> bool {
+    std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir())
+        && std::fs::read_dir(dir).is_ok_and(|mut entries| entries.next().is_none())
 }
 pub fn pinned_binary_matches(digest: &str) -> bool {
     assets::binary_matches(digest)
@@ -226,7 +236,8 @@ impl LocalGuard {
     ) -> Result<Self, Refusal> {
         Self::inspect_with_system(home, project, env, Path::new("/etc/codex"))
     }
-    pub(super) fn inspect_with_system(
+    /// `inspect` with another folder in place of the one Codex reads for the whole machine.
+    pub fn inspect_with_system(
         home: &Path,
         project: &Path,
         env: &BTreeMap<OsString, OsString>,
@@ -244,7 +255,7 @@ impl LocalGuard {
         let config = config(&home)?;
         let home_stamp = directory_stamp(&home)?;
         let project_stamp = directory_stamp(&project)?;
-        Ok(Self {
+        let mut guard = Self {
             home,
             project,
             system: system.into(),
@@ -252,10 +263,46 @@ impl LocalGuard {
             environment: environment_inputs(env),
             home_stamp,
             project_stamp,
-        })
+            signed_in: None,
+        };
+        guard.signed_in = guard.authentication();
+        Ok(guard)
     }
     pub fn home(&self) -> &Path {
         &self.home
+    }
+    /// Refuse a home other than the reviewed one. No request asks for its pair of approval policy and
+    /// sandbox, so only then does a matching turn show that the request's own settings were used.
+    pub fn reviewed(&self) -> Result<(), Refusal> {
+        let reviewed: serde_json::Value =
+            toml_edit::de::from_str(super::expected::HOME_CONFIG).map_err(|_| Refusal::Config)?;
+        let own = self.config.as_ref().map(|(config, _)| config);
+        if own != Some(&reviewed) || self.authentication() != Some(super::Authentication::File) {
+            return Err(Refusal::Config);
+        }
+        Ok(())
+    }
+    /// The one sign-in store native would use, from names and file metadata. Two possible stores,
+    /// or one this guard cannot see, is no answer.
+    pub fn authentication(&self) -> Option<super::Authentication> {
+        let store = self
+            .config
+            .as_ref()
+            .and_then(|(config, _)| config["cli_auth_credentials_store"].as_str())
+            .unwrap_or("file");
+        if store != "file" {
+            return None;
+        }
+        let key = ["OPENAI_API_KEY", "CODEX_API_KEY"]
+            .iter()
+            .any(|key| self.environment.contains_key(std::ffi::OsStr::new(key)));
+        match (std::fs::symlink_metadata(self.home.join("auth.json")), key) {
+            (Ok(meta), false) if meta.is_file() => Some(super::Authentication::File),
+            (Err(e), true) if e.kind() == std::io::ErrorKind::NotFound => {
+                Some(super::Authentication::Environment)
+            }
+            _ => None,
+        }
     }
     pub fn recheck(&self, env: &BTreeMap<OsString, OsString>) -> Result<(), Refusal> {
         if *self != Self::inspect_with_system(&self.home, &self.project, env, &self.system)? {

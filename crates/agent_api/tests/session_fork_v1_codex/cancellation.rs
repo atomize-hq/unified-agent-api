@@ -73,15 +73,17 @@ async fn explicit_cancel_interrupts_turn_and_completion_is_cancelled() {
         completion,
     } = handle;
 
-    let first = tokio::time::timeout(
-        Duration::from_secs(1),
-        std::future::poll_fn(|cx| events.as_mut().poll_next(cx)),
-    )
-    .await
-    .expect("first event should arrive");
-    let Some(_first) = first else {
-        panic!("events stream ended before first event");
-    };
+    // The session is known first. Only what follows it shows that the turn was accepted.
+    for named in [true, false] {
+        let event = tokio::time::timeout(
+            Duration::from_secs(1),
+            std::future::poll_fn(|cx| events.as_mut().poll_next(cx)),
+        )
+        .await
+        .expect("two events should arrive")
+        .expect("events stream stays open");
+        assert_eq!(event.data.is_some(), named);
+    }
 
     let settled = cancel.process_settlement().expect("app-server custody");
     cancel.cancel();

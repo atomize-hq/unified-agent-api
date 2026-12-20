@@ -103,16 +103,11 @@ fn ne6_legacy_snapshot_out_dir_refuses_depth_destination() {
                 "--claude-binary",
                 "cli_manifests/claude_code",
             ),
-            (
-                "opencode-snapshot",
-                "--opencode-binary",
-                "cli_manifests/opencode",
-            ),
             ("codex-snapshot", "--codex-binary", MANIFEST_ROOT),
             // A destination that does not exist yet resolves through its nearest ancestor.
             (
-                "opencode-snapshot",
-                "--opencode-binary",
+                "claude-snapshot",
+                "--claude-binary",
                 "cli_manifests/depth_fixture/not-yet/created",
             ),
         ] {
@@ -134,7 +129,7 @@ fn ne7_historical_lifecycle_backfill_refuses_depth_workspace() {
         let ws = Workspace::with(depth);
         ws.assert_refuses(&["historical-lifecycle-backfill", "--all"], &reason);
         ws.assert_refuses(
-            &["historical-lifecycle-backfill", "--agent", "opencode"],
+            &["historical-lifecycle-backfill", "--agent", "claude_code"],
             &reason,
         );
     }

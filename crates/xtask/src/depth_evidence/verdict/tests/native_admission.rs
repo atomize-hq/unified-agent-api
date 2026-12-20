@@ -9,7 +9,9 @@ use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
 };
+mod kept;
 mod producer;
+mod production;
 mod regressions;
 #[derive(Default)]
 struct Fake {
@@ -68,6 +70,25 @@ impl Fake {
         );
     }
 }
+/// Who posts the fixture's registration, and who reviewed its mappings.
+const EXECUTOR: &str = "github:maintainer:7";
+const REVIEWER: &str = "independent-review";
+/// What an attempt that reached `executed` retains; `finished` is whether both runs ended well.
+fn report(executed: &[CaseResult], finished: bool) -> serde_json::Value {
+    let run = |results: Vec<serde_json::Value>| json!({"collector_finished":finished,"final_identity_matches":finished,"journal_valid":true,"results":results});
+    let steps = |enclosed: bool| {
+        let own = |r: &&CaseResult| {
+            form::cases::live(&r.case).is_some_and(|(v, _)| (v == "external") == enclosed)
+        };
+        (executed.iter().filter(own))
+            .map(|r| json!({"case":r.case,"outcome":r.outcome,"observation":form::NativeObservation::default(),"elapsed_ms":1,"failure":null}))
+            .collect()
+    };
+    let tests: Vec<_> = (executed.iter())
+        .filter(|r| form::cases::live(&r.case).is_none())
+        .collect();
+    json!({"schema_version":1,"tests":tests,"runs":[run(steps(false)),run(steps(true))]})
+}
 fn canonical<T: serde::Serialize>(root: &Path, path: &str, value: &T) -> FileRef {
     write(
         root,
@@ -86,6 +107,7 @@ fn seal(record: &mut DepthRecord) {
         e.identity = part_identity(e).unwrap();
     }
 }
+#[derive(Clone)]
 struct Attempt {
     receipt: form::NativeReceipt,
     selected: FileRef,
@@ -101,15 +123,29 @@ struct NativeFixture {
     built: String,
     attempts: Vec<Attempt>,
     claims: form::Claim,
+    /// Whether the runs of the next installed attempt ended well.
+    finished: bool,
+    /// What somebody makes of the next attempt's retained report.
+    retained: fn(&mut serde_json::Value),
+    /// Whether the attempt stopped before it kept the context of what failed.
+    unobserved: bool,
 }
 impl NativeFixture {
     fn new() -> Self {
         Self::new_outcome(CaseOutcome::Passed)
     }
     fn new_outcome(outcome: CaseOutcome) -> Self {
+        Self::new_for(EnrollmentOrigin::Isolated, outcome)
+    }
+    fn new_for(origin: EnrollmentOrigin, outcome: CaseOutcome) -> Self {
         use crate::agent_registry::{support_depth::SupportDepth, REGISTRY_RELATIVE_PATH};
         use crate::depth_evidence::payload::{Package, PackageOrigin};
         let mut f = Fixture::new();
+        // Only live cases carry an observed context, so the fixture's one case is a live one.
+        let live = form::cases::live_name("unattended", "initial");
+        f.receipt.cases.requested[0].name = live.clone();
+        f.receipt.cases.executed[0].case.name = live.clone();
+        f.receipt.adequacy.mapping.assertions[0].case.name = live;
         let root = f.root.path();
         let canonical_registry = registry_fixture::undeclared_registry();
         write(root, REGISTRY_RELATIVE_PATH, canonical_registry);
@@ -119,7 +155,14 @@ impl NativeFixture {
             b"pinned native acquisition identity",
         );
         let manifest = write(root, "crates/xtask/Cargo.toml", "[package]");
+        let definition = write(
+            root,
+            "docs/specs/definition.md",
+            "what each obligation means",
+        );
+        f.current.definition_sha256 = definition.sha256.clone();
         f.graph.inputs.extend([
+            definition,
             acquisition.clone(),
             manifest,
             f.receipt.producer.collector.clone(),
@@ -196,6 +239,7 @@ impl NativeFixture {
         git(root, &["commit", "-qm", "isolated frozen packet"]);
         let built = git(root, &["rev-parse", "HEAD"]);
         f.receipt.scope.version = "0.156.1".into();
+        f.receipt.scope.enrollment_origin = origin.clone();
         f.receipt.scope.obligation.target = "x86_64-unknown-linux-musl".into();
         f.receipt.scope.event = rec.event.clone();
         f.receipt.scope.policy_identity = rec.policy.identity.clone();
@@ -235,17 +279,23 @@ impl NativeFixture {
             cases: f.receipt.cases.clone(),
             mapping: f.receipt.adequacy.mapping.clone(),
         };
+        let canonical_repository = form::Repository {
+            name: "fixture/canonical".into(),
+            id: 3,
+            owner_id: 2,
+        };
         let p = native::Profile {
-            repository: form::Repository {
-                name: "fixture/isolated".into(),
-                id: 1,
-                owner_id: 2,
+            // Production's packet, protected source and permissions are all one repository.
+            repository: match origin {
+                EnrollmentOrigin::Production => canonical_repository.clone(),
+                EnrollmentOrigin::Isolated => form::Repository {
+                    name: "fixture/isolated".into(),
+                    id: 1,
+                    owner_id: 2,
+                },
             },
-            canonical: form::Repository {
-                name: "fixture/canonical".into(),
-                id: 3,
-                owner_id: 2,
-            },
+            origin,
+            canonical: canonical_repository,
             baseline: approved.clone(),
             registry,
             selection,
@@ -269,6 +319,11 @@ impl NativeFixture {
                 .into_iter()
                 .map(|o| (o, claims.mapping.assertions.clone()))
                 .collect(),
+            people: crate::depth_record::due(&f.current.record)
+                .unwrap()
+                .into_iter()
+                .map(|o| (o, (REVIEWER.into(), EXECUTOR.into())))
+                .collect(),
         };
         let mut this = Self {
             f,
@@ -278,6 +333,9 @@ impl NativeFixture {
             built,
             attempts: vec![],
             claims,
+            finished: true,
+            unobserved: false,
+            retained: |_| (),
         };
         this.host_setup();
         this.install(10, outcome);
@@ -306,7 +364,9 @@ impl NativeFixture {
             .ancestor(&self.p.repository, &self.approved, &self.built);
         self.api
             .ancestor(&self.p.repository, &self.built, &self.built);
-        self.api.put(&self.p.repository,&format!("commits/{}/pulls?per_page=100&page=1",self.approved),json!([{"id":8,"number":8,"base":{"ref":"staging","repo":{"id":1,"full_name":"fixture/isolated"}}}]));
+        if self.p.origin == EnrollmentOrigin::Isolated {
+            self.api.put(&self.p.repository,&format!("commits/{}/pulls?per_page=100&page=1",self.approved),json!([{"id":8,"number":8,"base":{"ref":"staging","repo":{"id":1,"full_name":"fixture/isolated"}}}]));
+        }
         self.api.put(
             &self.p.canonical,
             "collaborators/maintainer/permission",
@@ -337,20 +397,34 @@ impl NativeFixture {
             &format!("{prefix}/environment.json"),
             &self.p.environment,
         );
-        claim.cases.raw_output = write(
-            root,
-            &format!("{prefix}/raw.txt"),
-            format!("truthfully retained {outcome:?}"),
-        );
-        claim.cases.executed[0].outcome = outcome;
+        claim.cases.executed[0].outcome = outcome.clone();
+        // Every other case an approved mapping relies on failed.
+        let mut executed = claim.cases.executed.clone();
+        for case in self.p.specs.values().flatten().map(|a| &a.case) {
+            if !executed.iter().any(|r| r.case == *case) {
+                executed.push(CaseResult {
+                    case: case.clone(),
+                    outcome: CaseOutcome::Failed,
+                });
+            }
+        }
+        let requested: Vec<_> = executed.iter().map(|r| r.case.clone()).collect();
+        let mut observations = report(&executed, self.finished);
+        (self.retained)(&mut observations);
+        claim.cases.raw_output =
+            canonical(root, &format!("{prefix}/observations.json"), &observations);
         claim.mapping.obligation = claim.scope.obligation.clone();
-        claim.mapping.executor_identity = format!("native-executor-{id}");
-        claim.mapping.reviewer_identity = "independent-review".into();
-        let context = canonical(
-            root,
-            &format!("{prefix}/context.json"),
-            &form::context::synthetic(&claim.cases.requested, &self.p.graph.inputs[0]).0,
-        );
+        claim.mapping.executor_identity = EXECUTOR.into();
+        claim.mapping.reviewer_identity = REVIEWER.into();
+        let mut context = form::context::synthetic(&requested, &self.p.graph.inputs[0]).0;
+        if self.unobserved {
+            let failed = |case: &CaseIdentity| {
+                let mut failed = executed.iter().filter(|r| r.outcome == CaseOutcome::Failed);
+                failed.any(|r| r.case == *case)
+            };
+            context.cases.retain(|c| !failed(&c.case));
+        }
+        let context = canonical(root, &format!("{prefix}/context.json"), &context);
         let mut plan = form::Plan {
             schema_version: 1,
             scope: claim.scope.clone(),
@@ -363,16 +437,23 @@ impl NativeFixture {
                 b"approved pre-run intent",
             ),
             collector: self.p.collector.clone(),
-            requested: claim.cases.requested.clone(),
+            requested,
         };
         let mut all_claims: Vec<_> = self
             .p
             .specs
-            .keys()
-            .map(|o| {
+            .iter()
+            .map(|(o, assertions)| {
                 let mut c = claim.clone();
                 c.scope.obligation = o.clone();
                 c.mapping.obligation = o.clone();
+                c.mapping.assertions = assertions.clone();
+                c.cases.requested = assertions.iter().map(|a| a.case.clone()).collect();
+                c.cases.executed = executed
+                    .iter()
+                    .filter(|r| c.cases.requested.contains(&r.case))
+                    .cloned()
+                    .collect();
                 c
             })
             .collect();
@@ -406,7 +487,11 @@ impl NativeFixture {
         let proof = git(root, &["rev-parse", "HEAD"]);
         let start = form::Start {
             schema_version: 1,
-            profile: "isolated-codex-native-v1".into(),
+            profile: match self.p.origin {
+                EnrollmentOrigin::Production => "codex-native-v1",
+                EnrollmentOrigin::Isolated => "isolated-codex-native-v1",
+            }
+            .into(),
             repository: self.p.repository.clone(),
             pull_request: 8,
             packet_head: self.built.clone(),
@@ -450,6 +535,23 @@ impl NativeFixture {
             id: id + 10,
             body_sha256: crate::depth_ci::reference("", finish_body.as_bytes()).sha256,
         };
+        // The first comment that adopts a mapping serves every later attempt with the same mapping.
+        let mapping_sha256 = claim.mapping.sha256().unwrap();
+        let endorsement = self
+            .attempts
+            .iter()
+            .map(|a| a.receipt.adequacy.endorsement.clone())
+            .find(|e| e.mapping_sha256 == mapping_sha256)
+            .unwrap_or_else(|| Endorsement {
+                kind: EndorsementKind::IssueComment,
+                repository: self.p.repository.name.clone(),
+                pull_request: 8,
+                id: completion.id,
+                author: "maintainer".into(),
+                source_commit: self.built.clone(),
+                body_sha256: completion.body_sha256.clone(),
+                mapping_sha256,
+            });
         let receipt = form::NativeReceipt {
             schema_version: 2,
             scope: claim.scope.clone(),
@@ -466,16 +568,7 @@ impl NativeFixture {
             cases: claim.cases,
             adequacy: Adequacy {
                 mapping: claim.mapping.clone(),
-                endorsement: Endorsement {
-                    kind: EndorsementKind::IssueComment,
-                    repository: self.p.repository.name.clone(),
-                    pull_request: 8,
-                    id: completion.id,
-                    author: "maintainer".into(),
-                    source_commit: self.built.clone(),
-                    body_sha256: completion.body_sha256,
-                    mapping_sha256: claim.mapping.sha256().unwrap(),
-                },
+                endorsement,
             },
         };
         let selected = save(root, &format!("{prefix}/receipt.json"), &receipt);
@@ -488,7 +581,11 @@ impl NativeFixture {
             self.api.ancestor(&self.p.repository, &a.proof, &proof);
         }
         self.api.ancestor(&self.p.repository, &proof, &proof);
-        self.api.put(&self.p.repository,"pulls/8",json!({"number":8,"base":{"ref":"staging","repo":{"id":1}},"head":{"sha":proof,"repo":{"id":1}}}));
+        let host = self.p.repository.id;
+        self.api.put(&self.p.repository,"pulls/8",json!({"number":8,"base":{"ref":"staging","repo":{"id":host}},"head":{"sha":proof,"repo":{"id":host}}}));
+        if self.p.origin == EnrollmentOrigin::Production {
+            self.packets(&[(3, &self.approved.clone()), (8, &proof)]);
+        }
         let registration = json!({"id":id,"body":start_body,"user":{"id":7,"login":"maintainer"}});
         let completion =
             json!({"id":id+10,"body":finish_body,"user":{"id":7,"login":"maintainer"}});
@@ -500,6 +597,24 @@ impl NativeFixture {
             proof,
         });
         self.comments();
+    }
+    /// Every PR the version's maintenance branch ever opened, oldest generation first.
+    fn packets(&mut self, rows: &[(u64, &str)]) {
+        let repo = self.p.repository.clone();
+        let branch = "automation/codex-maintenance-0.156.1";
+        let rows: Vec<_> = rows
+            .iter()
+            .map(|(n, sha)| {
+                json!({"id":n,"number":n,
+                    "base":{"ref":"staging","repo":{"id":repo.id,"full_name":repo.name}},
+                    "head":{"ref":branch,"sha":sha,"repo":{"id":repo.id}}})
+            })
+            .collect();
+        self.api.put(
+            &repo,
+            &format!("pulls?state=all&base=staging&head=fixture:{branch}&per_page=100&page=1"),
+            json!(rows),
+        );
     }
     fn comments(&mut self) {
         let rows: Vec<_> = self

@@ -48,6 +48,47 @@ pub fn readiness(root: &Path, request: &FreezeRequest) -> Result<Option<PilotRea
 
 pub(super) use crate::agent_registry::support_depth::pilot_scope::{paths, selection};
 
+/// Whether `declaration` is the complete reviewed Codex scope. Every consumer of its frozen P/O
+/// must interpret it exactly as its freeze did; any other declaration keeps the generic resolver.
+pub(super) fn applies(
+    agent: &str,
+    declaration: &crate::agent_registry::support_depth::DepthEnrollmentDeclaration,
+) -> bool {
+    selection(agent, declaration).is_ok()
+}
+/// [`applies`] for the version's declaration in a registry entry.
+pub(super) fn declared(entry: &crate::agent_registry::AgentRegistryEntry, version: &str) -> bool {
+    entry
+        .support_depth
+        .as_ref()
+        .and_then(|table| table.enrollments.as_ref())
+        .into_iter()
+        .flatten()
+        .any(|d| d.version == version && applies(&entry.agent_id, d))
+}
+/// Re-derive O for a policy under the interpretation its declaration selects.
+pub(super) fn derive(
+    view: &mut impl super::acquisition_inputs::Inputs,
+    root: &str,
+    rules: &[u8],
+    policy: &crate::depth_record::PolicyPart,
+    carried: Vec<crate::depth_record::AcceptanceWork>,
+    required: &std::collections::BTreeSet<crate::agent_maintenance::support_audit::SurfaceIdentity>,
+) -> Result<Option<super::acquisition::Acquired>, String> {
+    let facts = applies(&policy.selection.agent_id, &policy.selection.enrollment)
+        .then(|| load(view))
+        .transpose()?;
+    super::acquisition::derive_with_pilot(
+        view,
+        root,
+        rules,
+        policy,
+        carried,
+        required,
+        facts.as_ref(),
+    )
+}
+
 pub(super) fn validate_mode(
     mode: &ModeSelector,
     shard: &serde_json::Value,
@@ -66,4 +107,7 @@ pub(super) fn validate_mode(
     Ok(())
 }
 
-pub(super) use context::load;
+use context::load;
+
+#[cfg(test)]
+mod tests;

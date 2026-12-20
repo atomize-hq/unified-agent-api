@@ -62,10 +62,6 @@
           {
             "context": "Validate Claude Code committed artifacts",
             "integration_id": 15368
-          },
-          {
-            "context": "Validate OpenCode committed artifacts",
-            "integration_id": 15368
           }
         ]
       }

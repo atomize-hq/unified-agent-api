@@ -105,9 +105,11 @@ Selection algorithm (pinned, deterministic):
        Omitting this filter defaults upstream to interactive sources and excludes exec-created
        sessions. An empty source list has the same upstream default; it does not mean all sources.
   2) follow pagination by repeating the call with `cursor = nextCursor` until `nextCursor == null`.
-  3) choose the fork source thread as the thread with the maximum tuple:
+  3) keep only the threads whose `cwd` is an absolute path to the effective working directory, under
+     the same name or after resolving symbolic links. A thread without a `cwd` is never selected.
+  4) choose the fork source thread among those as the thread with the maximum tuple:
      - `(updatedAt, createdAt, id)` using lexicographic ordering (largest wins).
-- If the aggregated thread list is empty, selection fails and the Unified Agent API selection
+- If no thread is left after step 3, selection fails and the Unified Agent API selection
   failure error model applies (see `docs/specs/unified-agent-api/extensions-spec.md`).
 
 ### `thread/fork` (v2)
@@ -132,6 +134,19 @@ Response shape (see generated `ThreadForkResponse`):
   the terminal error, with no session handle.
 - The wrapper's historical typed `on-failure` value is absent from the pinned protocol schema.
   Passing it to the server fails safely as an RPC error; it MUST NOT be replaced with another policy.
+
+Session identity (pinned):
+- A resume MUST end in the session it asked for, by id or as the one `last` resolved to. Codex names
+  a session by a UUID, takes it in any case, without hyphens, in braces or as `urn:uuid:`, and
+  reports one spelling; those are the same session. Any other id fails the run with
+  `"codex resumed a different session"` before it is remembered, reported or used for interactions,
+  and before `turn/start`. No other selection is tried. A fork compares its child to its source the
+  same way.
+- The agent API reports the session as soon as the server names it in its answer to `thread/start`,
+  `thread/resume` or `thread/fork`: one handle event, before `turn/start` is sent and before any
+  other event of the run except the external sandbox warning. It waits for no notification.
+- The acceptance of the turn, its end and the end of the process are separate facts. None of them
+  follows from the handle, and none of them changes it.
 
 Failure behavior (pinned):
 - Method failures MUST be surfaced as a JSON-RPC error response (`{"error":{code,message,data?}}`).
@@ -292,7 +307,8 @@ Legacy approval methods and `codex/event` approval notifications remain recogniz
 they are not claims about the pinned v2 emission shape.
 
 For legacy constructors or a UAA run without an installed interaction handler, an approval request
-MUST fail promptly with safe message `"approval required"`; no approval-response
+MUST fail promptly with safe message `"approval required"`, also while the server still owes the
+answer that would name its thread or turn. Such a request establishes neither; no approval-response
 UI is supplied. The opt-in native client interaction API below and UAA's
 [interaction contract](codex-interaction-contract.md) define application-supplied decisions;
 noninteractive=true does not invoke that handler. When a consumer-visible
@@ -350,8 +366,11 @@ The pinned app-server exposes neither a `shutdown` request nor an `exit` notific
 protocol. The client MUST drain queued writes and close stdin. It MUST await the real child exit;
 after a two-second grace period it MUST kill and reap the child. Completion MUST NOT claim success
 for a failed or forcibly killed process. Initialization and later setup errors also retain owned
-process cleanup. Fork initialization allows up to 60 seconds within the configured
-whole-run deadline. Ordinary MCP retains its shutdown and exit messages.
+process cleanup. Every app server a universal run starts (initial, resume, fork and the session
+lookup) has up to 60 seconds to initialize, and up to 60 seconds for each reply it owes before the
+turn: configuration, requirements, and the started, resumed or forked thread. Listing the sessions
+that selector `last` chooses from has up to 60 seconds in all, however many pages it takes. The
+configured whole-run deadline covers them all, and turn acceptance keeps its three seconds. Ordinary MCP retains its shutdown and exit messages.
 Checked settlement includes the child wait and all three stdio owners.
 
 ## Opt-in native client interactions

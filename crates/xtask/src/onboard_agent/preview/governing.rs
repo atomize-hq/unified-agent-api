@@ -100,7 +100,7 @@ pub(super) fn governing_files(draft: &DraftEntry) -> Vec<(String, String)> {
 
 /// The `union.tool_name` a root declares and its snapshots must carry: the agent id with `_`
 /// replaced by `-`, with a `-cli` suffix unless it already ends in one (`codex` -> `codex-cli`,
-/// `claude_code` -> `claude-code-cli`, `gemini_cli` -> `gemini-cli`).
+/// `claude_code` -> `claude-code-cli`, `example_cli` -> `example-cli`).
 pub(super) fn tool_name(agent_id: &str) -> String {
     let base = agent_id.replace('_', "-");
     if base == "cli" || base.ends_with("-cli") {
@@ -228,8 +228,8 @@ mod tests {
     fn tool_names_follow_the_committed_roots() {
         assert_eq!(tool_name("codex"), "codex-cli");
         assert_eq!(tool_name("claude_code"), "claude-code-cli");
-        assert_eq!(tool_name("opencode"), "opencode-cli");
-        assert_eq!(tool_name("gemini_cli"), "gemini-cli");
+        assert_eq!(tool_name("orchid"), "orchid-cli");
+        assert_eq!(tool_name("hazel_cli"), "hazel-cli");
         assert_eq!(tool_name("depth_fixture"), "depth-fixture-cli");
     }
 

@@ -199,6 +199,21 @@ for line in sys.stdin:
 }
 
 #[test]
+fn a_connection_lost_before_the_server_is_ready_is_a_failed_start() {
+    use codex::mcp::McpError::{Server, Transport};
+    let render = crate::backends::codex::harness::render_backend_error_message;
+    let lost = || super::CodexBackendError::AppServer(Transport("SECRET".into()));
+    let refused = super::CodexBackendError::AppServer(Server("approval required".into()));
+    for (error, ready, expected) in [
+        (lost(), false, "codex app-server handshake failed"),
+        (lost(), true, "codex app-server rpc error"),
+        (refused, false, "approval required"),
+    ] {
+        assert_eq!(render(&super::during_start(error, ready)), expected);
+    }
+}
+
+#[test]
 fn test_cleanup_error_retains_original_backend_variant() {
     let result = super::with_cleanup_error(
         super::CodexBackendError::Timeout {

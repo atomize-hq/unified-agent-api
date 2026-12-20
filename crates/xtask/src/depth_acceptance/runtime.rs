@@ -104,11 +104,69 @@ fn projection(view: &View) -> Result<BTreeMap<(String, String), Option<String>>,
     }
     Ok(values)
 }
-pub(super) fn support(
+/// Everything the adapter crate embeds and advertises, for a revision that must be complete.
+pub(super) fn detect(
     before: &View,
     after: &View,
     effects: &mut BTreeSet<Effect>,
 ) -> Result<(), String> {
+    support(before, after, effects)?;
+    advertising(before, after, effects)
+}
+/// The same for a neutral proposal, which holds only files it changes. An adapter crate it leaves
+/// alone says nothing new about this agent, also while another agent's backend is incomplete.
+pub(super) fn detect_own(
+    before: &View,
+    after: &View,
+    effects: &mut BTreeSet<Effect>,
+) -> Result<(), String> {
+    use crate::runtime_advertising::{features, projection, DATA};
+    let data = crate::support_matrix::AGENT_API_RUNTIME_SUPPORT_DATA_OUTPUT_PATH;
+    let agent = &after.entry.agent_id;
+    let mut complete = false;
+    for (path, text) in after.source.proposed_files() {
+        if path == data {
+            let item = format!("{}_RUNTIME_SUPPORT", agent.to_uppercase());
+            if stated(before, data, &item)? != stated(after, data, &item)? {
+                support(before, after, effects)?;
+            } else {
+                projection(after)?;
+            }
+        } else if path == DATA {
+            let expected = projection::render(&projection::project(&after.registry)?);
+            if normalized(text)? != normalized(&expected)? {
+                return Err("runtime advertising data is stale or unsupported".into());
+            }
+            let item = agent.to_uppercase();
+            complete |= stated(before, DATA, &item)? != stated(after, DATA, &item)?;
+        } else if path == "Cargo.toml" {
+            features::check_workspace_manifest(text)?;
+        } else {
+            complete |= path.starts_with("crates/agent_api/") || path.starts_with(".cargo/");
+        }
+    }
+    if complete {
+        return detect(before, after, effects);
+    }
+    Ok(())
+}
+/// One agent's generated item in a generated file, whatever its formatting.
+fn stated(view: &View, path: &str, item: &str) -> Result<Option<String>, String> {
+    let file = syn::parse_file(&view.source.read(path)?).map_err(|e| format!("{path}: {e}"))?;
+    let mut found = file.items.iter().filter(|i| match i {
+        syn::Item::Const(c) => c.ident == item,
+        syn::Item::Static(s) => s.ident == item,
+        _ => false,
+    });
+    let first = found.next();
+    if found.next().is_some() {
+        return Err(format!("{path}: duplicate {item}"));
+    }
+    first
+        .map(|item| normalized(&item.to_token_stream().to_string()))
+        .transpose()
+}
+fn support(before: &View, after: &View, effects: &mut BTreeSet<Effect>) -> Result<(), String> {
     let old = projection(before)?;
     let now = projection(after)?;
     for ((agent, target), version) in now {
@@ -145,29 +203,19 @@ pub(super) fn host(target: &str) -> Result<(&str, &str), String> {
         _ => Err(format!("unresolved advertising target label {target}")),
     }
 }
-pub(super) fn advertising(
-    before: &View,
-    after: &View,
-    effects: &mut BTreeSet<Effect>,
-) -> Result<(), String> {
-    let old = Revision::with_registry(&before.source, &before.registry)?;
+fn advertising(before: &View, after: &View, effects: &mut BTreeSet<Effect>) -> Result<(), String> {
+    let old = Revision::previous(&before.source, &before.registry)?;
     let now = Revision::with_registry(&after.source, &after.registry)?;
     for added in now.additions(&old)? {
         if added.agent != after.entry.agent_id {
             continue;
         }
-        for (version, record) in &after.records {
-            if !record
-                .policy
-                .selection
-                .enrollment
-                .capabilities
-                .iter()
-                .any(|c| c.id == added.capability)
-            {
+        for (version, enrollment) in after.enrollments() {
+            let mut claimed = enrollment.capabilities.iter();
+            if !claimed.any(|c| c.id == added.capability) {
                 continue;
             }
-            for target in crate::support_matrix::depth::covered_targets(record) {
+            for target in crate::support_matrix::depth::enrolled_targets(enrollment) {
                 let (os, arch) = host(target)?;
                 if now.host_cell(&old, os, arch) == (added.os.as_str(), added.arch.as_str()) {
                     effect(

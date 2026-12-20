@@ -5,17 +5,17 @@ mod harness;
 
 use harness::{
     hyphenated_scaffold_fixture_root, nested_scaffold_fixture_root, run_xtask,
-    wrapper_scaffold_args, HYPHENATED_GEMINI_CRATE_PATH, NESTED_GEMINI_CRATE_PATH,
+    wrapper_scaffold_args, HYPHENATED_HAZEL_CRATE_PATH, NESTED_HAZEL_CRATE_PATH,
 };
 
 #[test]
 fn scaffold_wrapper_crate_nested_registry_path_passes_targeted_cargo_check() {
     let fixture = nested_scaffold_fixture_root("wrapper-scaffold-structural-validity");
 
-    let scaffold = run_xtask(&fixture, wrapper_scaffold_args("--write", "gemini_cli"));
+    let scaffold = run_xtask(&fixture, wrapper_scaffold_args("--write", "hazel_cli"));
     assert_eq!(scaffold.exit_code, 0, "stderr:\n{}", scaffold.stderr);
 
-    let manifest = fs::read_to_string(fixture.join(NESTED_GEMINI_CRATE_PATH).join("Cargo.toml"))
+    let manifest = fs::read_to_string(fixture.join(NESTED_HAZEL_CRATE_PATH).join("Cargo.toml"))
         .expect("read manifest");
     assert!(manifest.contains("version.workspace = true"));
     assert!(manifest.contains("edition = \"2021\""));
@@ -27,7 +27,7 @@ fn scaffold_wrapper_crate_nested_registry_path_passes_targeted_cargo_check() {
 
     let output = Command::new("cargo")
         .current_dir(&fixture)
-        .args(["check", "-p", "unified-agent-api-gemini-cli"])
+        .args(["check", "-p", "unified-agent-api-hazel-cli"])
         .output()
         .expect("run cargo check");
 
@@ -43,21 +43,17 @@ fn scaffold_wrapper_crate_nested_registry_path_passes_targeted_cargo_check() {
 fn scaffold_wrapper_crate_hyphenated_registry_path_passes_targeted_cargo_check() {
     let fixture = hyphenated_scaffold_fixture_root("wrapper-scaffold-hyphen-structural-validity");
 
-    let scaffold = run_xtask(&fixture, wrapper_scaffold_args("--write", "gemini_cli"));
+    let scaffold = run_xtask(&fixture, wrapper_scaffold_args("--write", "hazel_cli"));
     assert_eq!(scaffold.exit_code, 0, "stderr:\n{}", scaffold.stderr);
 
-    let manifest = fs::read_to_string(
-        fixture
-            .join(HYPHENATED_GEMINI_CRATE_PATH)
-            .join("Cargo.toml"),
-    )
-    .expect("read hyphenated manifest");
-    assert!(manifest.contains("[lib]\nname = \"gemini_cli\"\n"));
+    let manifest = fs::read_to_string(fixture.join(HYPHENATED_HAZEL_CRATE_PATH).join("Cargo.toml"))
+        .expect("read hyphenated manifest");
+    assert!(manifest.contains("[lib]\nname = \"hazel_cli\"\n"));
     assert!(manifest.contains("readme = \"README.md\""));
 
     let output = Command::new("cargo")
         .current_dir(&fixture)
-        .args(["check", "-p", "unified-agent-api-gemini-cli"])
+        .args(["check", "-p", "unified-agent-api-hazel-cli"])
         .output()
         .expect("run cargo check");
 

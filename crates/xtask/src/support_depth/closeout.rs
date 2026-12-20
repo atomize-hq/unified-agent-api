@@ -50,7 +50,7 @@ fn current_bindings(
         ResolutionContext {
             baseline: Some(&record.policy.debt_baseline),
             intake: true,
-            pilot: false,
+            pilot: codex_pilot::declared(entry, version),
         },
     )?
     .ok_or("closeout lost depth enrollment")?;
@@ -114,7 +114,7 @@ fn current_bindings(
             );
         }
     }
-    let obligations = acquisition::derive(
+    let obligations = codex_pilot::derive(
         &mut view,
         &entry.manifest_root,
         &rules,

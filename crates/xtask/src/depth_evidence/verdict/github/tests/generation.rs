@@ -582,6 +582,12 @@ fn unavailable_canonical_report_never_becomes_unrelated_absence() {
     use crate::support_depth::acquisition_inputs::Inputs;
     struct Unavailable(crate::runtime_advertising::source::Source, String);
     impl Inputs for Unavailable {
+        fn files_under(&mut self, path: &str) -> Result<Vec<String>, String> {
+            Inputs::files_under(&mut self.0, path)
+        }
+        fn executable(&mut self, path: &str) -> Result<bool, String> {
+            Inputs::executable(&mut self.0, path)
+        }
         fn optional(&mut self, path: &str) -> Result<Option<Vec<u8>>, String> {
             if path == self.1 {
                 return Err("authenticated generation transport unavailable".into());

@@ -468,7 +468,7 @@ fn union_stderr_for_tampered_shard(prefix: &str, tamper: impl FnOnce(&mut Value)
 #[test]
 fn c1_union_rejects_a_shard_declaring_another_tool() {
     let stderr = union_stderr_for_tampered_shard("ccm-c1-union-tool-identity", |s| {
-        s["tool"] = json!("opencode-cli");
+        s["tool"] = json!("orchid-cli");
     });
     assert!(
         stderr.contains("tool mismatch") && stderr.contains("codex-cli"),

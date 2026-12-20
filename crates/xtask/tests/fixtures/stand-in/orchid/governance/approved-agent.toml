@@ -1,0 +1,39 @@
+artifact_version = "1"
+comparison_ref = "docs/agents/selection/cli-agent-selection-packet.md"
+selection_mode = "factory_validation"
+recommended_agent_id = "orchid"
+approved_agent_id = "orchid"
+approval_commit = "dc17fcc08f145f30a32473255c57dde8da4e9140"
+approval_recorded_at = "2026-04-18T19:31:24-05:00"
+
+[descriptor]
+agent_id = "orchid"
+display_name = "Orchid"
+crate_path = "crates/orchid"
+backend_module = "crates/agent_api/src/backends/orchid"
+manifest_root = "cli_manifests/orchid"
+package_name = "unified-agent-api-orchid"
+canonical_targets = ["linux-x64", "darwin-arm64", "win32-x64"]
+wrapper_coverage_binding_kind = "generated_from_wrapper_crate"
+wrapper_coverage_source_path = "crates/orchid"
+always_on_capabilities = [
+  "agent_api.run",
+  "agent_api.events",
+  "agent_api.events.live",
+  "agent_api.config.model.v1",
+  "agent_api.session.resume.v1",
+  "agent_api.session.fork.v1",
+]
+backend_extensions = []
+support_matrix_enabled = true
+capability_matrix_enabled = true
+docs_release_track = "crates-io"
+onboarding_pack_prefix = "orchid-cli-onboarding"
+
+[descriptor.maintenance]
+mode = "explicitly_deferred"
+
+[descriptor.maintenance.deferral]
+reason = "Closed-baseline maintenance settlement is explicitly deferred because this historical agent is not enrolled in registry release-watch maintenance."
+follow_up = "Open a dedicated maintenance lane before any future release-watch enrollment change."
+approved_scope = "create_lane_closeout"

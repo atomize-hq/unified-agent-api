@@ -22,7 +22,7 @@ fn context_process_fixture() {
     std::env::remove_var("UAA_CONTEXT_TEST_MODE");
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime.block_on(async {
-        if mode == "refuse" {
+        if let Some(refused) = mode.strip_prefix("refuse-") {
             let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../..")
                 .canonicalize()
@@ -43,7 +43,10 @@ fn context_process_fixture() {
                 output_dir: leaf,
             };
             let result = super::super::collect(&workspace, args).await;
-            assert_eq!(result.unwrap_err(), "native context refused: environment");
+            assert_eq!(
+                result.unwrap_err(),
+                format!("native context refused: {refused}")
+            );
             return;
         }
         let capture = Capture::install().unwrap();
@@ -54,7 +57,7 @@ fn context_process_fixture() {
             ..Default::default()
         });
         let mut reports = vec![];
-        for (step, interactive) in if mode == "full" {
+        for (step, interactive) in if mode != "observe" {
             vec![
                 ("initial", true),
                 ("resume-last", true),
@@ -69,7 +72,18 @@ fn context_process_fixture() {
                 name: format!("test/{interactive}/{step}"),
                 executable_sha256: "a".repeat(64),
             };
-            capture.begin(case, route(interactive, step), true);
+            capture.begin(
+                case,
+                xtask::depth_evidence::native::context::expected::route(
+                    if interactive {
+                        "interactive"
+                    } else {
+                        "unattended"
+                    },
+                    step,
+                ),
+                true,
+            );
             let mut request = AgentWrapperRunRequest {
                 prompt: "synthetic".into(),
                 timeout: Some(Duration::from_secs(3)),
@@ -117,6 +131,10 @@ fn fixture(mode: &str) -> tempfile::TempDir {
         "sk-synthetic-auth-never-read",
     )
     .unwrap();
+    if mode == "refuse-binary" {
+        let config = context::expected::HOME_CONFIG;
+        fs::write(tmp.path().join("home/config.toml"), config).unwrap();
+    }
     fs::write(tmp.path().join("mode"), mode).unwrap();
     let script = r##"#!/usr/bin/python3
 import sys,json,pathlib
@@ -134,26 +152,35 @@ else:
   elif method=='config/read': result={'origins':{},'config':{'model':'sk-sentinel-model','model_provider':'sk-sentinel-provider','approval_policy':'sk-sentinel-policy','sandbox_mode':'sk-sentinel-sandbox','private_secret':'sk-sentinel-layer'}}
   elif method=='thread/list': result={'data':[{'id':'source','cwd':req['params']['cwd'],'createdAt':1,'updatedAt':2}],'nextCursor':None}
   elif method in ['thread/start','thread/resume','thread/fork']:
-   result={'thread':{'id':'aaaaaaaa-1111-4111-8111-111111111111'},'model':'gpt-5','modelProvider':'openai','serviceTier':None,'approvalPolicy':'on-request','approvalsReviewer':'user','sandbox':{'type':'workspaceWrite'},'cwd':req['params']['cwd'],'runtimeWorkspaceRoots':req['params'].get('runtimeWorkspaceRoots',[]),'instructionSources':[]}
+   # Native resumes the session it was asked for, and gives a new or forked one its own id.
+   own=req['params']['threadId'] if method=='thread/resume' else 'aaaaaaaa-1111-4111-8111-111111111111'
+   result={'thread':{'id':own},'model':'gpt-5','modelProvider':'openai','serviceTier':None,'approvalPolicy':'on-request','approvalsReviewer':'user','sandbox':{'type':'workspaceWrite'},'cwd':req['params']['cwd'],'runtimeWorkspaceRoots':req['params'].get('runtimeWorkspaceRoots',[]),'instructionSources':[]}
    if (p/'mode').read_text()=='foreign': result.update({'model':'sk-native-model','modelProvider':'sk-native-provider','serviceTier':'sk-native-tier','approvalPolicy':'sk-native-policy','approvalsReviewer':'sk-native-reviewer','sandbox':{'type':'sk-native-sandbox'},'cwd':'/sk-native-cwd','runtimeWorkspaceRoots':['/sk-native-root'],'instructionSources':['/sk-native-instruction']})
    if (p/'mode').read_text()=='missing': result={'thread':result['thread']}
+   if (p/'mode').read_text().startswith('switches-'):
+    # Each run has another switch: the only one that is on, or the only one left out.
+    turn=len(list(p.glob('switch-*'))); (p/f'switch-{turn}').touch()
+    names=['sandbox_approval','rules','mcp_elicitations','request_permissions','skill_approval']
+    switches={name:index==turn for index,name in enumerate(names)}
+    if (p/'mode').read_text() in ['switches-missing','switches-other']: del switches[names[turn]]
+    if (p/'mode').read_text() in ['switches-more','switches-other']: switches['sk-native-switch']=True
+    result['approvalPolicy']={'granular':switches}
   elif method=='turn/start': result={'turn':{'id':'native-turn','status':'inProgress','items':[]}}
   elif method=='configRequirements/read': result={'requirements':None}
   else:
    print(json.dumps({'id':req['id'],'error':{'code':-1,'message':'sk-sentinel-error'}}),flush=True)
    continue
   print(json.dumps({'id':req['id'],'result':result}),flush=True)
-  if method=='turn/start': print(json.dumps({'method':'turn/completed','params':{'threadId':'aaaaaaaa-1111-4111-8111-111111111111','turn':{'id':'native-turn','status':'completed','items':[]}}}),flush=True)
+  if method=='turn/start': print(json.dumps({'method':'turn/completed','params':{'threadId':req['params']['threadId'],'turn':{'id':'native-turn','status':'completed','items':[]}}}),flush=True)
 "##;
     fs::write(tmp.path().join("fake"), script).unwrap();
     fs::set_permissions(tmp.path().join("fake"), fs::Permissions::from_mode(0o700)).unwrap();
     let mut command = Command::new(std::env::current_exe().unwrap());
+    // This module has another place in each program that holds it.
+    let (_, module) = module_path!().split_once("::").unwrap();
+    let child = format!("{module}::context_process_fixture");
     command
-        .args([
-            "--exact",
-            "context::process_tests::context_process_fixture",
-            "--nocapture",
-        ])
+        .args(["--exact", &child, "--nocapture"])
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .env("HOME", tmp.path())
@@ -163,7 +190,11 @@ else:
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    if mode == "refuse" {
+    if mode == "refuse-binary" {
+        // The reviewed home signs in from its file alone.
+        command.env_remove("OPENAI_API_KEY");
+    }
+    if mode == "refuse-environment" {
         command.env("UNREVIEWED_NATIVE_OVERRIDE", "sk-sentinel-unknown-channel");
     }
     assert!(
@@ -213,7 +244,14 @@ fn actual_exec_resume_and_managed_children_emit_only_finite_observations() {
 #[cfg(unix)]
 #[test]
 fn producer_guard_refuses_unknown_ambient_channel_before_version_probe() {
-    let tmp = fixture("refuse");
+    let tmp = fixture("refuse-environment");
+    assert!(!tmp.path().join("invoked").exists());
+}
+/// Everything around the program is as reviewed here, so only its own content can refuse it.
+#[cfg(unix)]
+#[test]
+fn producer_guard_refuses_another_program_before_it_starts() {
+    let tmp = fixture("refuse-binary");
     assert!(!tmp.path().join("invoked").exists());
 }
 
@@ -223,7 +261,10 @@ fn actual_managed_and_fork_replies_are_partial_observations_not_complete_context
     let tmp = fixture("full");
     let raw = fs::read(tmp.path().join("observed.json")).unwrap();
     let reports: serde_json::Value = serde_json::from_slice(&raw).unwrap();
-    assert_eq!(reports.as_array().unwrap().len(), 5);
+    let operations: Vec<_> = (reports.as_array().unwrap().iter())
+        .map(|c| c["thread_settings"]["operation"].as_str().unwrap())
+        .collect();
+    assert_eq!(operations, ["start", "resume", "resume", "fork", "fork"]);
     for c in reports.as_array().unwrap() {
         assert_eq!(c["thread_settings"]["model_gpt5"], true);
         assert_eq!(c["thread_settings"]["provider_openai"], true);
@@ -236,6 +277,43 @@ fn actual_managed_and_fork_replies_are_partial_observations_not_complete_context
     assert!(!String::from_utf8(raw).unwrap().contains("sk-sentinel"));
 }
 
+/// Each of the five runs has another switch on, so one read from its neighbour, or always as the
+/// expected value, differs in at least one of them.
+#[cfg(unix)]
+#[test]
+fn every_switch_of_a_granular_policy_is_read_from_the_reply_and_none_may_be_missing() {
+    const SWITCHES: [&str; 5] = [
+        "sandbox_approval",
+        "rules",
+        "mcp_elicitations",
+        "request_permissions",
+        "skill_approval",
+    ];
+    for mode in [
+        "switches-all",
+        "switches-missing",
+        "switches-more",
+        "switches-other",
+    ] {
+        let tmp = fixture(mode);
+        let raw = fs::read_to_string(tmp.path().join("observed.json")).unwrap();
+        let reports: Vec<serde_json::Value> = serde_json::from_str(&raw).unwrap();
+        assert_eq!(reports.len(), SWITCHES.len());
+        for (run, report) in reports.iter().enumerate() {
+            let mut expected = json!({"mode": "granular"});
+            for (index, switch) in SWITCHES.iter().enumerate() {
+                expected[*switch] = json!(index == run);
+            }
+            if mode != "switches-all" {
+                expected = serde_json::Value::Null;
+            }
+            let seen = &report["thread_settings"]["approval"];
+            assert_eq!(*seen, expected, "{mode} run {run}");
+        }
+        assert!(!raw.contains("sk-"));
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn unknown_or_missing_native_settings_never_become_empty_defaults_or_leak() {
@@ -243,16 +321,20 @@ fn unknown_or_missing_native_settings_never_become_empty_defaults_or_leak() {
         let tmp = fixture(mode);
         let bytes = fs::read(tmp.path().join("observed.json")).unwrap();
         let reports: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-        let thread = &reports[2]["thread_settings"];
-        assert_eq!(thread["model_gpt5"], false);
-        assert_eq!(thread["provider_openai"], false);
-        assert_eq!(thread["service_tier_default"], false);
-        assert!(thread["approval"].is_null() && thread["sandbox_mode"].is_null());
-        assert_eq!(thread["reviewer_user"], false);
-        assert_eq!(thread["cwd_matches"], false);
-        assert_eq!(thread["runtime_roots_match"], false);
-        assert_eq!(thread["instructions_empty"], false);
-        assert_eq!(reports[2]["missing"].as_array().unwrap().len(), 6);
+        let reports = reports.as_array().unwrap();
+        assert_eq!(reports.len(), 5);
+        for report in reports {
+            let thread = &report["thread_settings"];
+            assert_eq!(thread["model_gpt5"], false);
+            assert_eq!(thread["provider_openai"], false);
+            assert_eq!(thread["service_tier_default"], false);
+            assert!(thread["approval"].is_null() && thread["sandbox_mode"].is_null());
+            assert_eq!(thread["reviewer_user"], false);
+            assert_eq!(thread["cwd_matches"], false);
+            assert_eq!(thread["runtime_roots_match"], false);
+            assert_eq!(thread["instructions_empty"], false);
+            assert_eq!(report["missing"].as_array().unwrap().len(), 6);
+        }
         assert!(!String::from_utf8(bytes).unwrap().contains("sk-"));
     }
 }

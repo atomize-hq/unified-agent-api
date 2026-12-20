@@ -8,8 +8,10 @@ pub(in crate::depth_evidence::verdict) mod registration;
 mod retained;
 use registration::{register, StartApi};
 use retained::Retained;
-const INTENT: &str = "crates/xtask/data/depth-native-context-intent-v1.json";
-const MAPPINGS: &str = "crates/xtask/data/depth-native-mappings-v1.json";
+pub(super) const INTENT: &str = "crates/xtask/data/depth-native-context-intent-v1.json";
+pub(super) const MAPPINGS: &str = "crates/xtask/data/depth-native-mappings-v1.json";
+/// The one reviewed file that holds every obligation at once. Each retained proof stays smaller.
+pub(super) const MAPPINGS_BYTES: usize = 4 * 1_048_576;
 pub(super) fn canonical(value: &impl serde::Serialize) -> Result<Vec<u8>, String> {
     Ok(serde_json::to_vec(
         &serde_json::to_value(value).map_err(|_| "cannot encode native payload")?,
@@ -61,30 +63,13 @@ fn current(view: &mut GitInputs, p: &Profile) -> Result<Evaluation, String> {
     {
         return Err("native packet selection differs from fixed profile".into());
     }
-    let scope = Scope {
-        agent_id: "codex".into(),
-        version: p.native.version.clone(),
-        event: rec.event.clone(),
-        enrollment_origin: EnrollmentOrigin::Isolated,
-        obligation: due.into_iter().next().unwrap(),
-        policy_identity: rec.policy.identity.clone(),
-        obligations_identity: rec
-            .obligations
-            .as_ref()
-            .ok_or("native packet has no frozen O")?
-            .identity
-            .clone(),
-        rules_revision: rec.policy.rules_revision.clone(),
-        trust_revision: "maintainer-native-v1".into(),
-        review_revision: "maintainer-mapping-v1".into(),
-    };
-    Ok(Evaluation {
-        current: scope,
-        definition_sha256: p.definition_sha256.clone(),
-        record: rec,
-        environment: p.environment.clone(),
-        toolchain: p.toolchain.clone(),
-    })
+    evaluation(
+        &rec,
+        p,
+        due.into_iter()
+            .next()
+            .ok_or("native packet has no due work")?,
+    )
 }
 fn mapped(view: &mut GitInputs, p: &Profile) -> Result<Vec<AdequacyMapping>, String> {
     for path in [INTENT, MAPPINGS] {
@@ -95,7 +80,7 @@ fn mapped(view: &mut GitInputs, p: &Profile) -> Result<Vec<AdequacyMapping>, Str
     let raw = view.required(MAPPINGS)?;
     let mappings: Vec<AdequacyMapping> =
         serde_json::from_slice(&raw).map_err(|_| "invalid fixed native mappings")?;
-    if raw.len() > 1_048_576 || mappings.len() > 4096 || mappings.len() != p.specs.len() {
+    if raw.len() > MAPPINGS_BYTES || mappings.len() > 4096 || mappings.len() != p.specs.len() {
         return Err("native mapping population differs".into());
     }
     let mut seen = BTreeSet::new();
@@ -220,15 +205,7 @@ fn preview(
             &serde_json::to_vec(graph).map_err(|_| "invalid graph")?,
         ),
         covered_inputs: graph.inputs.clone(),
-        absent_inputs: [
-            ".cargo/config",
-            ".cargo/config.toml",
-            "rust-toolchain",
-            "rust-toolchain.toml",
-            "crates/xtask/build.rs",
-        ]
-        .map(str::to_owned)
-        .to_vec(),
+        absent_inputs: graph.absent_inputs(),
     })
 }
 pub(super) fn collect(
@@ -249,6 +226,7 @@ pub(super) fn collect(
         &api,
         interrupts.flag(),
         |root, prefix| {
+            execution::preflight()?;
             crate::depth_ci::native::build(
                 root,
                 prefix,
@@ -259,7 +237,17 @@ pub(super) fn collect(
             )
         },
         |root, args, binary, built, plan| {
-            execution::run(root, args, binary, built, plan, interrupts.flag())
+            execution::Native {
+                root,
+                args,
+                binary,
+                built,
+                plan,
+                expected: &p.context,
+                approved: &p.graph.inputs,
+                cancel: interrupts.flag(),
+            }
+            .run()
         },
     )
 }
@@ -315,7 +303,7 @@ fn collect_inner(
     let prefix = directory(p, &args.attempt)?;
     let mut view = GitInputs::new(&root)?;
     let current = current(&mut view, p)?;
-    let binding = host::bind(api, p, &current)?;
+    let binding = host::bind(&root, api, p, &current)?;
     let mappings = mapped(&mut view, p)?;
     let intent = view.required(INTENT)?;
     if crate::depth_ci::reference("", &intent).sha256 != p.context_intent_sha256 {
@@ -339,7 +327,7 @@ fn collect_inner(
         return Err("measured native build differs from pre-build source closure".into());
     }
     source_check(&root, api, p, &binding, &current, &mut view, &built.build)?;
-    let requested = execution::requested(&built.executable_sha256);
+    let requested = execution::requested(&built)?;
     if requested.iter().cloned().collect::<BTreeSet<_>>()
         != p.specs.values().flatten().map(|a| a.case.clone()).collect()
     {
@@ -374,12 +362,12 @@ fn collect_inner(
     form::Plan::parse(text(&plan_bytes)?)?;
     let plan_ref = retained.put("plan.json", &plan_bytes)?;
     retained.verify()?;
-    if host::bind(api, p, &current)? != binding {
+    if host::bind(&root, api, p, &current)? != binding {
         return Err("native packet/source binding changed before registration".into());
     }
     let start = form::Start {
         schema_version: 1,
-        profile: "isolated-codex-native-v1".into(),
+        profile: profile_name(&p.origin).into(),
         repository: p.repository.clone(),
         pull_request: binding.pr,
         packet_head: binding.packet_head.clone(),
@@ -394,12 +382,11 @@ fn collect_inner(
         control::check(cancel)?;
         source_check(&root, api, p, &binding, &current, &mut view, &built.build)?;
         retained.verify()?;
-        if host::bind(api, p, &current)? != binding
+        if host::bind(&root, api, p, &current)? != binding
             || execution::fingerprint(&binary)? != p.native.executable_sha256
-            || mappings.iter().any(|m| {
-                m.executor_identity
-                    != format!("github:{}:{}", registration.login, registration.author_id)
-            })
+            || mappings
+                .iter()
+                .any(|m| m.executor_identity != registration.account())
         {
             return Err("registered executor, packet or executable differs".into());
         }
@@ -414,36 +401,7 @@ fn collect_inner(
     let raw = retained.put("observations.json", &canonical(&run.observations)?)?;
     let mut claims = Vec::new();
     for (i, m) in mappings.into_iter().enumerate() {
-        let names: BTreeSet<_> = m.assertions.iter().map(|a| a.case.clone()).collect();
-        let cases = Cases {
-            requested: plan
-                .requested
-                .iter()
-                .filter(|c| names.contains(*c))
-                .cloned()
-                .collect(),
-            executed: run
-                .cases
-                .executed
-                .iter()
-                .filter(|r| names.contains(&r.case))
-                .cloned()
-                .collect(),
-            raw_output: raw.clone(),
-        };
-        let mut scope = plan.scope.clone();
-        scope.obligation = m.obligation.clone();
-        let claim = form::Claim {
-            scope,
-            build: plan.build.clone(),
-            provenance: vec![Provenance {
-                kind: crate::depth_evidence::ProvenanceKind::Binary,
-                origin: "pinned native acquisition".into(),
-                file: p.native.acquisition.clone(),
-            }],
-            cases,
-            mapping: m,
-        };
+        let claim = claim(&plan, &run.cases.executed, &raw, m);
         let bytes = canonical(&claim)?;
         form::Claim::parse(text(&bytes)?)?;
         claims.push(retained.put(&format!("claim-{i}.json"), &bytes)?);
@@ -453,7 +411,7 @@ fn collect_inner(
     // Closing drift is a retained refusal, never a discarded attempt or a green outcome.
     retained.verify()?;
     source_check(&root, api, p, &binding, &current, &mut view, &built.build)?;
-    if host::bind(api, p, &current)? != binding
+    if host::bind(&root, api, p, &current)? != binding
         || execution::fingerprint(&binary)? != p.native.executable_sha256
         || !run.complete
     {
@@ -461,9 +419,49 @@ fn collect_inner(
     }
     Ok(())
 }
+/// What one obligation claims from the attempt: its reviewed cases and how they ended.
+fn claim(
+    plan: &form::Plan,
+    executed: &[CaseResult],
+    raw: &FileRef,
+    mapping: AdequacyMapping,
+) -> form::Claim {
+    let names: BTreeSet<_> = mapping.assertions.iter().map(|a| &a.case).collect();
+    let cases = Cases {
+        requested: (plan.requested.iter())
+            .filter(|c| names.contains(c))
+            .cloned()
+            .collect(),
+        executed: (executed.iter())
+            .filter(|r| names.contains(&r.case))
+            .cloned()
+            .collect(),
+        raw_output: raw.clone(),
+    };
+    let mut scope = plan.scope.clone();
+    scope.obligation = mapping.obligation.clone();
+    form::Claim {
+        scope,
+        build: plan.build.clone(),
+        provenance: vec![Provenance {
+            kind: crate::depth_evidence::ProvenanceKind::Binary,
+            origin: "pinned native acquisition".into(),
+            file: plan.native.acquisition.clone(),
+        }],
+        cases,
+        mapping,
+    }
+}
 #[cfg(test)]
 mod tests;
 
+fn claim_source(resolved: &bundle::Resolved) -> Result<&str, String> {
+    let claim = resolved.claims.first();
+    Ok(&claim
+        .ok_or("native attempt has no claims")?
+        .build
+        .source_commit)
+}
 pub(in crate::depth_evidence::verdict) fn prepare_finish(
     root: &Path,
     args: form::PrepareFinishArgs,
@@ -474,7 +472,7 @@ pub(in crate::depth_evidence::verdict) fn prepare_finish(
     let prefix = directory(p, &args.attempt)?;
     let mut view = GitInputs::new(root)?;
     let current = current(&mut view, p)?;
-    let binding = host::bind(api, p, &current)?;
+    let binding = host::bind(root, api, p, &current)?;
     let tree = host::Tree::read(api, &p.repository, &args.evidence_commit)?;
     let bytes = tree.bytes(root, &format!("{prefix}/bundle.json"))?;
     let index = form::Bundle::parse(text(&bytes)?)?;
@@ -496,7 +494,7 @@ pub(in crate::depth_evidence::verdict) fn prepare_finish(
     )?;
     if start.repository != p.repository
         || start.pull_request != binding.pr
-        || start.profile != "isolated-codex-native-v1"
+        || start.profile != profile_name(&p.origin)
         || !population::same_generation(&start.scope, &current.current)
     {
         return Err("completion generation/packet differs".into());
@@ -513,7 +511,7 @@ pub(in crate::depth_evidence::verdict) fn prepare_finish(
         registration,
         evidence_commit: args.evidence_commit,
         bundle,
-        executor_identity: format!("github:{}:{}", own.login, own.author_id),
+        executor_identity: own.account(),
         population_through_id: comments
             .iter()
             .map(|c| c.id)
@@ -528,12 +526,36 @@ pub(in crate::depth_evidence::verdict) fn prepare_finish(
     form::Finish::parse(text(&canonical(&finish)?)?)?;
     // Full immutable bundle/source/claim checks are shared with admission, but no human
     // attestation, adoption, receipt or opaque verdict is manufactured here.
-    bundle::resolve_content(root, api, p, &binding, &start, &finish, &current)?;
+    let resolved = bundle::resolve_content(root, api, p, &binding, &start, &finish, &current)?;
+    let mappings = resolved
+        .claims
+        .iter()
+        .map(|claim| {
+            Ok(serde_json::json!({
+                "mapping_sha256": claim.mapping.sha256()?,
+                "reviewer_identity": claim.mapping.reviewer_identity,
+                "executor_identity": claim.mapping.executor_identity,
+                "independence_attested": false,
+                "counterfactual_adopted": false,
+            }))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let adoption = serde_json::json!({
+        "schema_version": 1,
+        "source_commit": claim_source(&resolved)?,
+        "mappings": mappings,
+    });
     view.verify()?;
-    if host::bind(api, p, &current)? != binding
+    if host::bind(root, api, p, &current)? != binding
         || host::comments(api, p, binding.pr, &bound)? != comments
     {
         return Err("native finish snapshot changed".into());
     }
-    Ok(format!("Unposted template. Review execution, outcomes, ordering and completeness before explicitly attesting; this command posts nothing.\n\n{}",fence("depth-native-finish-v1",&finish)?))
+    Ok(format!(
+        "Unposted template. Review execution, outcomes, ordering and completeness, and that the \
+         named reviewer's report covers every mapping, before explicitly attesting; this command \
+         posts nothing.\n\n{}\n\n{}",
+        fence("depth-native-finish-v1", &finish)?,
+        fence("depth-adequacy-v1", &adoption)?
+    ))
 }

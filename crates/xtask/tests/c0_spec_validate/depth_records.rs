@@ -251,7 +251,7 @@ fn c0_validate_refuses_a_depth_record_in_a_root_that_does_not_adopt_annex_b() {
 
     // A root that names the record elsewhere, another root's place included, is misconfigured.
     rules["storage"]["committed"]["reports"]["depth_record"] =
-        json!("cli_manifests/opencode/reports/<version>/depth-record.json");
+        json!("cli_manifests/orchid/reports/<version>/depth-record.json");
     write_json(&rules_path, &rules);
     assert_fails_at(
         &codex_dir,

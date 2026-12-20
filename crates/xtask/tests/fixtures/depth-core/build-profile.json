@@ -977,26 +977,9 @@
         "registry+https://github.com/rust-lang/crates.io-index#tempfile@3.23.0",
         "registry+https://github.com/rust-lang/crates.io-index#thiserror@1.0.69",
         "registry+https://github.com/rust-lang/crates.io-index#tokio@1.51.6",
-        "workspace:crates/aider#unified-agent-api-aider@0.3.7",
         "workspace:crates/claude_code#unified-agent-api-claude-code@0.3.7",
         "workspace:crates/codex#unified-agent-api-codex@0.3.7",
-        "workspace:crates/gemini_cli#unified-agent-api-gemini-cli@0.3.7",
-        "workspace:crates/opencode#unified-agent-api-opencode@0.3.7",
         "registry+https://github.com/rust-lang/crates.io-index#url@2.5.8"
-      ]
-    },
-    {
-      "id": "workspace:crates/aider#unified-agent-api-aider@0.3.7",
-      "origin": {
-        "kind": "local",
-        "directory": "crates/aider"
-      },
-      "dependencies": [
-        "registry+https://github.com/rust-lang/crates.io-index#futures-core@0.3.31",
-        "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.228",
-        "registry+https://github.com/rust-lang/crates.io-index#serde_json@1.0.145",
-        "registry+https://github.com/rust-lang/crates.io-index#thiserror@1.0.69",
-        "registry+https://github.com/rust-lang/crates.io-index#tokio@1.51.6"
       ]
     },
     {
@@ -1034,38 +1017,6 @@
         "registry+https://github.com/rust-lang/crates.io-index#tokio@1.51.6",
         "registry+https://github.com/rust-lang/crates.io-index#toml@0.8.23",
         "registry+https://github.com/rust-lang/crates.io-index#tracing@0.1.41"
-      ]
-    },
-    {
-      "id": "workspace:crates/gemini_cli#unified-agent-api-gemini-cli@0.3.7",
-      "origin": {
-        "kind": "local",
-        "directory": "crates/gemini_cli"
-      },
-      "dependencies": [
-        "registry+https://github.com/rust-lang/crates.io-index#futures-core@0.3.31",
-        "registry+https://github.com/rust-lang/crates.io-index#futures-util@0.3.31",
-        "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.228",
-        "registry+https://github.com/rust-lang/crates.io-index#serde_json@1.0.145",
-        "registry+https://github.com/rust-lang/crates.io-index#tempfile@3.23.0",
-        "registry+https://github.com/rust-lang/crates.io-index#thiserror@1.0.69",
-        "registry+https://github.com/rust-lang/crates.io-index#tokio@1.51.6"
-      ]
-    },
-    {
-      "id": "workspace:crates/opencode#unified-agent-api-opencode@0.3.7",
-      "origin": {
-        "kind": "local",
-        "directory": "crates/opencode"
-      },
-      "dependencies": [
-        "registry+https://github.com/rust-lang/crates.io-index#futures-core@0.3.31",
-        "registry+https://github.com/rust-lang/crates.io-index#futures-util@0.3.31",
-        "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.228",
-        "registry+https://github.com/rust-lang/crates.io-index#serde_json@1.0.145",
-        "registry+https://github.com/rust-lang/crates.io-index#tempfile@3.23.0",
-        "registry+https://github.com/rust-lang/crates.io-index#thiserror@1.0.69",
-        "registry+https://github.com/rust-lang/crates.io-index#tokio@1.51.6"
       ]
     }
   ],
@@ -1116,12 +1067,9 @@
       "std"
     ],
     "workspace:crates/agent_api#unified-agent-api@0.3.7": [
-      "aider",
       "claude_code",
       "codex",
-      "default",
-      "gemini_cli",
-      "opencode"
+      "default"
     ],
     "registry+https://github.com/rust-lang/crates.io-index#yoke@0.8.1": [
       "derive",
@@ -1154,7 +1102,6 @@
       "std"
     ],
     "registry+https://github.com/rust-lang/crates.io-index#utf8_iter@1.0.4": [],
-    "workspace:crates/aider#unified-agent-api-aider@0.3.7": [],
     "registry+https://github.com/rust-lang/crates.io-index#zerotrie@0.2.3": [
       "yoke",
       "zerofrom"
@@ -1201,7 +1148,6 @@
     "registry+https://github.com/rust-lang/crates.io-index#stable_deref_trait@1.2.1": [],
     "registry+https://github.com/rust-lang/crates.io-index#zerofrom-derive@0.1.6": [],
     "workspace:crates/claude_code#unified-agent-api-claude-code@0.3.7": [],
-    "workspace:crates/opencode#unified-agent-api-opencode@0.3.7": [],
     "registry+https://github.com/rust-lang/crates.io-index#futures-task@0.3.31": [
       "alloc",
       "std"
@@ -1296,7 +1242,6 @@
       "std"
     ],
     "registry+https://github.com/rust-lang/crates.io-index#icu_collections@2.1.1": [],
-    "workspace:crates/gemini_cli#unified-agent-api-gemini-cli@0.3.7": [],
     "registry+https://github.com/rust-lang/crates.io-index#anyhow@1.0.103": [
       "default",
       "std"

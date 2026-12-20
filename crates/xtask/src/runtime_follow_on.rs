@@ -191,20 +191,22 @@ pub fn run_in_workspace<W: Write>(
         // Owning ON2 dry-runs dispatch above. Writes keep their existing depth-approval and
         // captured-route exemption. A remaining dry-run is exempt only for the installed route's
         // own subject (the maintenance create lane's private freeze); a foreign depth approval
-        // borrows no route. All others check workspace depth.
-        let approval = load_approval_artifact(workspace_root, &args.approval)
-            .ok()
+        // borrows no route. All others check their own agent's depth.
+        let approval = load_approval_artifact(workspace_root, &args.approval).ok();
+        let declared = approval
+            .as_ref()
             .filter(|a| a.support_depth_version.is_some());
         let route =
             crate::isolated_maintenance::route(workspace_root).map_err(Error::Validation)?;
-        let exempt = match (&approval, &route) {
+        let exempt = match (declared, &route) {
             (Some(approval), Some(route)) => {
                 args.write || approval.descriptor.agent_id == route.context().subject_agent()
             }
             _ => false,
         };
         if !exempt {
-            xtask::depth_routes::refuse_workspace(workspace_root, "runtime_follow_on")
+            let agent = approval.as_ref().map(|a| a.descriptor.agent_id.as_str());
+            xtask::depth_routes::refuse_agent(workspace_root, "runtime_follow_on", agent)
                 .map_err(Error::Validation)?;
         }
     }

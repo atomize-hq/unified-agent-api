@@ -21,8 +21,6 @@ Reserved ids (v1):
 
 - `codex`
 - `claude_code`
-- `gemini_cli`
-- `opencode`
 
 ## Capability id naming (DR-0003)
 
@@ -38,8 +36,6 @@ Reserved ids (v1):
   - Examples:
     - `backend.codex.exec_stream`
     - `backend.claude_code.print_stream_json`
-  - Built-in backend-owned namespaces also include `backend.gemini_cli.*` and
-    `backend.opencode.*`, even when this spec does not yet pin concrete ids under those prefixes.
 
 ## Capability buckets (rubric; naming convention)
 
@@ -147,7 +143,7 @@ Rules:
 reads no depth record (`crates/xtask/src/capability_matrix.rs`,
 `crates/xtask/src/capability_publication.rs`). Its generated inventory documents advertising,
 not support or promotion status. The [runtime advertising model](runtime-advertising-model.md)
-constrains the five built-ins to a checked registry projection, including opt-in, host and
+constrains the two built-ins to a checked registry projection, including opt-in, host and
 feature contexts beyond the publication matrix. The bridge preserves runtime behavior.
 `manifest-validate --tip` now compares new advertising in all supported model contexts and actual
 positive matrix cells for relevant recorded scope, requiring a current record-wide entry under
@@ -265,12 +261,6 @@ This section defines stable universal capability ids and their minimum semantics
     - `claude_code` MAY advertise globally once its print exec/resume/fork flows all emit exactly
       one `--model <trimmed-id>` pair per
       `docs/specs/claude-code-session-mapping-contract.md`.
-    - `gemini_cli` MAY advertise globally for its exposed flow set when that flow set accepts the
-      universal model key and deterministically maps the trimmed model id per the owner-doc
-      semantics.
-    - `opencode` MAY advertise globally for its exposed flow set when that flow set accepts the
-      universal model key and deterministically maps the trimmed model id per the owner-doc
-      semantics.
 - `agent_api.exec.add_dirs.v1`:
   - Bucket: `agent_api.exec.*`.
   - This is the stable capability id and R0 gate for the universal add-dirs extension key.

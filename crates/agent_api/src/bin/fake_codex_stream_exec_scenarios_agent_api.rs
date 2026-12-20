@@ -4,9 +4,12 @@ use std::{
     time::Duration,
 };
 
+#[path = "fake_codex_stream_exec_scenarios_agent_api/sessions.rs"]
+mod sessions;
 #[path = "fake_codex_stream_exec_scenarios_agent_api/support.rs"]
 mod support;
 
+use sessions::LAST_SESSION_ID;
 use support::*;
 
 fn main() -> io::Result<()> {
@@ -21,14 +24,26 @@ fn main() -> io::Result<()> {
     // Scenario is selected via `FAKE_CODEX_SCENARIO`.
     let args: Vec<String> = env::args().collect();
     let mut out = io::stdout().lock();
+    note_program(&args)?;
 
     if args.get(1).is_some_and(|arg| arg == "--version") {
+        if let Ok(path) = env::var("FAKE_CODEX_CHECK_PID_FILE") {
+            // Codex is asked what it supports and never answers.
+            std::fs::write(path, std::process::id().to_string())?;
+            std::thread::sleep(Duration::from_secs(60));
+        }
         write_line(&mut out, "codex 1.2.3\n")?;
         return Ok(());
     }
 
     if args.len() >= 3 && args[1] == "features" && args[2] == "list" {
-        if args.get(3).is_some_and(|arg| arg == "--json") {
+        let json = args.get(3).is_some_and(|arg| arg == "--json");
+        if json && env::var_os("FAKE_CODEX_FEATURES_AS_TEXT").is_some() {
+            // Codex 0.156.1 has no such flag.
+            eprintln!("error: unexpected argument '--json' found");
+            std::process::exit(2);
+        }
+        if json {
             write_line(&mut out, r#"{"features":["add_dir"]}"#)?;
             write_line(&mut out, "\n")?;
         } else {
@@ -40,6 +55,13 @@ fn main() -> io::Result<()> {
     if args.get(1).is_some_and(|arg| arg == "--help") {
         write_line(&mut out, "Usage: codex --add-dir\n")?;
         return Ok(());
+    }
+
+    if args.get(1).is_some_and(|arg| arg == "app-server") {
+        if !assert_current_dir(&mut out)? || !assert_env_overrides(&mut out)? {
+            std::process::exit(1);
+        }
+        return sessions::serve(&mut out);
     }
 
     if !args.iter().any(|arg| arg == "exec") {
@@ -55,6 +77,11 @@ fn main() -> io::Result<()> {
     }
     if !require_flag_present(&mut out, &args, "--skip-git-repo-check")? {
         std::process::exit(1);
+    }
+    if let Ok(expected) = env::var("FAKE_CODEX_EXPECT_SESSION") {
+        let resumed = args.iter().position(|arg| arg == "resume");
+        let actual = resumed.map_or("new", |at| args[at + 1].as_str());
+        assert_eq!(actual, expected, "another kind of run was requested");
     }
     if !assert_current_dir(&mut out)? {
         std::process::exit(1);
@@ -154,15 +181,38 @@ fn main() -> io::Result<()> {
 
     let scenario = env::var("FAKE_CODEX_SCENARIO").unwrap_or_else(|_| "ok".to_string());
     match scenario.as_str() {
+        "flood" => flood(&mut out)?,
+        #[cfg(unix)]
+        "closes_its_output_first" => closes_its_output_first(&mut out)?,
+        "resume_last_run_hangs" => {
+            // Codex holds the prompt back and then never ends.
+            if let Ok(path) = env::var("FAKE_CODEX_RUN_PID_FILE") {
+                std::fs::write(path, std::process::id().to_string())?;
+            }
+            std::thread::sleep(Duration::from_secs(60));
+        }
+        "resume_last_other_session" => {
+            emit_jsonl(
+                &mut out,
+                r#"{"type":"thread.resumed","thread_id":"someone-elses"}"#,
+            )?;
+            emit_jsonl(
+                &mut out,
+                r#"{"type":"turn.started","thread_id":"someone-elses","turn_id":"turn-1"}"#,
+            )?;
+            std::thread::sleep(Duration::from_secs(60));
+        }
         "resume_last_assert" => {
             let expected_prompt = require_env_var(&mut out, "FAKE_CODEX_EXPECT_PROMPT")?;
 
-            let ok =
-                contains_ordered_subsequence(&args, &["exec", "--json", "resume", "--last", "-"]);
+            let ok = contains_ordered_subsequence(
+                &args,
+                &["exec", "--json", "resume", LAST_SESSION_ID, "-"],
+            );
             if !ok {
                 emit_jsonl(
                     &mut out,
-                    r#"{"type":"error","message":"missing argv subsequence: exec --json resume --last -"}"#,
+                    r#"{"type":"error","message":"missing argv subsequence: exec --json resume last-session -"}"#,
                 )?;
                 std::process::exit(1);
             }
@@ -173,18 +223,20 @@ fn main() -> io::Result<()> {
 
             emit_jsonl(
                 &mut out,
-                r#"{"type":"thread.resumed","thread_id":"thread-1"}"#,
+                &format!(r#"{{"type":"thread.resumed","thread_id":"{LAST_SESSION_ID}"}}"#),
             )?;
         }
         "add_dirs_runtime_rejection_resume_last" => {
             let expected_prompt = require_env_var(&mut out, "FAKE_CODEX_EXPECT_PROMPT")?;
 
-            let ok =
-                contains_ordered_subsequence(&args, &["exec", "--json", "resume", "--last", "-"]);
+            let ok = contains_ordered_subsequence(
+                &args,
+                &["exec", "--json", "resume", LAST_SESSION_ID, "-"],
+            );
             if !ok {
                 emit_jsonl(
                     &mut out,
-                    r#"{"type":"error","message":"missing argv subsequence: exec --json resume --last -"}"#,
+                    r#"{"type":"error","message":"missing argv subsequence: exec --json resume last-session -"}"#,
                 )?;
                 std::process::exit(1);
             }
@@ -195,7 +247,7 @@ fn main() -> io::Result<()> {
 
             emit_jsonl(
                 &mut out,
-                r#"{"type":"thread.resumed","thread_id":"thread-1"}"#,
+                &format!(r#"{{"type":"thread.resumed","thread_id":"{LAST_SESSION_ID}"}}"#),
             )?;
             emit_add_dirs_runtime_rejection(&mut out)?;
             std::process::exit(1);
@@ -203,12 +255,14 @@ fn main() -> io::Result<()> {
         "add_dirs_runtime_rejection_resume_last_buffered_tail" => {
             let expected_prompt = require_env_var(&mut out, "FAKE_CODEX_EXPECT_PROMPT")?;
 
-            let ok =
-                contains_ordered_subsequence(&args, &["exec", "--json", "resume", "--last", "-"]);
+            let ok = contains_ordered_subsequence(
+                &args,
+                &["exec", "--json", "resume", LAST_SESSION_ID, "-"],
+            );
             if !ok {
                 emit_jsonl(
                     &mut out,
-                    r#"{"type":"error","message":"missing argv subsequence: exec --json resume --last -"}"#,
+                    r#"{"type":"error","message":"missing argv subsequence: exec --json resume last-session -"}"#,
                 )?;
                 std::process::exit(1);
             }
@@ -219,9 +273,9 @@ fn main() -> io::Result<()> {
 
             emit_jsonl(
                 &mut out,
-                r#"{"type":"thread.resumed","thread_id":"thread-1"}"#,
+                &format!(r#"{{"type":"thread.resumed","thread_id":"{LAST_SESSION_ID}"}}"#),
             )?;
-            emit_buffered_turn_events(&mut out, "thread-1")?;
+            emit_buffered_turn_events(&mut out, LAST_SESSION_ID)?;
             emit_add_dirs_runtime_rejection(&mut out)?;
             std::process::exit(1);
         }
@@ -247,7 +301,7 @@ fn main() -> io::Result<()> {
 
             emit_jsonl(
                 &mut out,
-                r#"{"type":"thread.resumed","thread_id":"thread-1"}"#,
+                &format!(r#"{{"type":"thread.resumed","thread_id":"{expected_id}"}}"#),
             )?;
         }
         "add_dirs_runtime_rejection_resume_id" => {
@@ -305,15 +359,27 @@ fn main() -> io::Result<()> {
             emit_add_dirs_runtime_rejection(&mut out)?;
             std::process::exit(1);
         }
+        // Codex 0.156.1 starts a new session when `--last` matches none, and reports success.
+        "resume_last_no_session"
+        | "resume_last_lookup_refuses"
+        | "resume_last_lookup_fails"
+        | "resume_last_lookup_hangs" => {
+            emit_jsonl(
+                &mut out,
+                r#"{"type":"thread.started","thread_id":"a-new-session"}"#,
+            )?;
+        }
         "resume_last_not_found" => {
             let expected_prompt = require_env_var(&mut out, "FAKE_CODEX_EXPECT_PROMPT")?;
 
-            let ok =
-                contains_ordered_subsequence(&args, &["exec", "--json", "resume", "--last", "-"]);
+            let ok = contains_ordered_subsequence(
+                &args,
+                &["exec", "--json", "resume", LAST_SESSION_ID, "-"],
+            );
             if !ok {
                 emit_jsonl(
                     &mut out,
-                    r#"{"type":"error","message":"missing argv subsequence: exec --json resume --last -"}"#,
+                    r#"{"type":"error","message":"missing argv subsequence: exec --json resume last-session -"}"#,
                 )?;
                 std::process::exit(1);
             }
@@ -322,18 +388,20 @@ fn main() -> io::Result<()> {
                 std::process::exit(1);
             }
 
-            eprintln!("no session found");
+            eprintln!("{}", no_rollout_found(LAST_SESSION_ID));
             std::process::exit(1);
         }
         "resume_last_not_found_buffered_transport_errors" => {
             let expected_prompt = require_env_var(&mut out, "FAKE_CODEX_EXPECT_PROMPT")?;
 
-            let ok =
-                contains_ordered_subsequence(&args, &["exec", "--json", "resume", "--last", "-"]);
+            let ok = contains_ordered_subsequence(
+                &args,
+                &["exec", "--json", "resume", LAST_SESSION_ID, "-"],
+            );
             if !ok {
                 emit_jsonl(
                     &mut out,
-                    r#"{"type":"error","message":"missing argv subsequence: exec --json resume --last -"}"#,
+                    r#"{"type":"error","message":"missing argv subsequence: exec --json resume last-session -"}"#,
                 )?;
                 std::process::exit(1);
             }
@@ -365,7 +433,7 @@ fn main() -> io::Result<()> {
                 std::process::exit(1);
             }
 
-            eprintln!("session not found");
+            eprintln!("{}", no_rollout_found(&expected_id));
             std::process::exit(1);
         }
         "resume_id_not_found_buffered_transport_errors" => {
@@ -586,12 +654,21 @@ fn main() -> io::Result<()> {
             std::process::exit(runtime_rejection_exit_code()?);
         }
         _ => {
+            let resumed = args.iter().skip_while(|arg| *arg != "resume").nth(1);
+            let id = resumed.map_or("thread-1", String::as_str);
             emit_jsonl(
                 &mut out,
-                r#"{"type":"thread.started","thread_id":"thread-1"}"#,
+                &format!(r#"{{"type":"thread.started","thread_id":"{id}"}}"#),
             )?;
         }
     }
 
     Ok(())
+}
+
+/// What Codex 0.156.1 prints before it exits for an id that names no session.
+fn no_rollout_found(id: &str) -> String {
+    format!(
+        "Error: thread/resume: thread/resume failed: no rollout found for thread id {id} (code -32600)"
+    )
 }

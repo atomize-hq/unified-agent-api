@@ -1,19 +1,19 @@
 use super::*;
 use sha2::Digest;
 
-const OPENCODE_PACKET_PR_WORKFLOW: &str = ".github/workflows/agent-maintenance-open-pr.yml";
+const ORCHID_PACKET_PR_WORKFLOW: &str = ".github/workflows/agent-maintenance-open-pr.yml";
 
-fn seed_opencode_packet_pr_workflow(fixture: &std::path::Path) {
+fn seed_orchid_packet_pr_workflow(fixture: &std::path::Path) {
     write_text(
-        &fixture.join(OPENCODE_PACKET_PR_WORKFLOW),
+        &fixture.join(ORCHID_PACKET_PR_WORKFLOW),
         "name: Packet PR opener\n",
     );
 }
 
-fn seed_opencode_packet_owned_contract_inputs(fixture: &std::path::Path) {
+fn seed_orchid_packet_owned_contract_inputs(fixture: &std::path::Path) {
     let registry = agent_registry::AgentRegistry::load(fixture).expect("load registry");
-    let entry = registry.find("opencode").expect("opencode registry entry");
-    let maintenance_root = "docs/agents/lifecycle/opencode-maintenance";
+    let entry = registry.find("orchid").expect("orchid registry entry");
+    let maintenance_root = "docs/agents/lifecycle/orchid-maintenance";
     write_text(
         &fixture.join(contract_policy::packet_owned_ops_playbook_path(
             maintenance_root,
@@ -34,15 +34,15 @@ fn seed_opencode_packet_owned_contract_inputs(fixture: &std::path::Path) {
     );
 }
 
-fn opencode_automated_request_toml(basis_ref: &str) -> String {
-    automated_request_toml("opencode", basis_ref)
+fn orchid_automated_request_toml(basis_ref: &str) -> String {
+    automated_request_toml("orchid", basis_ref)
         .replace(
             ".github/workflows/codex-cli-update-snapshot.yml",
-            OPENCODE_PACKET_PR_WORKFLOW,
+            ORCHID_PACKET_PR_WORKFLOW,
         )
         .replace(
             "source_ref = \"openai/codex\"",
-            "source_ref = \"anomalyco/opencode\"",
+            "source_ref = \"orchid-org/orchid\"",
         )
         .replace(
             "dispatch_kind = \"workflow_dispatch\"",
@@ -54,22 +54,22 @@ fn opencode_automated_request_toml(basis_ref: &str) -> String {
         )
 }
 
-fn opencode_automated_request_with_execution_contract_toml(
+fn orchid_automated_request_with_execution_contract_toml(
     fixture: &std::path::Path,
     basis_ref: &str,
 ) -> String {
     let registry = agent_registry::AgentRegistry::load(fixture).expect("load registry");
-    let entry = registry.find("opencode").expect("opencode registry entry");
+    let entry = registry.find("orchid").expect("orchid registry entry");
     let request_path =
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml";
-    let maintenance_root = "docs/agents/lifecycle/opencode-maintenance";
-    let branch_name = "automation/opencode-maintenance-0.98.0";
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml";
+    let maintenance_root = "docs/agents/lifecycle/orchid-maintenance";
+    let branch_name = "automation/orchid-maintenance-0.98.0";
     let contract = contract_policy::build_execution_contract(
         fixture,
         entry,
         request_path,
         maintenance_root,
-        OPENCODE_PACKET_PR_WORKFLOW,
+        ORCHID_PACKET_PR_WORKFLOW,
         "0.98.0",
         branch_name,
     )
@@ -104,7 +104,7 @@ fn opencode_automated_request_with_execution_contract_toml(
             "reopen_pr_branch = \"{}\"\n",
             "notes = [\n{}\n]\n"
         ),
-        opencode_automated_request_toml(basis_ref),
+        orchid_automated_request_toml(basis_ref),
         contract.executor,
         contract.prompt_template_path,
         contract.prompt_sha256,
@@ -130,13 +130,13 @@ const FROZEN_DISCOVERY_ROW: &str = concat!(
     "\n",
     "[[support_surface_audit.unbaselined_gap_surface]]\n",
     "surface_kind = \"commands\"\n",
-    "command_path = \"opencode status\"\n",
+    "command_path = \"orchid status\"\n",
     "surface_id = \"status\"\n",
-    "evidence_ref = \"cli_manifests/opencode/reports/0.98.0/coverage.any.json\"\n",
+    "evidence_ref = \"cli_manifests/orchid/reports/0.98.0/coverage.any.json\"\n",
     "\n",
     "[[support_surface_audit.required_uplifts_this_run]]\n",
     "surface_kind = \"commands\"\n",
-    "command_path = \"opencode status\"\n",
+    "command_path = \"orchid status\"\n",
     "surface_id = \"status\"\n",
     "reason = \"unbaselined_gap\"\n",
     "required_writes = [\"wrapper\", \"backend\", \"manifest\", \"publication\", \"packet_docs\"]\n"
@@ -146,44 +146,44 @@ const FROZEN_DEFERRED_ROW: &str = concat!(
     "\n",
     "[[support_surface_audit.preexisting_unsupported_surface]]\n",
     "surface_kind = \"commands\"\n",
-    "command_path = \"opencode status\"\n",
+    "command_path = \"orchid status\"\n",
     "surface_id = \"status\"\n",
-    "debt_ref = \"docs/specs/unified-agent-api/non-tui-support-debt.md#opencode-status-command\"\n",
+    "debt_ref = \"docs/specs/unified-agent-api/non-tui-support-debt.md#orchid-status-command\"\n",
     "\n",
     "[[support_surface_audit.missing_wrapper_support]]\n",
     "surface_kind = \"commands\"\n",
-    "command_path = \"opencode status\"\n",
+    "command_path = \"orchid status\"\n",
     "surface_id = \"status\"\n",
     "\n",
     "[[support_surface_audit.missing_backend_support]]\n",
     "surface_kind = \"commands\"\n",
-    "command_path = \"opencode status\"\n",
+    "command_path = \"orchid status\"\n",
     "surface_id = \"status\"\n",
     "\n",
     "[[support_surface_audit.deferred_preexisting_gaps]]\n",
     "surface_kind = \"commands\"\n",
-    "command_path = \"opencode status\"\n",
+    "command_path = \"orchid status\"\n",
     "surface_id = \"status\"\n",
     "defer_reason = \"requires_new_infra\"\n",
-    "blocking_follow_on = \"TODOS.md#close-opencode-status-gap\"\n",
+    "blocking_follow_on = \"TODOS.md#close-orchid-status-gap\"\n",
     "\n",
     "[[support_surface_audit.publication_impacts]]\n",
     "surface_kind = \"commands\"\n",
-    "command_path = \"opencode status\"\n",
+    "command_path = \"orchid status\"\n",
     "surface_id = \"status\"\n",
     "surface_doc = \"docs/specs/unified-agent-api/support-matrix.md\"\n"
 );
 
 fn seed_live_new_discovery(fixture: &std::path::Path) {
-    write_opencode_coverage_reports(fixture, "0.98.0", true);
+    write_orchid_coverage_reports(fixture, "0.98.0", true);
 }
 
 fn seed_live_clean_report(fixture: &std::path::Path) {
-    write_opencode_coverage_reports(fixture, "0.98.0", false);
+    write_orchid_coverage_reports(fixture, "0.98.0", false);
 }
 
 fn seed_live_deferred_row(fixture: &std::path::Path, blocker_class: &str) {
-    write_opencode_coverage_reports(fixture, "0.98.0", true);
+    write_orchid_coverage_reports(fixture, "0.98.0", true);
     write_text(
         &fixture.join("docs/specs/unified-agent-api/non-tui-support-debt.md"),
         &format!(
@@ -191,26 +191,26 @@ fn seed_live_deferred_row(fixture: &std::path::Path, blocker_class: &str) {
                 "# Non-TUI Support Debt Inventory\n\n",
                 "### `support-debt-authorization-contract-target-version-v1`\n\n",
                 "## Inventory\n\n",
-                "### `opencode-status-command`\n\n",
-                "- `agent_id`: `opencode`\n",
+                "### `orchid-status-command`\n\n",
+                "- `agent_id`: `orchid`\n",
                 "- `surface_kind`: `commands`\n",
-                "- `command_path`: `opencode status`\n",
+                "- `command_path`: `orchid status`\n",
                 "- `surface_id`: `status`\n",
                 "- `current_reason`: `The status command remains deferred.`\n",
                 "- `blocker_class`: `{blocker_class}`\n",
                 "- `owner`: `wrappers team`\n",
                 "- `milestone`: `post packet-pr convergence follow-on`\n",
-                "- `follow_on`: `TODOS.md#close-opencode-status-gap`\n",
-                "- `evidence_ref`: `cli_manifests/opencode/reports/0.98.0/coverage.any.json`\n",
+                "- `follow_on`: `TODOS.md#close-orchid-status-gap`\n",
+                "- `evidence_ref`: `cli_manifests/orchid/reports/0.98.0/coverage.any.json`\n",
                 "- `scope_target_triples`: `linux-x64, darwin-arm64, win32-x64`\n",
                 "- `authorized_at_version`: `0.98.0`\n",
-                "- `authorization_evidence_ref`: `cli_manifests/opencode/reports/0.98.0/coverage.authorization.json`\n"
+                "- `authorization_evidence_ref`: `cli_manifests/orchid/reports/0.98.0/coverage.authorization.json`\n"
             ),
             blocker_class = blocker_class
         ),
     );
     write_text(
-        &fixture.join("cli_manifests/opencode/reports/0.98.0/coverage.authorization.json"),
+        &fixture.join("cli_manifests/orchid/reports/0.98.0/coverage.authorization.json"),
         &serde_json::json!({
             "inputs": {
                 "upstream": {
@@ -236,15 +236,13 @@ fn seed_live_deferred_row(fixture: &std::path::Path, blocker_class: &str) {
 fn automated_request_v2_with_detected_release_parses() {
     let fixture = fixture_root("agent-maintenance-automated-request-v2");
     seed_publication_inputs(&fixture);
-    seed_opencode_packet_pr_workflow(&fixture);
+    seed_orchid_packet_pr_workflow(&fixture);
 
     let request_path =
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml";
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml";
     write_text(
         &fixture.join(request_path),
-        &opencode_automated_request_toml(
-            "docs/integrations/opencode/governance/seam-2-closeout.md",
-        ),
+        &orchid_automated_request_toml("docs/integrations/orchid/governance/seam-2-closeout.md"),
     );
 
     let request = load_request(&fixture, Path::new(request_path)).expect("load request");
@@ -252,26 +250,23 @@ fn automated_request_v2_with_detected_release_parses() {
     let detected = request.detected_release.expect("detected release");
     assert_eq!(detected.target_version, "0.98.0");
     assert_eq!(detected.dispatch_workflow, "agent-maintenance-open-pr.yml");
-    assert_eq!(
-        detected.branch_name,
-        "automation/opencode-maintenance-0.98.0"
-    );
+    assert_eq!(detected.branch_name, "automation/orchid-maintenance-0.98.0");
 }
 
 #[test]
 fn automated_request_with_execution_contract_parses_and_validates() {
     let fixture = fixture_root("agent-maintenance-automated-request-with-contract");
     seed_publication_inputs(&fixture);
-    seed_opencode_packet_pr_workflow(&fixture);
-    seed_opencode_packet_owned_contract_inputs(&fixture);
+    seed_orchid_packet_pr_workflow(&fixture);
+    seed_orchid_packet_owned_contract_inputs(&fixture);
 
     let request_path =
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml";
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml";
     write_text(
         &fixture.join(request_path),
-        &opencode_automated_request_with_execution_contract_toml(
+        &orchid_automated_request_with_execution_contract_toml(
             &fixture,
-            "docs/integrations/opencode/governance/seam-2-closeout.md",
+            "docs/integrations/orchid/governance/seam-2-closeout.md",
         ),
     );
 
@@ -284,20 +279,20 @@ fn automated_request_with_execution_contract_parses_and_validates() {
     assert_eq!(contract.executor, "execute-agent-maintenance");
     assert_eq!(
         contract.prompt_template_path,
-        "docs/agents/lifecycle/opencode-maintenance/governance/execute-agent-maintenance-prompt.md"
+        "docs/agents/lifecycle/orchid-maintenance/governance/execute-agent-maintenance-prompt.md"
     );
     assert_eq!(
         contract.pr_summary_path,
-        "docs/agents/lifecycle/opencode-maintenance/governance/pr-summary.md"
+        "docs/agents/lifecycle/orchid-maintenance/governance/pr-summary.md"
     );
     assert_eq!(
         contract.recovery.reopen_pr_branch,
-        "automation/opencode-maintenance-0.98.0"
+        "automation/orchid-maintenance-0.98.0"
     );
     assert!(contract.requires_manual_closeout);
     assert!(contract
         .writable_surfaces
-        .contains(&"docs/agents/lifecycle/opencode-maintenance/**".to_string()));
+        .contains(&"docs/agents/lifecycle/orchid-maintenance/**".to_string()));
     assert!(contract
         .writable_surfaces
         .contains(&"crates/agent_api/src/runtime_support_data.rs".to_string()));
@@ -307,15 +302,13 @@ fn automated_request_with_execution_contract_parses_and_validates() {
 fn historical_automated_request_without_execution_contract_still_loads_for_read_only() {
     let fixture = fixture_root("agent-maintenance-automated-request-historical-read-only");
     seed_publication_inputs(&fixture);
-    seed_opencode_packet_pr_workflow(&fixture);
+    seed_orchid_packet_pr_workflow(&fixture);
 
     let request_path =
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml";
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml";
     write_text(
         &fixture.join(request_path),
-        &opencode_automated_request_toml(
-            "docs/integrations/opencode/governance/seam-2-closeout.md",
-        ),
+        &orchid_automated_request_toml("docs/integrations/orchid/governance/seam-2-closeout.md"),
     );
 
     let envelope =
@@ -333,19 +326,19 @@ fn historical_automated_request_without_execution_contract_still_loads_for_read_
 fn automated_request_execution_contract_rejects_non_repo_relative_writable_surface() {
     let fixture = fixture_root("agent-maintenance-automated-request-invalid-writable-surface");
     seed_publication_inputs(&fixture);
-    seed_opencode_packet_pr_workflow(&fixture);
-    seed_opencode_packet_owned_contract_inputs(&fixture);
+    seed_orchid_packet_pr_workflow(&fixture);
+    seed_orchid_packet_owned_contract_inputs(&fixture);
 
     let request_path =
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml";
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml";
     write_text(
         &fixture.join(request_path),
-        &opencode_automated_request_with_execution_contract_toml(
+        &orchid_automated_request_with_execution_contract_toml(
             &fixture,
-            "docs/integrations/opencode/governance/seam-2-closeout.md",
+            "docs/integrations/orchid/governance/seam-2-closeout.md",
         )
         .replace(
-            "\"docs/agents/lifecycle/opencode-maintenance/**\"",
+            "\"docs/agents/lifecycle/orchid-maintenance/**\"",
             "\"../escape/**\"",
         ),
     );
@@ -362,20 +355,20 @@ fn automated_request_execution_contract_rejects_non_repo_relative_writable_surfa
 fn automated_request_execution_contract_rejects_recovery_branch_mismatch() {
     let fixture = fixture_root("agent-maintenance-automated-request-invalid-recovery-branch");
     seed_publication_inputs(&fixture);
-    seed_opencode_packet_pr_workflow(&fixture);
-    seed_opencode_packet_owned_contract_inputs(&fixture);
+    seed_orchid_packet_pr_workflow(&fixture);
+    seed_orchid_packet_owned_contract_inputs(&fixture);
 
     let request_path =
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml";
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml";
     write_text(
         &fixture.join(request_path),
-        &opencode_automated_request_with_execution_contract_toml(
+        &orchid_automated_request_with_execution_contract_toml(
             &fixture,
-            "docs/integrations/opencode/governance/seam-2-closeout.md",
+            "docs/integrations/orchid/governance/seam-2-closeout.md",
         )
         .replace(
-            "reopen_pr_branch = \"automation/opencode-maintenance-0.98.0\"",
-            "reopen_pr_branch = \"automation/opencode-maintenance-0.99.0\"",
+            "reopen_pr_branch = \"automation/orchid-maintenance-0.98.0\"",
+            "reopen_pr_branch = \"automation/orchid-maintenance-0.99.0\"",
         ),
     );
 
@@ -391,16 +384,16 @@ fn automated_request_execution_contract_rejects_recovery_branch_mismatch() {
 fn automated_request_execution_contract_rejects_non_codex_executor() {
     let fixture = fixture_root("agent-maintenance-automated-request-invalid-executor");
     seed_publication_inputs(&fixture);
-    seed_opencode_packet_pr_workflow(&fixture);
-    seed_opencode_packet_owned_contract_inputs(&fixture);
+    seed_orchid_packet_pr_workflow(&fixture);
+    seed_orchid_packet_owned_contract_inputs(&fixture);
 
     let request_path =
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml";
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml";
     write_text(
         &fixture.join(request_path),
-        &opencode_automated_request_with_execution_contract_toml(
+        &orchid_automated_request_with_execution_contract_toml(
             &fixture,
-            "docs/integrations/opencode/governance/seam-2-closeout.md",
+            "docs/integrations/orchid/governance/seam-2-closeout.md",
         )
         .replace(
             "executor = \"execute-agent-maintenance\"",
@@ -420,16 +413,16 @@ fn automated_request_execution_contract_rejects_non_codex_executor() {
 fn automated_request_execution_contract_rejects_manual_closeout_false() {
     let fixture = fixture_root("agent-maintenance-automated-request-invalid-closeout-flag");
     seed_publication_inputs(&fixture);
-    seed_opencode_packet_pr_workflow(&fixture);
-    seed_opencode_packet_owned_contract_inputs(&fixture);
+    seed_orchid_packet_pr_workflow(&fixture);
+    seed_orchid_packet_owned_contract_inputs(&fixture);
 
     let request_path =
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml";
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml";
     write_text(
         &fixture.join(request_path),
-        &opencode_automated_request_with_execution_contract_toml(
+        &orchid_automated_request_with_execution_contract_toml(
             &fixture,
-            "docs/integrations/opencode/governance/seam-2-closeout.md",
+            "docs/integrations/orchid/governance/seam-2-closeout.md",
         )
         .replace(
             "requires_manual_closeout = true",
@@ -449,40 +442,35 @@ fn automated_request_execution_contract_rejects_manual_closeout_false() {
 fn automated_packet_refresh_renders_canonical_handoff_and_pr_summary() {
     let fixture = fixture_root("agent-maintenance-automated-packet-docs");
     seed_publication_inputs(&fixture);
-    seed_opencode_packet_pr_workflow(&fixture);
+    seed_orchid_packet_pr_workflow(&fixture);
 
     let request_path =
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml";
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml";
     write_text(
         &fixture.join(request_path),
-        &opencode_automated_request_toml(
-            "docs/integrations/opencode/governance/seam-2-closeout.md",
-        ),
+        &orchid_automated_request_toml("docs/integrations/orchid/governance/seam-2-closeout.md"),
     );
 
     let plan = build_refresh_plan(&fixture, Path::new(request_path)).expect("build refresh plan");
     assert!(plan
         .planned_paths()
-        .contains(&"docs/agents/lifecycle/opencode-maintenance/governance/pr-summary.md"));
+        .contains(&"docs/agents/lifecycle/orchid-maintenance/governance/pr-summary.md"));
     assert!(plan
         .planned_paths()
-        .contains(&"docs/agents/lifecycle/opencode-maintenance/OPS_PLAYBOOK.md"));
+        .contains(&"docs/agents/lifecycle/orchid-maintenance/OPS_PLAYBOOK.md"));
     assert!(plan
         .planned_paths()
-        .contains(&"docs/agents/lifecycle/opencode-maintenance/CI_WORKFLOWS_PLAN.md"));
+        .contains(&"docs/agents/lifecycle/orchid-maintenance/CI_WORKFLOWS_PLAN.md"));
     assert!(plan.planned_paths().contains(
-        &"docs/agents/lifecycle/opencode-maintenance/governance/execute-agent-maintenance-prompt.md"
+        &"docs/agents/lifecycle/orchid-maintenance/governance/execute-agent-maintenance-prompt.md"
     ));
 
-    let handoff = planned_utf8(
-        &plan,
-        "docs/agents/lifecycle/opencode-maintenance/HANDOFF.md",
-    );
+    let handoff = planned_utf8(&plan, "docs/agents/lifecycle/orchid-maintenance/HANDOFF.md");
     assert!(handoff.contains("This file is the canonical contributor execution contract"));
     assert!(handoff.contains(
         "<!-- generated-by: xtask agent-maintenance renderer; source-of-truth: governance/maintenance-request.toml -->"
     ));
-    assert!(handoff.contains("maintained agent packet: `opencode`"));
+    assert!(handoff.contains("maintained agent packet: `orchid`"));
     assert!(handoff
         .contains("local execution host: `local Codex CLI host via execute-agent-maintenance`"));
     assert!(handoff.contains("## Writable surfaces"));
@@ -497,25 +485,25 @@ fn automated_packet_refresh_renders_canonical_handoff_and_pr_summary() {
         "Starting the relay is a maintainer action run from outside a relay session. An agent executing this packet inside a relay session must not run either command."
     ));
     assert!(handoff.contains(
-        "cargo run -p xtask -- execute-agent-maintenance --dry-run --request docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml"
+        "cargo run -p xtask -- execute-agent-maintenance --dry-run --request docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml"
     ));
     assert!(handoff.contains(
-        "cargo run -p xtask -- execute-agent-maintenance --write --request docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml --run-id RUN_ID_FROM_DRY_RUN"
+        "cargo run -p xtask -- execute-agent-maintenance --write --request docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml --run-id RUN_ID_FROM_DRY_RUN"
     ));
     assert!(handoff.contains("## Exact closeout command"));
     assert!(handoff.contains(
         "After the declared green gates pass, the actor handed the packet PR records the closeout. An agent executing this packet inside a relay session must not run this command."
     ));
     assert!(handoff.contains("## Exact maintained-agent prompt"));
+    assert!(
+        handoff.contains("Execute the automated maintenance packet for `orchid` target `0.98.0`.")
+    );
     assert!(handoff
-        .contains("Execute the automated maintenance packet for `opencode` target `0.98.0`."));
-    assert!(handoff.contains(
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml"
-    ));
+        .contains("docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml"));
 
     let ops_playbook = planned_utf8(
         &plan,
-        "docs/agents/lifecycle/opencode-maintenance/OPS_PLAYBOOK.md",
+        "docs/agents/lifecycle/orchid-maintenance/OPS_PLAYBOOK.md",
     );
     assert!(ops_playbook.contains(
         "The recovery packet-regeneration command is a maintainer action run from outside a relay session. An agent executing this packet inside a relay session must not run it."
@@ -523,11 +511,11 @@ fn automated_packet_refresh_renders_canonical_handoff_and_pr_summary() {
 
     let pr_summary = planned_utf8(
         &plan,
-        "docs/agents/lifecycle/opencode-maintenance/governance/pr-summary.md",
+        "docs/agents/lifecycle/orchid-maintenance/governance/pr-summary.md",
     );
-    assert!(pr_summary.contains("Automated maintenance packet for `opencode` target `0.98.0`."));
+    assert!(pr_summary.contains("Automated maintenance packet for `orchid` target `0.98.0`."));
     assert!(pr_summary
-        .contains("Execute the automated maintenance packet for `opencode` target `0.98.0`."));
+        .contains("Execute the automated maintenance packet for `orchid` target `0.98.0`."));
     assert!(pr_summary.contains("## Exact maintained-agent prompt"));
     assert!(!pr_summary.contains("## Work Queue Summary (autogenerated)"));
 }
@@ -536,15 +524,13 @@ fn automated_packet_refresh_renders_canonical_handoff_and_pr_summary() {
 fn automated_packet_refresh_allowlist_matches_renderer_paths() {
     let fixture = fixture_root("agent-maintenance-automated-allowlist");
     seed_publication_inputs(&fixture);
-    seed_opencode_packet_pr_workflow(&fixture);
+    seed_orchid_packet_pr_workflow(&fixture);
 
     let request_path =
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml";
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml";
     write_text(
         &fixture.join(request_path),
-        &opencode_automated_request_toml(
-            "docs/integrations/opencode/governance/seam-2-closeout.md",
-        ),
+        &orchid_automated_request_toml("docs/integrations/orchid/governance/seam-2-closeout.md"),
     );
 
     let request = load_request(&fixture, Path::new(request_path)).expect("load request");
@@ -566,16 +552,15 @@ fn automated_packet_refresh_allowlist_matches_renderer_paths() {
 fn automated_request_support_surface_audit_satisfied_state_keeps_frozen_discovery_for_refresh() {
     let fixture = fixture_root("agent-maintenance-automated-request-satisfied");
     seed_publication_inputs(&fixture);
-    seed_opencode_packet_pr_workflow(&fixture);
+    seed_orchid_packet_pr_workflow(&fixture);
     seed_live_clean_report(&fixture);
 
     let request_path =
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml";
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml";
     write_text(
         &fixture.join(request_path),
-        &(opencode_automated_request_toml(
-            "docs/integrations/opencode/governance/seam-2-closeout.md",
-        ) + FROZEN_DISCOVERY_ROW),
+        &(orchid_automated_request_toml("docs/integrations/orchid/governance/seam-2-closeout.md")
+            + FROZEN_DISCOVERY_ROW),
     );
 
     let envelope = request::load_request_envelope_validated(&fixture, Path::new(request_path))
@@ -590,12 +575,9 @@ fn automated_request_support_surface_audit_satisfied_state_keeps_frozen_discover
         plan.support_surface_audit_reconciliation,
         Some(request::AuditReconciliation::Satisfied)
     );
-    let handoff = planned_utf8(
-        &plan,
-        "docs/agents/lifecycle/opencode-maintenance/HANDOFF.md",
-    );
+    let handoff = planned_utf8(&plan, "docs/agents/lifecycle/orchid-maintenance/HANDOFF.md");
     assert!(handoff.contains("- discovered upstream surface rows: `1`"));
-    assert!(handoff.contains("- `opencode status` `status` via `unbaselined_gap`"));
+    assert!(handoff.contains("- `orchid status` `status` via `unbaselined_gap`"));
 
     let mut stdout = Vec::new();
     refresh::run_in_workspace(
@@ -616,18 +598,17 @@ fn automated_request_support_surface_audit_satisfied_state_keeps_frozen_discover
 fn automated_request_support_surface_audit_rejects_missing_live_report_after_frozen_discovery() {
     let fixture = fixture_root("agent-maintenance-automated-request-missing-report");
     seed_publication_inputs(&fixture);
-    seed_opencode_packet_pr_workflow(&fixture);
+    seed_orchid_packet_pr_workflow(&fixture);
     seed_live_clean_report(&fixture);
-    fs::remove_dir_all(fixture.join("cli_manifests/opencode/reports/0.98.0"))
+    fs::remove_dir_all(fixture.join("cli_manifests/orchid/reports/0.98.0"))
         .expect("remove live reports");
 
     let request_path =
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml";
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml";
     write_text(
         &fixture.join(request_path),
-        &(opencode_automated_request_toml(
-            "docs/integrations/opencode/governance/seam-2-closeout.md",
-        ) + FROZEN_DISCOVERY_ROW),
+        &(orchid_automated_request_toml("docs/integrations/orchid/governance/seam-2-closeout.md")
+            + FROZEN_DISCOVERY_ROW),
     );
 
     let err = request::load_request_envelope_validated(&fixture, Path::new(request_path))
@@ -635,28 +616,26 @@ fn automated_request_support_surface_audit_rejects_missing_live_report_after_fro
     let message = err.to_string();
     assert!(message.contains("cannot confirm reconciliation"));
     assert!(message.contains("target version `0.98.0`"));
-    assert!(message.contains("cli_manifests/opencode/reports/0.98.0"));
+    assert!(message.contains("cli_manifests/orchid/reports/0.98.0"));
 
     let refresh_err = build_refresh_plan(&fixture, Path::new(request_path))
         .expect_err("refresh should reject missing report evidence");
     let refresh_message = refresh_err.to_string();
     assert!(refresh_message.contains("cannot confirm reconciliation"));
-    assert!(refresh_message.contains("cli_manifests/opencode/reports/0.98.0"));
+    assert!(refresh_message.contains("cli_manifests/orchid/reports/0.98.0"));
 }
 
 #[test]
 fn automated_request_support_surface_audit_exact_state_survives_when_live_matches_frozen() {
     let fixture = fixture_root("agent-maintenance-automated-request-exact");
     seed_publication_inputs(&fixture);
-    seed_opencode_packet_pr_workflow(&fixture);
+    seed_orchid_packet_pr_workflow(&fixture);
 
     let request_path =
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml";
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml";
     write_text(
         &fixture.join(request_path),
-        &opencode_automated_request_toml(
-            "docs/integrations/opencode/governance/seam-2-closeout.md",
-        ),
+        &orchid_automated_request_toml("docs/integrations/orchid/governance/seam-2-closeout.md"),
     );
 
     let envelope = request::load_request_envelope_validated(&fixture, Path::new(request_path))
@@ -677,52 +656,47 @@ fn automated_request_support_surface_audit_exact_state_survives_when_live_matche
 fn automated_request_support_surface_audit_rejects_new_live_discovery_with_named_row() {
     let fixture = fixture_root("agent-maintenance-automated-request-live-new-discovery");
     seed_publication_inputs(&fixture);
-    seed_opencode_packet_pr_workflow(&fixture);
+    seed_orchid_packet_pr_workflow(&fixture);
     seed_live_new_discovery(&fixture);
 
     let request_path =
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml";
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml";
     write_text(
         &fixture.join(request_path),
-        &opencode_automated_request_toml(
-            "docs/integrations/opencode/governance/seam-2-closeout.md",
-        ),
+        &orchid_automated_request_toml("docs/integrations/orchid/governance/seam-2-closeout.md"),
     );
 
     let err = request::load_request_envelope_validated(&fixture, Path::new(request_path))
         .expect_err("new live discovery should invalidate the frozen request");
     let message = err.to_string();
     assert!(message.contains("support_surface_audit.unbaselined_gap_surface added"));
-    assert!(
-        message.contains("surface_kind=commands command_path=opencode status surface_id=status")
-    );
+    assert!(message.contains("surface_kind=commands command_path=orchid status surface_id=status"));
 
     let refresh_err = build_refresh_plan(&fixture, Path::new(request_path))
         .expect_err("refresh should reject stale discovery");
     assert!(refresh_err
         .to_string()
-        .contains("surface_kind=commands command_path=opencode status surface_id=status"));
+        .contains("surface_kind=commands command_path=orchid status surface_id=status"));
 }
 
 #[test]
 fn automated_request_support_surface_audit_rejects_deferred_reason_mismatch() {
     let fixture = fixture_root("agent-maintenance-automated-request-deferred-mismatch");
     seed_publication_inputs(&fixture);
-    seed_opencode_packet_pr_workflow(&fixture);
+    seed_orchid_packet_pr_workflow(&fixture);
     seed_live_deferred_row(&fixture, "requires_new_architectural_seam");
 
     let request_path =
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml";
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml";
     write_text(
         &fixture.join(request_path),
-        &(opencode_automated_request_toml(
-            "docs/integrations/opencode/governance/seam-2-closeout.md",
-        )
-        .replace("pre_run_debt_count = 0", "pre_run_debt_count = 1")
-        .replace(
-            "expected_post_run_debt_count = 0",
-            "expected_post_run_debt_count = 1",
-        ) + FROZEN_DEFERRED_ROW),
+        &(orchid_automated_request_toml("docs/integrations/orchid/governance/seam-2-closeout.md")
+            .replace("pre_run_debt_count = 0", "pre_run_debt_count = 1")
+            .replace(
+                "expected_post_run_debt_count = 0",
+                "expected_post_run_debt_count = 1",
+            )
+            + FROZEN_DEFERRED_ROW),
     );
 
     let err = request::load_request_envelope_validated(&fixture, Path::new(request_path))
@@ -732,9 +706,7 @@ fn automated_request_support_surface_audit_rejects_deferred_reason_mismatch() {
         message.contains("support_surface_audit.deferred_preexisting_gaps changed"),
         "{message}"
     );
-    assert!(
-        message.contains("surface_kind=commands command_path=opencode status surface_id=status")
-    );
+    assert!(message.contains("surface_kind=commands command_path=orchid status surface_id=status"));
     assert!(message.contains("requires_new_infra"));
     assert!(message.contains("requires_new_architectural_seam"));
 }

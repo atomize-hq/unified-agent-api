@@ -22,11 +22,11 @@ pub(super) fn seed_green_publication_surfaces(root: &Path) {
     );
     seed_cli_manifest_root(
         root,
-        "cli_manifests/opencode",
+        "cli_manifests/orchid",
         &["linux-x64", "darwin-arm64", "win32-x64"],
     );
-    seed_cli_manifest_root(root, "cli_manifests/gemini_cli", &["darwin-arm64"]);
-    seed_cli_manifest_root(root, "cli_manifests/aider", &["darwin-arm64"]);
+    seed_cli_manifest_root(root, "cli_manifests/hazel_cli", &["darwin-arm64"]);
+    seed_cli_manifest_root(root, "cli_manifests/acorn", &["darwin-arm64"]);
 
     let bundle =
         support_matrix::generate_publication_artifacts(root).expect("generate support publication");
@@ -44,7 +44,7 @@ pub(super) fn seed_green_publication_surfaces(root: &Path) {
     );
     write_text(
         &root.join("docs/specs/unified-agent-api/capability-matrix.md"),
-        include_str!("../../../../docs/specs/unified-agent-api/capability-matrix.md"),
+        include_str!("../fixtures/stand-in/capability-matrix.md"),
     );
     seed_lifecycle_eligible_audit_peers(root);
 }
@@ -52,24 +52,23 @@ pub(super) fn seed_green_publication_surfaces(root: &Path) {
 pub(super) fn seed_published_baseline(root: &Path, approval_path: &str) {
     let approval_sha256 = sha256_hex(&root.join(approval_path));
     let lifecycle_path =
-        root.join("docs/agents/lifecycle/gemini-cli-onboarding/governance/lifecycle-state.json");
+        root.join("docs/agents/lifecycle/hazel-cli-onboarding/governance/lifecycle-state.json");
     let packet_path =
-        root.join("docs/agents/lifecycle/gemini-cli-onboarding/governance/publication-ready.json");
-    let packet_rel =
-        "docs/agents/lifecycle/gemini-cli-onboarding/governance/publication-ready.json";
+        root.join("docs/agents/lifecycle/hazel-cli-onboarding/governance/publication-ready.json");
+    let packet_rel = "docs/agents/lifecycle/hazel-cli-onboarding/governance/publication-ready.json";
     let lifecycle_rel =
-        "docs/agents/lifecycle/gemini-cli-onboarding/governance/lifecycle-state.json";
+        "docs/agents/lifecycle/hazel-cli-onboarding/governance/lifecycle-state.json";
     let packet_json = |lifecycle_sha256: &str| {
         json!({
             "schema_version": "1",
-            "agent_id": "gemini_cli",
+            "agent_id": "hazel_cli",
             "approval_artifact_path": approval_path,
             "approval_artifact_sha256": approval_sha256,
             "lifecycle_state_path": lifecycle_rel,
             "lifecycle_state_sha256": lifecycle_sha256,
             "lifecycle_stage": "publication_ready",
             "support_tier_at_emit": "baseline_runtime",
-            "manifest_root": "cli_manifests/gemini_cli",
+            "manifest_root": "cli_manifests/hazel_cli",
             "expected_targets": ["darwin-arm64"],
             "capability_publication_enabled": true,
             "support_publication_enabled": true,
@@ -99,8 +98,8 @@ pub(super) fn seed_published_baseline(root: &Path, approval_path: &str) {
             "implementation_summary": {
                 "requested_runtime_profile": "default",
                 "achieved_runtime_profile": "default",
-                "primary_template": "gemini_cli",
-                "template_lineage": ["gemini_cli"],
+                "primary_template": "claude_code",
+                "template_lineage": ["claude_code"],
                 "landed_surfaces": [
                     "wrapper_runtime",
                     "backend_harness",
@@ -114,8 +113,8 @@ pub(super) fn seed_published_baseline(root: &Path, approval_path: &str) {
     let lifecycle_json = |packet_sha256: &str| {
         json!({
             "schema_version": "1",
-            "agent_id": "gemini_cli",
-            "onboarding_pack_prefix": "gemini-cli-onboarding",
+            "agent_id": "hazel_cli",
+            "onboarding_pack_prefix": "hazel-cli-onboarding",
             "approval_artifact_path": approval_path,
             "approval_artifact_sha256": approval_sha256,
             "lifecycle_stage": "published",
@@ -157,8 +156,8 @@ pub(super) fn seed_published_baseline(root: &Path, approval_path: &str) {
             "implementation_summary": {
                 "requested_runtime_profile": "default",
                 "achieved_runtime_profile": "default",
-                "primary_template": "gemini_cli",
-                "template_lineage": ["gemini_cli"],
+                "primary_template": "claude_code",
+                "template_lineage": ["claude_code"],
                 "landed_surfaces": [
                     "wrapper_runtime",
                     "backend_harness",

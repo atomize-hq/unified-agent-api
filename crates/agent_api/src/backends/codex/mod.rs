@@ -58,9 +58,11 @@ const PINNED_MODEL_OVERRIDE_UNSUPPORTED_FOR_FORK: &str =
 const PINNED_ADD_DIRS_RUNTIME_REJECTION: &str = "add_dirs rejected by runtime";
 const PINNED_MODEL_RUNTIME_REJECTION: &str =
     "codex backend error: model rejected by runtime (details redacted)";
+const PINNED_STREAM_ERROR: &str = "codex stream error (details redacted)";
 const PINNED_TIMEOUT: &str = "codex backend error: timeout (details redacted when unsafe)";
 const PINNED_NO_SESSION_FOUND: &str = "no session found";
 const PINNED_SESSION_NOT_FOUND: &str = "session not found";
+const PINNED_OTHER_SESSION: &str = "codex resumed a different session";
 const PINNED_EXTERNAL_SANDBOX_WARNING: &str =
     "DANGEROUS: external sandbox exec policy enabled (agent_api.exec.external_sandbox.v1=true)";
 const PINNED_EXTERNAL_SANDBOX_FLAG_UNSUPPORTED: &str =
@@ -100,6 +102,8 @@ fn is_not_found_signal(text: &str) -> bool {
         || text.contains("no thread")
         || text.contains("no threads")
         || text.contains("unknown thread")
+        // Codex 0.156.1, for an id that names no session.
+        || text.contains("no rollout found")
 }
 
 #[cfg(test)]
@@ -111,6 +115,7 @@ fn codex_mcp_supported_on_target() -> bool {
 }
 
 mod backend;
+mod custody;
 mod mcp_observation;
 pub use mcp_observation::{
     run_control_with_mcp_observations, CodexMcpCompletion, CodexObservedEvent,

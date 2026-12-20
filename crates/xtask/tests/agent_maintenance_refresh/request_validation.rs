@@ -6,10 +6,10 @@ fn request_outside_maintenance_root_rejected() {
     seed_publication_inputs(&fixture);
 
     let invalid_request =
-        "docs/agents/lifecycle/opencode-cli-onboarding/governance/maintenance-request.toml";
+        "docs/agents/lifecycle/orchid-cli-onboarding/governance/maintenance-request.toml";
     write_text(
         &fixture.join(invalid_request),
-        &request_toml("opencode", &["packet_doc_refresh"], false, &[]),
+        &request_toml("orchid", &["packet_doc_refresh"], false, &[]),
     );
 
     let err = load_request(&fixture, Path::new(invalid_request))
@@ -23,11 +23,11 @@ fn runtime_owned_actions_rejected() {
     seed_publication_inputs(&fixture);
 
     let request_path =
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml";
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml";
     write_text(
         &fixture.join(request_path),
         &request_toml(
-            "opencode",
+            "orchid",
             &["packet_doc_refresh", "runtime_code_refresh"],
             false,
             &[],
@@ -48,13 +48,13 @@ fn missing_basis_ref_is_rejected() {
     seed_publication_inputs(&fixture);
 
     let request_path =
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml";
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml";
     write_text(
         &fixture.join(request_path),
         &request_toml_with_refs(
-            "opencode",
-            "docs/agents/lifecycle/opencode-maintenance/governance/missing-basis.md",
-            "docs/integrations/opencode/governance/seam-2-closeout.md",
+            "orchid",
+            "docs/agents/lifecycle/orchid-maintenance/governance/missing-basis.md",
+            "docs/integrations/orchid/governance/seam-2-closeout.md",
             &["packet_doc_refresh"],
             false,
             &[],
@@ -72,13 +72,13 @@ fn missing_opened_from_is_rejected() {
     seed_publication_inputs(&fixture);
 
     let request_path =
-        "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml";
+        "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml";
     write_text(
         &fixture.join(request_path),
         &request_toml_with_refs(
-            "opencode",
-            "docs/integrations/opencode/governance/seam-2-closeout.md",
-            "docs/agents/lifecycle/opencode-maintenance/governance/missing-opened-from.md",
+            "orchid",
+            "docs/integrations/orchid/governance/seam-2-closeout.md",
+            "docs/agents/lifecycle/orchid-maintenance/governance/missing-opened-from.md",
             &["packet_doc_refresh"],
             false,
             &[],

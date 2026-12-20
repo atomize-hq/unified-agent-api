@@ -12,9 +12,9 @@ pub fn normalize_support_matrix_fixture(root: &Path) {
     for manifest_root in [
         "cli_manifests/codex",
         "cli_manifests/claude_code",
-        "cli_manifests/opencode",
-        "cli_manifests/gemini_cli",
-        "cli_manifests/aider",
+        "cli_manifests/orchid",
+        "cli_manifests/hazel_cli",
+        "cli_manifests/acorn",
     ] {
         let current_path = root.join(manifest_root).join("current.json");
         let mut current: serde_json::Value =
@@ -67,7 +67,7 @@ pub fn seed_publication_inputs(root: &Path) {
         "name: Packet PR worker\n",
     );
     write_text(
-        &root.join("docs/integrations/opencode/governance/seam-2-closeout.md"),
+        &root.join("docs/integrations/orchid/governance/seam-2-closeout.md"),
         "# Closeout\n\nThis stale capability claim triggered maintenance.\n",
     );
     write_text(
@@ -82,7 +82,7 @@ pub fn seed_publication_inputs(root: &Path) {
         &root.join("docs/specs/unified-agent-api/capability-matrix.md"),
         "# Capability matrix\n\nStale publication.\n",
     );
-    seed_publishable_workspace_member(root, "crates/gemini_cli", "unified-agent-api-gemini-cli");
+    seed_publishable_workspace_member(root, "crates/hazel_cli", "unified-agent-api-hazel-cli");
     seed_cli_manifest_root(
         root,
         "cli_manifests/codex",
@@ -105,12 +105,12 @@ pub fn seed_publication_inputs(root: &Path) {
     );
     seed_cli_manifest_root(
         root,
-        "cli_manifests/opencode",
+        "cli_manifests/orchid",
         &["linux-x64", "darwin-arm64", "win32-x64"],
         &[],
     );
-    seed_cli_manifest_root(root, "cli_manifests/gemini_cli", &["darwin-arm64"], &[]);
-    seed_cli_manifest_root(root, "cli_manifests/aider", &["darwin-arm64"], &[]);
+    seed_cli_manifest_root(root, "cli_manifests/hazel_cli", &["darwin-arm64"], &[]);
+    seed_cli_manifest_root(root, "cli_manifests/acorn", &["darwin-arm64"], &[]);
 }
 
 pub fn request_toml(
@@ -121,8 +121,8 @@ pub fn request_toml(
 ) -> String {
     request_toml_with_refs(
         agent_id,
-        "docs/integrations/opencode/governance/seam-2-closeout.md",
-        "docs/integrations/opencode/governance/seam-2-closeout.md",
+        "docs/integrations/orchid/governance/seam-2-closeout.md",
+        "docs/integrations/orchid/governance/seam-2-closeout.md",
         actions,
         runtime_required,
         runtime_items,
@@ -231,7 +231,7 @@ pub fn automated_request_toml(agent_id: &str, basis_ref: &str) -> String {
 
 pub fn automated_request_with_execution_contract_toml(agent_id: &str, basis_ref: &str) -> String {
     let registry =
-        xtask::agent_registry::AgentRegistry::parse(registry_fixture::undeclared_registry())
+        xtask::agent_registry::AgentRegistry::parse(registry_fixture::stand_in_registry())
             .expect("parse seeded registry");
     let entry = registry
         .find(agent_id)

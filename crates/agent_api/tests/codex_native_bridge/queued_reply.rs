@@ -1,4 +1,4 @@
-use super::{request, CodexBackend, CodexBackendConfig, CodexInteractionReply};
+use super::{backend, config, request, Begin, CodexBackend, CodexInteractionReply};
 use agent_api::AgentWrapperBackend;
 use serde_json::json;
 use std::{
@@ -11,10 +11,15 @@ use tokio::sync::oneshot;
 
 #[tokio::test]
 async fn completed_file_revokes_already_queued_grant_before_writer_first_io() {
+    for begin in Begin::EACH_OPERATION {
+        revokes_queued_grant(begin).await;
+    }
+}
+async fn revokes_queued_grant(begin: Begin) {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("gate");
     let listener = UnixListener::bind(&socket).unwrap();
-    let wake = super::WakeGate(socket.clone());
+    let wake = super::support::WakeGate(socket.clone());
     let gate = tokio::task::spawn_blocking(move || {
         let (mut stream, _) = listener.accept().unwrap();
         stream
@@ -30,18 +35,12 @@ async fn completed_file_revokes_already_queued_grant_before_writer_first_io() {
     let (processed_tx, processed_rx) = oneshot::channel();
     let processed = Arc::new(Mutex::new(Some(processed_tx)));
     let replies = dir.path().join("replies");
-    let backend = CodexBackend::new(CodexBackendConfig {
-        binary: Some(env!("CARGO_BIN_EXE_fake_codex_native_bridge").into()),
-        env: [
-            ("NATIVE_SCENARIO".into(), "queued_completion".into()),
-            ("NATIVE_GATE".into(), socket.display().to_string()),
-            ("NATIVE_REPLY_LOG".into(), replies.display().to_string()),
-        ]
-        .into_iter()
-        .collect(),
-        ..Default::default()
-    })
-    .with_interaction_handler(move |request| {
+    let mut config = config(begin, "queued_completion");
+    config.env.extend([
+        ("NATIVE_GATE".into(), socket.display().to_string()),
+        ("NATIVE_REPLY_LOG".into(), replies.display().to_string()),
+    ]);
+    let backend = CodexBackend::new(config).with_interaction_handler(move |request| {
         let queued = queued.clone();
         let processed = processed.clone();
         async move {
@@ -64,7 +63,7 @@ async fn completed_file_revokes_already_queued_grant_before_writer_first_io() {
             ))
         }
     });
-    let run = backend.run(request()).await.unwrap();
+    let run = backend.run(request(begin)).await.unwrap();
     drop(backend);
     drop(run.events);
     let ready = tokio::time::timeout(Duration::from_secs(3), queued_rx).await;
@@ -94,12 +93,14 @@ async fn completed_file_revokes_already_queued_grant_before_writer_first_io() {
 
 #[tokio::test]
 async fn completion_after_native_observes_written_file_approval_remains_successful() {
-    let backend = super::backend("file_written").with_interaction_handler(|_| async {
-        Ok(CodexInteractionReply::Result(
-            json!({"decision":"acceptForSession"}),
-        ))
-    });
-    let run = backend.run(request()).await.unwrap();
-    drop(run.events);
-    assert!(run.completion.await.unwrap().status.success());
+    for begin in Begin::EACH_OPERATION {
+        let backend = backend(begin, "file_written").with_interaction_handler(|_| async {
+            Ok(CodexInteractionReply::Result(
+                json!({"decision":"acceptForSession"}),
+            ))
+        });
+        let run = backend.run(request(begin)).await.unwrap();
+        drop(run.events);
+        assert!(run.completion.await.unwrap().status.success());
+    }
 }

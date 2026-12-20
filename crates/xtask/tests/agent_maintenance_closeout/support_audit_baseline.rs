@@ -11,18 +11,18 @@ use serde_json::{json, Value};
 use crate::{
     closeout_harness::{automated_maintenance_request_toml, valid_closeout},
     harness::{fixture_root, sha256_hex, write_text},
-    load_linked_closeout, seed_opencode_basis,
+    load_linked_closeout, seed_orchid_basis,
 };
 
 const REQUEST_PATH: &str =
-    "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-request.toml";
+    "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-request.toml";
 const CLOSEOUT_PATH: &str =
-    "docs/agents/lifecycle/opencode-maintenance/governance/maintenance-closeout.json";
-const BASIS_REF: &str = "docs/integrations/opencode/governance/seam-2-closeout.md";
-const BASELINE_REF: &str = "cli_manifests/opencode/reports/1.14.47/coverage.any.json";
+    "docs/agents/lifecycle/orchid-maintenance/governance/maintenance-closeout.json";
+const BASIS_REF: &str = "docs/integrations/orchid/governance/seam-2-closeout.md";
+const BASELINE_REF: &str = "cli_manifests/orchid/reports/1.14.47/coverage.any.json";
 
-/// A wrapper-only flag row on `opencode status`, which resolves to the audit identity
-/// `surface_kind=flags command_path=opencode status surface_id=--json`.
+/// A wrapper-only flag row on `orchid status`, which resolves to the audit identity
+/// `surface_kind=flags command_path=orchid status surface_id=--json`.
 fn status_json_flag() -> Value {
     json!({ "path": ["status"], "key": "--json", "wrapper_level": "explicit" })
 }
@@ -30,7 +30,7 @@ fn status_json_flag() -> Value {
 fn disposition(category: &str, extra: Value) -> Value {
     let mut row = json!({
         "surface_kind": "flags",
-        "command_path": "opencode status",
+        "command_path": "orchid status",
         "surface_id": "--json",
         "category": category,
         "evidence_ref": BASIS_REF,
@@ -70,7 +70,7 @@ fn close(
     mutate: impl FnOnce(&mut Value),
 ) -> Result<(), String> {
     let fixture = fixture_root(name);
-    seed_opencode_basis(&fixture);
+    seed_orchid_basis(&fixture);
     write_text(
         &fixture.join(".github/workflows/agent-maintenance-open-pr.yml"),
         "name: Packet PR worker\n",
@@ -80,7 +80,7 @@ fn close(
     let request_absolute = fixture.join(REQUEST_PATH);
     write_text(
         &request_absolute,
-        &automated_maintenance_request_toml("opencode", BASIS_REF),
+        &automated_maintenance_request_toml("orchid", BASIS_REF),
     );
 
     let mut closeout = valid_closeout(REQUEST_PATH, &sha256_hex(&request_absolute));
@@ -164,7 +164,7 @@ fn an_obsolete_row_that_was_contracted_closes() {
 #[test]
 fn an_unsubstantiated_wrapper_claim_that_was_withdrawn_closes_and_serializes() {
     let fixture = fixture_root("uaa-0039-unsubstantiated-withdrawn");
-    seed_opencode_basis(&fixture);
+    seed_orchid_basis(&fixture);
     write_text(
         &fixture.join(".github/workflows/agent-maintenance-open-pr.yml"),
         "name: Packet PR worker\n",
@@ -174,7 +174,7 @@ fn an_unsubstantiated_wrapper_claim_that_was_withdrawn_closes_and_serializes() {
     let request_absolute = fixture.join(REQUEST_PATH);
     write_text(
         &request_absolute,
-        &automated_maintenance_request_toml("opencode", BASIS_REF),
+        &automated_maintenance_request_toml("orchid", BASIS_REF),
     );
     let mut closeout = valid_closeout(REQUEST_PATH, &sha256_hex(&request_absolute));
     adjudicated(json!([disposition(
@@ -232,7 +232,7 @@ fn duplicate_dispositions_for_one_surface_block_closeout() {
             disposition("hidden_upstream_supported", json!({})),
             disposition(
                 "discovery_bug",
-                json!({ "follow_on": "TODOS.md#opencode-json" })
+                json!({ "follow_on": "TODOS.md#orchid-json" })
             ),
         ])),
     )
@@ -290,7 +290,7 @@ fn a_follow_on_on_another_category_blocks_closeout() {
         &[status_json_flag()],
         adjudicated(json!([disposition(
             "hidden_upstream_supported",
-            json!({ "follow_on": "TODOS.md#opencode-json" })
+            json!({ "follow_on": "TODOS.md#orchid-json" })
         )])),
     )
     .expect_err("evidence belongs to one category");
@@ -325,7 +325,7 @@ fn a_baseline_that_is_not_the_selected_report_blocks_closeout() {
         &[status_json_flag()],
         |closeout| {
             closeout["wrapper_only_baseline_ref"] =
-                json!("cli_manifests/opencode/reports/1.14.47/coverage.all.json");
+                json!("cli_manifests/orchid/reports/1.14.47/coverage.all.json");
             closeout["wrapper_only_dispositions"] =
                 json!([disposition("hidden_upstream_supported", json!({}))]);
         },
@@ -342,11 +342,11 @@ fn dispositions_without_a_detected_release_block_closeout() {
     // No target version means no bound report, so a disposition asserts an adjudication that
     // nothing can verify.
     let fixture = fixture_root("uaa-0039-unbound");
-    seed_opencode_basis(&fixture);
+    seed_orchid_basis(&fixture);
     let request_absolute = fixture.join(REQUEST_PATH);
     write_text(
         &request_absolute,
-        &crate::closeout_harness::maintenance_request_toml("opencode", BASIS_REF),
+        &crate::closeout_harness::maintenance_request_toml("orchid", BASIS_REF),
     );
     let mut closeout = valid_closeout(REQUEST_PATH, &sha256_hex(&request_absolute));
     closeout["wrapper_only_dispositions"] =
@@ -365,7 +365,7 @@ fn dispositions_without_a_detected_release_block_closeout() {
     );
 }
 
-/// Writes one fully-formed debt row for `opencode status`. The seeded report lists no missing
+/// Writes one fully-formed debt row for `orchid status`. The seeded report lists no missing
 /// command, so the row matches nothing in the gap set and the live audit reports it unmatched.
 fn seed_unmatched_debt_row(fixture: &Path) {
     write_text(
@@ -374,24 +374,24 @@ fn seed_unmatched_debt_row(fixture: &Path) {
             "# Non-TUI Support Debt Inventory\n\n",
             "### `support-debt-authorization-contract-target-version-v1`\n\n",
             "## Inventory\n\n",
-            "### `opencode-status-command`\n\n",
-            "- `agent_id`: `opencode`\n",
+            "### `orchid-status-command`\n\n",
+            "- `agent_id`: `orchid`\n",
             "- `surface_kind`: `commands`\n",
-            "- `command_path`: `opencode status`\n",
+            "- `command_path`: `orchid status`\n",
             "- `surface_id`: `status`\n",
             "- `current_reason`: `The status command remains deferred.`\n",
             "- `blocker_class`: `requires_new_infra`\n",
             "- `owner`: `wrappers team`\n",
             "- `milestone`: `post packet-pr convergence follow-on`\n",
-            "- `follow_on`: `TODOS.md#close-opencode-status-gap`\n",
-            "- `evidence_ref`: `cli_manifests/opencode/reports/1.14.47/coverage.any.json`\n",
+            "- `follow_on`: `TODOS.md#close-orchid-status-gap`\n",
+            "- `evidence_ref`: `cli_manifests/orchid/reports/1.14.47/coverage.any.json`\n",
             "- `scope_target_triples`: `linux-x64, darwin-arm64, win32-x64`\n",
             "- `authorized_at_version`: `1.14.47`\n",
-            "- `authorization_evidence_ref`: `cli_manifests/opencode/reports/1.14.47/coverage.authorization.json`\n"
+            "- `authorization_evidence_ref`: `cli_manifests/orchid/reports/1.14.47/coverage.authorization.json`\n"
         ),
     );
     write_text(
-        &fixture.join("cli_manifests/opencode/reports/1.14.47/coverage.authorization.json"),
+        &fixture.join("cli_manifests/orchid/reports/1.14.47/coverage.authorization.json"),
         &json!({
             "inputs": {"upstream": {
                 "semantic_version": "1.14.47",
@@ -413,7 +413,7 @@ fn seed_unmatched_debt_row(fixture: &Path) {
     // claim or a surface upstream hides. An empty command list makes `status` `not_observed`, which
     // is still unmatched.
     write_text(
-        &fixture.join("cli_manifests/opencode/snapshots/1.14.47/union.json"),
+        &fixture.join("cli_manifests/orchid/snapshots/1.14.47/union.json"),
         &json!({
             "inputs": [
                 {"target_triple": "linux-x64"},
@@ -431,7 +431,7 @@ fn an_unmatched_debt_row_blocks_closeout() {
     // Field invariant 6. Derived live rather than read from the request, because a frozen request
     // that records the same unmatched rows reconciles `exact` and would otherwise close.
     let fixture = fixture_root("uaa-0039-unmatched-debt");
-    seed_opencode_basis(&fixture);
+    seed_orchid_basis(&fixture);
     write_text(
         &fixture.join(".github/workflows/agent-maintenance-open-pr.yml"),
         "name: Packet PR worker\n",
@@ -444,15 +444,15 @@ fn an_unmatched_debt_row_blocks_closeout() {
     let request_absolute = fixture.join(REQUEST_PATH);
     write_text(
         &request_absolute,
-        &(automated_maintenance_request_toml("opencode", BASIS_REF)
+        &(automated_maintenance_request_toml("orchid", BASIS_REF)
             .replace("pre_run_debt_count = 0", "pre_run_debt_count = 1")
             + concat!(
                 "\n",
                 "[[support_surface_audit.unmatched_debt_surface]]\n",
                 "surface_kind = \"commands\"\n",
-                "command_path = \"opencode status\"\n",
+                "command_path = \"orchid status\"\n",
                 "surface_id = \"status\"\n",
-                "debt_ref = \"docs/specs/unified-agent-api/non-tui-support-debt.md#opencode-status-command\"\n",
+                "debt_ref = \"docs/specs/unified-agent-api/non-tui-support-debt.md#orchid-status-command\"\n",
                 "observation = \"not_observed\"\n"
             )),
     );
@@ -470,7 +470,7 @@ fn an_unmatched_debt_row_blocks_closeout() {
         .to_string();
     assert!(
         err.contains("live `unmatched_debt_surface` must be empty before a packet closes")
-            && err.contains("opencode status"),
+            && err.contains("orchid status"),
         "{err}"
     );
 }
@@ -483,7 +483,7 @@ fn closeout_refuses_when_the_stand_down_cannot_be_confirmed() {
     // `origin/staging` fails. A predicate error is never evidence of a declaration: the gate
     // refuses rather than treating an unreadable ref as an absent freeze that may be ignored.
     let fixture = fixture_root("uaa-0039-gate-unconfirmed");
-    seed_opencode_basis(&fixture);
+    seed_orchid_basis(&fixture);
     write_text(
         &fixture.join(".github/workflows/agent-maintenance-open-pr.yml"),
         "name: Packet PR worker\n",
@@ -491,7 +491,7 @@ fn closeout_refuses_when_the_stand_down_cannot_be_confirmed() {
     let request_absolute = fixture.join(REQUEST_PATH);
     write_text(
         &request_absolute,
-        &automated_maintenance_request_toml("opencode", BASIS_REF),
+        &automated_maintenance_request_toml("orchid", BASIS_REF),
     );
     write_text(
         &fixture.join(CLOSEOUT_PATH),
@@ -514,7 +514,7 @@ fn closeout_refuses_when_the_stand_down_cannot_be_confirmed() {
     .expect_err("an unconfirmable stand-down must not close")
     .to_string();
     assert!(
-        err.contains("cannot confirm the automation stand-down for `opencode` 1.14.47"),
+        err.contains("cannot confirm the automation stand-down for `orchid` 1.14.47"),
         "{err}"
     );
 }
@@ -522,12 +522,12 @@ fn closeout_refuses_when_the_stand_down_cannot_be_confirmed() {
 /// Seed a manual (ungated) closeout fixture and return the repository head the closeout records.
 fn manual_closeout_fixture(prefix: &str) -> (std::path::PathBuf, String) {
     let fixture = fixture_root(prefix);
-    seed_opencode_basis(&fixture);
+    seed_orchid_basis(&fixture);
     let head = crate::closeout_harness::init_git_fixture(&fixture);
     let request_absolute = fixture.join(REQUEST_PATH);
     write_text(
         &request_absolute,
-        &crate::closeout_harness::maintenance_request_toml("opencode", BASIS_REF),
+        &crate::closeout_harness::maintenance_request_toml("orchid", BASIS_REF),
     );
     (fixture, head)
 }

@@ -263,7 +263,8 @@ fn main() -> io::Result<()> {
                         if let Some(secret) = secret_sentinel.as_deref() {
                             data["secret"] = Value::String(secret.to_string());
                         }
-                        write_error(&mut out, &id, -32000, "thread not found", Some(data))?;
+                        let message = format!("no rollout found for thread id {thread_id}");
+                        write_error(&mut out, &id, -32600, &message, Some(data))?;
                         continue;
                     }
                     other => {

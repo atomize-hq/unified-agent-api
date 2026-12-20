@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 
 use super::*;
 
-const SEEDED_REGISTRY: &str = registry_fixture::undeclared_registry();
+const SEEDED_REGISTRY: &str = registry_fixture::stand_in_registry();
 
 const REQUEST: &str = "artifact_version = \"1\"\nrequest_recorded_at = \"2026-09-19T08:03:11Z\"\n";
 
@@ -275,7 +275,7 @@ fn an_unusable_marker_is_never_read_as_permission() {
             "wrong agent",
             "0.155.0.toml",
             "schema_version = 1\n\
-             agent_id = \"opencode\"\n\
+             agent_id = \"orchid\"\n\
              target_version = \"0.155.0\"\n\
              reason = \"r\"\n\
              request_sha256 = \"abc\"\n",
