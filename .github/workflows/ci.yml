@@ -412,6 +412,11 @@ jobs:
   codex-validate-artifacts:
     name: Validate Codex committed artifacts
     runs-on: ubuntu-latest
+    # Accepted depth results are confirmed in the comments of their packet PR. Nothing is written.
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v5
         with:
@@ -424,6 +429,8 @@ jobs:
 
       - name: xtask manifest-validate (codex root)
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           DEPTH_TIP="$(python3 scripts/check_staging_integration.py tip)"
@@ -434,6 +441,11 @@ jobs:
   claude-validate-artifacts:
     name: Validate Claude Code committed artifacts
     runs-on: ubuntu-latest
+    # Accepted depth results are confirmed in the comments of their packet PR. Nothing is written.
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v5
         with:
@@ -446,6 +458,8 @@ jobs:
 
       - name: xtask manifest-validate (claude_code root)
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           DEPTH_TIP="$(python3 scripts/check_staging_integration.py tip)"

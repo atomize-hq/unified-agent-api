@@ -41,6 +41,12 @@ fn integration_depth_validation_checks_candidate_context_for_every_root_without_
         assert!(
             !block.contains("pull_request.head.sha") && !block.contains("pull_request.base.sha")
         );
+        assert!(
+            block.contains("GH_TOKEN: ${{ github.token }}")
+                && block.contains("      issues: read\n      pull-requests: read\n")
+                && !block.contains(": write"),
+            "{job}: accepted results are confirmed on GitHub, and only read there"
+        );
     }
 }
 
@@ -51,7 +57,11 @@ fn staging_push_checks_the_event_transition_with_only_the_light_checks() {
         "on:\n  push:\n    branches: [staging]",
         "ref: ${{ github.sha }}",
         "TIP_SHA: ${{ github.event.before }}",
-        "git fetch --no-tags --depth=1 origin \"$TIP_SHA\"",
+        // Accepted results are confirmed on GitHub, and only read there.
+        "GH_TOKEN: ${{ github.token }}",
+        "issues: read\n  pull-requests: read",
+        "fetch-depth: 0",
+        "git fetch --no-tags origin \"$TIP_SHA\"",
         "for agent in codex claude_code; do",
         "cargo run -p xtask -- manifest-validate --root \"cli_manifests/$agent\" --tip \"$TIP_SHA\"",
         "cargo run -p xtask -- support-matrix --check",
@@ -66,7 +76,7 @@ fn staging_push_checks_the_event_transition_with_only_the_light_checks() {
         "paths:",
         "make preflight",
         "cargo test",
-        "contents: write",
+        ": write",
         "workflow_dispatch",
     ] {
         assert!(!yml.contains(forbidden), "light push check: {forbidden}");
