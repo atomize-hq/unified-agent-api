@@ -42,6 +42,17 @@ Execute the automated maintenance packet for `codex` target `{{VERSION}}`.
 5. Refresh or create version-scoped manifest artifacts under `cli_manifests/codex/snapshots/{{VERSION}}/`, `cli_manifests/codex/reports/{{VERSION}}/`, and `cli_manifests/codex/versions/{{VERSION}}.json` as required by the packet.
 6. An agent executing this packet inside a relay session does not run `close-agent-maintenance` or `prepare-agent-closeout`; after the declared green gates pass, the actor handed the packet PR records the closeout.
 
+## Support depth
+
+This section applies when the request has a `[support_depth]` table. Where it conflicts with the workflow above, follow this section.
+
+- `cli_manifests/codex/reports/{{VERSION}}/depth-record.json` is the frozen record this packet must satisfy. Its `policy` states what each operation promises. Its `obligations` states what each promise must prove.
+- Do not change the record's `event`, `policy`, `obligations` or `acceptance_entries`. Promises, selected operations and classifications are maintainer decisions.
+- Every file in `obligations.acquired_inputs` is frozen, wrapper and backend source included, and so is `docs/specs/unified-agent-api/non-tui-support-debt.md`. The host refuses the whole run if one of them changes. If an uplift or a debt row needs such a change, do not make it. Record the row and the change it needs in `docs/agents/lifecycle/codex-maintenance/governance/maintainer-follow-up.md`. A maintainer lands the change and prepares the packet again.
+- Before the green gates, run `cargo run -p xtask -- depth-evidence-assemble`. It writes the record's `execution` part and its receipt files from evidence the host already authenticated. Never write or edit those yourself.
+- If that command refuses, leave `execution` unchanged, copy the printed reason into `maintainer-follow-up.md` and continue. The obligations then stay `unverified`, which is a valid result for this run.
+- Do not run `depth-native-collect` or `depth-native-prepare-finish`. Live runs and their sign-off are maintainer actions.
+
 ## Done criteria
 
 - Changes stay within the writable surfaces frozen in `docs/agents/lifecycle/codex-maintenance/governance/maintenance-request.toml`.

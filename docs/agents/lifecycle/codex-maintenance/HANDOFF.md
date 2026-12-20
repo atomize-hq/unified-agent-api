@@ -24,7 +24,7 @@ schema_version = 1
 agent_id = "codex"
 target_version = "0.156.1"
 reason = "closeout in progress"
-request_recorded_at = "2026-12-20T20:15:44Z"
+request_recorded_at = "2026-12-20T20:15:45Z"
 TOML
 git add docs/agents/lifecycle/codex-maintenance/governance/automation-stand-down/0.156.1.toml
 git commit docs/agents/lifecycle/codex-maintenance/governance/automation-stand-down/0.156.1.toml -m "chore(codex): stand automation down for 0.156.1"
@@ -72,6 +72,49 @@ merging it all leave it in force; the promotion PR for `0.156.1` removes the mar
 - `codex completion` `SHELL` via `requires_new_architectural_seam` (TODOS.md#close-codex-completion-maintenance-gap)
 
 
+## Support depth
+
+This packet is bound to the frozen record `cli_manifests/codex/reports/0.156.1/depth-record.json`.
+
+- policy identity: `81354fcb24c17b64f2d388053947ab16175567f7724ef6dbdbd81dbda714d2fe`
+- obligations identity: `0bb39a95ea2813a94e32fbdf2d386771204620058c2b032f0f64a0b431f9d5d9`
+
+An executor inside the relay follows the prompt's own Support depth section. The steps below are
+maintainer actions, run in this order from outside a relay session.
+
+1. Decide every row in the record's `obligations.classification_required`. Decisions go in
+   `crates/xtask/data/agent_registry.toml`, and the packet is then prepared again.
+2. Generate the native profile and land it on `staging` through a reviewed pull request. The executor
+   is the GitHub account that will run the live cases, and the reviewer of the test links is never the
+   executor. Replace the three values in capitals:
+
+   ```sh
+   cargo run -p xtask -- depth-native-profile --executor-login LOGIN --executor-id ACCOUNT_ID --reviewer REVIEWER
+   ```
+
+3. Run the live cases from a clean checkout of the packet branch, with that profile in it. This posts a
+   start comment on the packet PR and uses a native home made for this run, signed in and with exactly
+   the reviewed configuration. The operator guide says how to prepare that home and the project.
+   Replace the four values in capitals:
+
+   ```sh
+   cargo run -p xtask -- depth-native-collect --live --register --binary NATIVE_BINARY --codex-home DEDICATED_HOME --working-dir DISPOSABLE_PROJECT --attempt ATTEMPT
+   ```
+
+4. Commit and push the attempt's files, then prepare the sign-off:
+
+   ```sh
+   cargo run -p xtask -- depth-native-prepare-finish --attempt ATTEMPT --evidence-commit COMMIT
+   ```
+
+   The command posts nothing. It prints one comment with two statements, every attestation set to
+   false: what the attempt ran, and the adoption of the independently reviewed mappings. Correct the
+   attestations you can confirm and post the comment on the packet PR.
+5. Start the relay below. It stages the signed-off evidence for the executor. Without a signed-off and
+   adopted attempt every obligation reads `unverified`, and closeout refuses.
+6. Close out, then promote, with `gh` signed in. Both commands read the packet PR again and refuse
+   evidence they cannot confirm.
+
 ## Relay contract
 
 Guarded lifecycle command names appear below as contract metadata or as instructions for an actor outside the relay. An agent executing this packet inside a relay session must not invoke them.
@@ -81,7 +124,7 @@ Guarded lifecycle command names appear below as contract metadata or as instruct
 - executor surface: `execute-agent-maintenance`
 - request artifact: `docs/agents/lifecycle/codex-maintenance/governance/maintenance-request.toml`
 - prompt template path: `docs/agents/lifecycle/codex-maintenance/governance/execute-agent-maintenance-prompt.md`
-- prompt sha256: `b215b743126c352c23e57fd45c3c32468abf0574a1f9a48b20a76ab56588c0f8`
+- prompt sha256: `9ce8eb5bc2709621bd51737a4000392aad3a2fb9d7d35a614eb90200e15252ec`
 - canonical handoff: `docs/agents/lifecycle/codex-maintenance/HANDOFF.md`
 - derivative pr summary: `docs/agents/lifecycle/codex-maintenance/governance/pr-summary.md`
 - exact closeout artifact: `docs/agents/lifecycle/codex-maintenance/governance/maintenance-closeout.json`
@@ -203,6 +246,17 @@ Execute the automated maintenance packet for `codex` target `0.156.1`.
 4. Land bounded wrapper/backend/manifest/publication updates for every remaining row in `required_uplifts_this_run`. Newly discovered surface is never deferred (maintenance-request contract field invariant 3), and no debt row may be added.
 5. Refresh or create version-scoped manifest artifacts under `cli_manifests/codex/snapshots/0.156.1/`, `cli_manifests/codex/reports/0.156.1/`, and `cli_manifests/codex/versions/0.156.1.json` as required by the packet.
 6. An agent executing this packet inside a relay session does not run `close-agent-maintenance` or `prepare-agent-closeout`; after the declared green gates pass, the actor handed the packet PR records the closeout.
+
+## Support depth
+
+This section applies when the request has a `[support_depth]` table. Where it conflicts with the workflow above, follow this section.
+
+- `cli_manifests/codex/reports/0.156.1/depth-record.json` is the frozen record this packet must satisfy. Its `policy` states what each operation promises. Its `obligations` states what each promise must prove.
+- Do not change the record's `event`, `policy`, `obligations` or `acceptance_entries`. Promises, selected operations and classifications are maintainer decisions.
+- Every file in `obligations.acquired_inputs` is frozen, wrapper and backend source included, and so is `docs/specs/unified-agent-api/non-tui-support-debt.md`. The host refuses the whole run if one of them changes. If an uplift or a debt row needs such a change, do not make it. Record the row and the change it needs in `docs/agents/lifecycle/codex-maintenance/governance/maintainer-follow-up.md`. A maintainer lands the change and prepares the packet again.
+- Before the green gates, run `cargo run -p xtask -- depth-evidence-assemble`. It writes the record's `execution` part and its receipt files from evidence the host already authenticated. Never write or edit those yourself.
+- If that command refuses, leave `execution` unchanged, copy the printed reason into `maintainer-follow-up.md` and continue. The obligations then stay `unverified`, which is a valid result for this run.
+- Do not run `depth-native-collect` or `depth-native-prepare-finish`. Live runs and their sign-off are maintainer actions.
 
 ## Done criteria
 

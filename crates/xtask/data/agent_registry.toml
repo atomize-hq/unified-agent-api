@@ -78,6 +78,97 @@ owner = "openai"
 repo = "codex"
 tag_prefix = "rust-v"
 
+[agents.support_depth]
+enabled_paths = ["maintenance"]
+
+[[agents.support_depth.enrollments]]
+lifecycle_path = "maintenance"
+version = "0.156.1"
+targets = ["x86_64-unknown-linux-musl"]
+
+[[agents.support_depth.enrollments.modes]]
+selector = "initial-json"
+command_path = "codex exec"
+mode = "adapter-initial-json"
+
+[[agents.support_depth.enrollments.modes]]
+selector = "resume-last-json"
+command_path = "codex exec resume"
+mode = "adapter-resume-last-json"
+
+[[agents.support_depth.enrollments.modes]]
+selector = "resume-id-json"
+command_path = "codex exec resume"
+mode = "adapter-resume-id-json"
+
+[[agents.support_depth.enrollments.modes]]
+selector = "fork-last-stdio"
+command_path = "codex app-server"
+mode = "adapter-fork-last-stdio"
+
+[[agents.support_depth.enrollments.modes]]
+selector = "fork-id-stdio"
+command_path = "codex app-server"
+mode = "adapter-fork-id-stdio"
+
+[[agents.support_depth.enrollments.operations]]
+id = "run-initial"
+serves = ["initial-json"]
+templates = ["CORE", "ADMIN", "MANAGED"]
+shared_mapping = "mapped"
+forwarding = false
+
+[agents.support_depth.enrollments.operations.promise]
+r1 = "Typed adapter request"
+v1 = "Native values and validation"
+g1 = "Exact route grammar"
+e1 = "Native error mapping"
+a1 = "Pinned target binary"
+x1 = "Private controlled roots"
+x2 = "Explicit defaults"
+x3 = "Owned lifecycle"
+x4 = "Native safety policy"
+
+[[agents.support_depth.enrollments.operations]]
+id = "run-resume"
+serves = ["resume-last-json", "resume-id-json"]
+templates = ["CORE", "SESSION", "ADMIN", "MANAGED"]
+shared_mapping = "mapped"
+forwarding = false
+
+[agents.support_depth.enrollments.operations.promise]
+r1 = "Typed adapter request"
+v1 = "Native values and validation"
+g1 = "Exact route grammar"
+e1 = "Native error mapping"
+a1 = "Pinned target binary"
+x1 = "Private controlled roots"
+x2 = "Explicit defaults"
+x3 = "Owned lifecycle"
+x4 = "Native safety policy"
+
+[[agents.support_depth.enrollments.operations]]
+id = "run-fork"
+serves = ["fork-last-stdio", "fork-id-stdio"]
+templates = ["CORE", "SESSION", "MANAGED", "ADMIN"]
+shared_mapping = "mapped"
+forwarding = false
+
+[agents.support_depth.enrollments.operations.promise]
+r1 = "Typed adapter request"
+v1 = "Native values and validation"
+g1 = "Exact route grammar"
+e1 = "Native error mapping"
+a1 = "Pinned target binary"
+x1 = "Private controlled roots"
+x2 = "Explicit defaults"
+x3 = "Owned lifecycle"
+x4 = "Native safety policy"
+
+[[agents.support_depth.enrollments.capabilities]]
+id = "agent_api.run"
+operations = ["run-initial", "run-resume", "run-fork"]
+
 [[agents]]
 agent_id = "claude_code"
 display_name = "Claude Code"

@@ -10,7 +10,7 @@ This packet tracks automated upstream-release maintenance for `codex`.
 - trigger kind: `upstream_release_detected`
 - basis ref: `cli_manifests/codex/latest_validated.txt`
 - opened from: `.github/workflows/agent-maintenance-open-pr.yml`
-- recorded at: `2026-12-20T20:15:44Z`
+- recorded at: `2026-12-20T20:15:45Z`
 - request commit: `ed934156e072e48615ad896146934d1e9523231f`
 
 ## Trigger context

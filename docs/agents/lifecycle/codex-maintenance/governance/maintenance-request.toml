@@ -6,7 +6,7 @@ opened_from = ".github/workflows/agent-maintenance-open-pr.yml"
 requested_control_plane_actions = [
   "packet_doc_refresh",
 ]
-request_recorded_at = "2026-12-20T20:15:44Z"
+request_recorded_at = "2026-12-20T20:15:45Z"
 request_commit = "ed934156e072e48615ad896146934d1e9523231f"
 
 [runtime_followup_required]
@@ -24,6 +24,10 @@ source_ref = "openai/codex"
 dispatch_kind = "packet_pr"
 dispatch_workflow = "agent-maintenance-open-pr.yml"
 branch_name = "automation/codex-maintenance-0.156.1"
+
+[support_depth]
+policy_identity = "81354fcb24c17b64f2d388053947ab16175567f7724ef6dbdbd81dbda714d2fe"
+obligations_identity = "0bb39a95ea2813a94e32fbdf2d386771204620058c2b032f0f64a0b431f9d5d9"
 
 [support_surface_audit]
 required = true
@@ -108,7 +112,7 @@ surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
 [execution_contract]
 executor = "execute-agent-maintenance"
 prompt_template_path = "docs/agents/lifecycle/codex-maintenance/governance/execute-agent-maintenance-prompt.md"
-prompt_sha256 = "b215b743126c352c23e57fd45c3c32468abf0574a1f9a48b20a76ab56588c0f8"
+prompt_sha256 = "9ce8eb5bc2709621bd51737a4000392aad3a2fb9d7d35a614eb90200e15252ec"
 pr_summary_path = "docs/agents/lifecycle/codex-maintenance/governance/pr-summary.md"
 closeout_path = "docs/agents/lifecycle/codex-maintenance/governance/maintenance-closeout.json"
 requires_manual_closeout = true
