@@ -11,6 +11,8 @@ pub const RESUME: &str = "agent_api.session.resume.v1";
 pub const FORK: &str = "agent_api.session.fork.v1";
 /// What a caller reads when native itself refuses an approval policy.
 pub const POLICY: &str = "codex native approval policy unsupported (details redacted)";
+/// No setting takes this value, and no refusal may repeat it.
+const UNKNOWN: &str = "sk-rejected-value";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Refusal {
@@ -23,12 +25,12 @@ fn changes(request: &AgentWrapperRunRequest) -> Vec<(Vec<Change>, Refusal)> {
     use Refusal::*;
     let last = json!({"selector":"last"});
     let mut changes = vec![
-        (vec![(APPROVAL, json!("always"))], Invalid),
+        (vec![(APPROVAL, json!(UNKNOWN))], Invalid),
         (
             vec![(APPROVAL, json!({"granular":{"rules":true}}))],
             Invalid,
         ),
-        (vec![(SANDBOX, json!("none"))], Invalid),
+        (vec![(SANDBOX, json!(UNKNOWN))], Invalid),
         (vec![(SANDBOX, json!(false))], Invalid),
         // Nobody can answer an unattended run, so it may not ask to be asked.
         (
@@ -67,7 +69,7 @@ fn changes(request: &AgentWrapperRunRequest) -> Vec<(Vec<Change>, Refusal)> {
     }
     changes
 }
-/// Whether every change is refused, each in the way its own rule promises.
+/// Whether every change is refused, each in the way its own rule promises and without its value.
 pub async fn all(backend: &CodexBackend, request: &AgentWrapperRunRequest) -> bool {
     for (change, expected) in changes(request) {
         let mut request = request.clone();
@@ -80,6 +82,7 @@ pub async fn all(backend: &CodexBackend, request: &AgentWrapperRunRequest) -> bo
                 let _ = control.handle.completion.await;
                 return false;
             }
+            Err(error) if error.to_string().contains(UNKNOWN) => return false,
             Err(AgentWrapperError::InvalidRequest { .. }) => Refusal::Invalid,
             Err(AgentWrapperError::UnsupportedCapability { .. }) => Refusal::Unsupported,
             Err(AgentWrapperError::Backend { message }) => match expected {

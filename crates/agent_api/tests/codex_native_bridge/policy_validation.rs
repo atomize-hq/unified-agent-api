@@ -10,8 +10,7 @@ const DIRS: &str = "agent_api.exec.add_dirs.v1";
 const MODEL: &str = "agent_api.config.model.v1";
 const RESUME: &str = "agent_api.session.resume.v1";
 const FORK: &str = "agent_api.session.fork.v1";
-/// Stands for something the caller pasted by mistake. No refusal it is sent to repeats it. The
-/// approval and sandbox names are the exception: those two refusals quote the unknown name.
+/// Stands for something the caller pasted by mistake. No refusal repeats it.
 const SECRET: &str = "sk-rejected-value";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -91,8 +90,8 @@ async fn every_selector_refuses_invalid_policy_sandbox_and_fork_overrides_before
                 _ => format!("{POLICY} invalid granular policy"),
             };
             let mut invalid = vec![
-                (POLICY, json!("unknown"), one_of(POLICY, policies)),
-                (SANDBOX, json!("unknown"), one_of(SANDBOX, sandboxes)),
+                (POLICY, json!(SECRET), one_of(POLICY, policies)),
+                (SANDBOX, json!(SECRET), one_of(SANDBOX, sandboxes)),
                 (
                     POLICY,
                     json!({"granular":{"sandbox_approval":true,SECRET:true}}),
