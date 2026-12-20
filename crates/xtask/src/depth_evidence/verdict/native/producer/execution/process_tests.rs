@@ -31,6 +31,8 @@ fn fake_collector_uses_foreground_child_and_retains_only_finite_journal_fields()
     let prefix = "cli_manifests/codex/reports/0.156.1/evidence/native-v1/attempt";
     fs::create_dir_all(root.join(prefix)).unwrap();
     let project = tempfile::tempdir().unwrap();
+    // Its own home, so that the result does not depend on whether this machine has one.
+    let home = tempfile::tempdir().unwrap();
     let executable = root.join("fake-closed-collector");
     // This fake only produces a finite failed case. Neither it nor the test invokes Codex.
     let sha = "b".repeat(64);
@@ -83,7 +85,7 @@ fn fake_collector_uses_foreground_child_and_retains_only_finite_journal_fields()
         register: true,
         binary: binary.clone(),
         working_dir: working_dir.into(),
-        codex_home: None,
+        codex_home: Some(home.path().into()),
         attempt: "attempt".into(),
     };
     let alias = root.join("project-alias");
