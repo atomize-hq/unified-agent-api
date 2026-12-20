@@ -274,10 +274,11 @@ async fn pinned_explicit_cancel_interrupts_the_accepted_turn_and_waits_for_exit(
         .await
         .unwrap();
     let mut events = run.handle.events;
-    assert!(tokio::time::timeout(Duration::from_secs(3), events.next())
-        .await
-        .unwrap()
-        .is_some());
+    // The session is known first. Only what follows it shows that the turn was accepted.
+    for named in [true, false] {
+        let event = tokio::time::timeout(Duration::from_secs(3), events.next()).await;
+        assert_eq!(event.unwrap().unwrap().data.is_some(), named);
+    }
     run.cancel.cancel();
     run.cancel.cancel();
     let (_, completion) = tokio::time::timeout(Duration::from_secs(3), async {

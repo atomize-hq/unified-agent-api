@@ -46,6 +46,10 @@ fn mcp(scenario: &str) -> Value {
 fn source() -> String {
     env::var("NATIVE_SOURCE").unwrap_or("source".into())
 }
+/// The session every answer names.
+fn child() -> String {
+    env::var("NATIVE_CHILD").unwrap_or("owned".into())
+}
 /// Native gets the policy with the session and again with the turn, and both must be the caller's.
 fn check_policy(params: &Value) {
     let expected = env::var("NATIVE_POLICY")
@@ -118,6 +122,11 @@ fn main() {
                 "item/fileChange/requestApproval",
                 json!({"threadId":"owned","turnId":"turn","itemId":"file","startedAtMs":0,"reason":"SECRET"}),
             );
+            continue;
+        }
+        if named("NATIVE_REFUSE_AT") {
+            let error = json!({"code":-32600,"message":"SECRET"});
+            emit(&mut out, json!({"id":id,"error":error}));
             continue;
         }
         // The connection ends instead of the answer, right after something else was said.
@@ -221,12 +230,14 @@ fn main() {
                 } else if scenario == "malformed_thread" {
                     emit(&mut out, json!({"id":id,"result":{"thread":{"private":1}}}));
                 } else {
-                    let child = env::var("NATIVE_CHILD").unwrap_or("owned".into());
-                    emit(&mut out, json!({"id":id,"result":{"thread":{"id":child}}}));
+                    emit(
+                        &mut out,
+                        json!({"id":id,"result":{"thread":{"id":child()}}}),
+                    );
                 }
             }
             "turn/start" => {
-                assert_eq!(params["threadId"], "owned");
+                assert_eq!(params["threadId"], child());
                 check_policy(params);
                 let ack = json!({"id":id,"result":{"turn":{"id":"turn","status":"inProgress","items":[]}}});
                 if scenario.contains("mcp") {

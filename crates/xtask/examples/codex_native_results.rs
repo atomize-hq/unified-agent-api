@@ -196,10 +196,7 @@ async fn observe(
                 observation.unexpected_item = true;
                 control.cancel.cancel();
             }
-            if step.starts_with("cancel")
-                && observation.session_id.is_some()
-                && !observation.cancel_requested
-            {
+            if step.starts_with("cancel") && seen.under_way && !observation.cancel_requested {
                 control.cancel.cancel();
                 observation.cancel_requested = true;
             }

@@ -194,8 +194,10 @@ pub(super) async fn run(
                     "thread/fork did not return a distinct child".into(),
                 )));
             }
-            // Record the safe length warning, never the oversized identifier.
+            // Reported at once: the turn may be refused, and Codex may say nothing more. The run
+            // sends nothing before this, so there is room.
             install_thread_id(&req.handle_state, &selected);
+            let _ = events.try_send(CodexBackendEvent::SessionIdentified(selected.clone()));
             if req.is_fork && selected.len() > super::super::SESSION_HANDLE_ID_BOUND_BYTES {
                 return Err(CodexBackendError::AppServer(McpError::Server(
                     "thread/fork returned an oversized child identity".into(),

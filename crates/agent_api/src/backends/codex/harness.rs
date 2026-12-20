@@ -80,16 +80,21 @@ pub(super) struct CodexHandleFacetState {
     pub(super) thread_id: Option<String>,
     pub(super) handle_facet_emitted: bool,
     pub(super) oversize_warning_emitted: bool,
-    pub(super) oversize_warning_len_bytes: Option<usize>,
 }
 
 #[derive(Debug)]
 pub(super) enum CodexBackendEvent {
     ExternalSandboxWarning,
     Thread(Box<ThreadEvent>),
+    /// The app server named the session of this run. Nothing else is known yet.
+    SessionIdentified(String),
     AppServerNotification(codex::mcp::AppNotification),
-    NonZeroExit { status: ExitStatus },
-    TerminalError { message: String },
+    NonZeroExit {
+        status: ExitStatus,
+    },
+    TerminalError {
+        message: String,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -287,6 +292,11 @@ pub(super) fn startup_failure_spawn(
         completion,
         events_observability: None,
     }
+}
+
+/// Says that a session id was too long to report, without the id.
+fn oversize_warning(len: usize) -> String {
+    format!("{SESSION_HANDLE_OVERSIZE_WARNING_MARKER}: len_bytes={len}")
 }
 
 fn session_handle_facet(thread_id: &str) -> serde_json::Value {
@@ -557,99 +567,35 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
                 }
 
                 if let Some(len) = emit_oversize_warning_len {
-                    mapped.push(status_event(Some(format!(
-                        "{SESSION_HANDLE_OVERSIZE_WARNING_MARKER}: len_bytes={len}"
-                    ))));
+                    mapped.push(status_event(Some(oversize_warning(len))));
                 }
 
                 mapped
             }
-            CodexBackendEvent::AppServerNotification(notification) => {
-                let mut mapped = match notification {
-                    codex::mcp::AppNotification::Raw { method, params } => {
-                        super::fork::map_app_server_notification(&method, &params)
-                            .into_iter()
-                            .collect()
-                    }
-                    codex::mcp::AppNotification::Error { .. } => {
-                        vec![error_event(super::PINNED_STREAM_ERROR.to_string())]
-                    }
-                    _ => Vec::new(),
-                };
-
-                let emit_handle_facet: Option<String> =
-                    self.handle_state.lock().ok().and_then(|mut state| {
-                        if state.handle_facet_emitted {
-                            return None;
-                        }
-                        let thread_id = state.thread_id.clone()?;
-                        state.handle_facet_emitted = true;
-                        Some(thread_id)
-                    });
-
-                if let Some(thread_id) = emit_handle_facet.as_deref() {
-                    let mut attached = false;
-                    for event in &mut mapped {
-                        if event.kind == AgentWrapperEventKind::Status && event.data.is_none() {
-                            event.data = Some(session_handle_facet(thread_id));
-                            attached = true;
-                            break;
-                        }
-                    }
-
-                    if !attached {
-                        let mut event = status_event(None);
-                        event.data = Some(session_handle_facet(thread_id));
-                        mapped.push(event);
-                    }
+            CodexBackendEvent::SessionIdentified(id) => {
+                let mut event = status_event(None);
+                if id.len() <= SESSION_HANDLE_ID_BOUND_BYTES {
+                    event.data = Some(session_handle_facet(&id));
+                } else {
+                    event.message = Some(oversize_warning(id.len()));
                 }
-
-                let emit_oversize_warning_len: Option<usize> = self
-                    .handle_state
-                    .lock()
-                    .ok()
-                    .and_then(|mut state| state.oversize_warning_len_bytes.take());
-
-                if let Some(len) = emit_oversize_warning_len {
-                    mapped.push(status_event(Some(format!(
-                        "{SESSION_HANDLE_OVERSIZE_WARNING_MARKER}: len_bytes={len}"
-                    ))));
-                }
-
-                mapped
+                vec![event]
             }
-            CodexBackendEvent::NonZeroExit { status } => {
-                let mut mapped = Vec::new();
-                if let Some(len) = self
-                    .handle_state
-                    .lock()
-                    .ok()
-                    .and_then(|mut state| state.oversize_warning_len_bytes.take())
-                {
-                    mapped.push(status_event(Some(format!(
-                        "{SESSION_HANDLE_OVERSIZE_WARNING_MARKER}: len_bytes={len}"
-                    ))));
+            CodexBackendEvent::AppServerNotification(notification) => match notification {
+                codex::mcp::AppNotification::Raw { method, params } => {
+                    super::fork::map_app_server_notification(&method, &params)
+                        .into_iter()
+                        .collect()
                 }
-                mapped.push(error_event(format!(
-                    "codex exited non-zero: {status:?} (stderr redacted)"
-                )));
-                mapped
-            }
-            CodexBackendEvent::TerminalError { message } => {
-                let mut mapped = Vec::new();
-                if let Some(len) = self
-                    .handle_state
-                    .lock()
-                    .ok()
-                    .and_then(|mut state| state.oversize_warning_len_bytes.take())
-                {
-                    mapped.push(status_event(Some(format!(
-                        "{SESSION_HANDLE_OVERSIZE_WARNING_MARKER}: len_bytes={len}"
-                    ))));
+                codex::mcp::AppNotification::Error { .. } => {
+                    vec![error_event(super::PINNED_STREAM_ERROR.to_string())]
                 }
-                mapped.push(error_event(message));
-                mapped
-            }
+                _ => Vec::new(),
+            },
+            CodexBackendEvent::NonZeroExit { status } => vec![error_event(format!(
+                "codex exited non-zero: {status:?} (stderr redacted)"
+            ))],
+            CodexBackendEvent::TerminalError { message } => vec![error_event(message)],
         }
     }
 

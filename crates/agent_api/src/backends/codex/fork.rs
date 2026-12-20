@@ -143,21 +143,13 @@ pub(super) async fn select_last(
         .unwrap_or(Err(McpError::Timeout(SETUP_LIMIT)))
 }
 
+/// Remembers the session for the run's result. An id over the published bound counts as unknown.
 fn install_thread_id(handle_state: &Arc<std::sync::Mutex<CodexHandleFacetState>>, thread_id: &str) {
-    if thread_id.trim().is_empty() {
+    if thread_id.len() > super::SESSION_HANDLE_ID_BOUND_BYTES {
         return;
     }
-    let Ok(mut state) = handle_state.lock() else {
-        return;
-    };
-    if state.thread_id.is_none() {
-        let len = thread_id.len();
-        if len <= super::SESSION_HANDLE_ID_BOUND_BYTES {
-            state.thread_id = Some(thread_id.to_string());
-        } else if !state.oversize_warning_emitted {
-            state.oversize_warning_emitted = true;
-            state.oversize_warning_len_bytes = Some(len);
-        }
+    if let Ok(mut state) = handle_state.lock() {
+        state.thread_id = Some(thread_id.to_string());
     }
 }
 

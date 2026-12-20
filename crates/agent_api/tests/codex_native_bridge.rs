@@ -684,6 +684,8 @@ mod queued_reply;
 
 #[path = "codex_native_bridge/connection.rs"]
 mod connection;
+#[path = "codex_native_bridge/identity.rs"]
+mod identity;
 #[path = "codex_native_bridge/limits.rs"]
 mod limits;
 #[path = "codex_native_bridge/policy_validation.rs"]

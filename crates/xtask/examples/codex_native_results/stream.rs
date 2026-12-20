@@ -8,6 +8,8 @@ use xtask::depth_evidence::native::StreamObservation;
 #[derive(Default)]
 pub struct Stream {
     announcements: usize,
+    /// Something followed the announcement. Alone it comes before the turn and says nothing about it.
+    pub under_way: bool,
     text: String,
     last_is_status: bool,
     sessions: BTreeSet<String>,
@@ -45,6 +47,7 @@ impl Stream {
                 self.text.push_str(text);
             }
         }
+        self.under_way |= self.announcements > 0 && !announces;
         self.announcements += usize::from(announces);
         if let Some(tool) = data.and_then(|d| d.get("tool")) {
             match tool["thread_id"].as_str() {
@@ -126,6 +129,11 @@ mod tests {
             events.iter().for_each(|event| stream.read(event));
             stream.observed(Some(SEED), "OK")
         };
+        let mut started = Stream::default();
+        for (event, under_way) in [(end(), false), (announced(), false), (end(), true)] {
+            started.read(&event);
+            assert_eq!(started.under_way, under_way, "{event:?}");
+        }
         let whole = read(vec![announced(), tool(SEED), text("O"), text("K"), end()]);
         let expected = StreamObservation {
             announced: true,

@@ -135,6 +135,13 @@ Response shape (see generated `ThreadForkResponse`):
 - The wrapper's historical typed `on-failure` value is absent from the pinned protocol schema.
   Passing it to the server fails safely as an RPC error; it MUST NOT be replaced with another policy.
 
+Session identity (pinned):
+- The agent API reports the session as soon as the server names it in its answer to `thread/start`,
+  `thread/resume` or `thread/fork`: one handle event, before `turn/start` is sent and before any
+  other event of the run except the external sandbox warning. It waits for no notification.
+- The acceptance of the turn, its end and the end of the process are separate facts. None of them
+  follows from the handle, and none of them changes it.
+
 Failure behavior (pinned):
 - Method failures MUST be surfaced as a JSON-RPC error response (`{"error":{code,message,data?}}`).
 - Clients MUST treat JSON-RPC errors as terminal for the fork attempt and MUST translate them into
