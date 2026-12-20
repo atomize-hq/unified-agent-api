@@ -491,7 +491,9 @@ pub(super) async fn run(
             }
             message=stream.recv()=>{
                 let message=message.ok_or(CodexBackendError::AppServer(McpError::ChannelClosed))?.map_err(ended)?;
-                if state.ready(&message) {
+                // Nobody can answer this one, whatever it belongs to, so it waits for nothing.
+                let refused=handler.is_none()&&matches!(message,AppServerMessage::Request(_));
+                if refused||state.ready(&message) {
                     if state.process(message,handler.as_ref(),events,&stream)? {return Ok(state.final_text);}
                 } else {state.queue(message,&stream)?;}
             }

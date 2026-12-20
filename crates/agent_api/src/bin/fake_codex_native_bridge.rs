@@ -110,6 +110,16 @@ fn main() {
         if named("NATIVE_SILENT_METHOD") {
             continue;
         }
+        // Asked while this request is still open. Native would answer it after the decision.
+        if named("NATIVE_ASK_AT") {
+            request(
+                &mut out,
+                json!(7),
+                "item/fileChange/requestApproval",
+                json!({"threadId":"owned","turnId":"turn","itemId":"file","startedAtMs":0,"reason":"SECRET"}),
+            );
+            continue;
+        }
         // The connection ends instead of the answer, right after something else was said.
         if named("NATIVE_EXIT_AT") {
             notification(&mut out, "thread/started", json!({"threadId":"owned"}));

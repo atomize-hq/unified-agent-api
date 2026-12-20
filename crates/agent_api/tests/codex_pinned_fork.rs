@@ -206,10 +206,14 @@ async fn pinned_adverse_terminal_paths_never_succeed() {
     }
 }
 
-/// A lost connection is not a refusal.
+/// A lost connection is not a refusal, and an approval nobody can answer is one at once, although the
+/// fork it was asked for is still unanswered.
 #[tokio::test]
-async fn pinned_disconnect_is_a_failure_of_the_protocol() {
-    for (scenario, expected) in [("pinned_disconnect", PROTOCOL)] {
+async fn pinned_disconnect_and_early_approval_are_told_apart() {
+    for (scenario, expected) in [
+        ("pinned_disconnect", PROTOCOL),
+        ("pinned_fork_approval", "approval required"),
+    ] {
         let (events, completion) = exercise(scenario, false).await;
         let error = completion.unwrap_err().to_string();
         // Writing to a program that is gone can fail too. That is reported beside the reason.

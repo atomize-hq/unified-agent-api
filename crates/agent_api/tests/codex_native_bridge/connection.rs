@@ -201,3 +201,69 @@ async fn refused_requests_and_exceeded_limits_stay_refusals() {
         }
     }
 }
+
+/// Native asks before it answers. The answer would name the session and the turn the question belongs
+/// to, and it never comes.
+#[tokio::test]
+async fn a_question_nobody_can_answer_is_refused_at_once_whatever_is_still_open() {
+    let mut attempts = Vec::new();
+    for begin in Begin::ALL {
+        for step in begin.steps() {
+            // An unattended fork is managed too. It never asks the application, also when there is one.
+            for unattended in [false, true] {
+                if unattended && !begin.is_fork() {
+                    continue;
+                }
+                attempts.push(async move {
+                    let mut config = env(begin, "NATIVE_ASK_AT", step);
+                    let mut request = request(begin);
+                    let calls = Arc::new(AtomicUsize::new(0));
+                    if unattended {
+                        let policy = "backend.codex.exec.approval_policy";
+                        request.extensions.remove(policy);
+                        let key = "agent_api.exec.non_interactive".into();
+                        request.extensions.insert(key, json!(true));
+                        config
+                            .env
+                            .insert("NATIVE_POLICY".into(), "\"never\"".into());
+                    }
+                    let handler = unattended.then(|| (SILENT, calls.clone()));
+                    let ended = failed(config, handler, request).await;
+                    let what = format!("{begin:?} {step} unattended={unattended}");
+                    assert_eq!(ended.reason, REFUSED, "{what}");
+                    assert_eq!(ended.methods.last().unwrap(), step, "{what}");
+                    // The refusal and the end of the input race. Native reads one of them, never a grant.
+                    for reply in ended.replies.lines() {
+                        let reply: Value = serde_json::from_str(reply).unwrap();
+                        assert_eq!((&reply["id"], &reply["result"]), (&json!(7), &Value::Null));
+                        assert_eq!(reply["error"]["code"], -32601, "{what}");
+                    }
+                    assert_eq!(calls.load(Ordering::SeqCst), 0, "{what}");
+                });
+            }
+        }
+    }
+    futures_util::future::join_all(attempts).await;
+}
+
+/// With an application the question waits for the session and the turn native itself confirms. The names
+/// in the question are not taken for them.
+#[tokio::test]
+async fn an_early_question_never_reaches_the_application_before_its_scope_is_known() {
+    let mut attempts = Vec::new();
+    for begin in Begin::EACH_OPERATION {
+        for step in [begin.method(), "turn/start"] {
+            attempts.push(async move {
+                let calls = Arc::new(AtomicUsize::new(0));
+                let mut request = request(begin);
+                request.timeout = Some(Duration::from_millis(900));
+                let config = env(begin, "NATIVE_ASK_AT", step);
+                let ended = failed(config, Some((SILENT, calls.clone())), request).await;
+                assert_eq!(ended.reason, TIMEOUT, "{begin:?} {step}");
+                assert_eq!(ended.methods.last().unwrap(), step, "{begin:?}");
+                assert_eq!(calls.load(Ordering::SeqCst), 0, "{begin:?} {step}");
+            });
+        }
+    }
+    futures_util::future::join_all(attempts).await;
+}

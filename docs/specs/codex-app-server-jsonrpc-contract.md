@@ -294,7 +294,8 @@ Legacy approval methods and `codex/event` approval notifications remain recogniz
 they are not claims about the pinned v2 emission shape.
 
 For legacy constructors or a UAA run without an installed interaction handler, an approval request
-MUST fail promptly with safe message `"approval required"`; no approval-response
+MUST fail promptly with safe message `"approval required"`, also while the server still owes the
+answer that would name its thread or turn. Such a request establishes neither; no approval-response
 UI is supplied. The opt-in native client interaction API below and UAA's
 [interaction contract](codex-interaction-contract.md) define application-supplied decisions;
 noninteractive=true does not invoke that handler. When a consumer-visible

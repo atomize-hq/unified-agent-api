@@ -58,8 +58,9 @@ existing event-finality gate.
 
 No handler is required when native Codex completes without a client request, including native
 AutoReview selected through existing home/configuration. An actual request without a handler,
-or an interaction during noninteractive mode, produces the safe `approval required` failure,
-interrupts an accepted turn when applicable, and cleans up. Registration alone does not select
+or an interaction during noninteractive mode, produces the safe `approval required` failure at once,
+whatever its scope and whichever acknowledgement is still outstanding, interrupts an accepted turn
+when applicable, and cleans up. Registration alone does not select
 AutoReview or authorize an automatic decision.
 
 `approval required` is kept for a refusal: a request nobody may answer, a malformed or unsupported
