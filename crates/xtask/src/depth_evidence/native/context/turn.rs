@@ -175,18 +175,28 @@ pub fn settings(
 }
 
 /// Code mode's tool output, which nothing here reads: a `custom_tool_call_output` whose output is a
-/// list of typed parts, where the shared reader takes only text. Only a line the shared reader takes
-/// once that output is text is skipped; any other line it cannot read still refuses the whole log.
+/// list of text parts, each exactly `{"type": "input_text", "text": ...}`, where the shared reader
+/// takes only text. Only such a line, with no key named twice, that the shared reader takes once that
+/// output is text is skipped; any other line it cannot read still refuses the whole log.
 fn list_output(error: &codex::RolloutJsonlError) -> bool {
     let codex::RolloutJsonlError::Parse { line, .. } = error else {
         return false;
     };
+    // `Value` keeps only the last of two equal keys, which would hide what the line said first.
+    if serde_json::from_str::<Unique>(line).is_err() {
+        return false;
+    }
     let Ok(mut record) = serde_json::from_str::<Value>(line) else {
         return false;
     };
     let payload = &record["payload"];
+    let text = |part: &Value| {
+        (part.as_object()).is_some_and(|part| {
+            part.len() == 2 && part["type"] == "input_text" && part["text"].is_string()
+        })
+    };
     let parts = (payload["output"].as_array())
-        .is_some_and(|parts| parts.iter().all(|part| part["type"].is_string()));
+        .is_some_and(|parts| !parts.is_empty() && parts.iter().all(text));
     if record["type"] != "response_item" || payload["type"] != "custom_tool_call_output" || !parts {
         return false;
     }
@@ -196,10 +206,107 @@ fn list_output(error: &codex::RolloutJsonlError) -> bool {
         Ok(Some(codex::RolloutEvent::ResponseItem(_)))
     )
 }
+/// Any JSON in which no object names a key twice.
+struct Unique;
+impl<'de> Deserialize<'de> for Unique {
+    fn deserialize<D: serde::Deserializer<'de>>(json: D) -> Result<Self, D::Error> {
+        json.deserialize_any(Unique)
+    }
+}
+impl<'de> serde::de::Visitor<'de> for Unique {
+    type Value = Unique;
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("JSON")
+    }
+    fn visit_bool<E>(self, _: bool) -> Result<Unique, E> {
+        Ok(Unique)
+    }
+    fn visit_i64<E>(self, _: i64) -> Result<Unique, E> {
+        Ok(Unique)
+    }
+    fn visit_u64<E>(self, _: u64) -> Result<Unique, E> {
+        Ok(Unique)
+    }
+    fn visit_f64<E>(self, _: f64) -> Result<Unique, E> {
+        Ok(Unique)
+    }
+    fn visit_str<E>(self, _: &str) -> Result<Unique, E> {
+        Ok(Unique)
+    }
+    fn visit_unit<E>(self) -> Result<Unique, E> {
+        Ok(Unique)
+    }
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Unique, A::Error> {
+        while seq.next_element::<Unique>()?.is_some() {}
+        Ok(Unique)
+    }
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Unique, A::Error> {
+        let mut keys = BTreeSet::new();
+        while let Some(key) = map.next_key::<String>()? {
+            if !keys.insert(key) {
+                return Err(serde::de::Error::custom("a key named twice"));
+            }
+            map.next_value::<Unique>()?;
+        }
+        Ok(Unique)
+    }
+}
+
+/// Whether a code-mode script makes one tool call, a shell command, and waits for it before it ends.
+/// Native records a command only once it ends. One the script did not wait for may still be running
+/// when the turn has ended, and is recorded later, when native stops it, or not at all. So any other
+/// shape refuses, whatever was recorded. Strings are replaced first; the remaining code must be
+/// `[const|let|var NAME =] await tools.exec_command({KEY: VALUE, ...})`, optionally shown with
+/// `text(NAME[.FIELD...])` or wrapped in `text(...)`, where each VALUE is a literal.
+fn awaits_one_command(script: &str) -> bool {
+    static SHAPE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let shape = SHAPE.get_or_init(|| {
+        let name = r"[A-Za-z_$][A-Za-z0-9_$]*";
+        let value = r"(?:\x01|-?[0-9]+(?:\.[0-9]+)?|true|false|null)";
+        let pair = format!(r"(?:{name}|\x01)\s*:\s*{value}");
+        let arguments = format!(r"\{{\s*(?:{pair}\s*(?:,\s*{pair}\s*)*,?\s*)?\}}");
+        let call = format!(r"await\s+tools\s*\.\s*exec_command\s*\(\s*{arguments}\s*\)");
+        let show = format!(r"text\s*\(\s*{name}(?:\s*\.\s*{name})*\s*\)\s*;?\s*");
+        regex::Regex::new(&format!(
+            r"^\s*(?:(?:const|let|var)\s+{name}\s*=\s*{call}\s*;?\s*(?:{show})?|text\s*\(\s*{call}\s*\)\s*;?\s*|{call}\s*;?\s*)$"
+        ))
+        .expect("script shape")
+    });
+    strings_replaced(script).is_some_and(|code| shape.is_match(&code))
+}
+/// The script with each string literal replaced by `\x01`, or `None` when one is unterminated, a
+/// template string interpolates, or the script itself holds `\x01`.
+fn strings_replaced(script: &str) -> Option<String> {
+    if script.contains('\x01') {
+        return None;
+    }
+    let mut code = String::with_capacity(script.len());
+    let mut chars = script.chars();
+    while let Some(c) = chars.next() {
+        if !matches!(c, '"' | '\'' | '`') {
+            code.push(c);
+            continue;
+        }
+        loop {
+            match chars.next()? {
+                '\\' => {
+                    chars.next()?;
+                }
+                '$' if c == '`' && chars.clone().next() == Some('{') => return None,
+                end if end == c => break,
+                _ => {}
+            }
+        }
+        code.push('\x01');
+    }
+    Some(code)
+}
+
 /// Whether the model ran `command` in the turns after `mark`, exactly as given and nothing else. What
 /// a command leaves behind shows what was tried only when nothing else could have left it. Running it
 /// again after a refusal tries the same thing. A model whose tools run in code mode calls them from a
-/// script, so then what native recorded as done counts: only that command, at least once.
+/// script, so then each script must wait for its one shell command, and what native recorded as done
+/// counts: only that command, at least once.
 pub fn only_command(
     home: &Path,
     session: &str,
@@ -222,6 +329,10 @@ pub fn only_command(
         }
         if (call.kind.as_deref(), call.name.as_deref()) == (Some("custom_tool_call"), Some("exec"))
         {
+            let script = call.extra.get("input").and_then(Value::as_str);
+            if !script.is_some_and(awaits_one_command) {
+                return Ok(false);
+            }
             scripted = true;
         } else if runs(call, command) {
             requested = true;
