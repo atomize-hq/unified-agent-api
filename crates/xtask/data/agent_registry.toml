@@ -117,7 +117,7 @@ serves = ["initial-json"]
 templates = ["CORE", "ADMIN", "MANAGED"]
 shared_mapping = "mapped"
 forwarding = false
-classification_basis = "cdb48cd82c2083afc61d78ef578420f3c5888996dea025dcdbdf8d373296095a"
+classification_basis = "ad6f7a932af77004c4762c6f3d1e930b1d50fdac6a5ea9e0453dcaa0bc21a77a"
 classifications = [
   { surface = { surface_kind = "global_flags", command_path = "codex", surface_id = "--add-dir" }, templates = ["CORE"], rationale = "Never sent here. Extra folders follow `exec` in an unattended run and go over the app-server protocol in an interactive one." },
   { surface = { surface_kind = "global_flags", command_path = "codex", surface_id = "--approve-for-me" }, templates = ["CORE"], rationale = "The adapter never sends it, and a caller has no way to add it." },
@@ -209,7 +209,7 @@ serves = ["resume-last-json", "resume-id-json"]
 templates = ["CORE", "SESSION", "ADMIN", "MANAGED"]
 shared_mapping = "mapped"
 forwarding = false
-classification_basis = "19454e4ffd8d3dbd39c091ca32657fe30fc998362239289cd0921bd0247769d5"
+classification_basis = "11eaec2338b4219608ff36d1ad8189e61fa59512e7ff7e179f0ea5520bdd0d40"
 classifications = [
   { surface = { surface_kind = "global_flags", command_path = "codex", surface_id = "--add-dir" }, templates = ["CORE"], rationale = "Never sent here. Extra folders follow `exec` in an unattended run and go over the app-server protocol in an interactive one." },
   { surface = { surface_kind = "global_flags", command_path = "codex", surface_id = "--approve-for-me" }, templates = ["CORE"], rationale = "The adapter never sends it, and a caller has no way to add it." },
@@ -324,7 +324,7 @@ serves = ["fork-last-stdio", "fork-id-stdio"]
 templates = ["CORE", "SESSION", "MANAGED", "ADMIN"]
 shared_mapping = "mapped"
 forwarding = false
-classification_basis = "acd2c82532a2f54014bd99c235ec7226fcdb87b6e36362930bfe8aca963e54f8"
+classification_basis = "2617159fc517065d8231c0b1d5cf572984ce0d809699817e3d854fbe4bebe9de"
 classifications = [
   { surface = { surface_kind = "global_flags", command_path = "codex", surface_id = "--add-dir" }, templates = ["CORE"], rationale = "Never sent. A fork with extra folders is refused before Codex starts." },
   { surface = { surface_kind = "global_flags", command_path = "codex", surface_id = "--approve-for-me" }, templates = ["CORE"], rationale = "The adapter never sends it, and a caller has no way to add it." },
