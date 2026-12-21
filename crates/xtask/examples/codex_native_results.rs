@@ -238,11 +238,14 @@ async fn observe(
         }
         Err(_) => Some(NativeFailure::CompletionFailed),
     };
-    // A model may write before its answer; only native's own log says what it wrote so.
-    let commentary = (ask.native.zip(observation.session_id.as_deref()))
-        .and_then(|((home, mark), session)| turn::commentary(home, session, mark).ok())
-        .unwrap_or_default();
-    observation.stream = seen.observed(observation.session_id.as_deref(), REPLY, &commentary);
+    // A model may write before its answer; only native's own log says what it wrote so. A log it
+    // cannot read shows nothing, and then no reply counts; without native's log, nothing may come first.
+    let commentary = match ask.native.zip(observation.session_id.as_deref()) {
+        Some(((home, mark), session)) => turn::commentary(home, session, mark).ok(),
+        None => Some(vec![]),
+    };
+    let session = observation.session_id.as_deref();
+    observation.stream = seen.observed(session, REPLY, commentary.as_deref());
     (observation, failure)
 }
 /// How the wrapper says that the session a step selected does not exist.

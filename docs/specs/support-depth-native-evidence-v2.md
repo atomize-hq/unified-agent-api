@@ -396,7 +396,8 @@ no other session in its tool events, and have the exit of each program it owned 
 must also stream the requested reply and end with a plain status. A model may write before its
 answer: the streamed text may begin with exactly the messages native's own log marks as commentary in
 the case's turns, in order, and must then be exactly the reply. Any other text refuses, as does
-commentary the stream left out. On the managed route the reply must
+commentary the stream left out. A commentary message outside any turn, or without one or more text
+parts, makes the log unreadable, and then no reply counts. On the managed route the reply must
 also be an item that started and then ended, as must every other item, all in one turn. A cancelled run needs the same exit:
 its `cancelled` completion alone does not show that the program stopped.
 

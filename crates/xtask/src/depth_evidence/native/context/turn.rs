@@ -435,7 +435,8 @@ pub fn only_command(
 }
 /// What the model wrote before its answer in the turns after `mark`, as native recorded it: the
 /// text of each message native marked as commentary, in order. Compared with what the wrapper
-/// streamed, never retained.
+/// streamed, never retained. Each one, also an earlier turn's, must be in a turn and hold one or more
+/// text parts, or the log is unreadable.
 pub fn commentary(home: &Path, session: &str, mark: &Mark) -> Result<Vec<String>, String> {
     let Some(log) = read(home, session)? else {
         return Ok(vec![]);
@@ -445,8 +446,8 @@ pub fn commentary(home: &Path, session: &str, mark: &Mark) -> Result<Vec<String>
         if item["type"] != "AgentMessage" || item["phase"] != "commentary" {
             continue;
         }
-        let parts = item["content"]
-            .as_array()
+        let parts = (item["content"].as_array())
+            .filter(|parts| !parts.is_empty())
             .ok_or("native message has no text")?;
         let text: Option<String> = (parts.iter())
             .map(|part| match part["type"].as_str() {

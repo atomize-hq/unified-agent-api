@@ -196,3 +196,129 @@ for line in sys.stdin:
         }
     }
 }
+/// The reply check on a whole run: what a fake native streams, and what its own log says the model
+/// wrote first. Without native's log nothing may come first; a log that cannot be read lets no reply
+/// count.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_reply_counts_after_exactly_the_commentary_native_recorded_and_only_from_a_readable_log()
+{
+    use serde_json::Value;
+    use std::os::unix::fs::PermissionsExt;
+    const SESSION: &str = "aaaaaaaa-1111-4111-8111-111111111111";
+    let message = |phase: &str, content: Value| {
+        json!({"type":"event_msg","payload":{"type":"item_completed",
+            "item":{"type":"AgentMessage","phase":phase,"content":content}}})
+    };
+    let text = |t: &str| json!([{"type":"Text","text":t}]);
+    let said = "I will run it.";
+    let answer = || message("final_answer", text(REPLY));
+    let first = || message("commentary", text(said));
+    let malformed = || message("commentary", json!([{"type":"Text","text":3}]));
+    // Name, what native streams, what its log records (`None`: no log), whether the case reads
+    // native's log, and whether the reply counts.
+    let runs = [
+        ("clean", vec![REPLY], Some(vec![answer()]), true, true),
+        (
+            "matching",
+            vec![said, REPLY],
+            Some(vec![first(), answer()]),
+            true,
+            true,
+        ),
+        (
+            "omitted",
+            vec![REPLY],
+            Some(vec![first(), answer()]),
+            true,
+            false,
+        ),
+        (
+            "unmarked",
+            vec![said, REPLY],
+            Some(vec![answer()]),
+            true,
+            false,
+        ),
+        (
+            "malformed",
+            vec![REPLY],
+            Some(vec![malformed(), answer()]),
+            true,
+            false,
+        ),
+        (
+            "empty",
+            vec![REPLY],
+            Some(vec![message("commentary", json!([]))]),
+            true,
+            false,
+        ),
+        ("no log", vec![REPLY], None, true, true),
+        ("no log, text first", vec![said, REPLY], None, true, false),
+        (
+            "not read, text first",
+            vec![said, REPLY],
+            Some(vec![first()]),
+            false,
+            false,
+        ),
+        (
+            "not read, reply only",
+            vec![REPLY],
+            Some(vec![malformed()]),
+            false,
+            true,
+        ),
+    ];
+    for (name, streamed, recorded, reads, counts) in runs {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let sessions = home.join("sessions/2026/12/18");
+        fs::create_dir_all(&sessions).unwrap();
+        if let Some(recorded) = recorded {
+            let meta = json!({"type":"session_meta","payload":{"id":SESSION,"cli_version":"0.156.1",
+                "model_provider":"openai","base_instructions":{"text":"x"}}});
+            let turn = json!({"type":"turn_context","payload":{"turn_id":"cccccccc-1111-7111-8111-111111111111"}});
+            let lines: String = [vec![meta, turn], recorded]
+                .concat()
+                .iter()
+                .map(|line| format!("{line}\n"))
+                .collect();
+            let log = format!("rollout-2026-12-18T00-00-00-{SESSION}.jsonl");
+            fs::write(sessions.join(log), lines).unwrap();
+        }
+        let items: String = (streamed.iter().enumerate())
+            .map(|(i, t)| {
+                let item = json!({"type":"item.completed","item":{"id":format!("item_{i}"),"type":"agent_message","text":t}});
+                format!("{item}\n")
+            })
+            .collect();
+        let binary = tmp.path().join("fake");
+        let usage = r#"{"input_tokens":1,"cached_input_tokens":0,"output_tokens":1}"#;
+        fs::write(&binary, format!("#!/bin/sh\ncat >/dev/null\ncat <<'JSONL'\n{{\"type\":\"thread.started\",\"thread_id\":\"{SESSION}\"}}\n{{\"type\":\"turn.started\"}}\n{items}{{\"type\":\"turn.completed\",\"usage\":{usage}}}\nJSONL\n")).unwrap();
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
+        let backend = CodexBackend::new(CodexBackendConfig {
+            binary: Some(binary),
+            default_working_dir: Some(tmp.path().into()),
+            ..Default::default()
+        });
+        let mark = turn::Mark::default();
+        let (obs, _) = observe(
+            &backend,
+            Ask {
+                variant: Variant::Unattended,
+                step: "initial",
+                seed: None,
+                project: Some(tmp.path()),
+                extra: None,
+                prompt: "synthetic".into(),
+                native: reads.then_some((home.as_path(), &mark)),
+            },
+        )
+        .await;
+        assert_eq!(obs.session_id.as_deref(), Some(SESSION), "{name}");
+        assert!(obs.completion_success && obs.stream.announced, "{name}");
+        assert_eq!(obs.stream.replied, counts, "{name}");
+    }
+}

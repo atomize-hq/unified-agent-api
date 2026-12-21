@@ -607,6 +607,7 @@ fn only_what_native_marked_as_commentary_in_the_cases_own_turns_is_read() {
     // A message it cannot read, or one outside any turn, refuses.
     for content in [
         json!(null),
+        json!([]),
         json!("First."),
         json!([{"type":"Image","url":"x"}]),
         json!([{"type":"Text","text":3}]),

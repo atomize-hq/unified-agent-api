@@ -82,16 +82,17 @@ impl Stream {
         self.oversized |= (completion.final_text.as_ref()).is_some_and(|t| t.len() > Self::TEXT)
             || data.is_some_and(|d| d.to_string().len() > Self::DATA);
     }
-    /// `commentary` is what native recorded the model writing before its answer, in order.
+    /// `commentary` is what native recorded the model writing before its answer, in order, or `None`
+    /// when native's log could not be read; then no reply counts.
     pub fn observed(
         &self,
         session: Option<&str>,
         reply: &str,
-        commentary: &[String],
+        commentary: Option<&[String]>,
     ) -> StreamObservation {
         StreamObservation {
             announced: self.announcements == 1,
-            replied: !self.clipped && says(&self.text, commentary, reply),
+            replied: !self.clipped && commentary.is_some_and(|said| says(&self.text, said, reply)),
             ended: self.last_is_status,
             attributed: !self.unnamed
                 && self.sessions.iter().all(|id| Some(id.as_str()) == session),
@@ -151,7 +152,7 @@ mod tests {
         let read = |events: Vec<AgentWrapperEvent>| {
             let mut stream = Stream::default();
             events.iter().for_each(|event| stream.read(event));
-            stream.observed(Some(SEED), "OK", &[])
+            stream.observed(Some(SEED), "OK", Some(&[]))
         };
         let mut started = Stream::default();
         for (event, under_way) in [(end(), false), (announced(), false), (end(), true)] {
@@ -191,7 +192,7 @@ mod tests {
                 final_text,
                 data,
             });
-            assert_eq!(stream.observed(None, "OK", &[]).bounded, bounded);
+            assert_eq!(stream.observed(None, "OK", Some(&[])).bounded, bounded);
         }
         let mut failed = end();
         failed.message = Some("turn failed".into());
@@ -256,8 +257,13 @@ mod tests {
         }
         stream.read(&event(AgentWrapperEventKind::Status, None));
         let commentary = ["I will run it.".to_owned()];
-        assert!(stream.observed(None, "OK", &commentary).replied);
-        assert!(!stream.observed(None, "OK", &[]).replied);
+        assert!(stream.observed(None, "OK", Some(&commentary)).replied);
+        assert!(!stream.observed(None, "OK", Some(&[])).replied);
+        // Native's log could not be read: nothing shows what came first, so no reply counts.
+        let mut plain = Stream::default();
+        plain.read(&event(AgentWrapperEventKind::TextOutput, Some("OK")));
+        assert!(plain.observed(None, "OK", Some(&[])).replied);
+        assert!(!plain.observed(None, "OK", None).replied);
         // Text past the compared length is never taken for the reply, nor dropped unseen.
         let long = "x".repeat(Stream::TEXT - 2);
         for (texts, replied) in [
@@ -272,7 +278,7 @@ mod tests {
                 stream.read(&event(AgentWrapperEventKind::TextOutput, Some(text)));
             }
             let commentary = [long.clone()];
-            let seen = stream.observed(None, "OK", &commentary).replied;
+            let seen = stream.observed(None, "OK", Some(&commentary)).replied;
             assert_eq!(seen, replied, "{:?}", &texts[1..]);
         }
         let mut full = Stream::default();
@@ -282,7 +288,7 @@ mod tests {
         }
         assert!(
             !full
-                .observed(None, "OK", std::slice::from_ref(&whole))
+                .observed(None, "OK", Some(std::slice::from_ref(&whole)))
                 .replied
         );
     }
@@ -311,7 +317,7 @@ mod tests {
             for (id, turn, kind, phase) in items {
                 stream.read(&item(id, turn, kind, phase));
             }
-            let seen = stream.observed(Some(SEED), "OK", &[]);
+            let seen = stream.observed(Some(SEED), "OK", Some(&[]));
             (seen.replied, seen.itemized)
         };
         let command = [
