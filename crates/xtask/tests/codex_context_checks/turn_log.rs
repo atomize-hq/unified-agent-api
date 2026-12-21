@@ -360,6 +360,7 @@ fn a_scripted_turn_counts_only_the_commands_native_recorded() {
         "await tools.exec_command({cmd:`printf UAA > own.txt`});".to_owned(),
         format!("const r = await tools.exec_command({{cmd:{cmd},yield_time_ms:1.5e3,tty:false,login:true,shell:null,justification:\"a \\\"quoted\\\" word\"}});\ntext(r[\"output\"]);"),
         format!("const r = await tools.exec_command({{cmd:{cmd}}})\ntext(r)"),
+        format!("var r = await tools.exec_command({{cmd:{cmd}}}); text(r.output);"),
     ] {
         assert_eq!(ran(&Mark::default(), &scripted(&input, vec![own()])), Ok(true), "{input}");
     }
@@ -375,13 +376,15 @@ fn a_scripted_turn_counts_only_the_commands_native_recorded() {
         format!("const r = await tools.exec_command({{cmd:{cmd}}}); text(r.output(1));"),
         format!("text(await tools.apply_patch({cmd}));"),
         format!("const r = await tools.write_stdin({{cmd:{cmd}}});"),
-        format!("const r = await tools.exec_command({{cmd:{cmd}}}\x01"),
+        "const r = await tools.exec_command({cmd:\x01}); text(r);".to_owned(),
         "const r = await tools.exec_command({cmd:\"printf UAA > own.txt});".to_owned(),
         "const r = await tools.exec_command({cmd:\"printf UAA\n> own.txt\"});".to_owned(),
         format!("tools.exec_command({{cmd:{cmd}}});"),
         format!("const r = await tools.exec_command({{cmd:{cmd}}}); text(undefined);"),
         format!("const r = await tools.exec_command({{cmd:{cmd}}}) text(r);"),
         format!("const yield = await tools.exec_command({{cmd:{cmd}}}); text(yield);"),
+        format!("const tools = await tools.exec_command({{cmd:{cmd}}}); text(tools);"),
+        format!("const text = await tools.exec_command({{cmd:{cmd}}}); text(text);"),
         String::new(),
     ] {
         assert_eq!(ran(&Mark::default(), &scripted(&input, vec![own()])), Ok(false), "{input}");
@@ -450,7 +453,7 @@ fn a_scripted_turn_counts_only_the_commands_native_recorded() {
     }
     let many = output(
         "custom_tool_call_output",
-        json!([{"type":"input_text","text":"a"},{"type":"input_text","text":"b"}]),
+        json!([{"type":"input_text","text":"a"},{"type":"input_text","text":""}]),
     );
     let lines = [meta(), turn(cwd), script.clone(), own(), many];
     assert_eq!(ran(&Mark::default(), &lines), Ok(true));
