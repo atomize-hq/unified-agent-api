@@ -357,7 +357,7 @@ fn a_scripted_turn_counts_only_the_commands_native_recorded() {
         format!("const r = await tools.exec_command({{cmd:{cmd},workdir:\"/disposable/project\"}});\ntext(r);\n"),
         format!("const r=await tools.exec_command({{cmd:{cmd}}}); text(r.output);\n"),
         format!("let out = await tools . exec_command({{ 'cmd': {cmd}, yield_time_ms: 1000, }})"),
-        format!("await tools.exec_command({{cmd:`printf UAA > own.txt`}});"),
+        "await tools.exec_command({cmd:`printf UAA > own.txt`});".to_owned(),
     ] {
         assert_eq!(ran(&Mark::default(), &scripted(&input, vec![own()])), Ok(true), "{input}");
     }
