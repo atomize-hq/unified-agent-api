@@ -1002,7 +1002,9 @@ Prepare the live run like this:
 - Use the pinned native binary for the declared version and a Linux host with `/usr/bin/bwrap`.
 - Make a new native home whose `config.toml` is exactly the reviewed one (`HOME_CONFIG` in
   `crates/xtask/src/depth_evidence/native/context/expected.rs`), sign in there, and pass it with
-  `--codex-home`. The sign-in is stored in a file. Never use your everyday Codex home.
+  `--codex-home`. The sign-in is stored in a file. Never use your everyday Codex home. The account
+  must be able to use the reviewed model. The reviewed configuration turns account plugins and apps
+  off, so a ChatGPT sign-in loads nothing into the turn that the review did not see.
 - Make a new, empty project for `--working-dir`, outside this checkout. No folder above the home or
   the project may hold `.codex`, `.agents` or `AGENTS.md`, and `/etc/codex` must be absent or empty.
 - Work from a clean checkout of the packet branch, whose code must already be on `staging`. From the
@@ -1010,6 +1012,9 @@ Prepare the live run like this:
   wrapper, adapter or `xtask` sources: it makes the evidence stale.
 - The run posts one start comment, uses real model turns and is never repeated to get a pass. An
   attempt that fails or stops is kept. Correct its cause and start a new attempt under a new name.
+  An attempt whose context the run refused cannot be finished, and while it is open no later attempt
+  of its generation counts. Prepare the packet again after correcting the cause: the new request
+  starts a new generation, and the refused attempt stays on the pull request.
 
 Support depth belongs to one agent and its versions. Turning it on for one agent changes nothing for
 the others: their onboarding and maintenance commands run as before. Every command that writes first

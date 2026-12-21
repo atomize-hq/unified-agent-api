@@ -74,7 +74,7 @@ pub(crate) fn config_reply(value: &serde_json::Value, owner: u64) {
     }
     let c = &value["config"];
     let projection = Config {
-        model_gpt5: c["model"] == "gpt-5",
+        model_reviewed: c["model"] == REVIEWED_MODEL,
         provider_openai: c["model_provider"] == "openai",
         approval: match c["approval_policy"].as_str() {
             Some("never") => Some(Approval::Never),

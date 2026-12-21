@@ -56,7 +56,10 @@ fn changes(request: &AgentWrapperRunRequest) -> Vec<(Vec<Change>, Refusal)> {
     changes.push((vec![(selector, json!({"selector":"id"}))], Invalid));
     if fork {
         changes.push((
-            vec![("agent_api.config.model.v1", json!("gpt-5"))],
+            vec![(
+                "agent_api.config.model.v1",
+                json!(xtask::depth_evidence::native::context::REVIEWED_MODEL),
+            )],
             Backend("model override unsupported for codex fork"),
         ));
         changes.push((

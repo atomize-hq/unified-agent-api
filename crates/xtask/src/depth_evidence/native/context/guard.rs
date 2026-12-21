@@ -140,7 +140,8 @@ fn config(home: &Path) -> Result<Option<(serde_json::Value, Stamp)>, Refusal> {
     let o = v.as_object().ok_or(Refusal::Config)?;
     for (key, value) in o {
         let allowed = match key.as_str() {
-            "model" => value == "gpt-5",
+            "model" => value == super::REVIEWED_MODEL,
+            "model_reasoning_effort" => value == super::expected::REASONING_EFFORT,
             "model_provider" => value == "openai",
             "approval_policy" => matches!(
                 value.as_str(),

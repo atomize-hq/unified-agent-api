@@ -267,7 +267,7 @@ mod tests {
     }
     fn config() -> Config {
         Config {
-            model_gpt5: true,
+            model_reviewed: true,
             provider_openai: true,
             approval: Some(context::Approval::Never),
             sandbox: Some(context::Sandbox::WorkspaceWrite),
@@ -279,7 +279,7 @@ mod tests {
     fn thread() -> ThreadSettings {
         ThreadSettings {
             operation: context::ThreadOperation::Start,
-            model_gpt5: true,
+            model_reviewed: true,
             provider_openai: true,
             service_tier_default: true,
             approval: Some(context::ThreadApproval::OnRequest),

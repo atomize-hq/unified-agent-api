@@ -7,6 +7,7 @@ mod projection;
 pub(crate) use projection::environment_known;
 pub use projection::{
     Approval, Config, Launch, Route, Sandbox, ThreadApproval, ThreadOperation, ThreadSettings,
+    REVIEWED_MODEL,
 };
 pub const TRACE_TARGET: &str = projection::TARGET;
 pub(crate) const INPUTS: [&str; 2] = [
@@ -254,7 +255,7 @@ impl CaseContext {
         let c = self;
         if !c.missing.is_empty()
             || c.config.as_ref().is_some_and(|p| {
-                !p.model_gpt5
+                !p.model_reviewed
                     || !p.provider_openai
                     || p.approval.is_none()
                     || p.sandbox.is_none()

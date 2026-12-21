@@ -17,7 +17,7 @@ use std::{
 pub struct TurnSettings {
     pub version_matches: bool,
     pub provider_openai: bool,
-    pub model_gpt5: bool,
+    pub model_reviewed: bool,
     #[serde(deserialize_with = "super::projection::required_nullable")]
     pub approval: Option<ThreadApproval>,
     pub reviewer_user: bool,
@@ -224,7 +224,7 @@ fn project(
     Ok(TurnSettings {
         version_matches: meta["cli_version"] == version,
         provider_openai: meta["model_provider"] == "openai",
-        model_gpt5: turn["model"] == "gpt-5",
+        model_reviewed: turn["model"] == super::REVIEWED_MODEL,
         approval: approval(&turn["approval_policy"]),
         reviewer_user: turn["approvals_reviewer"] == "user",
         sandbox_mode: match policy["type"].as_str() {

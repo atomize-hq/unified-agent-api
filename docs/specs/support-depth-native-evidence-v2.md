@@ -255,13 +255,15 @@ contexts MAY be retained in an incomplete attempt, but cannot qualify. Each `Cas
   only the first. In each pair the first `spawned` is false, the second true, and all matching/known
   predicates MUST hold. Each program's diagnostics MUST carry their own owner. Missing, extra,
   reordered, malformed or duplicate diagnostics cannot supply positive evidence.
-- `config`: null or exactly `{model_gpt5, provider_openai, approval, sandbox, origins_present,
-  layers_complete, requirements_empty}`. The four named predicates and `layers_complete` are
+- `config`: null or exactly `{model_reviewed, provider_openai, approval, sandbox, origins_present,
+  layers_complete, requirements_empty}`. `model_reviewed` holds when native resolved the reviewed
+  home's model (`REVIEWED_MODEL`, shared by the adapter and xtask); it is the same in the next two
+  projections. The four named predicates and `layers_complete` are
   booleans; `approval` is null or `never|on_request|untrusted|on_failure|granular`, `sandbox` null or
   `read_only|workspace_write|danger_full_access`. The payload MUST equal the case's source-owned
   expectation. A present config requires known model/provider/approval/sandbox, origins and empty
   supported requirements. The existing layer-free/pre-turn API is not complete layer or turn proof.
-- `thread_settings`: explicitly null, or exactly `{operation, model_gpt5, provider_openai,
+- `thread_settings`: explicitly null, or exactly `{operation, model_reviewed, provider_openai,
   service_tier_default, approval, reviewer_user, sandbox_mode, cwd_matches, runtime_roots_match,
   instructions_empty}`. `operation` is `start|resume|fork`; predicates are booleans. `approval` is
   explicitly null or a tagged `mode` of `never|on_request|untrusted|on_failure`, or `granular` with
@@ -278,7 +280,7 @@ contexts MAY be retained in an incomplete attempt, but cannot qualify. Each `Cas
 - `authentication`: explicitly null, `file` or `environment`: which sign-in channel exists. Its
   content is never read. `self_contained`: whether the selected program links nothing at run time,
   so that its digest covers its code.
-- `turn`: explicitly null, or exactly `{version_matches, provider_openai, model_gpt5, approval,
+- `turn`: explicitly null, or exactly `{version_matches, provider_openai, model_reviewed, approval,
   reviewer_user, sandbox_mode, sandbox_narrow, cwd_matches, roots_match, source_matches}`, projected
   from the record native itself wrote for this case's own turn. It is the effective-turn observation;
   a turn that an earlier session already had never supplies it. A value native always writes is

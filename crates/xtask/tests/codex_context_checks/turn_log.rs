@@ -13,7 +13,7 @@ fn meta() -> Value {
         "model_provider":"openai","base_instructions":{"text":"sk-private-instructions"}}})
 }
 fn turn(cwd: &Path) -> Value {
-    json!({"type":"turn_context","payload":{"turn_id":FIRST,"cwd":cwd,"workspace_roots":[cwd],"model":"gpt-5",
+    json!({"type":"turn_context","payload":{"turn_id":FIRST,"cwd":cwd,"workspace_roots":[cwd],"model":"gpt-6-sol",
         "approval_policy":"never","approvals_reviewer":"user","summary":"auto",
         "sandbox_policy":{"type":"workspace-write","network_access":false,
             "exclude_tmpdir_env_var":false,"exclude_slash_tmp":false}}})
@@ -76,7 +76,7 @@ fn only_the_cases_own_turns_are_projected_and_no_native_text_is_kept() {
         TurnSettings {
             version_matches: true,
             provider_openai: true,
-            model_gpt5: true,
+            model_reviewed: true,
             approval: Some(ThreadApproval::Never),
             reviewer_user: true,
             sandbox_mode: Some(Sandbox::WorkspaceWrite),
@@ -98,7 +98,7 @@ fn every_wider_or_unknown_effective_setting_is_visible() {
     let of = |turn: &Value| seen(&meta(), turn, None, Source::New);
     let base = of(&turn(cwd));
     for (pointer, value) in [
-        ("/model", json!("gpt-5-other")),
+        ("/model", json!("gpt-5")),
         ("/approval_policy", json!("on-request")),
         ("/approval_policy", json!("future-policy")),
         ("/approvals_reviewer", json!("auto_review")),

@@ -224,7 +224,7 @@ fn local_guard_preserves_auth_and_rejects_aliases_loaders_and_nonsecret_drift() 
     fs::create_dir(&home).unwrap();
     fs::create_dir(&work).unwrap();
     fs::write(home.join("auth.json"), "sk-never-read-or-hashed").unwrap();
-    fs::write(home.join("config.toml"), "model = 'gpt-5'\n").unwrap();
+    fs::write(home.join("config.toml"), "model = 'gpt-6-sol'\n").unwrap();
     let env: BTreeMap<OsString, OsString> =
         BTreeMap::from([("HOME".into(), tmp.path().as_os_str().into())]);
     let g = guard::LocalGuard::inspect_with_system(
@@ -296,7 +296,7 @@ fn nullable_members_are_required_and_explicit_null_is_preserved() {
     // The parent journal decoder must reject omission too, before normalization.
     assert!(serde_json::from_value::<CaseContext>(omitted["cases"][0].clone()).is_err());
     let config = serde_json::json!({
-        "model_gpt5":true,"provider_openai":true,"approval":null,"sandbox":null,
+        "model_reviewed":true,"provider_openai":true,"approval":null,"sandbox":null,
         "origins_present":false,"layers_complete":false,"requirements_empty":true
     });
     assert!(serde_json::from_value::<Config>(config.clone()).is_ok());
@@ -405,7 +405,7 @@ fn approved_turn() -> turn::TurnSettings {
     turn::TurnSettings {
         version_matches: true,
         provider_openai: true,
-        model_gpt5: true,
+        model_reviewed: true,
         approval: Some(ThreadApproval::Never),
         reviewer_user: true,
         sandbox_mode: Some(Sandbox::WorkspaceWrite),
@@ -428,7 +428,7 @@ fn a_turn_that_ran_with_anything_but_the_approved_settings_is_refused() {
                 (|t| t.version_matches = false) as fn(&mut turn::TurnSettings),
             ),
             ("provider", |t| t.provider_openai = false),
-            ("model", |t| t.model_gpt5 = false),
+            ("model", |t| t.model_reviewed = false),
             ("approval", |t| t.approval = Some(ThreadApproval::OnRequest)),
             ("unknown approval", |t| t.approval = None),
             ("reviewer", |t| t.reviewer_user = false),
@@ -588,6 +588,10 @@ fn only_the_reviewed_home_is_used_for_a_live_attempt() {
         ("on-request", "never"),
         ("sandbox_mode = \"read-only\"\n", ""),
         ("\"file\"", "\"keyring\""),
+        ("gpt-6-sol", "gpt-5"),
+        ("\"high\"", "\"low\""),
+        ("plugins = false", "plugins = true"),
+        ("apps = false\n", ""),
     ] {
         assert_eq!(expected::HOME_CONFIG.matches(from).count(), 1, "{from}");
         let changed = expected::HOME_CONFIG.replace(from, to);
