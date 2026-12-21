@@ -1,0 +1,61 @@
+{
+  "complete": false,
+  "evidence_status": "unverified",
+  "kind": "codex-native-diagnostic",
+  "limits": [
+    "local result is not authenticated producer evidence",
+    "without --context-guard, native configuration, loaders, sign-in and runtime closure are not observed",
+    "no independent adequacy, adoption or packet binding"
+  ],
+  "packet_binding": null,
+  "per_effect_timeout_seconds": 90,
+  "per_request_timeout_seconds": 30,
+  "results": [
+    {
+      "case": {
+        "executable_sha256": "64d5988a7c2a14c97c299185bed62c564e49cb3c6d419cf1a366ca649afdc29d",
+        "name": "codex-native/unattended/initial"
+      },
+      "elapsed_ms": 8957,
+      "failure": "context_refused",
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": false,
+        "requests_refused": false,
+        "session_id": "01a29633-270b-7613-95de-18cdb008753c",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": false,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "failed"
+    }
+  ],
+  "runner_sha256": "64d5988a7c2a14c97c299185bed62c564e49cb3c6d419cf1a366ca649afdc29d",
+  "runtime_version": "0.156.1",
+  "schema_version": 1,
+  "selected_binary_sha256": "0b2e9301d6100dddda3b9d5c80ebaeaa3a2f1962388f2f36f6b96a9f08b1f33f",
+  "selected_binary_unchanged": true,
+  "variants": [
+    "unattended",
+    "interactive"
+  ],
+  "workspace": {
+    "build_attested": false,
+    "clean": false,
+    "observed_commit": "c7e16b1373c32ecce58b35f14eaf3c8d32e9f8d8",
+    "observed_tree": "574be963bb113c2c01e52a2d188f641c66a4f721"
+  }
+}
