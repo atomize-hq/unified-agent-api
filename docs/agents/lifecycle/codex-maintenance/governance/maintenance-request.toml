@@ -6,8 +6,8 @@ opened_from = ".github/workflows/agent-maintenance-open-pr.yml"
 requested_control_plane_actions = [
   "packet_doc_refresh",
 ]
-request_recorded_at = "2026-12-21T03:49:33Z"
-request_commit = "4f3c59bc6e340c84b90d000258ef68bad2e06fe8"
+request_recorded_at = "2026-12-21T12:48:27Z"
+request_commit = "4a2aa791a61da59fc59126920ade80b2028087df"
 
 [runtime_followup_required]
 required = false
@@ -26,8 +26,8 @@ dispatch_workflow = "agent-maintenance-open-pr.yml"
 branch_name = "automation/codex-maintenance-0.156.1"
 
 [support_depth]
-policy_identity = "82cfaa9c61c7175557db5b1e9ae5a1150f3c85cd28eb3a6356b47c3530d984a5"
-obligations_identity = "322c21b5d13cd6376dcae2dcb8ca2ec1cbbe13e0f944d7bbcb70a5bd667af1e3"
+policy_identity = "3285d50b6dd943a160b309ff369ae56bd63b4e879eb0405a86ae8622a35d5b75"
+obligations_identity = "efc6026219070a40e6fe6907c55ce17e3f91b481260846725304b8eb45f24c22"
 
 [support_surface_audit]
 required = true
