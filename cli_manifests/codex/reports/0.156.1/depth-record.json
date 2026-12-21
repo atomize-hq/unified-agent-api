@@ -2,13 +2,13 @@
   "schema_version": 1,
   "event": {
     "lifecycle_path": "maintenance",
-    "request_commit": "82ea807e4f250212bda875694cec5b07c87c5a86",
-    "request_recorded_at": "2026-12-20T22:32:38Z",
+    "request_commit": "4f3c59bc6e340c84b90d000258ef68bad2e06fe8",
+    "request_recorded_at": "2026-12-21T03:49:33Z",
     "trigger_kind": "upstream_release_detected",
     "opened_from": ".github/workflows/agent-maintenance-open-pr.yml"
   },
   "policy": {
-    "identity": "de09d70bf44f716136fd97bceace29618848701c3f61ff69be2daef873480ada",
+    "identity": "82cfaa9c61c7175557db5b1e9ae5a1150f3c85cd28eb3a6356b47c3530d984a5",
     "selection": {
       "agent_id": "codex",
       "enrollment": {
@@ -74,7 +74,7 @@
               "x4": "Native safety policy"
             },
             "not_applicable_permitted": [],
-            "classification_basis": "a5ca26f3f88029b64b6126bb6ffc054ef0793c4bcf32eb508a10e33b7f3a7ff2",
+            "classification_basis": "7451a8b6416c3a687ce9a9dc22b1f50c38da0740cd4a36f432690d1e37cb019a",
             "classifications": [
               {
                 "surface": {
@@ -906,7 +906,7 @@
               "x4": "Native safety policy"
             },
             "not_applicable_permitted": [],
-            "classification_basis": "af51e55b358f645b4b0344e3f5d9e75b9ac67f87f32d5c5a5f389f63a0e06cb5",
+            "classification_basis": "b30fc4bb1a64af5f6d5a41970063ddf88554d04e8ed1a1c5978064792db4716c",
             "classifications": [
               {
                 "surface": {
@@ -1997,7 +1997,7 @@
               "x4": "Native safety policy"
             },
             "not_applicable_permitted": [],
-            "classification_basis": "093b186ba7993905cecf1fe237384f66dfd9da0b9896494de6680c12c2af8f23",
+            "classification_basis": "ee455bcc41e07671cbae283e1a965ae3db130222c4692a46c0b17ab9b73c35fe",
             "classifications": [
               {
                 "surface": {
@@ -2585,8 +2585,8 @@
     ]
   },
   "obligations": {
-    "identity": "95102e5ef4029bde08f3838d08dc366230f0fa6cf15e0dade2d61662e5fe40db",
-    "policy_identity": "de09d70bf44f716136fd97bceace29618848701c3f61ff69be2daef873480ada",
+    "identity": "322c21b5d13cd6376dcae2dcb8ca2ec1cbbe13e0f944d7bbcb70a5bd667af1e3",
+    "policy_identity": "82cfaa9c61c7175557db5b1e9ae5a1150f3c85cd28eb3a6356b47c3530d984a5",
     "targets": [
       "x86_64-unknown-linux-musl"
     ],
@@ -3573,15 +3573,15 @@
       },
       {
         "path": "crates/codex/src/native_context.rs",
-        "sha256": "4e6583c37a0bc95574996b089f6bfd985c9196fc5ac3331e4120541da74c689b"
+        "sha256": "c12eadd885b5090fe93390a906cd64db356a8cf26aa5092aaf36e04d901507e9"
       },
       {
         "path": "crates/codex/src/native_context/projection.rs",
-        "sha256": "e5f329fc617c0bc747ca3686fd12d65f91a11adc82ece9a2d11a21239de4a8b6"
+        "sha256": "c83d1393f7c100b65121882ec6f51ba1d3bef729e4e387075cfcc9601c325bac"
       },
       {
         "path": "crates/codex/src/native_context/replies.rs",
-        "sha256": "6b0acd939613e77b8408ba17cb1ab30cbc9a8db4f9c335d594de706ae1632437"
+        "sha256": "ec219e6dce0d9f83e1173b95a041cdc97be46e75fdb05507f0f7d7c385e0c4da"
       },
       {
         "path": "crates/codex/src/native_context/tests.rs",
@@ -4485,7 +4485,7 @@
       },
       {
         "path": "crates/xtask/src/depth_ci/collector.rs",
-        "sha256": "c713a0529eea01befeacabcd5501c63026516217970f322abcb502e853e0902b"
+        "sha256": "91452ae618ff3c2b8a8f1aadba162759b8fbaa9102b54764e6f4c7622fbe0a1b"
       },
       {
         "path": "crates/xtask/src/depth_ci/collector/run.rs",
@@ -4553,15 +4553,15 @@
       },
       {
         "path": "crates/xtask/src/depth_evidence/native/context.rs",
-        "sha256": "baa317f5971e9d247ccf169979aa7948170fa34c8c7aaa49de567e046a4bfa8d"
+        "sha256": "f1dd249fa80ee7149af1985bb0d53b52dc9432f260472b0066c0991d8a35f93a"
       },
       {
         "path": "crates/xtask/src/depth_evidence/native/context/expected.rs",
-        "sha256": "95810f3ff072a0b8e7995cb27bfd460f0f6018cdffb9204cfee652cb7b0aa354"
+        "sha256": "2913ef5835a76a85cc5b6c4ff20fdc6d3fa20091d88603d2ab02103eaa933339"
       },
       {
         "path": "crates/xtask/src/depth_evidence/native/context/guard.rs",
-        "sha256": "275f3046f55924491e6ef7c0c4a87b36fb3312aea2fe902f9ed261410776a89c"
+        "sha256": "de999d9df971e2801776f7984585c93ec4bec2300c37fcb37de305cc4c29f593"
       },
       {
         "path": "crates/xtask/src/depth_evidence/native/context/guard/assets.rs",
@@ -4573,11 +4573,11 @@
       },
       {
         "path": "crates/xtask/src/depth_evidence/native/context/guard/runtime.rs",
-        "sha256": "461dd163c4b588133b7ace54bf97b6debfbd9caa05f6439ee0b8facedf664869"
+        "sha256": "8193e9e2b487dfd594c3081b951c5b4f2ab218f85e768801ff96f3cfee0986ba"
       },
       {
         "path": "crates/xtask/src/depth_evidence/native/context/turn.rs",
-        "sha256": "d7aaedf555ff6998492d5d376a172ebec667f46e15c0fcf7a75ed5db04844925"
+        "sha256": "4da70153897250006fc9777d18dd330cfb7c2ea03d7cdf015389ab0bf9528a7c"
       },
       {
         "path": "crates/xtask/src/depth_evidence/native/validate.rs",

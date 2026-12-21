@@ -112,6 +112,12 @@ Reuse this fixed fixture after remaining context facts and the live boundary hav
 | Tools/interactions | Only separately reviewed private scenario effects; no external tools, automatic approvals or skill execution inherited from startup inventory |
 | Stop | Foreign/drifted context, unavailable effective defaults, failed seed, changed session/state, incomplete trace, unbounded retry/cost or unexpected effects stop qualification; retain raw outcomes |
 
+**Corrected 2026-12-21.** The live run's reviewed home uses `gpt-6-sol` at reasoning effort
+`high`, with apps, plugins and remote plugins off. A ChatGPT sign-in cannot use `gpt-5` with
+Codex 0.156.1, and it installs the account's plugins into the home unless they are off. Every model
+the account offers runs its tools in code mode, through the release's `codex-code-mode-host`, which
+now sits beside the binary and whose digest the evidence binds.
+
 No live request may run until its credential/model/endpoint, budget and effect scope are explicitly
 authorized and enforceable. This increment supplies no network-enabled launcher or credential
 plumbing. Positive native execution, full allowed/denied coverage, per-tuple packet evidence,

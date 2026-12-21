@@ -1,10 +1,30 @@
-//! Whether one program is complete in itself. Only its headers are read.
+//! Whether the programs a turn runs are complete in themselves. Only their headers are read, and
+//! the code-mode host's bytes for its digest.
 use std::{
     fs::File,
     io::{Read, Seek, SeekFrom},
     path::Path,
 };
 const MAX_HEADERS: u64 = 1_048_576;
+/// The program native Codex starts from its own folder to run a code-mode model's tools.
+pub const CODE_MODE_HOST: &str = "codex-code-mode-host";
+/// True when `program` and the code-mode host beside it are each complete in themselves and the
+/// host's digest is `host_sha256`. Native starts that host for a model whose tools run in code
+/// mode, so the program's own digest does not cover all the code a turn runs.
+pub fn with_reviewed_host(program: &Path, host_sha256: &str) -> bool {
+    let Some(host) = program.parent().map(|dir| dir.join(CODE_MODE_HOST)) else {
+        return false;
+    };
+    self_contained(program)
+        && self_contained(&host)
+        && digest(&host).as_deref() == Some(host_sha256)
+}
+fn digest(path: &Path) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    std::io::copy(&mut File::open(path).ok()?, &mut hasher).ok()?;
+    Some(hex::encode(hasher.finalize()))
+}
 /// True for a 64-bit little-endian ELF program that names no interpreter and no shared library.
 /// Such a program's own digest covers all the code it starts with; anything else, a script or a
 /// launcher included, depends on files that digest does not cover.

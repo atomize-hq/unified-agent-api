@@ -13,7 +13,7 @@ fn meta() -> Value {
         "model_provider":"openai","base_instructions":{"text":"sk-private-instructions"}}})
 }
 fn turn(cwd: &Path) -> Value {
-    json!({"type":"turn_context","payload":{"turn_id":FIRST,"cwd":cwd,"workspace_roots":[cwd],"model":"gpt-5",
+    json!({"type":"turn_context","payload":{"turn_id":FIRST,"cwd":cwd,"workspace_roots":[cwd],"model":"gpt-6-sol",
         "approval_policy":"never","approvals_reviewer":"user","summary":"auto",
         "sandbox_policy":{"type":"workspace-write","network_access":false,
             "exclude_tmpdir_env_var":false,"exclude_slash_tmp":false}}})
@@ -76,7 +76,7 @@ fn only_the_cases_own_turns_are_projected_and_no_native_text_is_kept() {
         TurnSettings {
             version_matches: true,
             provider_openai: true,
-            model_gpt5: true,
+            model_reviewed: true,
             approval: Some(ThreadApproval::Never),
             reviewer_user: true,
             sandbox_mode: Some(Sandbox::WorkspaceWrite),
@@ -98,7 +98,7 @@ fn every_wider_or_unknown_effective_setting_is_visible() {
     let of = |turn: &Value| seen(&meta(), turn, None, Source::New);
     let base = of(&turn(cwd));
     for (pointer, value) in [
-        ("/model", json!("gpt-5-other")),
+        ("/model", json!("gpt-5")),
         ("/approval_policy", json!("on-request")),
         ("/approval_policy", json!("future-policy")),
         ("/approvals_reviewer", json!("auto_review")),
@@ -280,6 +280,118 @@ fn only_the_prescribed_command_counts_and_only_in_the_cases_own_turns() {
         Ok(true)
     );
     assert!(ran(&Mark::default(), &[meta(), own(), turn(cwd)]).is_err());
+}
+
+/// A code-mode model calls its tools from a script, so what native recorded as done counts.
+#[test]
+fn a_scripted_turn_counts_only_the_commands_native_recorded() {
+    const COMMAND: &str = "printf UAA > own.txt";
+    let cwd = Path::new("/disposable/project");
+    let home = tempfile::tempdir().unwrap();
+    let script = json!({"type":"response_item","payload":{"type":"custom_tool_call","name":"exec",
+        "input":format!("text(await tools.exec_command({{cmd:{COMMAND:?}}}));"),"call_id":"call_1"}});
+    let done =
+        |item: Value| json!({"type":"event_msg","payload":{"type":"item_completed","item":item}});
+    let command = |argv: Value| done(json!({"type":"CommandExecution","command":argv}));
+    let own = || command(json!(["/bin/bash", "-lc", COMMAND]));
+    let talk = || done(json!({"type":"AgentMessage"}));
+    let ran = |mark: &Mark, lines: &[Value]| {
+        log(home.path(), lines);
+        only_command(home.path(), SESSION, mark, COMMAND)
+    };
+    // Code mode's tool output is a list of parts. Nothing reads it; any other unreadable line refuses.
+    let output = json!({"type":"response_item","payload":{"type":"custom_tool_call_output",
+        "call_id":"call_1","output":[{"type":"input_text","text":"Script completed"}]}});
+    for items in [
+        vec![talk(), own()],
+        vec![own(), output.clone(), own(), talk()],
+        vec![command(json!(["bash", "-c", COMMAND]))],
+    ] {
+        let lines = [vec![meta(), turn(cwd), script.clone()], items].concat();
+        assert_eq!(ran(&Mark::default(), &lines), Ok(true), "{lines:?}");
+    }
+    for items in [
+        vec![],
+        vec![talk()],
+        vec![command(json!([
+            "/bin/bash",
+            "-lc",
+            "printf UAA > own.refused"
+        ]))],
+        vec![own(), command(json!(["/bin/bash", "-lc", "true"]))],
+        vec![own(), done(json!({"type":"FileChange","changes":{}}))],
+        vec![own(), done(json!({"type":"McpToolCall"}))],
+        vec![command(json!(["/bin/bash", "-lc", COMMAND, "more"]))],
+    ] {
+        let lines = [vec![meta(), turn(cwd), script.clone()], items].concat();
+        assert_eq!(ran(&Mark::default(), &lines), Ok(false), "{lines:?}");
+    }
+    // Beside a script, a plain request for the same command does not answer for what ran.
+    let request = json!({"type":"response_item","payload":{"type":"function_call",
+        "name":"exec_command","arguments":json!({ "cmd": COMMAND }).to_string(),"call_id":"call_2"}});
+    let mixed = |items: Vec<Value>| {
+        [
+            vec![meta(), turn(cwd), script.clone(), request.clone()],
+            items,
+        ]
+        .concat()
+    };
+    assert_eq!(ran(&Mark::default(), &mixed(vec![talk()])), Ok(false));
+    assert_eq!(ran(&Mark::default(), &mixed(vec![own()])), Ok(true));
+    let order = [
+        vec![meta(), turn(cwd), request.clone(), script.clone()],
+        vec![talk()],
+    ]
+    .concat();
+    assert_eq!(ran(&Mark::default(), &order), Ok(false));
+    // Only code mode's list of typed parts is skipped; every other unreadable record refuses.
+    let output = |kind: &str, output: Value| json!({"type":"response_item","payload":{"type":kind,"call_id":"call_1","output":output}});
+    let parts = json!([{"type":"input_text","text":"Script completed"}]);
+    let mut malformed = output("custom_tool_call_output", parts.clone());
+    malformed["payload"]["content"] = json!("text");
+    for unreadable in [
+        json!({"type":"response_item","payload":{"type":"message","content":"text"}}),
+        output("function_call_output", parts.clone()),
+        output("custom_tool_call_output", json!(3)),
+        output("custom_tool_call_output", json!(["Script completed"])),
+        output("custom_tool_call_output", json!({"type":"input_text"})),
+        malformed,
+    ] {
+        let lines = [meta(), turn(cwd), script.clone(), own(), unreadable.clone()];
+        assert!(ran(&Mark::default(), &lines).is_err(), "{unreadable}");
+    }
+    // Recorded commands count only under a script, and only in the case's own turns.
+    assert_eq!(
+        ran(&Mark::default(), &[meta(), turn(cwd), own()]),
+        Ok(false)
+    );
+    let mut second = turn(cwd);
+    second["payload"]["turn_id"] = json!(SECOND);
+    log(home.path(), &[meta(), turn(cwd)]);
+    let mark = Mark::new(home.path(), [SESSION]).unwrap();
+    assert_eq!(
+        ran(
+            &mark,
+            &[meta(), turn(cwd), script.clone(), own(), second.clone()]
+        ),
+        Ok(false)
+    );
+    let refused = command(json!(["/bin/bash", "-lc", "printf UAA > own.refused"]));
+    assert_eq!(
+        ran(
+            &mark,
+            &[
+                meta(),
+                turn(cwd),
+                script.clone(),
+                refused,
+                second,
+                script,
+                own()
+            ]
+        ),
+        Ok(true)
+    );
 }
 
 #[test]

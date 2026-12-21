@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at_utc": "2026-12-19T00:00:00Z",
+  "updated_at_utc": "2026-12-21T00:00:00Z",
   "items": [
     {
       "id": "uaa-0022",
@@ -2566,6 +2566,36 @@
       "notes": [
         "Do this before the next new agent is onboarded.",
         "Related: uaa-0049 (a generic engine that branches on the codex agent id)."
+      ]
+    },
+    {
+      "id": "uaa-0076",
+      "title": "Codex's rollout reader refuses code mode's tool output, a list of parts",
+      "status": "todo",
+      "bucket": "agent_api.session",
+      "type": "defect",
+      "kickoff": {
+        "prompt": [
+          "Work item: uaa-0076 — let `codex::rollout_jsonl` read a `custom_tool_call_output` whose `output` is a list of content parts, without breaking its public API.",
+          "Context: every model a ChatGPT sign-in offers Codex 0.156.1 runs its tools in code mode. Native then records each tool result as `{\"type\":\"custom_tool_call_output\",\"output\":[{\"type\":\"input_text\",\"text\":...}]}`. `RolloutResponseItemPayload.output` is `Option<String>`, so the shared reader refuses the whole line, and a caller that stops on the first error loses the rest of the session log.",
+          "Interim: xtask's native session-log reader skips exactly those lines, and only when the line parses once the list is replaced by text (`list_output` in `crates/xtask/src/depth_evidence/native/context/turn.rs`). Any other unreadable line still refuses. Remove that exception once the shared reader takes the list.",
+          "Constraint: `RolloutResponseItemPayload` and its `output: Option<String>` are public. Keep them source-compatible: for example accept both forms when deserializing and keep the parts in a new field, or keep `output` for text and add one for the parts. Coordinate with the Substrate session before changing `crates/codex`.",
+          "Timing: `crates/codex/src` is in the support-depth classification bases and frozen from the Codex 0.156.1 live run until its promotion. Land this after the promotion, then prepare the packet again."
+        ],
+        "files_to_read": [
+          "crates/codex/src/rollout_jsonl.rs",
+          "crates/codex/examples/filter_rollout_event_msg.rs",
+          "crates/xtask/src/depth_evidence/native/context/turn.rs",
+          "crates/xtask/tests/codex_context_checks/turn_log.rs"
+        ],
+        "deliverables": [
+          "The shared reader reads the list form; existing callers compile unchanged",
+          "Tests for both forms, and for a malformed record that still refuses",
+          "xtask's interim exception removed, with its regression kept against the shared reader"
+        ]
+      },
+      "notes": [
+        "Found 2026-12-21 by the sealed rehearsal for the Codex 0.156.1 live proof (PR #399). Substrate asked for this to be scheduled separately, with public API compatibility preserved."
       ]
     }
   ]

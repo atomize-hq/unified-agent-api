@@ -74,8 +74,7 @@ impl BuildEnv {
         }
         let rustc = which("rustc")?;
         let cargo = which("cargo")?;
-        let raw = output(Command::new(&rustc).args(["--print", "sysroot"]))?;
-        let sysroot = PathBuf::from(std::str::from_utf8(&raw).map_err(|e| e.to_string())?.trim());
+        let sysroot = sysroot(&rustc)?;
         Ok(Self {
             profile,
             rustc,
@@ -522,10 +521,33 @@ pub(super) fn collect_synthetic(root: &Path) -> Result<(), String> {
     collect_profile(root, profile)
 }
 
+/// The pinned compiler's own sysroot. The caller's environment can make it load another toolchain's
+/// libraries (`cargo run` puts its own on `LD_LIBRARY_PATH`) and report that toolchain instead.
+fn sysroot(rustc: &Path) -> Result<PathBuf, String> {
+    let raw = output(Command::new(rustc).env_clear().args(["--print", "sysroot"]))?;
+    Ok(PathBuf::from(
+        std::str::from_utf8(&raw).map_err(|e| e.to_string())?.trim(),
+    ))
+}
+
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    /// A sysroot asked for under `cargo run` once named another toolchain with the same release.
+    #[test]
+    fn the_sysroot_is_asked_for_without_the_callers_environment() {
+        let dir = tempfile::tempdir().unwrap();
+        let rustc = dir.path().join("rustc");
+        fs::write(
+            &rustc,
+            "#!/bin/sh\nprintf '/probe%s' \"${CARGO_MANIFEST_DIR:+-inherited}\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(&rustc, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(sysroot(&rustc).unwrap(), PathBuf::from("/probe"));
+    }
 
     /// A harness with the tests a, b and c that logs each start. `odd` runs instead of passing b.
     fn harness(root: &Path, odd: &str) -> (BuildEnv, PathBuf, PathBuf) {

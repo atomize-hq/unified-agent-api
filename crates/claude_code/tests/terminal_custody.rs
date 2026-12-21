@@ -184,9 +184,14 @@ async fn test_claude_observed_child_wait_retains_actual_signal() {
         .await
         .unwrap()
         .unwrap();
-    let observations = custody.observed_process_terminations();
+    // A start refused as "text file busy" is retried, and the refused try is recorded without a
+    // process. Only the process that ran can show how it ended.
+    let (observations, refused): (Vec<_>, Vec<_>) = custody
+        .observed_process_terminations()
+        .into_iter()
+        .partition(|o| o.process_id.is_some());
+    assert!(refused.iter().all(|o| o.status.is_none()));
     assert_eq!(observations.len(), 1);
-    assert!(observations[0].process_id.is_some());
     assert_eq!(observations[0].status.unwrap().signal(), Some(9));
     assert!(observations[0].recovery_status.is_none());
 }
@@ -207,9 +212,12 @@ async fn test_explicit_custody_completion_drop_still_terminates_with_events_reta
         .await
         .expect("explicit completion must cancel")
         .unwrap();
-    assert!(!custody.observed_process_terminations()[0]
-        .status
-        .unwrap()
-        .success());
+    let ran: Vec<_> = custody
+        .observed_process_terminations()
+        .into_iter()
+        .filter(|o| o.process_id.is_some())
+        .collect();
+    assert_eq!(ran.len(), 1);
+    assert!(!ran[0].status.unwrap().success());
     assert!(control.events.next().await.is_none());
 }

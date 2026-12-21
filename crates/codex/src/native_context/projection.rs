@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, ffi::OsString, path::Path};
 
 pub(crate) const TARGET: &str = "uaa_native_context_v1";
+/// The model the reviewed native home configures. Native reports which model it resolved.
+pub const REVIEWED_MODEL: &str = "gpt-6-sol";
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Route {
@@ -23,7 +25,7 @@ pub struct Launch {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
-    pub model_gpt5: bool,
+    pub model_reviewed: bool,
     pub provider_openai: bool,
     #[serde(deserialize_with = "required_nullable")]
     pub approval: Option<Approval>,
@@ -108,7 +110,7 @@ pub enum ThreadApproval {
 #[serde(deny_unknown_fields)]
 pub struct ThreadSettings {
     pub operation: ThreadOperation,
-    pub model_gpt5: bool,
+    pub model_reviewed: bool,
     pub provider_openai: bool,
     pub service_tier_default: bool,
     #[serde(deserialize_with = "required_nullable")]

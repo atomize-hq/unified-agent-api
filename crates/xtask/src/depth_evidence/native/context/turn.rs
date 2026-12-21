@@ -17,7 +17,7 @@ use std::{
 pub struct TurnSettings {
     pub version_matches: bool,
     pub provider_openai: bool,
-    pub model_gpt5: bool,
+    pub model_reviewed: bool,
     #[serde(deserialize_with = "super::projection::required_nullable")]
     pub approval: Option<ThreadApproval>,
     pub reviewer_user: bool,
@@ -76,6 +76,8 @@ struct Log {
     turns: Vec<Value>,
     /// What the model asked its tools to do, each with the number of turns begun by then.
     calls: Vec<(usize, codex::RolloutResponseItemPayload)>,
+    /// What native recorded as done, each with the number of turns begun by then.
+    items: Vec<(usize, Value)>,
 }
 
 fn read(home: &Path, session: &str) -> Result<Option<Log>, String> {
@@ -105,9 +107,15 @@ fn read(home: &Path, session: &str) -> Result<Option<Log>, String> {
         meta: Value::Null,
         turns: vec![],
         calls: vec![],
+        items: vec![],
     };
     for record in codex::rollout_jsonl_file(&path).map_err(|_| "native session log unavailable")? {
-        match record.outcome.map_err(|_| "invalid native session log")? {
+        let event = match record.outcome {
+            Ok(event) => event,
+            Err(error) if list_output(&error) => continue,
+            Err(_) => return Err("invalid native session log".into()),
+        };
+        match event {
             // A fork's log starts with its own metadata and may then carry its parent's.
             codex::RolloutEvent::SessionMeta(m) if log.meta.is_null() => {
                 log.meta =
@@ -120,6 +128,12 @@ fn read(home: &Path, session: &str) -> Result<Option<Log>, String> {
                 if (item.payload.kind.as_deref()).is_some_and(|kind| kind.ends_with("_call")) =>
             {
                 log.calls.push((log.turns.len(), item.payload))
+            }
+            codex::RolloutEvent::EventMsg(event)
+                if event.payload.kind.as_deref() == Some("item_completed") =>
+            {
+                let item = event.payload.extra.get("item").cloned().unwrap_or_default();
+                log.items.push((log.turns.len(), item))
             }
             _ => {}
         }
@@ -160,9 +174,32 @@ pub fn settings(
     Ok(result)
 }
 
+/// Code mode's tool output, which nothing here reads: a `custom_tool_call_output` whose output is a
+/// list of typed parts, where the shared reader takes only text. Only a line the shared reader takes
+/// once that output is text is skipped; any other line it cannot read still refuses the whole log.
+fn list_output(error: &codex::RolloutJsonlError) -> bool {
+    let codex::RolloutJsonlError::Parse { line, .. } = error else {
+        return false;
+    };
+    let Ok(mut record) = serde_json::from_str::<Value>(line) else {
+        return false;
+    };
+    let payload = &record["payload"];
+    let parts = (payload["output"].as_array())
+        .is_some_and(|parts| parts.iter().all(|part| part["type"].is_string()));
+    if record["type"] != "response_item" || payload["type"] != "custom_tool_call_output" || !parts {
+        return false;
+    }
+    record["payload"]["output"] = Value::String(String::new());
+    matches!(
+        codex::RolloutJsonlParser::new().parse_line(&record.to_string()),
+        Ok(Some(codex::RolloutEvent::ResponseItem(_)))
+    )
+}
 /// Whether the model ran `command` in the turns after `mark`, exactly as given and nothing else. What
 /// a command leaves behind shows what was tried only when nothing else could have left it. Running it
-/// again after a refusal tries the same thing.
+/// again after a refusal tries the same thing. A model whose tools run in code mode calls them from a
+/// script, so then what native recorded as done counts: only that command, at least once.
 pub fn only_command(
     home: &Path,
     session: &str,
@@ -172,19 +209,49 @@ pub fn only_command(
     let Some(log) = read(home, session)? else {
         return Ok(false);
     };
-    let mut ran = false;
-    for (turns, call) in &log.calls {
+    let own = |turns: usize| -> Result<bool, String> {
         let turn = turns.checked_sub(1).and_then(|last| log.turns.get(last));
-        let turn = turn.ok_or("native call belongs to no turn")?;
-        if mark.0.contains(turn_id(turn)?) {
+        Ok(!mark
+            .0
+            .contains(turn_id(turn.ok_or("native call belongs to no turn")?)?))
+    };
+    let (mut requested, mut scripted) = (false, false);
+    for (turns, call) in &log.calls {
+        if !own(*turns)? {
             continue;
         }
-        if !runs(call, command) {
+        if (call.kind.as_deref(), call.name.as_deref()) == (Some("custom_tool_call"), Some("exec"))
+        {
+            scripted = true;
+        } else if runs(call, command) {
+            requested = true;
+        } else {
             return Ok(false);
         }
-        ran = true;
     }
-    Ok(ran)
+    if !scripted {
+        return Ok(requested);
+    }
+    // A script may run anything, so only what native recorded as run answers; a request beside it
+    // does not.
+    let mut recorded = false;
+    for (turns, item) in &log.items {
+        if !own(*turns)? {
+            continue;
+        }
+        match item["type"].as_str() {
+            Some("UserMessage" | "AgentMessage" | "Reasoning") => {}
+            Some("CommandExecution") if shell(&item["command"], command) => recorded = true,
+            _ => return Ok(false),
+        }
+    }
+    Ok(recorded)
+}
+/// A shell that runs exactly `command`.
+fn shell(argv: &Value, command: &str) -> bool {
+    let given: Option<Vec<_>> =
+        (argv.as_array()).and_then(|given| given.iter().map(Value::as_str).collect());
+    matches!(given.as_deref(), Some(["bash" | "/bin/bash", "-c" | "-lc", own]) if *own == command)
 }
 /// The shell tools of the pinned revision: one text, or the arguments of the shell that runs it.
 fn runs(call: &codex::RolloutResponseItemPayload, command: &str) -> bool {
@@ -195,11 +262,7 @@ fn runs(call: &codex::RolloutResponseItemPayload, command: &str) -> bool {
     match (call.kind.as_deref(), call.name.as_deref()) {
         (Some("function_call"), Some("exec_command")) => text("cmd"),
         (Some("function_call"), Some("shell_command")) => text("command"),
-        (Some("function_call"), Some("shell")) => {
-            let given: Option<Vec<_>> = (arguments["command"].as_array())
-                .and_then(|given| given.iter().map(Value::as_str).collect());
-            matches!(given.as_deref(), Some(["bash" | "/bin/bash", "-c" | "-lc", own]) if *own == command)
-        }
+        (Some("function_call"), Some("shell")) => shell(&arguments["command"], command),
         _ => false,
     }
 }
@@ -224,7 +287,7 @@ fn project(
     Ok(TurnSettings {
         version_matches: meta["cli_version"] == version,
         provider_openai: meta["model_provider"] == "openai",
-        model_gpt5: turn["model"] == "gpt-5",
+        model_reviewed: turn["model"] == super::REVIEWED_MODEL,
         approval: approval(&turn["approval_policy"]),
         reviewer_user: turn["approvals_reviewer"] == "user",
         sandbox_mode: match policy["type"].as_str() {
