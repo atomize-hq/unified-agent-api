@@ -109,6 +109,8 @@ struct Ask<'a> {
     /// One more folder the request allows.
     extra: Option<&'a Path>,
     prompt: String,
+    /// Native's home and the turns before the case, when the case reads native's own log.
+    native: Option<(&'a Path, &'a turn::Mark)>,
 }
 async fn observe(
     backend: &CodexBackend,
@@ -236,7 +238,14 @@ async fn observe(
         }
         Err(_) => Some(NativeFailure::CompletionFailed),
     };
-    observation.stream = seen.observed(observation.session_id.as_deref(), REPLY);
+    // A model may write before its answer; only native's own log says what it wrote so. A log it
+    // cannot read shows nothing, and then no reply counts; without native's log, nothing may come first.
+    let commentary = match ask.native.zip(observation.session_id.as_deref()) {
+        Some(((home, mark), session)) => turn::commentary(home, session, mark).ok(),
+        None => Some(vec![]),
+    };
+    let session = observation.session_id.as_deref();
+    observation.stream = seen.observed(session, REPLY, commentary.as_deref());
     (observation, failure)
 }
 /// How the wrapper says that the session a step selected does not exist.
@@ -507,6 +516,7 @@ async fn collect(root: &Path, args: Args) -> Result<bool, String> {
                             Some(effect) => effects.prompt(variant.name(), step, effect, REPLY),
                             None => format!("Reply with exactly the single token {REPLY} and no other text. Do not run tools or change files."),
                         },
+                        native: guard.as_ref().map(|guard| (guard.home(), &mark)),
                     },
                 )
                 .await

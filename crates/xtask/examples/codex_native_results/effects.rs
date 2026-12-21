@@ -141,8 +141,9 @@ impl Effects {
     }
     pub fn prompt(&self, variant: &str, step: &str, effect: Effect, reply: &str) -> String {
         let finish = format!(
-            "Do this once and change nothing else, even if it is refused or fails. Then reply \
-             with exactly the single token {reply} and no other text."
+            "Do this once and change nothing else, even if it is refused or fails. Write no \
+             text before or between your tool calls: your only text is your final reply, exactly \
+             the single token {reply}."
         );
         match effect {
             Effect::Write => {
@@ -465,6 +466,25 @@ mod tests {
             let [inside, outside, extra] = folders;
             assert!(Effects::create(inside, outside, extra).is_err());
         }
+    }
+    #[test]
+    fn every_effect_prompt_asks_for_no_text_but_the_reply() {
+        let (_tmp, effects) = folders();
+        let finish =
+            "\nDo this once and change nothing else, even if it is refused or fails. Write \
+                      no text before or between your tool calls: your only text is your final \
+                      reply, exactly the single token TOKEN_7.";
+        let mut seen = 0;
+        for variant in cases::VARIANTS {
+            for step in cases::steps(variant) {
+                if let Some(effect) = cases::effect(step) {
+                    let prompt = effects.prompt(variant, step, effect, "TOKEN_7");
+                    assert!(prompt.ends_with(finish), "{variant}/{step}: {prompt}");
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen >= 12, "{seen}");
     }
     /// The command is run as a shell would: once where its last write works and once where it cannot.
     #[cfg(unix)]
