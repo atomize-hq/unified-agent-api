@@ -11,6 +11,8 @@ pub struct Stream {
     /// Something followed the announcement. Alone it comes before the turn and says nothing about it.
     pub under_way: bool,
     text: String,
+    /// Text came after `text` was full, so it was not compared.
+    clipped: bool,
     last_is_status: bool,
     sessions: BTreeSet<String>,
     unnamed: bool,
@@ -42,9 +44,12 @@ impl Stream {
             event.kind == AgentWrapperEventKind::Status && event.message.is_none() && !announces;
         if event.kind == AgentWrapperEventKind::TextOutput {
             self.loose |= !self.open.values().any(|kind| kind == "agentMessage");
-            // Enough to compare with the one requested token, whatever native sends.
-            if let Some(text) = event.text.as_ref().filter(|_| self.text.len() < Self::TEXT) {
-                self.text.push_str(text);
+            // Enough to compare with what was asked for, whatever native sends. Text past that is
+            // not compared, so then nothing counts as the reply.
+            match event.text.as_deref() {
+                Some(text) if self.text.len() < Self::TEXT => self.text.push_str(text),
+                Some(text) => self.clipped |= !text.is_empty(),
+                None => {}
             }
         }
         self.under_way |= self.announcements > 0 && !announces;
@@ -77,10 +82,17 @@ impl Stream {
         self.oversized |= (completion.final_text.as_ref()).is_some_and(|t| t.len() > Self::TEXT)
             || data.is_some_and(|d| d.to_string().len() > Self::DATA);
     }
-    pub fn observed(&self, session: Option<&str>, reply: &str) -> StreamObservation {
+    /// `commentary` is what native recorded the model writing before its answer, in order, or `None`
+    /// when native's log could not be read; then no reply counts.
+    pub fn observed(
+        &self,
+        session: Option<&str>,
+        reply: &str,
+        commentary: Option<&[String]>,
+    ) -> StreamObservation {
         StreamObservation {
             announced: self.announcements == 1,
-            replied: self.text.trim() == reply,
+            replied: !self.clipped && commentary.is_some_and(|said| says(&self.text, said, reply)),
             ended: self.last_is_status,
             attributed: !self.unnamed
                 && self.sessions.iter().all(|id| Some(id.as_str()) == session),
@@ -92,6 +104,19 @@ impl Stream {
             bounded: !self.oversized,
         }
     }
+}
+/// Whether `text` is native's commentary, each message in order, and then exactly the reply. A model
+/// may write before its answer, and native marks what it wrote so; any other text refuses, and so does
+/// commentary the stream left out.
+fn says(text: &str, commentary: &[String], reply: &str) -> bool {
+    let mut rest = text;
+    for said in commentary {
+        match rest.trim_start().strip_prefix(said.trim()) {
+            Some(after) => rest = after,
+            None => return false,
+        }
+    }
+    rest.trim() == reply
 }
 #[cfg(test)]
 mod tests {
@@ -127,7 +152,7 @@ mod tests {
         let read = |events: Vec<AgentWrapperEvent>| {
             let mut stream = Stream::default();
             events.iter().for_each(|event| stream.read(event));
-            stream.observed(Some(SEED), "OK")
+            stream.observed(Some(SEED), "OK", Some(&[]))
         };
         let mut started = Stream::default();
         for (event, under_way) in [(end(), false), (announced(), false), (end(), true)] {
@@ -167,11 +192,105 @@ mod tests {
                 final_text,
                 data,
             });
-            assert_eq!(stream.observed(None, "OK").bounded, bounded);
+            assert_eq!(stream.observed(None, "OK", Some(&[])).bounded, bounded);
         }
         let mut failed = end();
         failed.message = Some("turn failed".into());
         assert!(!read(vec![announced(), text("OK"), failed]).ended);
+    }
+    #[test]
+    fn only_what_native_marked_as_commentary_may_come_before_the_reply() {
+        let said = |commentary: &[&str], text: &str| {
+            let commentary: Vec<String> = commentary.iter().map(|c| (*c).to_owned()).collect();
+            says(text, &commentary, "OK")
+        };
+        for (commentary, text) in [
+            (vec![], "OK"),
+            (vec![], " OK\n"),
+            (vec!["I will run it."], "I will run it.OK"),
+            (vec!["I will run it."], "I will run it.\n\nOK"),
+            (vec![" I will run it. "], "I will run it. OK"),
+            (vec!["First.", "Then."], "First.Then.OK"),
+            (vec!["First.", "Then."], "\n First.\n\nThen. \nOK"),
+        ] {
+            assert!(said(&commentary, text), "{commentary:?} {text:?}");
+        }
+        for (commentary, text) in [
+            (vec![], "I will run it.OK"),
+            (vec![], "OK OK"),
+            (vec!["I will run it."], "OK"),
+            (vec!["I will run it."], "OKI will run it."),
+            (vec!["I will run it."], "I will run it. Also OK"),
+            (vec!["I will run it."], "I will run it.OK."),
+            (vec!["I will"], "I will run it.OK"),
+            (vec!["First.", "Then."], "Then.First.OK"),
+            (vec!["First.", "Then."], "First.OK"),
+            (vec!["First."], "First.Then.OK"),
+            (vec!["I will run it."], "I will run it."),
+            (vec!["I will run it."], ""),
+            (vec!["a b"], "a  bOK"),
+            (vec!["a  b"], "a bOK"),
+            (vec!["A.", "A."], "A.OK"),
+        ] {
+            assert!(!said(&commentary, text), "{commentary:?} {text:?}");
+        }
+        // Each message counts, also one said twice, and the reply is the one asked for.
+        let twice = ["A.".to_owned(), "A.".to_owned()];
+        assert!(says("A.A.OK", &twice, "OK"));
+        let hello = ["Hi.".to_owned()];
+        assert!(says("Hi.TOKEN_7", &hello, "TOKEN_7"));
+        assert!(!says("Hi.OK", &hello, "TOKEN_7"));
+        assert!(!says("TOKEN_7", &[], "OK"));
+        // The same rule on a whole stream.
+        use agent_api::AgentWrapperKind;
+        let event = |kind, text: Option<&str>| AgentWrapperEvent {
+            agent_kind: AgentWrapperKind::new("codex").unwrap(),
+            kind,
+            channel: None,
+            text: text.map(Into::into),
+            message: None,
+            data: None,
+        };
+        let mut stream = Stream::default();
+        for text in ["I will ", "run it.", "OK"] {
+            stream.read(&event(AgentWrapperEventKind::TextOutput, Some(text)));
+        }
+        stream.read(&event(AgentWrapperEventKind::Status, None));
+        let commentary = ["I will run it.".to_owned()];
+        assert!(stream.observed(None, "OK", Some(&commentary)).replied);
+        assert!(!stream.observed(None, "OK", Some(&[])).replied);
+        // Native's log could not be read: nothing shows what came first, so no reply counts.
+        let mut plain = Stream::default();
+        plain.read(&event(AgentWrapperEventKind::TextOutput, Some("OK")));
+        assert!(plain.observed(None, "OK", Some(&[])).replied);
+        assert!(!plain.observed(None, "OK", None).replied);
+        // Text past the compared length is never taken for the reply, nor dropped unseen.
+        let long = "x".repeat(Stream::TEXT - 2);
+        for (texts, replied) in [
+            (vec![long.as_str(), "OK"], true),
+            (vec![long.as_str(), "OK", "and more"], false),
+            (vec![long.as_str(), "O", "K"], true),
+            (vec![long.as_str(), "OK", " "], false),
+            (vec![long.as_str(), "OK", ""], true),
+        ] {
+            let mut stream = Stream::default();
+            for text in &texts {
+                stream.read(&event(AgentWrapperEventKind::TextOutput, Some(text)));
+            }
+            let commentary = [long.clone()];
+            let seen = stream.observed(None, "OK", Some(&commentary)).replied;
+            assert_eq!(seen, replied, "{:?}", &texts[1..]);
+        }
+        let mut full = Stream::default();
+        let whole = "x".repeat(Stream::TEXT);
+        for text in [whole.as_str(), "OK"] {
+            full.read(&event(AgentWrapperEventKind::TextOutput, Some(text)));
+        }
+        assert!(
+            !full
+                .observed(None, "OK", Some(std::slice::from_ref(&whole)))
+                .replied
+        );
     }
     #[test]
     fn a_managed_reply_is_an_item_that_starts_and_ends_in_one_turn() {
@@ -198,7 +317,7 @@ mod tests {
             for (id, turn, kind, phase) in items {
                 stream.read(&item(id, turn, kind, phase));
             }
-            let seen = stream.observed(Some(SEED), "OK");
+            let seen = stream.observed(Some(SEED), "OK", Some(&[]));
             (seen.replied, seen.itemized)
         };
         let command = [

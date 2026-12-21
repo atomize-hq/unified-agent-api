@@ -551,6 +551,116 @@ fn a_scripted_turn_counts_only_the_commands_native_recorded() {
 }
 
 #[test]
+fn only_what_native_marked_as_commentary_in_the_cases_own_turns_is_read() {
+    let cwd = Path::new(CWD);
+    let home = tempfile::tempdir().unwrap();
+    let message = |kind: &str, phase: Value, content: Value| {
+        json!({"type":"event_msg","payload":{"type":"item_completed",
+            "item":{"type":kind,"phase":phase,"content":content}}})
+    };
+    let says = |t: &str| {
+        message(
+            "AgentMessage",
+            json!("commentary"),
+            json!([{"type":"Text","text":t}]),
+        )
+    };
+    let said = |mark: &Mark, lines: &[Value]| {
+        log(home.path(), lines);
+        commentary(home.path(), SESSION, mark)
+    };
+    let none: Result<Vec<String>, String> = Ok(vec![]);
+    assert_eq!(commentary(home.path(), SESSION, &Mark::default()), none);
+    let answer = message(
+        "AgentMessage",
+        json!("final_answer"),
+        json!([{"type":"Text","text":"OK"}]),
+    );
+    let parts = json!([{"type":"Text","text":"Then"},{"type":"Text","text":"."}]);
+    let lines = [
+        meta(),
+        turn(cwd),
+        says("First."),
+        answer.clone(),
+        message("AgentMessage", json!("commentary"), parts),
+    ];
+    let both = Ok(vec!["First.".to_owned(), "Then.".to_owned()]);
+    assert_eq!(said(&Mark::default(), &lines), both);
+    // Only a message native marked as commentary counts.
+    let text = json!([{"type":"Text","text":"x"}]);
+    let other = [
+        meta(),
+        turn(cwd),
+        answer,
+        message("AgentMessage", json!(null), text.clone()),
+        message("AgentMessage", json!("Commentary"), text.clone()),
+        message("Reasoning", json!("commentary"), text),
+    ];
+    assert_eq!(said(&Mark::default(), &other), none);
+    // What a turn before the case said is not the case's.
+    log(home.path(), &[meta(), turn(cwd), says("Before.")]);
+    let before = Mark::new(home.path(), [SESSION]).unwrap();
+    let mut own = turn(cwd);
+    own["payload"]["turn_id"] = json!(SECOND);
+    let lines = [meta(), turn(cwd), says("Before."), own, says("Now.")];
+    assert_eq!(said(&before, &lines), Ok(vec!["Now.".to_owned()]));
+    // A message it cannot read, or one outside any turn, refuses.
+    for content in [
+        json!(null),
+        json!([]),
+        json!("First."),
+        json!([{"type":"Image","url":"x"}]),
+        json!([{"type":"Text","text":3}]),
+        json!([{"type":"Text"}]),
+        json!([{"type":"Text","text":"a"},{"type":"Image","url":"x"}]),
+    ] {
+        let lines = [
+            meta(),
+            turn(cwd),
+            message("AgentMessage", json!("commentary"), content.clone()),
+        ];
+        assert!(said(&Mark::default(), &lines).is_err(), "{content}");
+    }
+    assert!(said(&Mark::default(), &[meta(), says("x"), turn(cwd)]).is_err());
+    // An earlier turn's commentary is read too, so a malformed one refuses as well.
+    let broken = message(
+        "AgentMessage",
+        json!("commentary"),
+        json!([{"type":"Image"}]),
+    );
+    let mut own = turn(cwd);
+    own["payload"]["turn_id"] = json!(SECOND);
+    let lines = [meta(), turn(cwd), broken, own.clone(), says("Now.")];
+    assert!(said(&before, &lines).is_err());
+    // Every turn of the case counts, in order; other items outside a turn do not matter.
+    let reasoning = message("Reasoning", json!(null), json!([{"type":"Image"}]));
+    let lines = [
+        meta(),
+        reasoning,
+        turn(cwd),
+        says("One."),
+        own,
+        says("Two."),
+    ];
+    let both = Ok(vec!["One.".to_owned(), "Two.".to_owned()]);
+    assert_eq!(said(&Mark::default(), &lines), both);
+    // Each message counts, also one said twice, and a final answer outside a turn does not matter.
+    let answer = message(
+        "AgentMessage",
+        json!("final_answer"),
+        json!([{"type":"Text","text":"OK"}]),
+    );
+    let lines = [meta(), answer, turn(cwd), says("Again."), says("Again.")];
+    let twice = Ok(vec!["Again.".to_owned(), "Again.".to_owned()]);
+    assert_eq!(said(&Mark::default(), &lines), twice);
+    // The parts of one message join as they are.
+    let parts = json!([{"type":"Text","text":"a "},{"type":"Text","text":" b"}]);
+    let spaced = message("AgentMessage", json!("commentary"), parts);
+    let lines = [meta(), turn(cwd), spaced];
+    assert_eq!(said(&Mark::default(), &lines), Ok(vec!["a  b".to_owned()]));
+}
+
+#[test]
 fn foreign_ambiguous_and_malformed_logs_refuse() {
     let cwd = Path::new("/disposable/project");
     let home = tempfile::tempdir().unwrap();
