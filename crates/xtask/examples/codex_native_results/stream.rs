@@ -229,9 +229,17 @@ mod tests {
             (vec!["I will run it."], ""),
             (vec!["a b"], "a  bOK"),
             (vec!["a  b"], "a bOK"),
+            (vec!["A.", "A."], "A.OK"),
         ] {
             assert!(!said(&commentary, text), "{commentary:?} {text:?}");
         }
+        // Each message counts, also one said twice, and the reply is the one asked for.
+        let twice = ["A.".to_owned(), "A.".to_owned()];
+        assert!(says("A.A.OK", &twice, "OK"));
+        let hello = ["Hi.".to_owned()];
+        assert!(says("Hi.TOKEN_7", &hello, "TOKEN_7"));
+        assert!(!says("Hi.OK", &hello, "TOKEN_7"));
+        assert!(!says("TOKEN_7", &[], "OK"));
         // The same rule on a whole stream.
         use agent_api::AgentWrapperKind;
         let event = |kind, text: Option<&str>| AgentWrapperEvent {
@@ -256,6 +264,8 @@ mod tests {
             (vec![long.as_str(), "OK"], true),
             (vec![long.as_str(), "OK", "and more"], false),
             (vec![long.as_str(), "O", "K"], true),
+            (vec![long.as_str(), "OK", " "], false),
+            (vec![long.as_str(), "OK", ""], true),
         ] {
             let mut stream = Stream::default();
             for text in &texts {

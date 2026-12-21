@@ -473,16 +473,18 @@ mod tests {
         let finish =
             "\nDo this once and change nothing else, even if it is refused or fails. Write \
                       no text before or between your tool calls: your only text is your final \
-                      reply, exactly the single token OK.";
-        for step in [
-            "write-initial",
-            "allow-command-initial",
-            "allow-file-initial",
-        ] {
-            let effect = cases::effect(step).unwrap();
-            let prompt = effects.prompt("interactive", step, effect, "OK");
-            assert!(prompt.ends_with(finish), "{prompt}");
+                      reply, exactly the single token TOKEN_7.";
+        let mut seen = 0;
+        for variant in cases::VARIANTS {
+            for step in cases::steps(variant) {
+                if let Some(effect) = cases::effect(step) {
+                    let prompt = effects.prompt(variant, step, effect, "TOKEN_7");
+                    assert!(prompt.ends_with(finish), "{variant}/{step}: {prompt}");
+                    seen += 1;
+                }
+            }
         }
+        assert!(seen >= 12, "{seen}");
     }
     /// The command is run as a shell would: once where its last write works and once where it cannot.
     #[cfg(unix)]

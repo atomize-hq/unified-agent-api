@@ -643,6 +643,15 @@ fn only_what_native_marked_as_commentary_in_the_cases_own_turns_is_read() {
     ];
     let both = Ok(vec!["One.".to_owned(), "Two.".to_owned()]);
     assert_eq!(said(&Mark::default(), &lines), both);
+    // Each message counts, also one said twice, and a final answer outside a turn does not matter.
+    let answer = message(
+        "AgentMessage",
+        json!("final_answer"),
+        json!([{"type":"Text","text":"OK"}]),
+    );
+    let lines = [meta(), answer, turn(cwd), says("Again."), says("Again.")];
+    let twice = Ok(vec!["Again.".to_owned(), "Again.".to_owned()]);
+    assert_eq!(said(&Mark::default(), &lines), twice);
     // The parts of one message join as they are.
     let parts = json!([{"type":"Text","text":"a "},{"type":"Text","text":" b"}]);
     let spaced = message("AgentMessage", json!("commentary"), parts);
