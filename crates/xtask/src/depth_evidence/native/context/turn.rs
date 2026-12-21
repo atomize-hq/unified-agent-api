@@ -192,7 +192,9 @@ fn list_output(error: &codex::RolloutJsonlError) -> bool {
     let payload = &record["payload"];
     let text = |part: &Value| {
         (part.as_object()).is_some_and(|part| {
-            part.len() == 2 && part["type"] == "input_text" && part["text"].is_string()
+            part.len() == 2
+                && part.get("type").and_then(Value::as_str) == Some("input_text")
+                && part.get("text").is_some_and(Value::is_string)
         })
     };
     let parts = (payload["output"].as_array())
@@ -256,26 +258,98 @@ impl<'de> serde::de::Visitor<'de> for Unique {
 /// Native records a command only once it ends. One the script did not wait for may still be running
 /// when the turn has ended, and is recorded later, when native stops it, or not at all. So any other
 /// shape refuses, whatever was recorded. Strings are replaced first; the remaining code must be
-/// `[const|let|var NAME =] await tools.exec_command({KEY: VALUE, ...})`, optionally shown with
-/// `text(NAME[.FIELD...])` or wrapped in `text(...)`, where each VALUE is a literal.
+/// `[const|let|var NAME =] await tools.exec_command({KEY: VALUE, ...})`, where each VALUE is a literal,
+/// optionally followed by `text(NAME[.FIELD|["FIELD"]...])` of that same NAME, or wrapped in `text(...)`.
+/// Each statement ends with `;` or its line. A script that is not JavaScript runs nothing, and one
+/// that runs nothing records no command, but such a script refuses here too.
 fn awaits_one_command(script: &str) -> bool {
     static SHAPE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let shape = SHAPE.get_or_init(|| {
         let name = r"[A-Za-z_$][A-Za-z0-9_$]*";
-        let value = r"(?:\x01|-?[0-9]+(?:\.[0-9]+)?|true|false|null)";
+        let number = r"-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?";
+        let value = format!(r"(?:\x01|{number}|true|false|null)");
         let pair = format!(r"(?:{name}|\x01)\s*:\s*{value}");
         let arguments = format!(r"\{{\s*(?:{pair}\s*(?:,\s*{pair}\s*)*,?\s*)?\}}");
         let call = format!(r"await\s+tools\s*\.\s*exec_command\s*\(\s*{arguments}\s*\)");
-        let show = format!(r"text\s*\(\s*{name}(?:\s*\.\s*{name})*\s*\)\s*;?\s*");
+        let field = format!(r"(?:\s*\.\s*{name}|\s*\[\s*\x01\s*\])");
+        let end = r"(?:\s*;|[ \t]*(?:\n|$))";
         regex::Regex::new(&format!(
-            r"^\s*(?:(?:const|let|var)\s+{name}\s*=\s*{call}\s*;?\s*(?:{show})?|text\s*\(\s*{call}\s*\)\s*;?\s*|{call}\s*;?\s*)$"
+            r"^\s*(?:(?:const|let|var)\s+(?P<result>{name})\s*=\s*{call}{end}\s*(?:text\s*\(\s*(?P<shown>{name}){field}*\s*\){end}\s*)?|text\s*\(\s*{call}\s*\){end}\s*|{call}{end}\s*)$"
         ))
         .expect("script shape")
     });
-    strings_replaced(script).is_some_and(|code| shape.is_match(&code))
+    let Some(found) = strings_replaced(script).and_then(|code| {
+        let found = shape.captures(&code)?;
+        let name = |group| found.name(group).map(|m| m.as_str().to_owned());
+        Some((name("result"), name("shown")))
+    }) else {
+        return false;
+    };
+    match found {
+        (Some(result), shown) => {
+            !RESERVED.contains(&result.as_str()) && shown.map_or(true, |shown| shown == result)
+        }
+        (None, shown) => shown.is_none(),
+    }
 }
+/// Names a script cannot bind its result to, or that already mean something to it.
+const RESERVED: &[&str] = &[
+    "arguments",
+    "await",
+    "break",
+    "case",
+    "catch",
+    "class",
+    "const",
+    "continue",
+    "debugger",
+    "default",
+    "delete",
+    "do",
+    "else",
+    "enum",
+    "eval",
+    "export",
+    "extends",
+    "false",
+    "finally",
+    "for",
+    "function",
+    "if",
+    "implements",
+    "import",
+    "in",
+    "Infinity",
+    "instanceof",
+    "interface",
+    "let",
+    "NaN",
+    "new",
+    "null",
+    "package",
+    "private",
+    "protected",
+    "public",
+    "return",
+    "static",
+    "super",
+    "switch",
+    "text",
+    "this",
+    "throw",
+    "tools",
+    "true",
+    "try",
+    "typeof",
+    "undefined",
+    "var",
+    "void",
+    "while",
+    "with",
+    "yield",
+];
 /// The script with each string literal replaced by `\x01`, or `None` when one is unterminated, a
-/// template string interpolates, or the script itself holds `\x01`.
+/// quoted string breaks its line, a template string interpolates, or the script itself holds `\x01`.
 fn strings_replaced(script: &str) -> Option<String> {
     if script.contains('\x01') {
         return None;
@@ -292,6 +366,7 @@ fn strings_replaced(script: &str) -> Option<String> {
                 '\\' => {
                     chars.next()?;
                 }
+                '\n' | '\r' if c != '`' => return None,
                 '$' if c == '`' && chars.clone().next() == Some('{') => return None,
                 end if end == c => break,
                 _ => {}

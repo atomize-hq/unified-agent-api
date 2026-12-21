@@ -358,6 +358,8 @@ fn a_scripted_turn_counts_only_the_commands_native_recorded() {
         format!("const r=await tools.exec_command({{cmd:{cmd}}}); text(r.output);\n"),
         format!("let out = await tools . exec_command({{ 'cmd': {cmd}, yield_time_ms: 1000, }})"),
         "await tools.exec_command({cmd:`printf UAA > own.txt`});".to_owned(),
+        format!("const r = await tools.exec_command({{cmd:{cmd},yield_time_ms:1.5e3,tty:false,login:true,shell:null,justification:\"a \\\"quoted\\\" word\"}});\ntext(r[\"output\"]);"),
+        format!("const r = await tools.exec_command({{cmd:{cmd}}})\ntext(r)"),
     ] {
         assert_eq!(ran(&Mark::default(), &scripted(&input, vec![own()])), Ok(true), "{input}");
     }
@@ -375,10 +377,30 @@ fn a_scripted_turn_counts_only_the_commands_native_recorded() {
         format!("const r = await tools.write_stdin({{cmd:{cmd}}});"),
         format!("const r = await tools.exec_command({{cmd:{cmd}}}\x01"),
         "const r = await tools.exec_command({cmd:\"printf UAA > own.txt});".to_owned(),
+        "const r = await tools.exec_command({cmd:\"printf UAA\n> own.txt\"});".to_owned(),
+        format!("tools.exec_command({{cmd:{cmd}}});"),
+        format!("const r = await tools.exec_command({{cmd:{cmd}}}); text(undefined);"),
+        format!("const r = await tools.exec_command({{cmd:{cmd}}}) text(r);"),
+        format!("const yield = await tools.exec_command({{cmd:{cmd}}}); text(yield);"),
         String::new(),
     ] {
         assert_eq!(ran(&Mark::default(), &scripted(&input, vec![own()])), Ok(false), "{input}");
     }
+    // Every script of the case's turns must have that shape, not only the first.
+    let mut stray = script.clone();
+    stray["payload"]["input"] = json!(format!("tools.exec_command({{cmd:{cmd}}});"));
+    let valid = format!("const r = await tools.exec_command({{cmd:{cmd}}}); text(r);");
+    assert_eq!(
+        ran(&Mark::default(), &scripted(&valid, vec![own()])),
+        Ok(true)
+    );
+    assert_eq!(
+        ran(
+            &Mark::default(),
+            &scripted(&valid, vec![own(), stray, own()])
+        ),
+        Ok(false)
+    );
     let mut unnamed = script.clone();
     unnamed["payload"].as_object_mut().unwrap().remove("input");
     let lines = [vec![meta(), turn(cwd), unnamed], vec![own()]].concat();
@@ -408,11 +430,30 @@ fn a_scripted_turn_counts_only_the_commands_native_recorded() {
             "custom_tool_call_output",
             json!([{"type":"input_text","text":"a","more":1}]),
         ),
+        output(
+            "custom_tool_call_output",
+            json!([{"type":"input_text","text":"a"},{"type":"input_image","image_url":"x"}]),
+        ),
+        output(
+            "custom_tool_call_output",
+            json!([{"type":"input_text","other":1}]),
+        ),
+        output("custom_tool_call_output", json!([{"a":1,"b":2}])),
+        output(
+            "custom_tool_call_output",
+            json!([{"type":"output_text","text":"a"}]),
+        ),
         malformed,
     ] {
         let lines = [meta(), turn(cwd), script.clone(), own(), unreadable.clone()];
         assert!(ran(&Mark::default(), &lines).is_err(), "{unreadable}");
     }
+    let many = output(
+        "custom_tool_call_output",
+        json!([{"type":"input_text","text":"a"},{"type":"input_text","text":"b"}]),
+    );
+    let lines = [meta(), turn(cwd), script.clone(), own(), many];
+    assert_eq!(ran(&Mark::default(), &lines), Ok(true));
     // `Value` keeps only the last of two equal keys. A line that names one twice refuses instead, so a
     // request cannot hide behind a second `type`.
     let skipped = r#"{"type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"call_1","output":[{"type":"input_text","text":"Script completed"}]}}"#;
@@ -435,6 +476,21 @@ fn a_scripted_turn_counts_only_the_commands_native_recorded() {
             "\"text\":\"Script completed\",\"text\":\"x\"",
             1,
         ),
+        skipped.replacen(
+            "\"text\":\"Script completed\"",
+            "\"text\":\"Script completed\",\"t\\u0065xt\":\"x\"",
+            1,
+        ),
+        skipped.replacen(
+            "{\"type\":\"input_text\",\"text\":\"Script completed\"}",
+            "{\"type\":\"input_text\",\"text\":\"a\"},{\"type\":\"input_text\",\"type\":\"input_text\",\"text\":\"b\"}",
+            1,
+        ),
+        skipped.replacen(
+            "\"payload\":{",
+            "\"payload\":{\"meta\":{\"k\":{\"z\":1,\"z\":2}},",
+            1,
+        ),
     ] {
         assert_ne!(twice, skipped);
         log(home.path(), &[meta(), turn(cwd), script.clone(), own()]);
@@ -451,6 +507,12 @@ fn a_scripted_turn_counts_only_the_commands_native_recorded() {
             Ok(true)
         );
     }
+    // A line that is not text at all refuses as well.
+    log(home.path(), &[meta(), turn(cwd), script.clone(), own()]);
+    let mut bytes = std::fs::read(&rollout).unwrap();
+    bytes.extend_from_slice(b"{\"type\":\"response_item\",\"payload\":\"\xff\xfe\"}\n");
+    std::fs::write(&rollout, &bytes).unwrap();
+    assert!(only_command(home.path(), SESSION, &Mark::default(), COMMAND).is_err());
     // Recorded commands count only under a script, and only in the case's own turns.
     assert_eq!(
         ran(&Mark::default(), &[meta(), turn(cwd), own()]),
