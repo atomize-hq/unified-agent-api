@@ -10,8 +10,11 @@ pub struct Stream {
     announcements: usize,
     /// Something followed the announcement. Alone it comes before the turn and says nothing about it.
     pub under_way: bool,
-    text: String,
-    /// Text came after `text` was full, so it was not compared.
+    /// The streamed text in order, each piece with the message item it came in, if one was open.
+    pieces: Vec<(Option<usize>, String)>,
+    /// How much text `pieces` holds.
+    size: usize,
+    /// Text came after `pieces` was full, so it was not compared.
     clipped: bool,
     last_is_status: bool,
     sessions: BTreeSet<String>,
@@ -19,6 +22,12 @@ pub struct Stream {
     oversized: bool,
     /// The kind of each item that was started and has not ended, by its name and turn.
     open: BTreeMap<(String, String), String>,
+    /// Each open message item, by its name and turn: what text in it is part of.
+    messages: BTreeMap<(String, String), usize>,
+    /// How many message items have started.
+    begun: usize,
+    /// Text came while more than one message item was open, so no one item holds it.
+    tangled: bool,
     turns: BTreeSet<String>,
     answered: bool,
     /// Some text came while no message item was open, so no item accounts for it.
@@ -44,10 +53,19 @@ impl Stream {
             event.kind == AgentWrapperEventKind::Status && event.message.is_none() && !announces;
         if event.kind == AgentWrapperEventKind::TextOutput {
             self.loose |= !self.open.values().any(|kind| kind == "agentMessage");
+            let mut holders = self.messages.values().copied();
+            let holder = holders.next();
+            self.tangled |= holders.next().is_some();
             // Enough to compare with what was asked for, whatever native sends. Text past that is
             // not compared, so then nothing counts as the reply.
             match event.text.as_deref() {
-                Some(text) if self.text.len() < Self::TEXT => self.text.push_str(text),
+                Some(text) if self.size < Self::TEXT => {
+                    self.size += text.len();
+                    match self.pieces.last_mut() {
+                        Some((item, piece)) if *item == holder => piece.push_str(text),
+                        _ => self.pieces.push((holder, text.to_owned())),
+                    }
+                }
                 Some(text) => self.clipped |= !text.is_empty(),
                 None => {}
             }
@@ -68,13 +86,28 @@ impl Stream {
         self.disordered |= id.trim().is_empty() || turn.trim().is_empty();
         self.turns.insert(turn.clone());
         let kind = field("kind");
+        let key = (id, turn);
         match tool["phase"].as_str() {
-            Some("start") => self.disordered |= self.open.insert((id, turn), kind).is_some(),
-            Some("complete") if self.open.remove(&(id, turn)).as_ref() == Some(&kind) => {
+            Some("start") => {
+                if kind == "agentMessage" {
+                    self.messages.insert(key.clone(), self.begun);
+                    self.begun += 1;
+                }
+                self.disordered |= self.open.insert(key, kind).is_some();
+            }
+            Some("complete") if self.open.remove(&key).as_ref() == Some(&kind) => {
+                self.messages.remove(&key);
                 self.answered |= kind == "agentMessage";
             }
             _ => self.disordered = true,
         }
+    }
+    /// All the streamed text that was compared.
+    fn text(&self) -> String {
+        self.pieces
+            .iter()
+            .map(|(_, piece)| piece.as_str())
+            .collect()
     }
     /// The limits that the completion shares with the events.
     pub fn complete(&mut self, completion: &AgentWrapperCompletion) {
@@ -92,12 +125,15 @@ impl Stream {
     ) -> StreamObservation {
         StreamObservation {
             announced: self.announcements == 1,
-            replied: !self.clipped && commentary.is_some_and(|said| says(&self.text, said, reply)),
+            replied: !self.clipped
+                && commentary.is_some_and(|said| says(&self.text(), said, reply)),
             ended: self.last_is_status,
             attributed: !self.unnamed
                 && self.sessions.iter().all(|id| Some(id.as_str()) == session),
             itemized: self.answered
                 && !self.loose
+                && !self.tangled
+                && commentary.is_some_and(|said| held(&self.pieces, said, reply))
                 && !self.disordered
                 && self.open.is_empty()
                 && self.turns.len() == 1,
@@ -117,6 +153,13 @@ fn says(text: &str, commentary: &[String], reply: &str) -> bool {
         }
     }
     rest.trim() == reply
+}
+/// Whether each message item held exactly one message, in order: each of native's commentary and
+/// then the reply. Text that says nothing is no message.
+fn held(pieces: &[(Option<usize>, String)], commentary: &[String], reply: &str) -> bool {
+    let held = (pieces.iter().map(|(_, piece)| piece.trim())).filter(|piece| !piece.is_empty());
+    let said = (commentary.iter().map(|said| said.trim())).filter(|said| !said.is_empty());
+    held.eq(said.chain([reply]))
 }
 #[cfg(test)]
 mod tests {
@@ -312,14 +355,15 @@ mod tests {
                 data: (!text).then_some(data),
             }
         };
-        let read = |items: &[(&str, &str, &str, &str)]| {
+        let said = |items: &[(&str, &str, &str, &str)], commentary: &[String]| {
             let mut stream = Stream::default();
             for (id, turn, kind, phase) in items {
                 stream.read(&item(id, turn, kind, phase));
             }
-            let seen = stream.observed(Some(SEED), "OK", Some(&[]));
+            let seen = stream.observed(Some(SEED), "OK", Some(commentary));
             (seen.replied, seen.itemized)
         };
+        let read = |items: &[(&str, &str, &str, &str)]| said(items, &[]);
         let command = [
             ("c", "t", "commandExecution", "start"),
             ("c", "t", "commandExecution", "complete"),
@@ -370,6 +414,81 @@ mod tests {
             ],
         ] {
             assert!(!read(lacking).1, "{lacking:?}");
+        }
+        // Each message item holds exactly one message: what native marked as commentary, in
+        // order, and then the reply.
+        let commentary = ["I will run it.".to_owned()];
+        let (begin, finish) = (
+            ("m", "t", "agentMessage", "start"),
+            ("m", "t", "agentMessage", "complete"),
+        );
+        let (before, also) = (
+            ("", "", "text", "I will run it."),
+            ("", "", "text", "Also."),
+        );
+        let (part, rest) = (("", "", "text", "I will "), ("", "", "text", "run it."));
+        let other = (
+            ("n", "t", "agentMessage", "start"),
+            ("n", "t", "agentMessage", "complete"),
+        );
+        for (items, expected) in [
+            (
+                vec![begin, before, finish, start, first, last, end],
+                (true, true),
+            ),
+            (
+                vec![begin, part, rest, finish, start, first, last, end],
+                (true, true),
+            ),
+            (
+                vec![begin, before, finish, begin, first, last, finish],
+                (true, true),
+            ),
+            (vec![begin, before, finish, first, last], (true, false)),
+            (vec![before, start, first, last, end], (true, false)),
+            // The whole text arrives, but the reply in the commentary's item, or split across two.
+            (
+                vec![begin, before, first, last, finish, start, end],
+                (true, false),
+            ),
+            (
+                vec![begin, before, first, finish, start, last, end],
+                (true, false),
+            ),
+            // One message across two items.
+            (
+                vec![
+                    begin, part, finish, other.0, rest, other.1, start, first, last, end,
+                ],
+                (true, false),
+            ),
+            // Text while two message items are open is held by neither.
+            (
+                vec![begin, start, before, finish, first, last, end],
+                (true, false),
+            ),
+            (
+                vec![begin, before, start, first, last, finish, end],
+                (true, false),
+            ),
+            // A message missing, added or out of order.
+            (vec![start, first, last, end], (false, false)),
+            (
+                vec![begin, before, finish, start, first, last, also, end],
+                (false, false),
+            ),
+            (
+                vec![
+                    begin, also, finish, begin, before, finish, start, first, last, end,
+                ],
+                (false, false),
+            ),
+            (
+                vec![start, first, last, end, begin, before, finish],
+                (false, false),
+            ),
+        ] {
+            assert_eq!(said(&items, &commentary), expected, "{items:?}");
         }
     }
 }

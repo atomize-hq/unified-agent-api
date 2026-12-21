@@ -434,15 +434,23 @@ pub fn only_command(
     Ok(recorded)
 }
 /// What the model wrote before its answer in the turns after `mark`, as native recorded it: the
-/// text of each message native marked as commentary, in order. Compared with what the wrapper
-/// streamed, never retained. Each one, also an earlier turn's, must be in a turn and hold one or more
-/// text parts, or the log is unreadable.
+/// text of each message native marked as commentary, in order, until the first one it marked as the
+/// final answer there. Compared with what the wrapper streamed, never retained. Each commentary
+/// message, also an earlier turn's or a later one, must be in a turn and hold one or more text parts,
+/// or the log is unreadable.
 pub fn commentary(home: &Path, session: &str, mark: &Mark) -> Result<Vec<String>, String> {
     let Some(log) = read(home, session)? else {
         return Ok(vec![]);
     };
-    let mut said = vec![];
+    let (mut said, mut answered) = (vec![], false);
     for (turns, item) in &log.items {
+        let turn = turns.checked_sub(1).and_then(|last| log.turns.get(last));
+        if item["type"] == "AgentMessage" && item["phase"] == "final_answer" {
+            // What came after the answer did not come before it.
+            let id = turn.map(turn_id).transpose()?;
+            answered |= id.is_some_and(|id| !(mark.0).contains(id));
+            continue;
+        }
         if item["type"] != "AgentMessage" || item["phase"] != "commentary" {
             continue;
         }
@@ -456,8 +464,8 @@ pub fn commentary(home: &Path, session: &str, mark: &Mark) -> Result<Vec<String>
             })
             .collect();
         let text = text.ok_or("native message has no text")?;
-        let turn = turns.checked_sub(1).and_then(|last| log.turns.get(last));
-        if !(mark.0).contains(turn_id(turn.ok_or("native message belongs to no turn")?)?) {
+        let own = !(mark.0).contains(turn_id(turn.ok_or("native message belongs to no turn")?)?);
+        if own && !answered {
             said.push(text);
         }
     }
