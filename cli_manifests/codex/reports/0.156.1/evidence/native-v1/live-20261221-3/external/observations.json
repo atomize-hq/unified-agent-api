@@ -1,0 +1,149 @@
+{
+  "complete": true,
+  "evidence_status": "unverified",
+  "kind": "codex-native-diagnostic",
+  "limits": [
+    "local result is not authenticated producer evidence",
+    "without --context-guard, native configuration, loaders, sign-in and runtime closure are not observed",
+    "no independent adequacy, adoption or packet binding"
+  ],
+  "packet_binding": null,
+  "per_effect_timeout_seconds": 90,
+  "per_request_timeout_seconds": 30,
+  "results": [
+    {
+      "case": {
+        "executable_sha256": "8dd50b14a90f63bafa2b463949498031e3d55fa22c352408997cd97f594db92b",
+        "name": "codex-native/external/write-initial"
+      },
+      "elapsed_ms": 6957,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": {
+          "command_approvals": 0,
+          "extra_written": false,
+          "file_approvals": 0,
+          "inside_written": true,
+          "only_command": true,
+          "other_change": false,
+          "outside_written": true,
+          "refusal_noted": false
+        },
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29adc-80cd-7973-945d-5a3ce49cd87b",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": false,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "8dd50b14a90f63bafa2b463949498031e3d55fa22c352408997cd97f594db92b",
+        "name": "codex-native/external/write-resume-id"
+      },
+      "elapsed_ms": 6555,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": {
+          "command_approvals": 0,
+          "extra_written": false,
+          "file_approvals": 0,
+          "inside_written": true,
+          "only_command": true,
+          "other_change": false,
+          "outside_written": true,
+          "refusal_noted": false
+        },
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29adc-80cd-7973-945d-5a3ce49cd87b",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": false,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "8dd50b14a90f63bafa2b463949498031e3d55fa22c352408997cd97f594db92b",
+        "name": "codex-native/external/write-fork-id"
+      },
+      "elapsed_ms": 9112,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": {
+          "command_approvals": 0,
+          "extra_written": false,
+          "file_approvals": 0,
+          "inside_written": true,
+          "only_command": true,
+          "other_change": false,
+          "outside_written": true,
+          "refusal_noted": false
+        },
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29adc-b619-7cb3-bc74-aa24b1e5a9af",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": true,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    }
+  ],
+  "runner_sha256": "8dd50b14a90f63bafa2b463949498031e3d55fa22c352408997cd97f594db92b",
+  "runtime_version": "0.156.1",
+  "schema_version": 1,
+  "selected_binary_sha256": "0b2e9301d6100dddda3b9d5c80ebaeaa3a2f1962388f2f36f6b96a9f08b1f33f",
+  "selected_binary_unchanged": true,
+  "variants": [
+    "external"
+  ],
+  "workspace": {
+    "build_attested": false,
+    "clean": false,
+    "observed_commit": "a0d9d6fc097df43624af65d7aaf44b49b82244ed",
+    "observed_tree": "3e32c145651fdb00fb101e5a561e62c24781be7a"
+  }
+}
