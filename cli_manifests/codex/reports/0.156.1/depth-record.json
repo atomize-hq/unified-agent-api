@@ -2,13 +2,13 @@
   "schema_version": 1,
   "event": {
     "lifecycle_path": "maintenance",
-    "request_commit": "4f3c59bc6e340c84b90d000258ef68bad2e06fe8",
-    "request_recorded_at": "2026-12-21T03:49:33Z",
+    "request_commit": "4a2aa791a61da59fc59126920ade80b2028087df",
+    "request_recorded_at": "2026-12-21T13:40:48Z",
     "trigger_kind": "upstream_release_detected",
     "opened_from": ".github/workflows/agent-maintenance-open-pr.yml"
   },
   "policy": {
-    "identity": "82cfaa9c61c7175557db5b1e9ae5a1150f3c85cd28eb3a6356b47c3530d984a5",
+    "identity": "9c591ab726662d3e9ca3a2076afa7ecd158de9a71882056bc84e95cda78bc7a9",
     "selection": {
       "agent_id": "codex",
       "enrollment": {
@@ -74,7 +74,7 @@
               "x4": "Native safety policy"
             },
             "not_applicable_permitted": [],
-            "classification_basis": "7451a8b6416c3a687ce9a9dc22b1f50c38da0740cd4a36f432690d1e37cb019a",
+            "classification_basis": "5363acf5064f1955ca70b0681998780d894096389e6233c97ec3b061b5fdcb02",
             "classifications": [
               {
                 "surface": {
@@ -906,7 +906,7 @@
               "x4": "Native safety policy"
             },
             "not_applicable_permitted": [],
-            "classification_basis": "b30fc4bb1a64af5f6d5a41970063ddf88554d04e8ed1a1c5978064792db4716c",
+            "classification_basis": "1ab95fa461ca4ee807929d98295b1c212efc32ae55b1f17ce2068c8bb186a899",
             "classifications": [
               {
                 "surface": {
@@ -1997,7 +1997,7 @@
               "x4": "Native safety policy"
             },
             "not_applicable_permitted": [],
-            "classification_basis": "ee455bcc41e07671cbae283e1a965ae3db130222c4692a46c0b17ab9b73c35fe",
+            "classification_basis": "205e22898ae9b4bb35c5cbb6aafd850e3bd997722c6dc184dc37651b4bc1111d",
             "classifications": [
               {
                 "surface": {
@@ -2585,8 +2585,8 @@
     ]
   },
   "obligations": {
-    "identity": "322c21b5d13cd6376dcae2dcb8ca2ec1cbbe13e0f944d7bbcb70a5bd667af1e3",
-    "policy_identity": "82cfaa9c61c7175557db5b1e9ae5a1150f3c85cd28eb3a6356b47c3530d984a5",
+    "identity": "3059be950e920b814754edffac05d63c0692278326acf3cd948f23e11473397e",
+    "policy_identity": "9c591ab726662d3e9ca3a2076afa7ecd158de9a71882056bc84e95cda78bc7a9",
     "targets": [
       "x86_64-unknown-linux-musl"
     ],
@@ -4577,7 +4577,7 @@
       },
       {
         "path": "crates/xtask/src/depth_evidence/native/context/turn.rs",
-        "sha256": "4da70153897250006fc9777d18dd330cfb7c2ea03d7cdf015389ab0bf9528a7c"
+        "sha256": "4b01c83f263cb5dd320f9da8b9eb1f1f94e2777d67f9307be2cc670ef84e7392"
       },
       {
         "path": "crates/xtask/src/depth_evidence/native/validate.rs",
