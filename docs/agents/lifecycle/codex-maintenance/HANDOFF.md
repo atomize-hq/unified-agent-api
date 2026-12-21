@@ -24,7 +24,7 @@ schema_version = 1
 agent_id = "codex"
 target_version = "0.156.1"
 reason = "closeout in progress"
-request_recorded_at = "2026-12-21T23:41:18Z"
+request_recorded_at = "2026-12-21T23:54:06Z"
 TOML
 git add docs/agents/lifecycle/codex-maintenance/governance/automation-stand-down/0.156.1.toml
 git commit docs/agents/lifecycle/codex-maintenance/governance/automation-stand-down/0.156.1.toml -m "chore(codex): stand automation down for 0.156.1"
