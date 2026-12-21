@@ -75,7 +75,7 @@ pub(crate) fn thread_reply(
     }
     let projection = ThreadSettings {
         operation,
-        model_gpt5: value["model"] == "gpt-5",
+        model_reviewed: value["model"] == REVIEWED_MODEL,
         provider_openai: value["modelProvider"] == "openai",
         service_tier_default: value.get("serviceTier") == Some(&Value::Null),
         approval: approval(&value["approvalPolicy"]),

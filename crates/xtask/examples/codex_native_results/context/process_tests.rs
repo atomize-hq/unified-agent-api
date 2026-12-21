@@ -154,7 +154,7 @@ else:
   elif method in ['thread/start','thread/resume','thread/fork']:
    # Native resumes the session it was asked for, and gives a new or forked one its own id.
    own=req['params']['threadId'] if method=='thread/resume' else 'aaaaaaaa-1111-4111-8111-111111111111'
-   result={'thread':{'id':own},'model':'gpt-5','modelProvider':'openai','serviceTier':None,'approvalPolicy':'on-request','approvalsReviewer':'user','sandbox':{'type':'workspaceWrite'},'cwd':req['params']['cwd'],'runtimeWorkspaceRoots':req['params'].get('runtimeWorkspaceRoots',[]),'instructionSources':[]}
+   result={'thread':{'id':own},'model':'gpt-6-sol','modelProvider':'openai','serviceTier':None,'approvalPolicy':'on-request','approvalsReviewer':'user','sandbox':{'type':'workspaceWrite'},'cwd':req['params']['cwd'],'runtimeWorkspaceRoots':req['params'].get('runtimeWorkspaceRoots',[]),'instructionSources':[]}
    if (p/'mode').read_text()=='foreign': result.update({'model':'sk-native-model','modelProvider':'sk-native-provider','serviceTier':'sk-native-tier','approvalPolicy':'sk-native-policy','approvalsReviewer':'sk-native-reviewer','sandbox':{'type':'sk-native-sandbox'},'cwd':'/sk-native-cwd','runtimeWorkspaceRoots':['/sk-native-root'],'instructionSources':['/sk-native-instruction']})
    if (p/'mode').read_text()=='missing': result={'thread':result['thread']}
    if (p/'mode').read_text().startswith('switches-'):
@@ -230,7 +230,7 @@ fn actual_exec_resume_and_managed_children_emit_only_finite_observations() {
     assert!(reports[0].config.is_none() && reports[1].config.is_none());
     let managed = reports[2].config.as_ref().unwrap();
     assert!(
-        !managed.model_gpt5
+        !managed.model_reviewed
             && !managed.provider_openai
             && managed.approval.is_none()
             && managed.sandbox.is_none()
@@ -266,7 +266,7 @@ fn actual_managed_and_fork_replies_are_partial_observations_not_complete_context
         .collect();
     assert_eq!(operations, ["start", "resume", "resume", "fork", "fork"]);
     for c in reports.as_array().unwrap() {
-        assert_eq!(c["thread_settings"]["model_gpt5"], true);
+        assert_eq!(c["thread_settings"]["model_reviewed"], true);
         assert_eq!(c["thread_settings"]["provider_openai"], true);
         assert_eq!(c["thread_settings"]["instructions_empty"], true);
         assert_eq!(c["thread_settings"]["cwd_matches"], true);
@@ -325,7 +325,7 @@ fn unknown_or_missing_native_settings_never_become_empty_defaults_or_leak() {
         assert_eq!(reports.len(), 5);
         for report in reports {
             let thread = &report["thread_settings"];
-            assert_eq!(thread["model_gpt5"], false);
+            assert_eq!(thread["model_reviewed"], false);
             assert_eq!(thread["provider_openai"], false);
             assert_eq!(thread["service_tier_default"], false);
             assert!(thread["approval"].is_null() && thread["sandbox_mode"].is_null());

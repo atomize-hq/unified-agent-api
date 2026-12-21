@@ -358,7 +358,12 @@ async fn collect(root: &Path, args: Args) -> Result<bool, String> {
                 .map_err(|_| "configured Codex home is unavailable")
         })
         .transpose()?;
-    if args.context_guard && args.model.as_deref().is_some_and(|m| m != "gpt-5") {
+    if args.context_guard
+        && args
+            .model
+            .as_deref()
+            .is_some_and(|m| m != xtask::depth_evidence::native::context::REVIEWED_MODEL)
+    {
         return Err("native context refused: model_override".into());
     }
     let guard = if args.context_guard {
@@ -443,7 +448,7 @@ async fn collect(root: &Path, args: Args) -> Result<bool, String> {
                 .map(|step| identity(*v, step, &runner_sha))
         })
         .collect::<Vec<_>>();
-    let self_contained = runtime::self_contained(&binary);
+    let self_contained = runtime::with_reviewed_host(&binary, expected::CODE_MODE_HOST_SHA256);
     let mut results = Vec::new();
     let mut stopped = false;
     for ((variant, effects), (continuity, project)) in variants.iter().zip(&folders).zip(&projects)

@@ -8,7 +8,7 @@ use xtask::depth_evidence::{
 fn thread() -> ThreadSettings {
     ThreadSettings {
         operation: ThreadOperation::Start,
-        model_gpt5: true,
+        model_reviewed: true,
         provider_openai: true,
         service_tier_default: true,
         approval: Some(ThreadApproval::OnRequest),
@@ -76,7 +76,7 @@ fn a_session_opened_with_anything_but_the_approved_settings_is_refused() {
             "operation",
             (|t| t.operation = ThreadOperation::Resume) as fn(&mut ThreadSettings),
         ),
-        ("model", |t| t.model_gpt5 = false),
+        ("model", |t| t.model_reviewed = false),
         ("provider", |t| t.provider_openai = false),
         ("service tier", |t| t.service_tier_default = false),
         ("approval", |t| t.approval = Some(ThreadApproval::Never)),
@@ -100,7 +100,7 @@ fn a_session_opened_with_anything_but_the_approved_settings_is_refused() {
 #[test]
 fn another_configuration_than_the_approved_one_is_refused() {
     let approved = Config {
-        model_gpt5: true,
+        model_reviewed: true,
         provider_openai: true,
         approval: Some(Approval::Never),
         sandbox: Some(Sandbox::WorkspaceWrite),
