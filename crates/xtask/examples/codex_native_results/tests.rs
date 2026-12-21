@@ -186,6 +186,7 @@ for line in sys.stdin:
                     project: None,
                     extra: None,
                     prompt: "synthetic".into(),
+                    native: None,
                 },
             )
             .await;

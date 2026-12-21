@@ -433,6 +433,37 @@ pub fn only_command(
     }
     Ok(recorded)
 }
+/// What the model wrote before its answer in the turns after `mark`, as native recorded it: the
+/// text of each message native marked as commentary, in order. Compared with what the wrapper
+/// streamed, never retained.
+pub fn commentary(home: &Path, session: &str, mark: &Mark) -> Result<Vec<String>, String> {
+    let Some(log) = read(home, session)? else {
+        return Ok(vec![]);
+    };
+    let mut said = vec![];
+    for (turns, item) in &log.items {
+        let turn = turns.checked_sub(1).and_then(|last| log.turns.get(last));
+        if mark
+            .0
+            .contains(turn_id(turn.ok_or("native item belongs to no turn")?)?)
+            || item["type"] != "AgentMessage"
+            || item["phase"] != "commentary"
+        {
+            continue;
+        }
+        let parts = item["content"]
+            .as_array()
+            .ok_or("native message has no text")?;
+        let text: Option<String> = (parts.iter())
+            .map(|part| match part["type"].as_str() {
+                Some("Text") => part["text"].as_str(),
+                _ => None,
+            })
+            .collect();
+        said.push(text.ok_or("native message has no text")?);
+    }
+    Ok(said)
+}
 /// A shell that runs exactly `command`.
 fn shell(argv: &Value, command: &str) -> bool {
     let given: Option<Vec<_>> =

@@ -393,7 +393,10 @@ occurred after native turn acceptance.
 
 Every run that starts must announce its session exactly once, keep the published event limits, name
 no other session in its tool events, and have the exit of each program it owned read. A completed run
-must also stream the requested reply and end with a plain status. On the managed route the reply must
+must also stream the requested reply and end with a plain status. A model may write before its
+answer: the streamed text may begin with exactly the messages native's own log marks as commentary in
+the case's turns, in order, and must then be exactly the reply. Any other text refuses, as does
+commentary the stream left out. On the managed route the reply must
 also be an item that started and then ended, as must every other item, all in one turn. A cancelled run needs the same exit:
 its `cancelled` completion alone does not show that the program stopped.
 

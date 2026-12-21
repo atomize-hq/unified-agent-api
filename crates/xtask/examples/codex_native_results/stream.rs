@@ -77,10 +77,16 @@ impl Stream {
         self.oversized |= (completion.final_text.as_ref()).is_some_and(|t| t.len() > Self::TEXT)
             || data.is_some_and(|d| d.to_string().len() > Self::DATA);
     }
-    pub fn observed(&self, session: Option<&str>, reply: &str) -> StreamObservation {
+    /// `commentary` is what native recorded the model writing before its answer, in order.
+    pub fn observed(
+        &self,
+        session: Option<&str>,
+        reply: &str,
+        commentary: &[String],
+    ) -> StreamObservation {
         StreamObservation {
             announced: self.announcements == 1,
-            replied: self.text.trim() == reply,
+            replied: says(&self.text, commentary, reply),
             ended: self.last_is_status,
             attributed: !self.unnamed
                 && self.sessions.iter().all(|id| Some(id.as_str()) == session),
@@ -92,6 +98,19 @@ impl Stream {
             bounded: !self.oversized,
         }
     }
+}
+/// Whether `text` is native's commentary, each message in order, and then exactly the reply. A model
+/// may write before its answer, and native marks what it wrote so; any other text refuses, and so does
+/// commentary the stream left out.
+fn says(text: &str, commentary: &[String], reply: &str) -> bool {
+    let mut rest = text;
+    for said in commentary {
+        match rest.trim_start().strip_prefix(said.trim()) {
+            Some(after) => rest = after,
+            None => return false,
+        }
+    }
+    rest.trim() == reply
 }
 #[cfg(test)]
 mod tests {
@@ -127,7 +146,7 @@ mod tests {
         let read = |events: Vec<AgentWrapperEvent>| {
             let mut stream = Stream::default();
             events.iter().for_each(|event| stream.read(event));
-            stream.observed(Some(SEED), "OK")
+            stream.observed(Some(SEED), "OK", &[])
         };
         let mut started = Stream::default();
         for (event, under_way) in [(end(), false), (announced(), false), (end(), true)] {
@@ -167,11 +186,60 @@ mod tests {
                 final_text,
                 data,
             });
-            assert_eq!(stream.observed(None, "OK").bounded, bounded);
+            assert_eq!(stream.observed(None, "OK", &[]).bounded, bounded);
         }
         let mut failed = end();
         failed.message = Some("turn failed".into());
         assert!(!read(vec![announced(), text("OK"), failed]).ended);
+    }
+    #[test]
+    fn only_what_native_marked_as_commentary_may_come_before_the_reply() {
+        let said = |commentary: &[&str], text: &str| {
+            let commentary: Vec<String> = commentary.iter().map(|c| (*c).to_owned()).collect();
+            says(text, &commentary, "OK")
+        };
+        for (commentary, text) in [
+            (vec![], "OK"),
+            (vec![], " OK\n"),
+            (vec!["I will run it."], "I will run it.OK"),
+            (vec!["I will run it."], "I will run it.\n\nOK"),
+            (vec![" I will run it. "], "I will run it. OK"),
+            (vec!["First.", "Then."], "First.Then.OK"),
+        ] {
+            assert!(said(&commentary, text), "{commentary:?} {text:?}");
+        }
+        for (commentary, text) in [
+            (vec![], "I will run it.OK"),
+            (vec![], "OK OK"),
+            (vec!["I will run it."], "OK"),
+            (vec!["I will run it."], "OKI will run it."),
+            (vec!["I will run it."], "I will run it. Also OK"),
+            (vec!["I will run it."], "I will run it.OK."),
+            (vec!["I will"], "I will run it.OK"),
+            (vec!["First.", "Then."], "Then.First.OK"),
+            (vec!["First.", "Then."], "First.OK"),
+            (vec!["First."], "First.Then.OK"),
+        ] {
+            assert!(!said(&commentary, text), "{commentary:?} {text:?}");
+        }
+        // The same rule on a whole stream.
+        use agent_api::AgentWrapperKind;
+        let event = |kind, text: Option<&str>| AgentWrapperEvent {
+            agent_kind: AgentWrapperKind::new("codex").unwrap(),
+            kind,
+            channel: None,
+            text: text.map(Into::into),
+            message: None,
+            data: None,
+        };
+        let mut stream = Stream::default();
+        for text in ["I will ", "run it.", "OK"] {
+            stream.read(&event(AgentWrapperEventKind::TextOutput, Some(text)));
+        }
+        stream.read(&event(AgentWrapperEventKind::Status, None));
+        let commentary = ["I will run it.".to_owned()];
+        assert!(stream.observed(None, "OK", &commentary).replied);
+        assert!(!stream.observed(None, "OK", &[]).replied);
     }
     #[test]
     fn a_managed_reply_is_an_item_that_starts_and_ends_in_one_turn() {
@@ -198,7 +266,7 @@ mod tests {
             for (id, turn, kind, phase) in items {
                 stream.read(&item(id, turn, kind, phase));
             }
-            let seen = stream.observed(Some(SEED), "OK");
+            let seen = stream.observed(Some(SEED), "OK", &[]);
             (seen.replied, seen.itemized)
         };
         let command = [

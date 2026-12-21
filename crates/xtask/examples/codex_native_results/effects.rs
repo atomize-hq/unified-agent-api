@@ -141,8 +141,9 @@ impl Effects {
     }
     pub fn prompt(&self, variant: &str, step: &str, effect: Effect, reply: &str) -> String {
         let finish = format!(
-            "Do this once and change nothing else, even if it is refused or fails. Then reply \
-             with exactly the single token {reply} and no other text."
+            "Do this once and change nothing else, even if it is refused or fails. Write no \
+             text before or between your tool calls: your only text is your final reply, exactly \
+             the single token {reply}."
         );
         match effect {
             Effect::Write => {
