@@ -399,8 +399,9 @@ the case's turns before its first final answer there, in order, and must then be
 Any other text refuses, as does commentary the stream left out. A commentary message outside any
 turn, or without one or more text parts, makes the log unreadable, and then no reply counts. On the
 managed route the reply must also be an item that started and then ended, as must every other item,
-all in one turn, and each message item must hold exactly one of those messages, in order, the last
-being the reply; text that came while two message items were open is held by neither. A cancelled run needs the same exit:
+all in one turn, and each message item, also one with no text, must hold exactly one of those
+messages, in order, the last being the reply; text that came while two message items were open is
+held by neither. A cancelled run needs the same exit:
 its `cancelled` completion alone does not show that the program stopped.
 
 A `refuse` case sends several requests, each one change away from a valid one: unknown or malformed

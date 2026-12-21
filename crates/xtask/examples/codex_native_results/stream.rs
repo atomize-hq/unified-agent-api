@@ -90,7 +90,9 @@ impl Stream {
         match tool["phase"].as_str() {
             Some("start") => {
                 if kind == "agentMessage" {
+                    // An item that holds no text is a message too.
                     self.messages.insert(key.clone(), self.begun);
+                    self.pieces.push((Some(self.begun), String::new()));
                     self.begun += 1;
                 }
                 self.disordered |= self.open.insert(key, kind).is_some();
@@ -154,12 +156,11 @@ fn says(text: &str, commentary: &[String], reply: &str) -> bool {
     }
     rest.trim() == reply
 }
-/// Whether each message item held exactly one message, in order: each of native's commentary and
-/// then the reply. Text that says nothing is no message.
+/// Whether the message items held native's messages one each, in order: each of its commentary, also
+/// one with no text, and then the reply.
 fn held(pieces: &[(Option<usize>, String)], commentary: &[String], reply: &str) -> bool {
-    let held = (pieces.iter().map(|(_, piece)| piece.trim())).filter(|piece| !piece.is_empty());
-    let said = (commentary.iter().map(|said| said.trim())).filter(|said| !said.is_empty());
-    held.eq(said.chain([reply]))
+    let held = pieces.iter().map(|(_, piece)| piece.trim());
+    held.eq((commentary.iter().map(|said| said.trim())).chain([reply]))
 }
 #[cfg(test)]
 mod tests {
@@ -489,6 +490,43 @@ mod tests {
             ),
         ] {
             assert_eq!(said(&items, &commentary), expected, "{items:?}");
+        }
+        // A message with no text has an item of its own, and no item is left over.
+        let blank = ["I will run it.".to_owned(), " ".to_owned()];
+        let (open, close) = other;
+        for (items, commentary, expected) in [
+            (
+                vec![begin, before, finish, open, close, start, first, last, end],
+                &blank[..],
+                (true, true),
+            ),
+            (
+                vec![begin, before, finish, open, first, last, close, start, end],
+                &blank,
+                (true, false),
+            ),
+            (
+                vec![begin, before, finish, start, first, last, end],
+                &blank,
+                (true, false),
+            ),
+            (
+                vec![begin, before, finish, start, first, last, end, open, close],
+                &commentary,
+                (true, false),
+            ),
+            (
+                vec![open, close, begin, before, finish, start, first, last, end],
+                &commentary,
+                (true, false),
+            ),
+            (
+                vec![open, close, start, first, last, end],
+                &[],
+                (true, false),
+            ),
+        ] {
+            assert_eq!(said(&items, commentary), expected, "{items:?}");
         }
     }
 }
