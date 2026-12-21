@@ -1,5 +1,8 @@
 //! What may not change or be loaded around a live case: its project, its home and the program itself.
-use xtask::depth_evidence::native::context::guard::{runtime::self_contained, *};
+use xtask::depth_evidence::native::context::guard::{
+    runtime::{self_contained, with_reviewed_host, CODE_MODE_HOST},
+    *,
+};
 
 #[test]
 fn project_metadata_detects_mutation_without_reading_contents_or_following_links() {
@@ -41,28 +44,49 @@ fn a_script_a_linked_program_and_a_truncated_file_are_not_self_contained() {
         assert!(!self_contained(&cut));
     }
 }
+/// A header with one loadable segment, with or without an added DT_NEEDED entry.
+fn program(needed: bool) -> Vec<u8> {
+    let mut bytes = vec![0u8; 64 + 2 * 56 + 32];
+    bytes[..6].copy_from_slice(b"\x7fELF\x02\x01");
+    bytes[32..40].copy_from_slice(&64u64.to_le_bytes());
+    bytes[54..56].copy_from_slice(&56u16.to_le_bytes());
+    bytes[56..58].copy_from_slice(&2u16.to_le_bytes());
+    bytes[64] = 1;
+    bytes[120] = 2;
+    bytes[128..136].copy_from_slice(&176u64.to_le_bytes());
+    bytes[152..160].copy_from_slice(&32u64.to_le_bytes());
+    bytes[176] = u8::from(needed);
+    bytes
+}
 #[test]
 fn a_program_without_interpreter_or_libraries_is_self_contained() {
-    // A header with one loadable segment, then the same with an added DT_NEEDED entry.
-    let program = |needed: bool| {
-        let mut bytes = vec![0u8; 64 + 2 * 56 + 32];
-        bytes[..6].copy_from_slice(b"\x7fELF\x02\x01");
-        bytes[32..40].copy_from_slice(&64u64.to_le_bytes());
-        bytes[54..56].copy_from_slice(&56u16.to_le_bytes());
-        bytes[56..58].copy_from_slice(&2u16.to_le_bytes());
-        bytes[64] = 1;
-        bytes[120] = 2;
-        bytes[128..136].copy_from_slice(&176u64.to_le_bytes());
-        bytes[152..160].copy_from_slice(&32u64.to_le_bytes());
-        bytes[176] = u8::from(needed);
-        bytes
-    };
     let dir = tempfile::tempdir().unwrap();
     for (needed, expected) in [(false, true), (true, false)] {
         let path = dir.path().join(format!("program-{needed}"));
         std::fs::write(&path, program(needed)).unwrap();
         assert_eq!(self_contained(&path), expected);
     }
+}
+/// Native runs a code-mode model's tools in the host beside it, so a turn is covered only with the
+/// reviewed host there.
+#[test]
+fn a_program_is_complete_only_with_the_reviewed_code_mode_host_beside_it() {
+    use sha2::{Digest, Sha256};
+    let dir = tempfile::tempdir().unwrap();
+    let codex = dir.path().join("codex");
+    let host = dir.path().join(CODE_MODE_HOST);
+    std::fs::write(&codex, program(false)).unwrap();
+    let reviewed = hex::encode(Sha256::digest(program(false)));
+    assert!(!with_reviewed_host(&codex, &reviewed), "no host");
+    std::fs::write(&host, program(false)).unwrap();
+    assert!(with_reviewed_host(&codex, &reviewed));
+    assert!(!with_reviewed_host(&codex, &"0".repeat(64)), "another host");
+    std::fs::write(&host, program(true)).unwrap();
+    let linked = hex::encode(Sha256::digest(program(true)));
+    assert!(!with_reviewed_host(&codex, &linked), "a linked host");
+    std::fs::write(&host, program(false)).unwrap();
+    std::fs::write(&codex, program(true)).unwrap();
+    assert!(!with_reviewed_host(&codex, &reviewed), "a linked program");
 }
 
 /// Codex takes instructions, tools or settings from each of these places. Every one is tried alone,

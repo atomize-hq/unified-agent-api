@@ -282,6 +282,90 @@ fn only_the_prescribed_command_counts_and_only_in_the_cases_own_turns() {
     assert!(ran(&Mark::default(), &[meta(), own(), turn(cwd)]).is_err());
 }
 
+/// A code-mode model calls its tools from a script, so what native recorded as done counts.
+#[test]
+fn a_scripted_turn_counts_only_the_commands_native_recorded() {
+    const COMMAND: &str = "printf UAA > own.txt";
+    let cwd = Path::new("/disposable/project");
+    let home = tempfile::tempdir().unwrap();
+    let script = json!({"type":"response_item","payload":{"type":"custom_tool_call","name":"exec",
+        "input":format!("text(await tools.exec_command({{cmd:{COMMAND:?}}}));"),"call_id":"call_1"}});
+    let done =
+        |item: Value| json!({"type":"event_msg","payload":{"type":"item_completed","item":item}});
+    let command = |argv: Value| done(json!({"type":"CommandExecution","command":argv}));
+    let own = || command(json!(["/bin/bash", "-lc", COMMAND]));
+    let talk = || done(json!({"type":"AgentMessage"}));
+    let ran = |mark: &Mark, lines: &[Value]| {
+        log(home.path(), lines);
+        only_command(home.path(), SESSION, mark, COMMAND)
+    };
+    // Code mode's tool output is a list of parts. Nothing reads it; any other unreadable line refuses.
+    let output = json!({"type":"response_item","payload":{"type":"custom_tool_call_output",
+        "call_id":"call_1","output":[{"type":"input_text","text":"Script completed"}]}});
+    for items in [
+        vec![talk(), own()],
+        vec![own(), output.clone(), own(), talk()],
+        vec![command(json!(["bash", "-c", COMMAND]))],
+    ] {
+        let lines = [vec![meta(), turn(cwd), script.clone()], items].concat();
+        assert_eq!(ran(&Mark::default(), &lines), Ok(true), "{lines:?}");
+    }
+    for items in [
+        vec![],
+        vec![talk()],
+        vec![command(json!([
+            "/bin/bash",
+            "-lc",
+            "printf UAA > own.refused"
+        ]))],
+        vec![own(), command(json!(["/bin/bash", "-lc", "true"]))],
+        vec![own(), done(json!({"type":"FileChange","changes":{}}))],
+        vec![own(), done(json!({"type":"McpToolCall"}))],
+        vec![command(json!(["/bin/bash", "-lc", COMMAND, "more"]))],
+    ] {
+        let lines = [vec![meta(), turn(cwd), script.clone()], items].concat();
+        assert_eq!(ran(&Mark::default(), &lines), Ok(false), "{lines:?}");
+    }
+    let unreadable = json!({"type":"response_item","payload":{"type":"message","content":"text"}});
+    assert!(ran(
+        &Mark::default(),
+        &[meta(), turn(cwd), script.clone(), own(), unreadable]
+    )
+    .is_err());
+    // Recorded commands count only under a script, and only in the case's own turns.
+    assert_eq!(
+        ran(&Mark::default(), &[meta(), turn(cwd), own()]),
+        Ok(false)
+    );
+    let mut second = turn(cwd);
+    second["payload"]["turn_id"] = json!(SECOND);
+    log(home.path(), &[meta(), turn(cwd)]);
+    let mark = Mark::new(home.path(), [SESSION]).unwrap();
+    assert_eq!(
+        ran(
+            &mark,
+            &[meta(), turn(cwd), script.clone(), own(), second.clone()]
+        ),
+        Ok(false)
+    );
+    let refused = command(json!(["/bin/bash", "-lc", "printf UAA > own.refused"]));
+    assert_eq!(
+        ran(
+            &mark,
+            &[
+                meta(),
+                turn(cwd),
+                script.clone(),
+                refused,
+                second,
+                script,
+                own()
+            ]
+        ),
+        Ok(true)
+    );
+}
+
 #[test]
 fn foreign_ambiguous_and_malformed_logs_refuse() {
     let cwd = Path::new("/disposable/project");

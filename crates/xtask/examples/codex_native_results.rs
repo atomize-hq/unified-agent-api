@@ -448,7 +448,7 @@ async fn collect(root: &Path, args: Args) -> Result<bool, String> {
                 .map(|step| identity(*v, step, &runner_sha))
         })
         .collect::<Vec<_>>();
-    let self_contained = runtime::self_contained(&binary);
+    let self_contained = runtime::with_reviewed_host(&binary, expected::CODE_MODE_HOST_SHA256);
     let mut results = Vec::new();
     let mut stopped = false;
     for ((variant, effects), (continuity, project)) in variants.iter().zip(&folders).zip(&projects)

@@ -76,6 +76,8 @@ struct Log {
     turns: Vec<Value>,
     /// What the model asked its tools to do, each with the number of turns begun by then.
     calls: Vec<(usize, codex::RolloutResponseItemPayload)>,
+    /// What native recorded as done, each with the number of turns begun by then.
+    items: Vec<(usize, Value)>,
 }
 
 fn read(home: &Path, session: &str) -> Result<Option<Log>, String> {
@@ -105,9 +107,15 @@ fn read(home: &Path, session: &str) -> Result<Option<Log>, String> {
         meta: Value::Null,
         turns: vec![],
         calls: vec![],
+        items: vec![],
     };
     for record in codex::rollout_jsonl_file(&path).map_err(|_| "native session log unavailable")? {
-        match record.outcome.map_err(|_| "invalid native session log")? {
+        let event = match record.outcome {
+            Ok(event) => event,
+            Err(error) if tool_output(&error) => continue,
+            Err(_) => return Err("invalid native session log".into()),
+        };
+        match event {
             // A fork's log starts with its own metadata and may then carry its parent's.
             codex::RolloutEvent::SessionMeta(m) if log.meta.is_null() => {
                 log.meta =
@@ -120,6 +128,12 @@ fn read(home: &Path, session: &str) -> Result<Option<Log>, String> {
                 if (item.payload.kind.as_deref()).is_some_and(|kind| kind.ends_with("_call")) =>
             {
                 log.calls.push((log.turns.len(), item.payload))
+            }
+            codex::RolloutEvent::EventMsg(event)
+                if event.payload.kind.as_deref() == Some("item_completed") =>
+            {
+                let item = event.payload.extra.get("item").cloned().unwrap_or_default();
+                log.items.push((log.turns.len(), item))
             }
             _ => {}
         }
@@ -160,9 +174,20 @@ pub fn settings(
     Ok(result)
 }
 
+/// A tool's output, which nothing here reads. In code mode it is a list of parts, which the shared
+/// reader does not take; any other line it cannot read still refuses the whole log.
+fn tool_output(error: &codex::RolloutJsonlError) -> bool {
+    let codex::RolloutJsonlError::Parse { line, .. } = error else {
+        return false;
+    };
+    let line: Value = serde_json::from_str(line).unwrap_or_default();
+    line["type"] == "response_item"
+        && (line["payload"]["type"].as_str()).is_some_and(|kind| kind.ends_with("_call_output"))
+}
 /// Whether the model ran `command` in the turns after `mark`, exactly as given and nothing else. What
 /// a command leaves behind shows what was tried only when nothing else could have left it. Running it
-/// again after a refusal tries the same thing.
+/// again after a refusal tries the same thing. A model whose tools run in code mode calls them from a
+/// script, so then what native recorded as done counts: only that command, at least once.
 pub fn only_command(
     home: &Path,
     session: &str,
@@ -172,19 +197,45 @@ pub fn only_command(
     let Some(log) = read(home, session)? else {
         return Ok(false);
     };
-    let mut ran = false;
-    for (turns, call) in &log.calls {
+    let own = |turns: usize| -> Result<bool, String> {
         let turn = turns.checked_sub(1).and_then(|last| log.turns.get(last));
-        let turn = turn.ok_or("native call belongs to no turn")?;
-        if mark.0.contains(turn_id(turn)?) {
+        Ok(!mark
+            .0
+            .contains(turn_id(turn.ok_or("native call belongs to no turn")?)?))
+    };
+    let (mut ran, mut scripted) = (false, false);
+    for (turns, call) in &log.calls {
+        if !own(*turns)? {
             continue;
         }
-        if !runs(call, command) {
+        if (call.kind.as_deref(), call.name.as_deref()) == (Some("custom_tool_call"), Some("exec"))
+        {
+            scripted = true;
+        } else if runs(call, command) {
+            ran = true;
+        } else {
             return Ok(false);
         }
-        ran = true;
+    }
+    if scripted {
+        for (turns, item) in &log.items {
+            if !own(*turns)? {
+                continue;
+            }
+            match item["type"].as_str() {
+                Some("UserMessage" | "AgentMessage" | "Reasoning") => {}
+                Some("CommandExecution") if shell(&item["command"], command) => ran = true,
+                _ => return Ok(false),
+            }
+        }
     }
     Ok(ran)
+}
+/// A shell that runs exactly `command`.
+fn shell(argv: &Value, command: &str) -> bool {
+    let given: Option<Vec<_>> =
+        (argv.as_array()).and_then(|given| given.iter().map(Value::as_str).collect());
+    matches!(given.as_deref(), Some(["bash" | "/bin/bash", "-c" | "-lc", own]) if *own == command)
 }
 /// The shell tools of the pinned revision: one text, or the arguments of the shell that runs it.
 fn runs(call: &codex::RolloutResponseItemPayload, command: &str) -> bool {
@@ -195,11 +246,7 @@ fn runs(call: &codex::RolloutResponseItemPayload, command: &str) -> bool {
     match (call.kind.as_deref(), call.name.as_deref()) {
         (Some("function_call"), Some("exec_command")) => text("cmd"),
         (Some("function_call"), Some("shell_command")) => text("command"),
-        (Some("function_call"), Some("shell")) => {
-            let given: Option<Vec<_>> = (arguments["command"].as_array())
-                .and_then(|given| given.iter().map(Value::as_str).collect());
-            matches!(given.as_deref(), Some(["bash" | "/bin/bash", "-c" | "-lc", own]) if *own == command)
-        }
+        (Some("function_call"), Some("shell")) => shell(&arguments["command"], command),
         _ => false,
     }
 }

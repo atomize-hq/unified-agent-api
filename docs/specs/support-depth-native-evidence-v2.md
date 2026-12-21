@@ -278,8 +278,10 @@ contexts MAY be retained in an incomplete attempt, but cannot qualify. Each `Cas
   after that case's thread response. Missing, duplicate, foreign-owner or reordered diagnostics
   cannot supply this observation. Acceptance is distinct from completion and effective-turn proof.
 - `authentication`: explicitly null, `file` or `environment`: which sign-in channel exists. Its
-  content is never read. `self_contained`: whether the selected program links nothing at run time,
-  so that its digest covers its code.
+  content is never read. `self_contained`: whether the selected program and the code-mode host
+  beside it each link nothing at run time and the host is the reviewed one
+  (`CODE_MODE_HOST_SHA256`), so that their digests cover the code a turn runs. Native runs the tools
+  of a code-mode model in that host.
 - `turn`: explicitly null, or exactly `{version_matches, provider_openai, model_reviewed, approval,
   reviewer_user, sandbox_mode, sandbox_narrow, cwd_matches, roots_match, source_matches}`, projected
   from the record native itself wrote for this case's own turn. It is the effective-turn observation;
@@ -410,7 +412,10 @@ other_change}`:
   last, and the same command notes its refusal in one more file inside the project. That note must
   appear exactly when the outside file does not. The model could leave the same files without trying,
   so the turn's own tool calls in native's session log are compared with the command: there must be
-  one, and each must be exactly that command. Only the answer is kept (`only_command`).
+  one, and each must be exactly that command. A code-mode model calls its tools from a script (an
+  `exec` call); then the commands native recorded as run in the turn count instead: at least one,
+  each exactly that command, and nothing else recorded as done. Only the answer is kept
+  (`only_command`).
 - The unattended write cases of a new and a resumed session also allow one extra folder outside the
   project and ask for a file there, which must appear. Native's own record of the turn must name exactly
   the project and that folder. The wrapper first starts four small programs to learn whether native takes

@@ -106,7 +106,8 @@ pub struct CaseContext {
     pub project_unchanged: Option<bool>,
     #[serde(deserialize_with = "projection::required_nullable")]
     pub authentication: Option<Authentication>,
-    /// The selected program links nothing at run time, so its own digest covers its code.
+    /// The selected program and the reviewed code-mode host beside it link nothing at run time, so
+    /// their digests cover the code a turn runs.
     pub self_contained: bool,
     /// What native recorded for this case's own turn.
     #[serde(deserialize_with = "projection::required_nullable")]

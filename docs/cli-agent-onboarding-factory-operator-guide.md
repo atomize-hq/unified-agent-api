@@ -1000,6 +1000,9 @@ stay as they are, with these additions:
 Prepare the live run like this:
 
 - Use the pinned native binary for the declared version and a Linux host with `/usr/bin/bwrap`.
+  Put the same release's code-mode host beside it, named `codex-code-mode-host` (from
+  `codex-code-mode-host-x86_64-unknown-linux-musl.tar.gz`). Every model a ChatGPT sign-in offers
+  runs its tools in that host, and the run refuses without the reviewed one.
 - Make a new native home whose `config.toml` is exactly the reviewed one (`HOME_CONFIG` in
   `crates/xtask/src/depth_evidence/native/context/expected.rs`), sign in there, and pass it with
   `--codex-home`. The sign-in is stored in a file. Never use your everyday Codex home. The account
