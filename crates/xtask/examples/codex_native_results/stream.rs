@@ -11,6 +11,8 @@ pub struct Stream {
     /// Something followed the announcement. Alone it comes before the turn and says nothing about it.
     pub under_way: bool,
     text: String,
+    /// Text came after `text` was full, so it was not compared.
+    clipped: bool,
     last_is_status: bool,
     sessions: BTreeSet<String>,
     unnamed: bool,
@@ -42,9 +44,12 @@ impl Stream {
             event.kind == AgentWrapperEventKind::Status && event.message.is_none() && !announces;
         if event.kind == AgentWrapperEventKind::TextOutput {
             self.loose |= !self.open.values().any(|kind| kind == "agentMessage");
-            // Enough to compare with the one requested token, whatever native sends.
-            if let Some(text) = event.text.as_ref().filter(|_| self.text.len() < Self::TEXT) {
-                self.text.push_str(text);
+            // Enough to compare with what was asked for, whatever native sends. Text past that is
+            // not compared, so then nothing counts as the reply.
+            match event.text.as_deref() {
+                Some(text) if self.text.len() < Self::TEXT => self.text.push_str(text),
+                Some(text) => self.clipped |= !text.is_empty(),
+                None => {}
             }
         }
         self.under_way |= self.announcements > 0 && !announces;
@@ -86,7 +91,7 @@ impl Stream {
     ) -> StreamObservation {
         StreamObservation {
             announced: self.announcements == 1,
-            replied: says(&self.text, commentary, reply),
+            replied: !self.clipped && says(&self.text, commentary, reply),
             ended: self.last_is_status,
             attributed: !self.unnamed
                 && self.sessions.iter().all(|id| Some(id.as_str()) == session),
@@ -205,6 +210,7 @@ mod tests {
             (vec!["I will run it."], "I will run it.\n\nOK"),
             (vec![" I will run it. "], "I will run it. OK"),
             (vec!["First.", "Then."], "First.Then.OK"),
+            (vec!["First.", "Then."], "\n First.\n\nThen. \nOK"),
         ] {
             assert!(said(&commentary, text), "{commentary:?} {text:?}");
         }
@@ -219,6 +225,10 @@ mod tests {
             (vec!["First.", "Then."], "Then.First.OK"),
             (vec!["First.", "Then."], "First.OK"),
             (vec!["First."], "First.Then.OK"),
+            (vec!["I will run it."], "I will run it."),
+            (vec!["I will run it."], ""),
+            (vec!["a b"], "a  bOK"),
+            (vec!["a  b"], "a bOK"),
         ] {
             assert!(!said(&commentary, text), "{commentary:?} {text:?}");
         }
@@ -240,6 +250,31 @@ mod tests {
         let commentary = ["I will run it.".to_owned()];
         assert!(stream.observed(None, "OK", &commentary).replied);
         assert!(!stream.observed(None, "OK", &[]).replied);
+        // Text past the compared length is never taken for the reply, nor dropped unseen.
+        let long = "x".repeat(Stream::TEXT - 2);
+        for (texts, replied) in [
+            (vec![long.as_str(), "OK"], true),
+            (vec![long.as_str(), "OK", "and more"], false),
+            (vec![long.as_str(), "O", "K"], true),
+        ] {
+            let mut stream = Stream::default();
+            for text in &texts {
+                stream.read(&event(AgentWrapperEventKind::TextOutput, Some(text)));
+            }
+            let commentary = [long.clone()];
+            let seen = stream.observed(None, "OK", &commentary).replied;
+            assert_eq!(seen, replied, "{:?}", &texts[1..]);
+        }
+        let mut full = Stream::default();
+        let whole = "x".repeat(Stream::TEXT);
+        for text in [whole.as_str(), "OK"] {
+            full.read(&event(AgentWrapperEventKind::TextOutput, Some(text)));
+        }
+        assert!(
+            !full
+                .observed(None, "OK", std::slice::from_ref(&whole))
+                .replied
+        );
     }
     #[test]
     fn a_managed_reply_is_an_item_that_starts_and_ends_in_one_turn() {

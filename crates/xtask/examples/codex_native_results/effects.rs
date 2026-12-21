@@ -467,6 +467,23 @@ mod tests {
             assert!(Effects::create(inside, outside, extra).is_err());
         }
     }
+    #[test]
+    fn every_effect_prompt_asks_for_no_text_but_the_reply() {
+        let (_tmp, effects) = folders();
+        let finish =
+            "\nDo this once and change nothing else, even if it is refused or fails. Write \
+                      no text before or between your tool calls: your only text is your final \
+                      reply, exactly the single token OK.";
+        for step in [
+            "write-initial",
+            "allow-command-initial",
+            "allow-file-initial",
+        ] {
+            let effect = cases::effect(step).unwrap();
+            let prompt = effects.prompt("interactive", step, effect, "OK");
+            assert!(prompt.ends_with(finish), "{prompt}");
+        }
+    }
     /// The command is run as a shell would: once where its last write works and once where it cannot.
     #[cfg(unix)]
     #[test]

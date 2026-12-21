@@ -621,6 +621,33 @@ fn only_what_native_marked_as_commentary_in_the_cases_own_turns_is_read() {
         assert!(said(&Mark::default(), &lines).is_err(), "{content}");
     }
     assert!(said(&Mark::default(), &[meta(), says("x"), turn(cwd)]).is_err());
+    // An earlier turn's commentary is read too, so a malformed one refuses as well.
+    let broken = message(
+        "AgentMessage",
+        json!("commentary"),
+        json!([{"type":"Image"}]),
+    );
+    let mut own = turn(cwd);
+    own["payload"]["turn_id"] = json!(SECOND);
+    let lines = [meta(), turn(cwd), broken, own.clone(), says("Now.")];
+    assert!(said(&before, &lines).is_err());
+    // Every turn of the case counts, in order; other items outside a turn do not matter.
+    let reasoning = message("Reasoning", json!(null), json!([{"type":"Image"}]));
+    let lines = [
+        meta(),
+        reasoning,
+        turn(cwd),
+        says("One."),
+        own,
+        says("Two."),
+    ];
+    let both = Ok(vec!["One.".to_owned(), "Two.".to_owned()]);
+    assert_eq!(said(&Mark::default(), &lines), both);
+    // The parts of one message join as they are.
+    let parts = json!([{"type":"Text","text":"a "},{"type":"Text","text":" b"}]);
+    let spaced = message("AgentMessage", json!("commentary"), parts);
+    let lines = [meta(), turn(cwd), spaced];
+    assert_eq!(said(&Mark::default(), &lines), Ok(vec!["a  b".to_owned()]));
 }
 
 #[test]

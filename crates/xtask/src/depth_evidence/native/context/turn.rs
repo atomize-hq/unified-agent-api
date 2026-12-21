@@ -442,13 +442,7 @@ pub fn commentary(home: &Path, session: &str, mark: &Mark) -> Result<Vec<String>
     };
     let mut said = vec![];
     for (turns, item) in &log.items {
-        let turn = turns.checked_sub(1).and_then(|last| log.turns.get(last));
-        if mark
-            .0
-            .contains(turn_id(turn.ok_or("native item belongs to no turn")?)?)
-            || item["type"] != "AgentMessage"
-            || item["phase"] != "commentary"
-        {
+        if item["type"] != "AgentMessage" || item["phase"] != "commentary" {
             continue;
         }
         let parts = item["content"]
@@ -460,7 +454,11 @@ pub fn commentary(home: &Path, session: &str, mark: &Mark) -> Result<Vec<String>
                 _ => None,
             })
             .collect();
-        said.push(text.ok_or("native message has no text")?);
+        let text = text.ok_or("native message has no text")?;
+        let turn = turns.checked_sub(1).and_then(|last| log.turns.get(last));
+        if !(mark.0).contains(turn_id(turn.ok_or("native message belongs to no turn")?)?) {
+            said.push(text);
+        }
     }
     Ok(said)
 }
