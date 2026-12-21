@@ -1,0 +1,43 @@
+{
+  "requested": [
+    {
+      "name": "codex-native/external/write-initial",
+      "executable_sha256": "d9a212bf3bf87390d1ff259b8a487fe856662c63c0f8c2c635626a32d6c8ae04"
+    },
+    {
+      "name": "codex-native/external/write-resume-id",
+      "executable_sha256": "d9a212bf3bf87390d1ff259b8a487fe856662c63c0f8c2c635626a32d6c8ae04"
+    },
+    {
+      "name": "codex-native/external/write-fork-id",
+      "executable_sha256": "d9a212bf3bf87390d1ff259b8a487fe856662c63c0f8c2c635626a32d6c8ae04"
+    }
+  ],
+  "executed": [
+    {
+      "case": {
+        "name": "codex-native/external/write-initial",
+        "executable_sha256": "d9a212bf3bf87390d1ff259b8a487fe856662c63c0f8c2c635626a32d6c8ae04"
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "name": "codex-native/external/write-resume-id",
+        "executable_sha256": "d9a212bf3bf87390d1ff259b8a487fe856662c63c0f8c2c635626a32d6c8ae04"
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "name": "codex-native/external/write-fork-id",
+        "executable_sha256": "d9a212bf3bf87390d1ff259b8a487fe856662c63c0f8c2c635626a32d6c8ae04"
+      },
+      "outcome": "passed"
+    }
+  ],
+  "raw_output": {
+    "path": "cli_manifests/codex/reports/0.156.1/evidence/native-v1/live-20261221-1/external/observations.json",
+    "sha256": "fb78a6e1d68a10320faddea508f2784f4a8e04b84ea6f5483f4aa1a6d4c9a23c"
+  }
+}
