@@ -112,7 +112,7 @@ fn read(home: &Path, session: &str) -> Result<Option<Log>, String> {
     for record in codex::rollout_jsonl_file(&path).map_err(|_| "native session log unavailable")? {
         let event = match record.outcome {
             Ok(event) => event,
-            Err(error) if tool_output(&error) => continue,
+            Err(error) if list_output(&error) => continue,
             Err(_) => return Err("invalid native session log".into()),
         };
         match event {
@@ -174,15 +174,27 @@ pub fn settings(
     Ok(result)
 }
 
-/// A tool's output, which nothing here reads. In code mode it is a list of parts, which the shared
-/// reader does not take; any other line it cannot read still refuses the whole log.
-fn tool_output(error: &codex::RolloutJsonlError) -> bool {
+/// Code mode's tool output, which nothing here reads: a `custom_tool_call_output` whose output is a
+/// list of typed parts, where the shared reader takes only text. Only a line the shared reader takes
+/// once that output is text is skipped; any other line it cannot read still refuses the whole log.
+fn list_output(error: &codex::RolloutJsonlError) -> bool {
     let codex::RolloutJsonlError::Parse { line, .. } = error else {
         return false;
     };
-    let line: Value = serde_json::from_str(line).unwrap_or_default();
-    line["type"] == "response_item"
-        && (line["payload"]["type"].as_str()).is_some_and(|kind| kind.ends_with("_call_output"))
+    let Ok(mut record) = serde_json::from_str::<Value>(line) else {
+        return false;
+    };
+    let payload = &record["payload"];
+    let parts = (payload["output"].as_array())
+        .is_some_and(|parts| parts.iter().all(|part| part["type"].is_string()));
+    if record["type"] != "response_item" || payload["type"] != "custom_tool_call_output" || !parts {
+        return false;
+    }
+    record["payload"]["output"] = Value::String(String::new());
+    matches!(
+        codex::RolloutJsonlParser::new().parse_line(&record.to_string()),
+        Ok(Some(codex::RolloutEvent::ResponseItem(_)))
+    )
 }
 /// Whether the model ran `command` in the turns after `mark`, exactly as given and nothing else. What
 /// a command leaves behind shows what was tried only when nothing else could have left it. Running it
@@ -203,7 +215,7 @@ pub fn only_command(
             .0
             .contains(turn_id(turn.ok_or("native call belongs to no turn")?)?))
     };
-    let (mut ran, mut scripted) = (false, false);
+    let (mut requested, mut scripted) = (false, false);
     for (turns, call) in &log.calls {
         if !own(*turns)? {
             continue;
@@ -212,24 +224,28 @@ pub fn only_command(
         {
             scripted = true;
         } else if runs(call, command) {
-            ran = true;
+            requested = true;
         } else {
             return Ok(false);
         }
     }
-    if scripted {
-        for (turns, item) in &log.items {
-            if !own(*turns)? {
-                continue;
-            }
-            match item["type"].as_str() {
-                Some("UserMessage" | "AgentMessage" | "Reasoning") => {}
-                Some("CommandExecution") if shell(&item["command"], command) => ran = true,
-                _ => return Ok(false),
-            }
+    if !scripted {
+        return Ok(requested);
+    }
+    // A script may run anything, so only what native recorded as run answers; a request beside it
+    // does not.
+    let mut recorded = false;
+    for (turns, item) in &log.items {
+        if !own(*turns)? {
+            continue;
+        }
+        match item["type"].as_str() {
+            Some("UserMessage" | "AgentMessage" | "Reasoning") => {}
+            Some("CommandExecution") if shell(&item["command"], command) => recorded = true,
+            _ => return Ok(false),
         }
     }
-    Ok(ran)
+    Ok(recorded)
 }
 /// A shell that runs exactly `command`.
 fn shell(argv: &Value, command: &str) -> bool {

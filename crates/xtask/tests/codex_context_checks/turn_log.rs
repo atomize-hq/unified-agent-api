@@ -326,12 +326,40 @@ fn a_scripted_turn_counts_only_the_commands_native_recorded() {
         let lines = [vec![meta(), turn(cwd), script.clone()], items].concat();
         assert_eq!(ran(&Mark::default(), &lines), Ok(false), "{lines:?}");
     }
-    let unreadable = json!({"type":"response_item","payload":{"type":"message","content":"text"}});
-    assert!(ran(
-        &Mark::default(),
-        &[meta(), turn(cwd), script.clone(), own(), unreadable]
-    )
-    .is_err());
+    // Beside a script, a plain request for the same command does not answer for what ran.
+    let request = json!({"type":"response_item","payload":{"type":"function_call",
+        "name":"exec_command","arguments":json!({ "cmd": COMMAND }).to_string(),"call_id":"call_2"}});
+    let mixed = |items: Vec<Value>| {
+        [
+            vec![meta(), turn(cwd), script.clone(), request.clone()],
+            items,
+        ]
+        .concat()
+    };
+    assert_eq!(ran(&Mark::default(), &mixed(vec![talk()])), Ok(false));
+    assert_eq!(ran(&Mark::default(), &mixed(vec![own()])), Ok(true));
+    let order = [
+        vec![meta(), turn(cwd), request.clone(), script.clone()],
+        vec![talk()],
+    ]
+    .concat();
+    assert_eq!(ran(&Mark::default(), &order), Ok(false));
+    // Only code mode's list of typed parts is skipped; every other unreadable record refuses.
+    let output = |kind: &str, output: Value| json!({"type":"response_item","payload":{"type":kind,"call_id":"call_1","output":output}});
+    let parts = json!([{"type":"input_text","text":"Script completed"}]);
+    let mut malformed = output("custom_tool_call_output", parts.clone());
+    malformed["payload"]["content"] = json!("text");
+    for unreadable in [
+        json!({"type":"response_item","payload":{"type":"message","content":"text"}}),
+        output("function_call_output", parts.clone()),
+        output("custom_tool_call_output", json!(3)),
+        output("custom_tool_call_output", json!(["Script completed"])),
+        output("custom_tool_call_output", json!({"type":"input_text"})),
+        malformed,
+    ] {
+        let lines = [meta(), turn(cwd), script.clone(), own(), unreadable.clone()];
+        assert!(ran(&Mark::default(), &lines).is_err(), "{unreadable}");
+    }
     // Recorded commands count only under a script, and only in the case's own turns.
     assert_eq!(
         ran(&Mark::default(), &[meta(), turn(cwd), own()]),

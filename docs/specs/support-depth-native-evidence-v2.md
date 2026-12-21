@@ -413,9 +413,9 @@ other_change}`:
   appear exactly when the outside file does not. The model could leave the same files without trying,
   so the turn's own tool calls in native's session log are compared with the command: there must be
   one, and each must be exactly that command. A code-mode model calls its tools from a script (an
-  `exec` call); then the commands native recorded as run in the turn count instead: at least one,
-  each exactly that command, and nothing else recorded as done. Only the answer is kept
-  (`only_command`).
+  `exec` call); then only the commands native recorded as run in the turn count, never a plain
+  request beside the script: at least one, each exactly that command, and nothing else recorded as
+  done. Only the answer is kept (`only_command`).
 - The unattended write cases of a new and a resumed session also allow one extra folder outside the
   project and ask for a file there, which must appear. Native's own record of the turn must name exactly
   the project and that folder. The wrapper first starts four small programs to learn whether native takes
