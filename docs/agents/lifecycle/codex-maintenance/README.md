@@ -10,31 +10,32 @@ This packet tracks automated upstream-release maintenance for `codex`.
 - trigger kind: `upstream_release_detected`
 - basis ref: `cli_manifests/codex/latest_validated.txt`
 - opened from: `.github/workflows/agent-maintenance-open-pr.yml`
-- recorded at: `2026-12-22T00:18:38Z`
-- request commit: `4a2aa791a61da59fc59126920ade80b2028087df`
+- recorded at: `2026-12-22T10:09:12Z`
+- request commit: `55e657dfd971a8a38f4cd6378a3aecacbb03a98d`
 
 ## Trigger context
 
 - detected_by: `.github/workflows/agent-maintenance-release-watch.yml`
 - current_validated: `0.156.1`
-- target_version: `0.156.1`
-- latest_stable: `0.157.0`
+- target_version: `0.178.0`
+- latest_stable: `0.179.0`
 - version_policy: `latest_stable_minus_one`
 - source_kind: `github_releases`
 - source_ref: `openai/codex`
 - dispatch_kind: `packet_pr`
 - dispatch_workflow: `agent-maintenance-open-pr.yml`
-- branch_name: `automation/codex-maintenance-0.156.1`
+- branch_name: `automation/codex-maintenance-0.178.0`
 
 ## Support-surface audit
 
 - required: `true`
 - pre-run debt count: `2`
 - expected post-run debt count: `2`
-- discovered upstream surface rows: `0`
+- discovered upstream surface rows: `2`
 - preexisting unsupported rows: `2`
 - required uplifts this run:
-- none
+- `codex completion` `completion` via `unbaselined_gap`
+- `codex completion` `SHELL` via `unbaselined_gap`
 - deferred preexisting gaps:
 - `codex completion` `completion` via `requires_new_architectural_seam` (TODOS.md#close-codex-completion-maintenance-gap)
 - `codex completion` `SHELL` via `requires_new_architectural_seam` (TODOS.md#close-codex-completion-maintenance-gap)
