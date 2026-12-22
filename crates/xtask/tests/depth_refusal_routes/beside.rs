@@ -1,8 +1,8 @@
 //! Support depth belongs to one agent and the versions it has records for. Every command that works
 //! on something else does exactly what it does in the same workspace without depth.
 use super::support::{
-    changed, ordinary_registry, published_about_others, snapshot, synthetic_record, write,
-    Workspace, MATRIX, REGISTRY,
+    changed_outside_git, ordinary_registry, published_about_others, snapshot, synthetic_record,
+    without_git, write, Workspace, MATRIX, REGISTRY,
 };
 use std::{
     fs,
@@ -38,8 +38,11 @@ fn same_after(prepare: impl Fn(&Workspace), args: &[&str], succeeds: bool) -> Ve
         assert!(!stderr.contains("unsupported depth"), "{args:?}: {stderr}");
         let registry = fs::read_to_string(ws.root().join(REGISTRY)).unwrap();
         assert_eq!(registry.contains("[agents.support_depth]"), enrolled);
-        let mut after = snapshot(ws.root());
-        let changed = changed(&before, &after);
+        // Only the enrolled copy may be a repository (it is when its record keeps results). The
+        // command may not write to it; the two copies are then compared without it.
+        let after = snapshot(ws.root());
+        let changed = changed_outside_git(&before, &after, &format!("{args:?}"));
+        let mut after = without_git(after);
         // Both registries differ by the declaration alone, before and after, and the support matrix
         // by what it says about the declared version.
         for path in [REGISTRY, MATRIX, MARKDOWN_OUTPUT_PATH] {
@@ -206,7 +209,10 @@ fn shared_sources_a_record_names_stay_free_for_everyone_else() {
             assert!(out.status.success(), "{args:?}: {stderr}");
         }
         let after = snapshot(ws.root());
-        (changed(&before, &after), after)
+        (
+            changed_outside_git(&before, &after, "onboarding"),
+            without_git(after),
+        )
     };
     let enrolled = Workspace::enrolled();
     record(&enrolled);

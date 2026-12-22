@@ -231,7 +231,9 @@ impl Workspace {
         ws.published()
     }
 
-    /// A copy of every tracked file, production's enabled depth enrollment included.
+    /// A copy of every tracked file, production's enabled depth enrollment included. A copy whose
+    /// records keep executed results is committed, as a checkout is, because those results are read
+    /// from Git; any other copy stays without Git.
     pub fn enrolled() -> Self {
         let ws = Self::copied();
         // Enabled here also while this checkout itself does not enable it.
@@ -241,6 +243,9 @@ impl Workspace {
             REGISTRY,
             registry_fixture::with_codex_depth(&own),
         );
+        if holds_executed_results(ws.root()) {
+            ws.commit();
+        }
         ws.published()
     }
 
@@ -324,7 +329,8 @@ impl Workspace {
         };
         run(&["init", "-q"]);
         run(&["add", "-A"]);
-        run(&["commit", "-qm", "workspace"]);
+        // A test may commit again with nothing new since the last commit.
+        run(&["commit", "-q", "--allow-empty", "-m", "workspace"]);
     }
 
     /// Assert the invocation fails with `reason` and leaves the workspace and scratch untouched.
@@ -352,6 +358,41 @@ impl Workspace {
             "{what} wrote scratch files"
         );
     }
+}
+
+/// Whether a depth record in the copy keeps executed results that name evidence files. A command
+/// that reads such a record binds each file through Git (`xtask::depth_record`).
+fn holds_executed_results(root: &Path) -> bool {
+    tracked()
+        .iter()
+        .filter(|p| p.starts_with("cli_manifests/") && p.ends_with("/depth-record.json"))
+        .any(|path| {
+            let text = fs::read_to_string(root.join(path)).unwrap();
+            let record: serde_json::Value = serde_json::from_str(&text).unwrap();
+            record["execution"]["results"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|result| result["evidence"].as_array().is_some_and(|e| !e.is_empty()))
+        })
+}
+
+/// The paths that changed between two snapshots of one copy, none of them in `.git`: no command
+/// beside depth may write to the repository.
+pub fn changed_outside_git(before: &Tree, after: &Tree, what: &str) -> Vec<PathBuf> {
+    let paths = changed(before, after);
+    assert!(
+        !paths.iter().any(|path| path.starts_with(".git")),
+        "{what} wrote to .git: {paths:?}"
+    );
+    paths
+}
+
+/// The same snapshot without the repository's own `.git` folder, which differs between any two
+/// committed copies. Only comparisons across copies drop it, after each copy showed it unchanged.
+pub fn without_git(mut tree: Tree) -> Tree {
+    tree.retain(|path, _| !path.starts_with(".git"));
+    tree
 }
 
 fn files_under(dir: &Path) -> Vec<(String, Vec<u8>)> {

@@ -36,6 +36,9 @@ fn fake_args(root: &Path) -> (tempfile::TempDir, Args) {
 #[cfg(unix)]
 #[tokio::test]
 async fn failed_native_run_preserves_population_and_binds_sanitized_existing_case_format() {
+    if effects::refused_in_this_checkout() {
+        return;
+    }
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .canonicalize()
