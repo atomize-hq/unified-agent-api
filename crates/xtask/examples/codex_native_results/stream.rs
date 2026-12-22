@@ -373,6 +373,16 @@ mod tests {
         ] {
             assert_eq!(read(outside), (true, false), "{outside:?}");
         }
+        // The reply whole in its item, and only blank text outside it.
+        let space = ("", "", "text", " ");
+        assert_eq!(read(&[start, first, last, end, space]), (true, false));
+        assert_eq!(read(&[space, start, first, last, end]), (true, false));
+        // An item started twice, though each message has its item.
+        let quiet = [" ".to_owned()];
+        assert_eq!(
+            said(&[start, start, first, last, end], &quiet),
+            (true, false)
+        );
         for lacking in [
             &[][..],
             &[start],
@@ -402,6 +412,15 @@ mod tests {
             ],
         ] {
             assert!(!read(lacking).1, "{lacking:?}");
+            // The same with the reply inside the first message item, so only what it lacks tells.
+            let at = lacking
+                .iter()
+                .position(|step| step.2 == "agentMessage" && step.3 == "start");
+            if let Some(at) = at {
+                let mut spoken = lacking.to_vec();
+                spoken.splice(at + 1..at + 1, [first, last]);
+                assert_eq!(read(&spoken), (true, false), "{spoken:?}");
+            }
         }
         // Each message item holds exactly one message: what native marked as commentary, in
         // order, and then the reply.
