@@ -249,6 +249,38 @@
       "download_url": "https://github.com/openai/codex/releases/download/rust-v0.156.1/codex-x86_64-unknown-linux-musl.tar.gz",
       "sha256": "aff46539a83aff86e3c62c592bce2c50d95391f9df289afaf03a50c01d14533d",
       "size_bytes": 107380357
+    },
+    {
+      "codex_version": "0.178.0",
+      "target_triple": "aarch64-apple-darwin",
+      "asset_name": "codex-aarch64-apple-darwin.tar.gz",
+      "download_url": "https://github.com/openai/codex/releases/download/rust-v0.178.0/codex-aarch64-apple-darwin.tar.gz",
+      "sha256": "a28d9ea62b56fd3a14769f045f433020f654ebc72255cb998d82b59ae0bcbbf7",
+      "size_bytes": 117984531
+    },
+    {
+      "codex_version": "0.178.0",
+      "target_triple": "aarch64-unknown-linux-musl",
+      "asset_name": "codex-aarch64-unknown-linux-musl.tar.gz",
+      "download_url": "https://github.com/openai/codex/releases/download/rust-v0.178.0/codex-aarch64-unknown-linux-musl.tar.gz",
+      "sha256": "bb12c2b70cfbdddf9a3026799980a02657e91bf295a94a1490b54f760b869dea",
+      "size_bytes": 125100268
+    },
+    {
+      "codex_version": "0.178.0",
+      "target_triple": "x86_64-pc-windows-msvc",
+      "asset_name": "codex-x86_64-pc-windows-msvc.exe",
+      "download_url": "https://github.com/openai/codex/releases/download/rust-v0.178.0/codex-x86_64-pc-windows-msvc.exe",
+      "sha256": "6eec5fe53d543a96e588e4c21810824b31154770dea9dac1ad2c1d9c8a177c42",
+      "size_bytes": 400628016
+    },
+    {
+      "codex_version": "0.178.0",
+      "target_triple": "x86_64-unknown-linux-musl",
+      "asset_name": "codex-x86_64-unknown-linux-musl.tar.gz",
+      "download_url": "https://github.com/openai/codex/releases/download/rust-v0.178.0/codex-x86_64-unknown-linux-musl.tar.gz",
+      "sha256": "0509630fd2a65c6dd96b3bb6fdd7e3922c78899b324be86748f6fc3535b8705f",
+      "size_bytes": 123636519
     }
   ]
 }
