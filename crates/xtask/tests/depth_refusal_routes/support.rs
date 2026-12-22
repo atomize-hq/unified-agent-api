@@ -316,6 +316,8 @@ impl Workspace {
             let found = found.into_iter().find(|git| git.is_file()).unwrap();
             std::os::unix::fs::symlink(found, &git).unwrap();
         }
+        // A commit otherwise starts Git's maintenance in the background, which adds and removes
+        // files in `.git` while a test reads the copy.
         let run = |args: &[&str]| {
             let mut command = Command::new(&git);
             command.current_dir(self.root()).args([
@@ -323,6 +325,10 @@ impl Workspace {
                 "user.name=Fixture",
                 "-c",
                 "user.email=fixture@example.invalid",
+                "-c",
+                "maintenance.auto=false",
+                "-c",
+                "gc.auto=0",
             ]);
             let out = command.args(args).output().unwrap();
             assert!(out.status.success(), "{args:?}");
