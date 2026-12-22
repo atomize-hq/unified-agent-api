@@ -328,6 +328,30 @@ fn same_file(context: Option<&Value>, target: &Path) -> bool {
             .as_str()
             .is_some_and(|content| expected(content.as_bytes()))
 }
+/// Whether this checkout lies where [`Effects::create`] refuses every folder, as the maintenance
+/// relay's candidate does: it is made in the temporary folder. A test then checks that refusal and
+/// stops, because no effect folder can exist here. Any other checkout returns `false`.
+#[cfg(test)]
+pub(crate) fn refused_in_this_checkout() -> bool {
+    let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+    fs::create_dir_all(&target).unwrap();
+    let target = target.canonicalize().unwrap();
+    if !(target.starts_with("/tmp") || target.starts_with(std::env::temp_dir())) {
+        return false;
+    }
+    let tmp = tempfile::Builder::new()
+        .prefix("native-effects-")
+        .tempdir_in(&target)
+        .unwrap();
+    let folder = |name: &str| tmp.path().join(name);
+    let refused = Effects::create(folder("inside"), folder("outside"), folder("extra")).err();
+    assert_eq!(
+        refused.as_deref(),
+        Some("effect folders must be outside the temporary folder")
+    );
+    eprintln!("this checkout is in the temporary folder: only the refusal was checked");
+    true
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -358,6 +382,9 @@ mod tests {
     }
     #[test]
     fn effects_are_read_from_files_and_an_unrelated_change_is_reported() {
+        if refused_in_this_checkout() {
+            return;
+        }
         let (_tmp, effects) = folders();
         let step = "write-initial";
         let before = effects.before().unwrap();
@@ -469,6 +496,9 @@ mod tests {
     }
     #[test]
     fn every_effect_prompt_asks_for_no_text_but_the_reply() {
+        if refused_in_this_checkout() {
+            return;
+        }
         let (_tmp, effects) = folders();
         let finish =
             "\nDo this once and change nothing else, even if it is refused or fails. Write \
@@ -490,6 +520,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_command_notes_a_refused_last_write_and_only_that() {
+        if refused_in_this_checkout() {
+            return;
+        }
         for (step, refused) in ["write-initial", "write-resume-id", "write-fork-id"]
             .into_iter()
             .flat_map(|step| [(step, false), (step, true)])
@@ -528,6 +561,9 @@ mod tests {
     const OPERATIONS: [&str; 3] = ["initial", "resume-id", "fork-id"];
     #[test]
     fn only_the_requested_change_is_approved() {
+        if refused_in_this_checkout() {
+            return;
+        }
         let (_tmp, effects) = folders();
         let approver = Approver::default();
         let ask = |step: &str, command: &str| {
@@ -580,6 +616,9 @@ mod tests {
     }
     #[test]
     fn a_file_approval_needs_the_one_added_file_the_case_named() {
+        if refused_in_this_checkout() {
+            return;
+        }
         let (_tmp, effects) = folders();
         let approver = Approver::default();
         let change =
