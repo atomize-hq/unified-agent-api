@@ -10,11 +10,8 @@ pub struct Stream {
     announcements: usize,
     /// Something followed the announcement. Alone it comes before the turn and says nothing about it.
     pub under_way: bool,
-    /// The streamed text in order, each piece with the message item it came in, if one was open.
-    pieces: Vec<(Option<usize>, String)>,
-    /// How much text `pieces` holds.
-    size: usize,
-    /// Text came after `pieces` was full, so it was not compared.
+    text: String,
+    /// Text came after `text` was full, so it was not compared.
     clipped: bool,
     last_is_status: bool,
     sessions: BTreeSet<String>,
@@ -22,10 +19,10 @@ pub struct Stream {
     oversized: bool,
     /// The kind of each item that was started and has not ended, by its name and turn.
     open: BTreeMap<(String, String), String>,
-    /// Each open message item, by its name and turn: what text in it is part of.
+    /// Each open message item, by its name and turn, and where its text is kept in `items`.
     messages: BTreeMap<(String, String), usize>,
-    /// How many message items have started.
-    begun: usize,
+    /// The text of each message item, in the order they started.
+    items: Vec<String>,
     /// Text came while more than one message item was open, so no one item holds it.
     tangled: bool,
     turns: BTreeSet<String>,
@@ -59,11 +56,10 @@ impl Stream {
             // Enough to compare with what was asked for, whatever native sends. Text past that is
             // not compared, so then nothing counts as the reply.
             match event.text.as_deref() {
-                Some(text) if self.size < Self::TEXT => {
-                    self.size += text.len();
-                    match self.pieces.last_mut() {
-                        Some((item, piece)) if *item == holder => piece.push_str(text),
-                        _ => self.pieces.push((holder, text.to_owned())),
+                Some(text) if self.text.len() < Self::TEXT => {
+                    self.text.push_str(text);
+                    if let Some(item) = holder {
+                        self.items[item].push_str(text);
                     }
                 }
                 Some(text) => self.clipped |= !text.is_empty(),
@@ -91,9 +87,8 @@ impl Stream {
             Some("start") => {
                 if kind == "agentMessage" {
                     // An item that holds no text is a message too.
-                    self.messages.insert(key.clone(), self.begun);
-                    self.pieces.push((Some(self.begun), String::new()));
-                    self.begun += 1;
+                    self.messages.insert(key.clone(), self.items.len());
+                    self.items.push(String::new());
                 }
                 self.disordered |= self.open.insert(key, kind).is_some();
             }
@@ -103,13 +98,6 @@ impl Stream {
             }
             _ => self.disordered = true,
         }
-    }
-    /// All the streamed text that was compared.
-    fn text(&self) -> String {
-        self.pieces
-            .iter()
-            .map(|(_, piece)| piece.as_str())
-            .collect()
     }
     /// The limits that the completion shares with the events.
     pub fn complete(&mut self, completion: &AgentWrapperCompletion) {
@@ -127,15 +115,14 @@ impl Stream {
     ) -> StreamObservation {
         StreamObservation {
             announced: self.announcements == 1,
-            replied: !self.clipped
-                && commentary.is_some_and(|said| says(&self.text(), said, reply)),
+            replied: !self.clipped && commentary.is_some_and(|said| says(&self.text, said, reply)),
             ended: self.last_is_status,
             attributed: !self.unnamed
                 && self.sessions.iter().all(|id| Some(id.as_str()) == session),
             itemized: self.answered
                 && !self.loose
                 && !self.tangled
-                && commentary.is_some_and(|said| held(&self.pieces, said, reply))
+                && commentary.is_some_and(|said| held(&self.items, said, reply))
                 && !self.disordered
                 && self.open.is_empty()
                 && self.turns.len() == 1,
@@ -158,8 +145,8 @@ fn says(text: &str, commentary: &[String], reply: &str) -> bool {
 }
 /// Whether the message items held native's messages one each, in order: each of its commentary, also
 /// one with no text, and then the reply.
-fn held(pieces: &[(Option<usize>, String)], commentary: &[String], reply: &str) -> bool {
-    let held = pieces.iter().map(|(_, piece)| piece.trim());
+fn held(items: &[String], commentary: &[String], reply: &str) -> bool {
+    let held = items.iter().map(|item| item.trim());
     held.eq((commentary.iter().map(|said| said.trim())).chain([reply]))
 }
 #[cfg(test)]
@@ -523,6 +510,22 @@ mod tests {
             (
                 vec![open, close, start, first, last, end],
                 &[],
+                (true, false),
+            ),
+            // An item's text is all its own, also when another item started and ended within it.
+            (
+                vec![begin, before, open, close, first, last, finish],
+                &blank,
+                (true, false),
+            ),
+            (
+                vec![begin, before, open, close, first, last, finish, start, end],
+                &blank,
+                (true, false),
+            ),
+            (
+                vec![begin, before, finish, open, start, end, first, last, close],
+                &blank,
                 (true, false),
             ),
         ] {
