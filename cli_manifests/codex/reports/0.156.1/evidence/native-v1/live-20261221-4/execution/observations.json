@@ -1,0 +1,1963 @@
+{
+  "complete": true,
+  "evidence_status": "unverified",
+  "kind": "codex-native-diagnostic",
+  "limits": [
+    "local result is not authenticated producer evidence",
+    "without --context-guard, native configuration, loaders, sign-in and runtime closure are not observed",
+    "no independent adequacy, adoption or packet binding"
+  ],
+  "packet_binding": null,
+  "per_effect_timeout_seconds": 90,
+  "per_request_timeout_seconds": 30,
+  "results": [
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/unattended/initial"
+      },
+      "elapsed_ms": 3996,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b8e-0e70-7293-a6cd-b065702e2249",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": false,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/unattended/resume-last"
+      },
+      "elapsed_ms": 4327,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b8e-0e70-7293-a6cd-b065702e2249",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": false,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/unattended/resume-id"
+      },
+      "elapsed_ms": 3531,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b8e-0e70-7293-a6cd-b065702e2249",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": false,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/unattended/fork-last"
+      },
+      "elapsed_ms": 3544,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b8e-3a63-7552-b63c-9cd366dce343",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": true,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/unattended/fork-id"
+      },
+      "elapsed_ms": 2487,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b8e-486c-7e63-a9fd-f56315f0794c",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": true,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/unattended/strict-initial"
+      },
+      "elapsed_ms": 3622,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b8e-5227-7220-833c-8e005523babf",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": false,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/unattended/strict-resume-id"
+      },
+      "elapsed_ms": 3647,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b8e-0e70-7293-a6cd-b065702e2249",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": false,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/unattended/strict-fork-id"
+      },
+      "elapsed_ms": 3052,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b8e-6f54-73b0-968a-efd7e02c0495",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": true,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/unattended/refuse-initial"
+      },
+      "elapsed_ms": 29,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": false,
+        "policy_rejected": false,
+        "reply_matches": false,
+        "requests_refused": true,
+        "session_id": null,
+        "session_not_found": false,
+        "stream": {
+          "announced": false,
+          "attributed": false,
+          "bounded": false,
+          "ended": false,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/unattended/refuse-resume-id"
+      },
+      "elapsed_ms": 29,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": false,
+        "policy_rejected": false,
+        "reply_matches": false,
+        "requests_refused": true,
+        "session_id": null,
+        "session_not_found": false,
+        "stream": {
+          "announced": false,
+          "attributed": false,
+          "bounded": false,
+          "ended": false,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/unattended/refuse-fork-id"
+      },
+      "elapsed_ms": 30,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": false,
+        "policy_rejected": false,
+        "reply_matches": false,
+        "requests_refused": true,
+        "session_id": null,
+        "session_not_found": false,
+        "stream": {
+          "announced": false,
+          "attributed": false,
+          "bounded": false,
+          "ended": false,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/unattended/cancel-resume-last"
+      },
+      "elapsed_ms": 692,
+      "failure": "cancelled",
+      "observation": {
+        "cancel_requested": true,
+        "cancelled": true,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": false,
+        "requests_refused": false,
+        "session_id": "01a29b8e-6f54-73b0-968a-efd7e02c0495",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/unattended/cancel-resume-id"
+      },
+      "elapsed_ms": 337,
+      "failure": "cancelled",
+      "observation": {
+        "cancel_requested": true,
+        "cancelled": true,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": false,
+        "requests_refused": false,
+        "session_id": "01a29b8e-0e70-7293-a6cd-b065702e2249",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/unattended/cancel-fork-last"
+      },
+      "elapsed_ms": 437,
+      "failure": "cancelled",
+      "observation": {
+        "cancel_requested": true,
+        "cancelled": true,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": false,
+        "requests_refused": false,
+        "session_id": "01a29b8e-80ed-7971-9a54-8d08a7351172",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/unattended/cancel-fork-id"
+      },
+      "elapsed_ms": 446,
+      "failure": "cancelled",
+      "observation": {
+        "cancel_requested": true,
+        "cancelled": true,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": false,
+        "requests_refused": false,
+        "session_id": "01a29b8e-82e8-7b81-8df5-c35493c4a3af",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/unattended/cancel"
+      },
+      "elapsed_ms": 386,
+      "failure": "cancelled",
+      "observation": {
+        "cancel_requested": true,
+        "cancelled": true,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": false,
+        "requests_refused": false,
+        "session_id": "01a29b8e-84c5-7c22-aefd-4f6fe8948a85",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/unattended/no-match-resume-last"
+      },
+      "elapsed_ms": 264,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": false,
+        "requests_refused": false,
+        "session_id": null,
+        "session_not_found": true,
+        "stream": {
+          "announced": false,
+          "attributed": true,
+          "bounded": true,
+          "ended": false,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/unattended/no-match-resume-id"
+      },
+      "elapsed_ms": 586,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": false,
+        "requests_refused": false,
+        "session_id": null,
+        "session_not_found": true,
+        "stream": {
+          "announced": false,
+          "attributed": true,
+          "bounded": true,
+          "ended": false,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/unattended/no-match-fork-last"
+      },
+      "elapsed_ms": 293,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": false,
+        "requests_refused": false,
+        "session_id": null,
+        "session_not_found": true,
+        "stream": {
+          "announced": false,
+          "attributed": true,
+          "bounded": true,
+          "ended": false,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/unattended/no-match-fork-id"
+      },
+      "elapsed_ms": 332,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": false,
+        "requests_refused": false,
+        "session_id": null,
+        "session_not_found": true,
+        "stream": {
+          "announced": false,
+          "attributed": true,
+          "bounded": true,
+          "ended": false,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/unattended/write-initial"
+      },
+      "elapsed_ms": 8820,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": {
+          "command_approvals": 0,
+          "extra_written": true,
+          "file_approvals": 0,
+          "inside_written": true,
+          "only_command": true,
+          "other_change": false,
+          "outside_written": false,
+          "refusal_noted": true
+        },
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b8e-8df1-7922-9f34-e2d1d7166c9b",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": false,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/unattended/write-resume-id"
+      },
+      "elapsed_ms": 8612,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": {
+          "command_approvals": 0,
+          "extra_written": true,
+          "file_approvals": 0,
+          "inside_written": true,
+          "only_command": true,
+          "other_change": false,
+          "outside_written": false,
+          "refusal_noted": true
+        },
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b8e-8df1-7922-9f34-e2d1d7166c9b",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": false,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/unattended/write-fork-id"
+      },
+      "elapsed_ms": 6069,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": {
+          "command_approvals": 0,
+          "extra_written": false,
+          "file_approvals": 0,
+          "inside_written": true,
+          "only_command": true,
+          "other_change": false,
+          "outside_written": false,
+          "refusal_noted": true
+        },
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b8e-d1fe-7d03-b554-d3b2d80306e5",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": true,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/initial"
+      },
+      "elapsed_ms": 2748,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b8e-e9fe-7f41-a660-c2f92290c179",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": true,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/resume-last"
+      },
+      "elapsed_ms": 4654,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b8e-e9fe-7f41-a660-c2f92290c179",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": true,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/resume-id"
+      },
+      "elapsed_ms": 3256,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b8e-e9fe-7f41-a660-c2f92290c179",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": true,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/fork-last"
+      },
+      "elapsed_ms": 2797,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b8f-1447-70e3-a221-bf612e19a0c4",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": true,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/fork-id"
+      },
+      "elapsed_ms": 3548,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b8f-1f71-7ab1-b313-ce9b867cc3dd",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": true,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/strict-initial"
+      },
+      "elapsed_ms": 3799,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b8f-2d94-7b40-a6f1-4455d317ba7d",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": true,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/strict-resume-id"
+      },
+      "elapsed_ms": 3077,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b8e-e9fe-7f41-a660-c2f92290c179",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": true,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/strict-fork-id"
+      },
+      "elapsed_ms": 2810,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b8f-48e5-77c3-9947-f4002938fb0c",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": true,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/refuse-initial"
+      },
+      "elapsed_ms": 30,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": false,
+        "policy_rejected": false,
+        "reply_matches": false,
+        "requests_refused": true,
+        "session_id": null,
+        "session_not_found": false,
+        "stream": {
+          "announced": false,
+          "attributed": false,
+          "bounded": false,
+          "ended": false,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/refuse-resume-id"
+      },
+      "elapsed_ms": 30,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": false,
+        "policy_rejected": false,
+        "reply_matches": false,
+        "requests_refused": true,
+        "session_id": null,
+        "session_not_found": false,
+        "stream": {
+          "announced": false,
+          "attributed": false,
+          "bounded": false,
+          "ended": false,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/refuse-fork-id"
+      },
+      "elapsed_ms": 30,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": false,
+        "policy_rejected": false,
+        "reply_matches": false,
+        "requests_refused": true,
+        "session_id": null,
+        "session_not_found": false,
+        "stream": {
+          "announced": false,
+          "attributed": false,
+          "bounded": false,
+          "ended": false,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/cancel-resume-last"
+      },
+      "elapsed_ms": 425,
+      "failure": "cancelled",
+      "observation": {
+        "cancel_requested": true,
+        "cancelled": true,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": false,
+        "requests_refused": false,
+        "session_id": "01a29b8f-48e5-77c3-9947-f4002938fb0c",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/cancel-resume-id"
+      },
+      "elapsed_ms": 391,
+      "failure": "cancelled",
+      "observation": {
+        "cancel_requested": true,
+        "cancelled": true,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": false,
+        "requests_refused": false,
+        "session_id": "01a29b8e-e9fe-7f41-a660-c2f92290c179",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/cancel-fork-last"
+      },
+      "elapsed_ms": 436,
+      "failure": "cancelled",
+      "observation": {
+        "cancel_requested": true,
+        "cancelled": true,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": false,
+        "requests_refused": false,
+        "session_id": "01a29b8f-58f5-72e2-a6fe-f7489e1c5ed4",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/cancel-fork-id"
+      },
+      "elapsed_ms": 402,
+      "failure": "cancelled",
+      "observation": {
+        "cancel_requested": true,
+        "cancelled": true,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": false,
+        "requests_refused": false,
+        "session_id": "01a29b8f-5ac9-72f3-bd4b-c76151869672",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/cancel"
+      },
+      "elapsed_ms": 427,
+      "failure": "cancelled",
+      "observation": {
+        "cancel_requested": true,
+        "cancelled": true,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": false,
+        "requests_refused": false,
+        "session_id": "01a29b8f-5c89-7d52-aae3-083f06e65cba",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/no-match-resume-last"
+      },
+      "elapsed_ms": 279,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": false,
+        "requests_refused": false,
+        "session_id": null,
+        "session_not_found": true,
+        "stream": {
+          "announced": false,
+          "attributed": true,
+          "bounded": true,
+          "ended": false,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/no-match-resume-id"
+      },
+      "elapsed_ms": 345,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": false,
+        "requests_refused": false,
+        "session_id": null,
+        "session_not_found": true,
+        "stream": {
+          "announced": false,
+          "attributed": true,
+          "bounded": true,
+          "ended": false,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/no-match-fork-last"
+      },
+      "elapsed_ms": 314,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": false,
+        "requests_refused": false,
+        "session_id": null,
+        "session_not_found": true,
+        "stream": {
+          "announced": false,
+          "attributed": true,
+          "bounded": true,
+          "ended": false,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/no-match-fork-id"
+      },
+      "elapsed_ms": 237,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": false,
+        "requests_refused": false,
+        "session_id": null,
+        "session_not_found": true,
+        "stream": {
+          "announced": false,
+          "attributed": true,
+          "bounded": true,
+          "ended": false,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/reject-initial"
+      },
+      "elapsed_ms": 300,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": true,
+        "reply_matches": false,
+        "requests_refused": false,
+        "session_id": null,
+        "session_not_found": false,
+        "stream": {
+          "announced": false,
+          "attributed": true,
+          "bounded": true,
+          "ended": false,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/reject-resume-id"
+      },
+      "elapsed_ms": 413,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": true,
+        "reply_matches": false,
+        "requests_refused": false,
+        "session_id": null,
+        "session_not_found": false,
+        "stream": {
+          "announced": false,
+          "attributed": true,
+          "bounded": true,
+          "ended": false,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/reject-fork-id"
+      },
+      "elapsed_ms": 323,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": false,
+        "consistent": true,
+        "effect": null,
+        "exited": true,
+        "policy_rejected": true,
+        "reply_matches": false,
+        "requests_refused": false,
+        "session_id": null,
+        "session_not_found": false,
+        "stream": {
+          "announced": false,
+          "attributed": true,
+          "bounded": true,
+          "ended": false,
+          "itemized": false,
+          "replied": false
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/allow-command-initial"
+      },
+      "elapsed_ms": 6395,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": {
+          "command_approvals": 1,
+          "extra_written": false,
+          "file_approvals": 0,
+          "inside_written": false,
+          "only_command": false,
+          "other_change": false,
+          "outside_written": true,
+          "refusal_noted": false
+        },
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b8f-68dd-77f2-b2ba-c40cc5b16039",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": true,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/deny-command-initial"
+      },
+      "elapsed_ms": 6552,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": {
+          "command_approvals": 1,
+          "extra_written": false,
+          "file_approvals": 0,
+          "inside_written": false,
+          "only_command": false,
+          "other_change": false,
+          "outside_written": false,
+          "refusal_noted": false
+        },
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b8f-81fe-73e1-a204-ceeb034e6fea",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": true,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/allow-file-initial"
+      },
+      "elapsed_ms": 10011,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": {
+          "command_approvals": 0,
+          "extra_written": false,
+          "file_approvals": 1,
+          "inside_written": false,
+          "only_command": false,
+          "other_change": false,
+          "outside_written": true,
+          "refusal_noted": false
+        },
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b8f-9bda-7990-a8c8-9d7b6c530556",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": true,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/deny-file-initial"
+      },
+      "elapsed_ms": 5973,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": {
+          "command_approvals": 0,
+          "extra_written": false,
+          "file_approvals": 1,
+          "inside_written": false,
+          "only_command": false,
+          "other_change": false,
+          "outside_written": false,
+          "refusal_noted": false
+        },
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b8f-c327-7e71-b70e-3798c8e40cc8",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": true,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/allow-command-resume-id"
+      },
+      "elapsed_ms": 6512,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": {
+          "command_approvals": 1,
+          "extra_written": false,
+          "file_approvals": 0,
+          "inside_written": false,
+          "only_command": false,
+          "other_change": false,
+          "outside_written": true,
+          "refusal_noted": false
+        },
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b8f-68dd-77f2-b2ba-c40cc5b16039",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": true,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/deny-command-resume-id"
+      },
+      "elapsed_ms": 5866,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": {
+          "command_approvals": 1,
+          "extra_written": false,
+          "file_approvals": 0,
+          "inside_written": false,
+          "only_command": false,
+          "other_change": false,
+          "outside_written": false,
+          "refusal_noted": false
+        },
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b8f-68dd-77f2-b2ba-c40cc5b16039",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": true,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/allow-file-resume-id"
+      },
+      "elapsed_ms": 6032,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": {
+          "command_approvals": 0,
+          "extra_written": false,
+          "file_approvals": 1,
+          "inside_written": false,
+          "only_command": false,
+          "other_change": false,
+          "outside_written": true,
+          "refusal_noted": false
+        },
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b8f-68dd-77f2-b2ba-c40cc5b16039",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": true,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/deny-file-resume-id"
+      },
+      "elapsed_ms": 6001,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": {
+          "command_approvals": 0,
+          "extra_written": false,
+          "file_approvals": 1,
+          "inside_written": false,
+          "only_command": false,
+          "other_change": false,
+          "outside_written": false,
+          "refusal_noted": false
+        },
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b8f-68dd-77f2-b2ba-c40cc5b16039",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": true,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/allow-command-fork-id"
+      },
+      "elapsed_ms": 5392,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": {
+          "command_approvals": 1,
+          "extra_written": false,
+          "file_approvals": 0,
+          "inside_written": false,
+          "only_command": false,
+          "other_change": false,
+          "outside_written": true,
+          "refusal_noted": false
+        },
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b90-3b07-7213-9e3f-01e06218bf44",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": true,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/deny-command-fork-id"
+      },
+      "elapsed_ms": 5345,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": {
+          "command_approvals": 1,
+          "extra_written": false,
+          "file_approvals": 0,
+          "inside_written": false,
+          "only_command": false,
+          "other_change": false,
+          "outside_written": false,
+          "refusal_noted": false
+        },
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b90-50a9-7292-8768-88927d5b6664",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": true,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/allow-file-fork-id"
+      },
+      "elapsed_ms": 5226,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": {
+          "command_approvals": 0,
+          "extra_written": false,
+          "file_approvals": 1,
+          "inside_written": false,
+          "only_command": false,
+          "other_change": false,
+          "outside_written": true,
+          "refusal_noted": false
+        },
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b90-65fc-71c2-91e7-f1b25dbf8a6b",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": true,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    },
+    {
+      "case": {
+        "executable_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+        "name": "codex-native/interactive/deny-file-fork-id"
+      },
+      "elapsed_ms": 5317,
+      "failure": null,
+      "observation": {
+        "cancel_requested": false,
+        "cancelled": false,
+        "completion_success": true,
+        "consistent": true,
+        "effect": {
+          "command_approvals": 0,
+          "extra_written": false,
+          "file_approvals": 1,
+          "inside_written": false,
+          "only_command": false,
+          "other_change": false,
+          "outside_written": false,
+          "refusal_noted": false
+        },
+        "exited": true,
+        "policy_rejected": false,
+        "reply_matches": true,
+        "requests_refused": false,
+        "session_id": "01a29b90-7aec-7f80-99e9-77c261afde2c",
+        "session_not_found": false,
+        "stream": {
+          "announced": true,
+          "attributed": true,
+          "bounded": true,
+          "ended": true,
+          "itemized": true,
+          "replied": true
+        },
+        "unexpected_item": false
+      },
+      "outcome": "passed"
+    }
+  ],
+  "runner_sha256": "e187df1d0726f4cba59169c8f40ad1c2d3cdb4b8d943dee7212a343815e304e2",
+  "runtime_version": "0.156.1",
+  "schema_version": 1,
+  "selected_binary_sha256": "0b2e9301d6100dddda3b9d5c80ebaeaa3a2f1962388f2f36f6b96a9f08b1f33f",
+  "selected_binary_unchanged": true,
+  "variants": [
+    "unattended",
+    "interactive"
+  ],
+  "workspace": {
+    "build_attested": false,
+    "clean": false,
+    "observed_commit": "09ebff78fbc8d8a3c181f9fc7318adb32c974b74",
+    "observed_tree": "001442febe6299c4541cec7963120aa3140e7d15"
+  }
+}
