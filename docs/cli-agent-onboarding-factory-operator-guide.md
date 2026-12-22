@@ -1019,6 +1019,73 @@ Prepare the live run like this:
   of its generation counts. Prepare the packet again after correcting the cause: the new request
   starts a new generation, and the refused attempt stays on the pull request.
 
+#### Correct a failed attempt
+
+Only a live attempt shows how the real program and model behave. A failed live case stops the
+attempt, so the live cases after it never run, and what they would show waits for the next attempt.
+The evidence is bound to the exact code that judged it, so every correction costs a whole cycle:
+
+1. Keep the failed attempt. Commit its files to the packet pull request under its own name, where it
+   stays as history.
+2. Correct the cause in a pull request to `staging`. When the correction changes the collector, the
+   checks or another bound source, no earlier attempt can be signed off any more. Prepare the packet
+   again in the same pull request, as the table above says, and generate the profile again.
+3. Before that pull request merges, have an independent review lane compare it with every assertion
+   that the mappings in `crates/xtask/data/depth-native-mappings-v1.json` approve, and confirm that
+   it weakens none of them. A gap found only at sign-off costs the passing attempt and another
+   cycle: two of the passing Codex attempts went stale this way. After adding a check, break every
+   older condition on purpose once more: a new check can hide the fixtures that tested the older
+   ones.
+4. [Rehearse](#rehearse-before-each-attempt) on the corrected code.
+5. After the merge, merge `staging` into the packet branch and start a new attempt under a new name,
+   with a new native home and a new project.
+
+One cycle takes at least one merge-queue run of about 40 minutes, plus the attempt itself. When one
+investigation finds several causes, correct them in one pull request.
+
+#### Rehearse before each attempt
+
+The ignored test `rehearsal::a_whole_attempt_completes_against_a_stand_in_service` runs a whole
+attempt with the pinned program against a scripted local service, with no network and no sign-in.
+See the [native evidence spec](specs/support-depth-native-evidence-v2.md#rehearsal). The repository
+does not ship that service yet, so whoever rehearses provides one, with replies shaped like the
+real model's replies in the last attempt.
+
+A rehearsal shows that the machinery works. It cannot show how a real account and model behave.
+Both Codex attempts that failed live stopped on something no scripted reply had shown. In the first,
+a ChatGPT sign-in could not use the reviewed model and installed the account's remote plugins into
+the dedicated home, so the run refused its context. In the second, the model wrote commentary before
+its answer.
+Before the first attempt for a new agent or model, run a short session by hand in a throwaway home,
+read its native log and its stream, and make the stand-in reply the same way. That session is not
+an attempt and never counts as evidence.
+
+#### Bring support depth to another agent or version
+
+Support depth is a pilot today. The registry accepts only Codex `0.156.1`, and the native commands
+are fixed to it: they name the agent `codex`, the packet branch
+`automation/codex-maintenance-<version>`, the version `0.156.1`, the pilot's reports under
+`cli_manifests/codex/reports/0.156.1/` and the collector in
+`crates/xtask/examples/codex_native_results/`. Two things come before another version or agent:
+
+1. The pilot finishes. Its chain completes only when Codex `0.156.1` is promoted. Until then the
+   [support-depth contract](specs/support-depth-contract.md#proving-scope) forbids enabling the
+   maintenance path for another agent and moving the pilot to another version.
+2. Those fixed values are made general.
+
+After that:
+
+- A new Codex version needs no new collector while its native log and stream stay the same:
+  classify, prepare, generate the profile, rehearse, run one attempt and sign off. When they change,
+  correct the collector first, as described above.
+- Another agent also needs its own collector and its own reader of its native log with
+  its reviewed home (Codex's are in `crates/xtask/src/depth_evidence/native/context/`), written
+  against that agent's log and stream and reviewed like Codex's. Expect its first attempts to find
+  causes the way Codex's did, and rehearse against a hand-run session first.
+
+What carries over unchanged is the procedure in this step: the record and its packet,
+classification, the reviewed profile, registration, sign-off, and the closeout and promotion checks.
+
 Support depth belongs to one agent and its versions. Turning it on for one agent changes nothing for
 the others: their onboarding and maintenance commands run as before. Every command that writes first
 checks the depth that its own output touches, and refuses, before it writes anything, only when it
