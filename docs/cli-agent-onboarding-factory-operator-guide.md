@@ -1021,9 +1021,9 @@ Prepare the live run like this:
 
 #### Correct a failed attempt
 
-Only a live attempt shows how the real program and model behave. A failed case stops the attempt,
-so the cases after it never run, and what they would show waits for the next attempt. The evidence
-is bound to the exact code that judged it, so every correction costs a whole cycle:
+Only a live attempt shows how the real program and model behave. A failed live case stops the
+attempt, so the live cases after it never run, and what they would show waits for the next attempt.
+The evidence is bound to the exact code that judged it, so every correction costs a whole cycle:
 
 1. Keep the failed attempt. Commit its files to the packet pull request under its own name, where it
    stays as history.
@@ -1051,9 +1051,11 @@ See the [native evidence spec](specs/support-depth-native-evidence-v2.md#rehears
 does not ship that service yet, so whoever rehearses provides one, with replies shaped like the
 real model's replies in the last attempt.
 
-A rehearsal shows that the machinery works. It cannot show how the real model writes. The Codex
-attempts that failed live each failed on something no scripted reply had shown: the code-mode host
-that every model of a ChatGPT sign-in needs, and commentary the model wrote before its answer.
+A rehearsal shows that the machinery works. It cannot show how a real account and model behave.
+Both Codex attempts that failed live stopped on something no scripted reply had shown. In the first,
+a ChatGPT sign-in could not use the reviewed model and installed the account's remote plugins into
+the dedicated home, so the run refused its context. In the second, the model wrote commentary before
+its answer.
 Before the first attempt for a new agent or model, run a short session by hand in a throwaway home,
 read its native log and its stream, and make the stand-in reply the same way. That session is not
 an attempt and never counts as evidence.
