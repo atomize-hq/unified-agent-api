@@ -19,6 +19,12 @@ pub struct Stream {
     oversized: bool,
     /// The kind of each item that was started and has not ended, by its name and turn.
     open: BTreeMap<(String, String), String>,
+    /// Each open message item, by its name and turn, and where its text is kept in `items`.
+    messages: BTreeMap<(String, String), usize>,
+    /// The text of each message item, in the order they started.
+    items: Vec<String>,
+    /// Text came while more than one message item was open, so no one item holds it.
+    tangled: bool,
     turns: BTreeSet<String>,
     answered: bool,
     /// Some text came while no message item was open, so no item accounts for it.
@@ -44,10 +50,18 @@ impl Stream {
             event.kind == AgentWrapperEventKind::Status && event.message.is_none() && !announces;
         if event.kind == AgentWrapperEventKind::TextOutput {
             self.loose |= !self.open.values().any(|kind| kind == "agentMessage");
+            let mut holders = self.messages.values().copied();
+            let holder = holders.next();
+            self.tangled |= holders.next().is_some();
             // Enough to compare with what was asked for, whatever native sends. Text past that is
             // not compared, so then nothing counts as the reply.
             match event.text.as_deref() {
-                Some(text) if self.text.len() < Self::TEXT => self.text.push_str(text),
+                Some(text) if self.text.len() < Self::TEXT => {
+                    self.text.push_str(text);
+                    if let Some(item) = holder {
+                        self.items[item].push_str(text);
+                    }
+                }
                 Some(text) => self.clipped |= !text.is_empty(),
                 None => {}
             }
@@ -68,9 +82,18 @@ impl Stream {
         self.disordered |= id.trim().is_empty() || turn.trim().is_empty();
         self.turns.insert(turn.clone());
         let kind = field("kind");
+        let key = (id, turn);
         match tool["phase"].as_str() {
-            Some("start") => self.disordered |= self.open.insert((id, turn), kind).is_some(),
-            Some("complete") if self.open.remove(&(id, turn)).as_ref() == Some(&kind) => {
+            Some("start") => {
+                if kind == "agentMessage" {
+                    // An item that holds no text is a message too.
+                    self.messages.insert(key.clone(), self.items.len());
+                    self.items.push(String::new());
+                }
+                self.disordered |= self.open.insert(key, kind).is_some();
+            }
+            Some("complete") if self.open.remove(&key).as_ref() == Some(&kind) => {
+                self.messages.remove(&key);
                 self.answered |= kind == "agentMessage";
             }
             _ => self.disordered = true,
@@ -98,6 +121,8 @@ impl Stream {
                 && self.sessions.iter().all(|id| Some(id.as_str()) == session),
             itemized: self.answered
                 && !self.loose
+                && !self.tangled
+                && commentary.is_some_and(|said| held(&self.items, said, reply))
                 && !self.disordered
                 && self.open.is_empty()
                 && self.turns.len() == 1,
@@ -117,6 +142,12 @@ fn says(text: &str, commentary: &[String], reply: &str) -> bool {
         }
     }
     rest.trim() == reply
+}
+/// Whether the message items held native's messages one each, in order: each of its commentary, also
+/// one with no text, and then the reply.
+fn held(items: &[String], commentary: &[String], reply: &str) -> bool {
+    let held = items.iter().map(|item| item.trim());
+    held.eq((commentary.iter().map(|said| said.trim())).chain([reply]))
 }
 #[cfg(test)]
 mod tests {
@@ -312,14 +343,15 @@ mod tests {
                 data: (!text).then_some(data),
             }
         };
-        let read = |items: &[(&str, &str, &str, &str)]| {
+        let said = |items: &[(&str, &str, &str, &str)], commentary: &[String]| {
             let mut stream = Stream::default();
             for (id, turn, kind, phase) in items {
                 stream.read(&item(id, turn, kind, phase));
             }
-            let seen = stream.observed(Some(SEED), "OK", Some(&[]));
+            let seen = stream.observed(Some(SEED), "OK", Some(commentary));
             (seen.replied, seen.itemized)
         };
+        let read = |items: &[(&str, &str, &str, &str)]| said(items, &[]);
         let command = [
             ("c", "t", "commandExecution", "start"),
             ("c", "t", "commandExecution", "complete"),
@@ -341,6 +373,16 @@ mod tests {
         ] {
             assert_eq!(read(outside), (true, false), "{outside:?}");
         }
+        // The reply whole in its item, and only blank text outside it.
+        let space = ("", "", "text", " ");
+        assert_eq!(read(&[start, first, last, end, space]), (true, false));
+        assert_eq!(read(&[space, start, first, last, end]), (true, false));
+        // An item started twice, though each message has its item.
+        let quiet = [" ".to_owned()];
+        assert_eq!(
+            said(&[start, start, first, last, end], &quiet),
+            (true, false)
+        );
         for lacking in [
             &[][..],
             &[start],
@@ -370,6 +412,143 @@ mod tests {
             ],
         ] {
             assert!(!read(lacking).1, "{lacking:?}");
+            // The same with the reply inside the first message item, so only what it lacks tells.
+            let at = lacking
+                .iter()
+                .position(|step| step.2 == "agentMessage" && step.3 == "start");
+            if let Some(at) = at {
+                let mut spoken = lacking.to_vec();
+                spoken.splice(at + 1..at + 1, [first, last]);
+                assert_eq!(read(&spoken), (true, false), "{spoken:?}");
+            }
+        }
+        // Each message item holds exactly one message: what native marked as commentary, in
+        // order, and then the reply.
+        let commentary = ["I will run it.".to_owned()];
+        let (begin, finish) = (
+            ("m", "t", "agentMessage", "start"),
+            ("m", "t", "agentMessage", "complete"),
+        );
+        let (before, also) = (
+            ("", "", "text", "I will run it."),
+            ("", "", "text", "Also."),
+        );
+        let (part, rest) = (("", "", "text", "I will "), ("", "", "text", "run it."));
+        let other = (
+            ("n", "t", "agentMessage", "start"),
+            ("n", "t", "agentMessage", "complete"),
+        );
+        for (items, expected) in [
+            (
+                vec![begin, before, finish, start, first, last, end],
+                (true, true),
+            ),
+            (
+                vec![begin, part, rest, finish, start, first, last, end],
+                (true, true),
+            ),
+            (
+                vec![begin, before, finish, begin, first, last, finish],
+                (true, true),
+            ),
+            (vec![begin, before, finish, first, last], (true, false)),
+            (vec![before, start, first, last, end], (true, false)),
+            // The whole text arrives, but the reply in the commentary's item, or split across two.
+            (
+                vec![begin, before, first, last, finish, start, end],
+                (true, false),
+            ),
+            (
+                vec![begin, before, first, finish, start, last, end],
+                (true, false),
+            ),
+            // One message across two items.
+            (
+                vec![
+                    begin, part, finish, other.0, rest, other.1, start, first, last, end,
+                ],
+                (true, false),
+            ),
+            // Text while two message items are open is held by neither.
+            (
+                vec![begin, start, before, finish, first, last, end],
+                (true, false),
+            ),
+            (
+                vec![begin, before, start, first, last, finish, end],
+                (true, false),
+            ),
+            // A message missing, added or out of order.
+            (vec![start, first, last, end], (false, false)),
+            (
+                vec![begin, before, finish, start, first, last, also, end],
+                (false, false),
+            ),
+            (
+                vec![
+                    begin, also, finish, begin, before, finish, start, first, last, end,
+                ],
+                (false, false),
+            ),
+            (
+                vec![start, first, last, end, begin, before, finish],
+                (false, false),
+            ),
+        ] {
+            assert_eq!(said(&items, &commentary), expected, "{items:?}");
+        }
+        // A message with no text has an item of its own, and no item is left over.
+        let blank = ["I will run it.".to_owned(), " ".to_owned()];
+        let (open, close) = other;
+        for (items, commentary, expected) in [
+            (
+                vec![begin, before, finish, open, close, start, first, last, end],
+                &blank[..],
+                (true, true),
+            ),
+            (
+                vec![begin, before, finish, open, first, last, close, start, end],
+                &blank,
+                (true, false),
+            ),
+            (
+                vec![begin, before, finish, start, first, last, end],
+                &blank,
+                (true, false),
+            ),
+            (
+                vec![begin, before, finish, start, first, last, end, open, close],
+                &commentary,
+                (true, false),
+            ),
+            (
+                vec![open, close, begin, before, finish, start, first, last, end],
+                &commentary,
+                (true, false),
+            ),
+            (
+                vec![open, close, start, first, last, end],
+                &[],
+                (true, false),
+            ),
+            // An item's text is all its own, also when another item started and ended within it.
+            (
+                vec![begin, before, open, close, first, last, finish],
+                &blank,
+                (true, false),
+            ),
+            (
+                vec![begin, before, open, close, first, last, finish, start, end],
+                &blank,
+                (true, false),
+            ),
+            (
+                vec![begin, before, finish, open, start, end, first, last, close],
+                &blank,
+                (true, false),
+            ),
+        ] {
+            assert_eq!(said(&items, commentary), expected, "{items:?}");
         }
     }
 }

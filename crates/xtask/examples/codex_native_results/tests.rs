@@ -254,6 +254,28 @@ async fn a_reply_counts_after_exactly_the_commentary_native_recorded_and_only_fr
             true,
             false,
         ),
+        (
+            "moved before the answer",
+            vec![said, "Done.", REPLY],
+            Some(vec![
+                first(),
+                answer(),
+                message("commentary", text("Done.")),
+            ]),
+            true,
+            false,
+        ),
+        (
+            "after the answer",
+            vec![said, REPLY, "Done."],
+            Some(vec![
+                first(),
+                answer(),
+                message("commentary", text("Done.")),
+            ]),
+            true,
+            false,
+        ),
         ("no log", vec![REPLY], None, true, true),
         ("no log, text first", vec![said, REPLY], None, true, false),
         (
