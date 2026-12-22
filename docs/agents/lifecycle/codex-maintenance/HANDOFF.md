@@ -24,7 +24,7 @@ schema_version = 1
 agent_id = "codex"
 target_version = "0.156.1"
 reason = "closeout in progress"
-request_recorded_at = "2026-12-21T21:10:31Z"
+request_recorded_at = "2026-12-22T00:18:38Z"
 TOML
 git add docs/agents/lifecycle/codex-maintenance/governance/automation-stand-down/0.156.1.toml
 git commit docs/agents/lifecycle/codex-maintenance/governance/automation-stand-down/0.156.1.toml -m "chore(codex): stand automation down for 0.156.1"
@@ -76,8 +76,8 @@ merging it all leave it in force; the promotion PR for `0.156.1` removes the mar
 
 This packet is bound to the frozen record `cli_manifests/codex/reports/0.156.1/depth-record.json`.
 
-- policy identity: `29cb24901b688ccf580e0381b7c1d653b0fe32fee3befc5c6c7cec6dc5d92cec`
-- obligations identity: `18524d12a80ba7f80c672d504d3ca6b825d5b5695daa6253595a391ac60aafb2`
+- policy identity: `a0f9e9bf046c8afb71c5e7672c2fee046af63234597ec5be116ed4cb5d3e290f`
+- obligations identity: `6edd03a71517b2d0812ccfca20066fa429f9bbcfee4ee9678cc5a8169b1598de`
 
 An executor inside the relay follows the prompt's own Support depth section. The steps below are
 maintainer actions, run in this order from outside a relay session.

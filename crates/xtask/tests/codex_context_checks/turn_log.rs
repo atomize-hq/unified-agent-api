@@ -581,17 +581,22 @@ fn only_what_native_marked_as_commentary_in_the_cases_own_turns_is_read() {
         meta(),
         turn(cwd),
         says("First."),
-        answer.clone(),
         message("AgentMessage", json!("commentary"), parts),
+        answer.clone(),
+        says("After."),
     ];
     let both = Ok(vec!["First.".to_owned(), "Then.".to_owned()]);
     assert_eq!(said(&Mark::default(), &lines), both);
+    // What came after the case's answer did not come before it, but must still be readable.
+    let broken = message("AgentMessage", json!("commentary"), json!([]));
+    let late = [meta(), turn(cwd), says("First."), answer.clone(), broken];
+    assert!(said(&Mark::default(), &late).is_err());
     // Only a message native marked as commentary counts.
     let text = json!([{"type":"Text","text":"x"}]);
     let other = [
         meta(),
         turn(cwd),
-        answer,
+        answer.clone(),
         message("AgentMessage", json!(null), text.clone()),
         message("AgentMessage", json!("Commentary"), text.clone()),
         message("Reasoning", json!("commentary"), text),
@@ -602,8 +607,26 @@ fn only_what_native_marked_as_commentary_in_the_cases_own_turns_is_read() {
     let before = Mark::new(home.path(), [SESSION]).unwrap();
     let mut own = turn(cwd);
     own["payload"]["turn_id"] = json!(SECOND);
-    let lines = [meta(), turn(cwd), says("Before."), own, says("Now.")];
+    let lines = [
+        meta(),
+        turn(cwd),
+        says("Before."),
+        own.clone(),
+        says("Now."),
+    ];
     assert_eq!(said(&before, &lines), Ok(vec!["Now.".to_owned()]));
+    // An earlier turn's answer is not the case's; the case's own answer in its first turn ends it.
+    let lines = [meta(), turn(cwd), answer.clone(), own.clone(), says("Now.")];
+    assert_eq!(said(&before, &lines), Ok(vec!["Now.".to_owned()]));
+    let lines = [
+        meta(),
+        turn(cwd),
+        says("One."),
+        answer.clone(),
+        own,
+        says("Two."),
+    ];
+    assert_eq!(said(&Mark::default(), &lines), Ok(vec!["One.".to_owned()]));
     // A message it cannot read, or one outside any turn, refuses.
     for content in [
         json!(null),
