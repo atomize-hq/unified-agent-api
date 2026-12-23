@@ -19,15 +19,15 @@ to block.
 ```sh
 git switch staging && git pull --ff-only
 mkdir -p docs/agents/lifecycle/codex-maintenance/governance/automation-stand-down
-cat > docs/agents/lifecycle/codex-maintenance/governance/automation-stand-down/0.156.1.toml <<'TOML'
+cat > docs/agents/lifecycle/codex-maintenance/governance/automation-stand-down/0.179.0.toml <<'TOML'
 schema_version = 1
 agent_id = "codex"
-target_version = "0.156.1"
+target_version = "0.179.0"
 reason = "closeout in progress"
-request_recorded_at = "2026-12-22T00:18:38Z"
+request_recorded_at = "2026-12-23T09:56:41Z"
 TOML
-git add docs/agents/lifecycle/codex-maintenance/governance/automation-stand-down/0.156.1.toml
-git commit docs/agents/lifecycle/codex-maintenance/governance/automation-stand-down/0.156.1.toml -m "chore(codex): stand automation down for 0.156.1"
+git add docs/agents/lifecycle/codex-maintenance/governance/automation-stand-down/0.179.0.toml
+git commit docs/agents/lifecycle/codex-maintenance/governance/automation-stand-down/0.179.0.toml -m "chore(codex): stand automation down for 0.179.0"
 git push origin staging
 git switch -
 ```
@@ -39,81 +39,39 @@ step runs before any packet work, so commit or stash that work first.
 Confirm the freeze is live, from this branch:
 
 ```sh
-cargo run -p xtask -- maintenance-stand-down-check --agent codex --target-version 0.156.1 --from-ref origin/staging
+cargo run -p xtask -- maintenance-stand-down-check --agent codex --target-version 0.179.0 --from-ref origin/staging
 ```
 
 Nothing releases the freeze but retirement. Closing this PR, pushing to it, approving it and
-merging it all leave it in force; the promotion PR for `0.156.1` removes the marker.
+merging it all leave it in force; the promotion PR for `0.179.0` removes the marker.
 
 ## Packet origin
 
 - detected_by: `.github/workflows/agent-maintenance-release-watch.yml`
 - current_validated: `0.156.1`
-- target_version: `0.156.1`
-- latest_stable: `0.157.0`
+- target_version: `0.179.0`
+- latest_stable: `0.180.0`
 - version_policy: `latest_stable_minus_one`
 - source_kind: `github_releases`
 - source_ref: `openai/codex`
 - dispatch_kind: `packet_pr`
 - dispatch_workflow: `agent-maintenance-open-pr.yml`
-- branch_name: `automation/codex-maintenance-0.156.1`
+- branch_name: `automation/codex-maintenance-0.179.0`
 
 ## Support-surface audit
 
 - required: `true`
 - pre-run debt count: `2`
 - expected post-run debt count: `2`
-- discovered upstream surface rows: `0`
+- discovered upstream surface rows: `2`
 - preexisting unsupported rows: `2`
 - required uplifts this run:
-- none
+- `codex completion` `completion` via `unbaselined_gap`
+- `codex completion` `SHELL` via `unbaselined_gap`
 - deferred preexisting gaps:
 - `codex completion` `completion` via `requires_new_architectural_seam` (TODOS.md#close-codex-completion-maintenance-gap)
 - `codex completion` `SHELL` via `requires_new_architectural_seam` (TODOS.md#close-codex-completion-maintenance-gap)
 
-
-## Support depth
-
-This packet is bound to the frozen record `cli_manifests/codex/reports/0.156.1/depth-record.json`.
-
-- policy identity: `a0f9e9bf046c8afb71c5e7672c2fee046af63234597ec5be116ed4cb5d3e290f`
-- obligations identity: `6edd03a71517b2d0812ccfca20066fa429f9bbcfee4ee9678cc5a8169b1598de`
-
-An executor inside the relay follows the prompt's own Support depth section. The steps below are
-maintainer actions, run in this order from outside a relay session.
-
-1. Decide every row in the record's `obligations.classification_required`. Decisions go in
-   `crates/xtask/data/agent_registry.toml`, and the packet is then prepared again.
-2. Generate the native profile and land it on `staging` through a reviewed pull request. The executor
-   is the GitHub account that will run the live cases, and the reviewer of the test links is never the
-   executor. Replace the three values in capitals:
-
-   ```sh
-   cargo run -p xtask -- depth-native-profile --executor-login LOGIN --executor-id ACCOUNT_ID --reviewer REVIEWER
-   ```
-
-3. Run the live cases from a clean checkout of the packet branch, with that profile in it. This posts a
-   start comment on the packet PR and uses a native home made for this run, signed in and with exactly
-   the reviewed configuration. The operator guide says how to prepare that home and the project.
-   Replace the four values in capitals:
-
-   ```sh
-   cargo run -p xtask -- depth-native-collect --live --register --binary NATIVE_BINARY --codex-home DEDICATED_HOME --working-dir DISPOSABLE_PROJECT --attempt ATTEMPT
-   ```
-
-4. Commit and push the attempt's files, then prepare the sign-off:
-
-   ```sh
-   cargo run -p xtask -- depth-native-prepare-finish --attempt ATTEMPT --evidence-commit COMMIT
-   ```
-
-   The command posts nothing. It prints one comment with two statements, every attestation set to
-   false: what the attempt ran, and the adoption of the independently reviewed mappings. Correct the
-   attestations you can confirm and post the comment on the packet PR.
-5. Start the relay below. It stages the signed-off evidence for the executor. Without a signed-off and
-   adopted attempt every obligation reads `unverified`, and closeout refuses.
-6. Close out, then promote, with `gh` signed in. Both commands read the packet PR again and refuse
-   evidence they cannot confirm.
 
 ## Relay contract
 
@@ -124,11 +82,11 @@ Guarded lifecycle command names appear below as contract metadata or as instruct
 - executor surface: `execute-agent-maintenance`
 - request artifact: `docs/agents/lifecycle/codex-maintenance/governance/maintenance-request.toml`
 - prompt template path: `docs/agents/lifecycle/codex-maintenance/governance/execute-agent-maintenance-prompt.md`
-- prompt sha256: `9ce8eb5bc2709621bd51737a4000392aad3a2fb9d7d35a614eb90200e15252ec`
+- prompt sha256: `e9cdf014a20840b779bb74c2d1386edd613305ae0e54c39a34ea46650c0ff9e0`
 - canonical handoff: `docs/agents/lifecycle/codex-maintenance/HANDOFF.md`
 - derivative pr summary: `docs/agents/lifecycle/codex-maintenance/governance/pr-summary.md`
 - exact closeout artifact: `docs/agents/lifecycle/codex-maintenance/governance/maintenance-closeout.json`
-- branch linkage: `automation/codex-maintenance-0.156.1`
+- branch linkage: `automation/codex-maintenance-0.179.0`
 - manual closeout required: `true`
 
 ## Writable surfaces
@@ -137,9 +95,9 @@ Guarded lifecycle command names appear below as contract metadata or as instruct
 - `crates/codex/**`
 - `crates/agent_api/**`
 - `cli_manifests/codex/artifacts.lock.json`
-- `cli_manifests/codex/snapshots/0.156.1/**`
-- `cli_manifests/codex/reports/0.156.1/**`
-- `cli_manifests/codex/versions/0.156.1.json`
+- `cli_manifests/codex/snapshots/0.179.0/**`
+- `cli_manifests/codex/reports/0.179.0/**`
+- `cli_manifests/codex/versions/0.179.0.json`
 - `cli_manifests/codex/wrapper_coverage.json`
 - `cli_manifests/support_matrix/current.json`
 - `docs/specs/unified-agent-api/support-matrix.md`
@@ -178,7 +136,7 @@ Packet recovery is a maintainer action run from outside a relay session. An agen
 
 - recreate packet command: `cargo run -p xtask -- refresh-agent --request docs/agents/lifecycle/codex-maintenance/governance/maintenance-request.toml --write`
 - reopen pr body path: `docs/agents/lifecycle/codex-maintenance/governance/pr-summary.md`
-- reopen pr branch: `automation/codex-maintenance-0.156.1`
+- reopen pr branch: `automation/codex-maintenance-0.179.0`
 - notes:
 - If PR creation fails after packet generation, rerun packet regeneration from the frozen request and reopen the PR from the generated pr-summary path.
 - If the local execution-host preflight (local Codex CLI host via execute-agent-maintenance) fails, fix the Codex binary/auth state and rerun `execute-agent-maintenance --dry-run` before write mode.
@@ -203,7 +161,7 @@ cargo run -p xtask -- close-agent-maintenance --request docs/agents/lifecycle/co
 ## Exact maintained-agent prompt
 
 ```md
-# Packet PR Maintenance Prompt (`0.156.1`)
+# Packet PR Maintenance Prompt (`0.179.0`)
 
 This template renders the exact maintained-agent prompt for `codex` packet execution.
 `docs/agents/lifecycle/codex-maintenance/HANDOFF.md` remains canonical and `governance/pr-summary.md` is derivative.
@@ -212,7 +170,7 @@ This template renders the exact maintained-agent prompt for `codex` packet execu
 
 ## Goal
 
-Execute the automated maintenance packet for `codex` target `0.156.1`.
+Execute the automated maintenance packet for `codex` target `0.179.0`.
 
 ## Frozen request contract
 
@@ -235,23 +193,23 @@ Execute the automated maintenance packet for `codex` target `0.156.1`.
 
 ## Required workflow
 
-1. Compare the current validated baseline from `cli_manifests/codex/latest_validated.txt` against the target `0.156.1` artifacts.
+1. Compare the current validated baseline from `cli_manifests/codex/latest_validated.txt` against the target `0.179.0` artifacts.
 2. Use `support_surface_audit` to classify newly discovered non-TUI surface, preexisting non-TUI debt, required uplifts, and allowed deferrals.
-3. For each `deferred_preexisting_gaps` row that also appears in `required_uplifts_this_run`, decide whether its `defer_reason` still holds at `0.156.1`. If it does, re-authorize that identity's existing debt row or rows in `docs/specs/unified-agent-api/non-tui-support-debt.md` in place:
-   - set `authorized_at_version` to `0.156.1`;
-   - set `scope_target_triples` so the rows together cover exactly the targets whose `cli_manifests/codex/reports/0.156.1/coverage.<target>.json` lists the surface, with no target in two rows;
-   - set `authorization_evidence_ref` to `cli_manifests/codex/reports/0.156.1/coverage.any.json`.
+3. For each `deferred_preexisting_gaps` row that also appears in `required_uplifts_this_run`, decide whether its `defer_reason` still holds at `0.179.0`. If it does, re-authorize that identity's existing debt row or rows in `docs/specs/unified-agent-api/non-tui-support-debt.md` in place:
+   - set `authorized_at_version` to `0.179.0`;
+   - set `scope_target_triples` so the rows together cover exactly the targets whose `cli_manifests/codex/reports/0.179.0/coverage.<target>.json` lists the surface, with no target in two rows;
+   - set `authorization_evidence_ref` to `cli_manifests/codex/reports/0.179.0/coverage.any.json`.
 
    Change no other field and add no row. If the blocker no longer holds, treat the row as an uplift.
 4. Land bounded wrapper/backend/manifest/publication updates for every remaining row in `required_uplifts_this_run`. Newly discovered surface is never deferred (maintenance-request contract field invariant 3), and no debt row may be added.
-5. Refresh or create version-scoped manifest artifacts under `cli_manifests/codex/snapshots/0.156.1/`, `cli_manifests/codex/reports/0.156.1/`, and `cli_manifests/codex/versions/0.156.1.json` as required by the packet.
+5. Refresh or create version-scoped manifest artifacts under `cli_manifests/codex/snapshots/0.179.0/`, `cli_manifests/codex/reports/0.179.0/`, and `cli_manifests/codex/versions/0.179.0.json` as required by the packet.
 6. An agent executing this packet inside a relay session does not run `close-agent-maintenance` or `prepare-agent-closeout`; after the declared green gates pass, the actor handed the packet PR records the closeout.
 
 ## Support depth
 
 This section applies when the request has a `[support_depth]` table. Where it conflicts with the workflow above, follow this section.
 
-- `cli_manifests/codex/reports/0.156.1/depth-record.json` is the frozen record this packet must satisfy. Its `policy` states what each operation promises. Its `obligations` states what each promise must prove.
+- `cli_manifests/codex/reports/0.179.0/depth-record.json` is the frozen record this packet must satisfy. Its `policy` states what each operation promises. Its `obligations` states what each promise must prove.
 - Do not change the record's `event`, `policy`, `obligations` or `acceptance_entries`. Promises, selected operations and classifications are maintainer decisions.
 - Every file in `obligations.acquired_inputs` is frozen, wrapper and backend source included, and so is `docs/specs/unified-agent-api/non-tui-support-debt.md`. The host refuses the whole run if one of them changes. If an uplift or a debt row needs such a change, do not make it. Record the row and the change it needs in `docs/agents/lifecycle/codex-maintenance/governance/maintainer-follow-up.md`. A maintainer lands the change and prepares the packet again.
 - Before the green gates, run `cargo run -p xtask -- depth-evidence-assemble`. It writes the record's `execution` part and its receipt files from evidence the host already authenticated. Never write or edit those yourself.
@@ -261,7 +219,7 @@ This section applies when the request has a `[support_depth]` table. Where it co
 ## Done criteria
 
 - Changes stay within the writable surfaces frozen in `docs/agents/lifecycle/codex-maintenance/governance/maintenance-request.toml`.
-- Every row in `required_uplifts_this_run` is uplifted, or is a preexisting debt row re-authorized at `0.156.1`; newly discovered surface is never deferred.
+- Every row in `required_uplifts_this_run` is uplifted, or is a preexisting debt row re-authorized at `0.179.0`; newly discovered surface is never deferred.
 - `cargo run -p xtask -- codex-validate --root cli_manifests/codex` passes.
 - `cargo run -p xtask -- maintenance-audit-status --request docs/agents/lifecycle/codex-maintenance/governance/maintenance-request.toml` exits 0.
 - The remaining ordered commands and green gates from `docs/agents/lifecycle/codex-maintenance/HANDOFF.md` pass or are captured in maintainer follow-up notes.
