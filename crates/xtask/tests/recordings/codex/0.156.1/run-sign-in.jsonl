@@ -1,0 +1,4 @@
+{"type":"thread.started","thread_id":"01a2a54e-9c76-7170-83b1-91fdcd5ce045"}
+{"type":"turn.started"}
+{"type":"error","message":"unexpected status 401 Unauthorized: Incorrect API key provided: sk-uaa-check-secret-in-error, url: http://127.0.0.1:0/v1/responses"}
+{"type":"turn.failed","error":{"message":"unexpected status 401 Unauthorized: Incorrect API key provided: sk-uaa-check-secret-in-error, url: http://127.0.0.1:0/v1/responses"}}

@@ -1,0 +1,622 @@
+//! Runs one agent through the shared API in throwaway folders, and says what a caller saw.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    future::Future,
+    path::{Path, PathBuf},
+    pin::pin,
+    process::Command,
+    sync::{Mutex, MutexGuard, PoisonError},
+    time::Duration,
+};
+
+use agent_api::{
+    AgentWrapperCompletion, AgentWrapperError, AgentWrapperEvent, AgentWrapperEventKind,
+    AgentWrapperGateway, AgentWrapperKind, AgentWrapperRunRequest,
+};
+use futures_util::StreamExt;
+use serde_json::{json, Value};
+use tokio::time::Instant;
+
+use super::{
+    recordings::{self, Recording},
+    script::{ModelRequest, Script},
+    server::Server,
+    Agent, BackendOptions, KEY_ENV, SECRET_KEY,
+};
+
+/// No scenario needs more than a few seconds. A run still going after this is a failure.
+const RUN_LIMIT: Duration = Duration::from_secs(45);
+/// How long a finished run may take to leave no process behind.
+const SETTLE_LIMIT: Duration = Duration::from_secs(8);
+
+const NON_INTERACTIVE: &str = "agent_api.exec.non_interactive";
+pub const MODEL: &str = "agent_api.config.model.v1";
+pub const ADD_DIRS: &str = "agent_api.exec.add_dirs.v1";
+pub const RESUME: &str = "agent_api.session.resume.v1";
+pub const FORK: &str = "agent_api.session.fork.v1";
+
+/// The two ways a caller can start a run. A fork is an extension on the first.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Route {
+    Run,
+    Interactive,
+}
+
+impl Route {
+    pub const BOTH: [Self; 2] = [Self::Run, Self::Interactive];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Run => "run",
+            Self::Interactive => "interactive",
+        }
+    }
+}
+
+/// The folders and addresses of one scenario.
+pub struct Place {
+    /// Runs the real CLI after noting its arguments, and keeps a copy of its output.
+    pub launcher: PathBuf,
+    /// Stands for the user's own home. Nothing may change here.
+    pub home: PathBuf,
+    /// The agent's settings folder for this scenario.
+    pub settings: PathBuf,
+    pub work: PathBuf,
+    /// Outside the working folder.
+    pub extra: PathBuf,
+    pub server_url: String,
+    log: PathBuf,
+    temp: PathBuf,
+}
+
+pub struct Launch {
+    pub pid: String,
+    pub arguments: String,
+}
+
+/// When to interrupt a run that is under way.
+#[derive(Clone, Debug)]
+pub enum When {
+    /// The model has the request and is not answering.
+    ModelIsSilent,
+    FileExists(PathBuf),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Interrupt {
+    Cancel,
+    KillCli,
+    DropHandle,
+}
+
+pub struct Ask {
+    route: Route,
+    request: AgentWrapperRunRequest,
+    options: BackendOptions,
+    interrupt: Option<(Interrupt, When)>,
+}
+
+impl Ask {
+    pub fn new(route: Route, prompt: &str) -> Self {
+        Self {
+            route,
+            request: AgentWrapperRunRequest {
+                prompt: prompt.into(),
+                ..AgentWrapperRunRequest::default()
+            },
+            options: BackendOptions::default(),
+            interrupt: None,
+        }
+    }
+
+    pub fn with(mut self, key: &str, value: Value) -> Self {
+        self.request.extensions.insert(key.into(), value);
+        self
+    }
+
+    pub fn env(mut self, key: &str, value: &str) -> Self {
+        self.request.env.insert(key.into(), value.into());
+        self
+    }
+
+    pub fn timeout(mut self, limit: Duration) -> Self {
+        self.request.timeout = Some(limit);
+        self
+    }
+
+    pub fn options(mut self, options: BackendOptions) -> Self {
+        self.options = options;
+        self
+    }
+
+    pub fn interrupt(mut self, how: Interrupt, when: When) -> Self {
+        self.interrupt = Some((how, when));
+        self
+    }
+}
+
+/// What the caller saw, plus what the CLI and the model server saw.
+#[derive(Default)]
+pub struct Seen {
+    pub events: Vec<AgentWrapperEvent>,
+    /// `None` only when the run did not end, or the handle was dropped.
+    pub completion: Option<Result<AgentWrapperCompletion, AgentWrapperError>>,
+    /// Events that came after the completion. The shared API promises none.
+    pub late: usize,
+    pub launched: usize,
+    pub requests: Vec<ModelRequest>,
+    pub took: Duration,
+    /// Processes of this run that were still alive after it ended.
+    pub leftovers: Vec<String>,
+}
+
+impl Seen {
+    pub fn succeeded(&self) -> bool {
+        matches!(&self.completion, Some(Ok(done)) if done.status.success())
+    }
+
+    /// The run in the words a caller can read: how it ended, and the last error event.
+    pub fn ending(&self) -> String {
+        let ended = match &self.completion {
+            None => "did not end".to_string(),
+            Some(Ok(done)) if done.status.success() => "succeeded".to_string(),
+            Some(Ok(done)) => format!("ended with {}", done.status),
+            Some(Err(error)) => format!("error \"{error}\""),
+        };
+        match self.errors().last() {
+            Some(message) => format!("{ended}, last error event \"{message}\""),
+            None => ended,
+        }
+    }
+
+    pub fn errors(&self) -> impl Iterator<Item = &str> {
+        self.of(AgentWrapperEventKind::Error)
+            .map(|event| event.message.as_deref().unwrap_or("no message"))
+    }
+
+    pub fn of(&self, kind: AgentWrapperEventKind) -> impl Iterator<Item = &AgentWrapperEvent> {
+        self.events.iter().filter(move |event| event.kind == kind)
+    }
+
+    pub fn text(&self) -> String {
+        self.of(AgentWrapperEventKind::TextOutput)
+            .filter_map(|event| event.text.as_deref())
+            .collect()
+    }
+
+    pub fn final_text(&self) -> Option<&str> {
+        match &self.completion {
+            Some(Ok(done)) => done.final_text.as_deref(),
+            _ => None,
+        }
+    }
+
+    pub fn session_id(&self) -> Option<String> {
+        let completed = match &self.completion {
+            Some(Ok(done)) => done.data.as_ref(),
+            _ => None,
+        };
+        completed
+            .into_iter()
+            .chain(self.events.iter().filter_map(|event| event.data.as_ref()))
+            .find_map(|data| data["session"]["id"].as_str().map(str::to_string))
+    }
+
+    /// Everything the caller was given, as text to search.
+    pub fn everything(&self) -> String {
+        let mut all: Vec<String> = self.events.iter().map(event_text).collect();
+        all.push(match &self.completion {
+            Some(Ok(done)) => format!("{:?} {}", done.final_text, json!(done.data)),
+            Some(Err(error)) => error.to_string(),
+            None => String::new(),
+        });
+        all.join("\n")
+    }
+
+    pub fn tool_outputs(&self) -> String {
+        let outputs = self.requests.iter().flat_map(ModelRequest::tool_outputs);
+        outputs.collect::<Vec<_>>().join("\n")
+    }
+}
+
+pub fn event_text(event: &AgentWrapperEvent) -> String {
+    json!([event.channel, event.text, event.message, event.data]).to_string()
+}
+
+pub(super) fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub struct Bench {
+    pub agent: &'static dyn Agent,
+    binary: PathBuf,
+    root: PathBuf,
+    runtime: tokio::runtime::Runtime,
+    outside: Mutex<BTreeSet<String>>,
+    /// Every run's caller-visible text, for the check that no secret is in it.
+    given: Mutex<Vec<(String, String)>>,
+    changed_homes: Mutex<Vec<String>>,
+    recorded: Mutex<Vec<Recording>>,
+}
+
+impl Bench {
+    pub fn new(agent: &'static dyn Agent, binary: PathBuf, root: PathBuf) -> Result<Self, String> {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .map_err(|error| format!("start the async runtime: {error}"))?;
+        Ok(Self {
+            agent,
+            binary,
+            root,
+            runtime,
+            outside: Mutex::default(),
+            given: Mutex::default(),
+            changed_homes: Mutex::default(),
+            recorded: Mutex::default(),
+        })
+    }
+
+    pub fn block_on<F: Future>(&self, future: F) -> F::Output {
+        self.runtime.block_on(future)
+    }
+
+    pub fn outside(&self) -> Vec<String> {
+        locked(&self.outside).iter().cloned().collect()
+    }
+
+    pub fn given(&self) -> Vec<(String, String)> {
+        locked(&self.given).clone()
+    }
+
+    pub fn changed_homes(&self) -> Vec<String> {
+        locked(&self.changed_homes).clone()
+    }
+
+    pub fn recorded(&self) -> Vec<Recording> {
+        locked(&self.recorded).clone()
+    }
+
+    pub fn world(&self, name: &str, scripts: Vec<Script>) -> Result<World<'_>, String> {
+        World::new(self, name, scripts).map_err(|error| format!("prepare `{name}`: {error}"))
+    }
+
+    /// One scenario that needs a single run.
+    pub fn one(&self, name: &str, scripts: Vec<Script>, ask: Ask) -> Result<Seen, String> {
+        let name = format!("{}-{name}", ask.route.name());
+        let world = self.world(&name, scripts)?;
+        Ok(world.run(ask))
+    }
+}
+
+pub struct World<'a> {
+    bench: &'a Bench,
+    name: String,
+    pub place: Place,
+    server: Server,
+    home_before: BTreeMap<PathBuf, Vec<u8>>,
+}
+
+impl<'a> World<'a> {
+    fn new(bench: &'a Bench, name: &str, scripts: Vec<Script>) -> std::io::Result<Self> {
+        let root = bench.root.join(name);
+        let folder = |name: &str| {
+            let path = root.join(name);
+            fs::create_dir_all(&path).map(|()| path)
+        };
+        let server = Server::start(bench.agent, scripts)?;
+        let place = Place {
+            launcher: root.join("launch"),
+            home: folder("home")?,
+            settings: folder("settings")?,
+            work: folder("work")?,
+            extra: folder("extra")?,
+            log: folder("log")?,
+            temp: folder("temp")?,
+            server_url: server.url(),
+        };
+        // Its own project, so that no agent reads this repository's instructions.
+        run_tool(Command::new("git").args(["init", "-q"]).arg(&place.work))?;
+        // The user's own settings name a model nobody asked for. Using it would show.
+        let own = bench.agent.settings_file_in(&place.home);
+        if let Some(parent) = own.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(own, bench.agent.settings_with_model("users-own-model"))?;
+        bench.agent.write_settings(&place)?;
+        write_launcher(&place, &bench.binary)?;
+        let home_before = snapshot(&place.home)?;
+        Ok(Self {
+            bench,
+            name: name.into(),
+            place,
+            server,
+            home_before,
+        })
+    }
+
+    /// Replaces the process environment's user values. The key is a dummy.
+    pub fn env(&self) -> BTreeMap<String, String> {
+        let path = |path: &Path| path.display().to_string();
+        let proxy = &self.place.server_url;
+        [
+            ("HOME", path(&self.place.home)),
+            ("TMPDIR", path(&self.place.temp)),
+            (KEY_ENV, SECRET_KEY.to_string()),
+            // Anything not on this computer goes to the fake server, which refuses and notes it.
+            ("HTTPS_PROXY", proxy.clone()),
+            ("HTTP_PROXY", proxy.clone()),
+            ("ALL_PROXY", proxy.clone()),
+            ("NO_PROXY", "127.0.0.1,localhost".to_string()),
+        ]
+        .into_iter()
+        .map(|(key, value)| (key.to_string(), value))
+        .collect()
+    }
+
+    /// Asks the real CLI directly, without the wrapper.
+    pub fn cli(&self, arguments: &[&str]) -> Result<String, String> {
+        let output = Command::new(&self.bench.binary)
+            .args(arguments)
+            .envs(self.env())
+            .envs([self.bench.agent.settings_env(&self.place)])
+            .current_dir(&self.place.work)
+            .output()
+            .map_err(|error| error.to_string())?;
+        if !output.status.success() {
+            return Err(format!("{arguments:?} ended with {}", output.status));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
+    pub fn launches(&self) -> Vec<Launch> {
+        let log = fs::read_to_string(self.place.log.join("launches")).unwrap_or_default();
+        log.lines()
+            .filter_map(|line| line.split_once(' '))
+            .map(|(pid, arguments)| Launch {
+                pid: pid.into(),
+                arguments: arguments.into(),
+            })
+            .collect()
+    }
+
+    pub fn backend(
+        &self,
+        options: BackendOptions,
+    ) -> std::sync::Arc<dyn agent_api::AgentWrapperBackend> {
+        self.bench.agent.backend(&self.place, options)
+    }
+
+    pub fn run(&self, ask: Ask) -> Seen {
+        let launches_before = self.launches().len();
+        let requests_before = self.server.requests().len();
+        let Ask {
+            route,
+            mut request,
+            options,
+            interrupt,
+        } = ask;
+        request.working_dir = Some(self.place.work.clone());
+        for (key, value) in self.env() {
+            request.env.entry(key).or_insert(value);
+        }
+        if route == Route::Interactive {
+            request
+                .extensions
+                .insert(NON_INTERACTIVE.into(), json!(false));
+        }
+        let started = Instant::now();
+        let mut seen = Seen::default();
+        self.bench
+            .block_on(self.follow(request, options, interrupt, &mut seen));
+        seen.took = started.elapsed();
+        let launches = self.launches().split_off(launches_before);
+        seen.leftovers = self.settle(&launches);
+        seen.launched = launches.len();
+        seen.requests = self.server.requests().split_off(requests_before);
+        locked(&self.bench.given).push((self.name.clone(), seen.everything()));
+        seen
+    }
+
+    async fn follow(
+        &self,
+        request: AgentWrapperRunRequest,
+        options: BackendOptions,
+        interrupt: Option<(Interrupt, When)>,
+        seen: &mut Seen,
+    ) {
+        let deadline = Instant::now() + RUN_LIMIT;
+        let kind = match AgentWrapperKind::new(self.bench.agent.id()) {
+            Ok(kind) => kind,
+            Err(error) => return seen.completion = Some(Err(error)),
+        };
+        let mut gateway = AgentWrapperGateway::new();
+        if let Err(error) = gateway.register(self.backend(options)) {
+            return seen.completion = Some(Err(error));
+        }
+        // Cancelling needs the control entry point. Everything else uses the plain one.
+        let wants_cancel = matches!(interrupt, Some((Interrupt::Cancel, _)));
+        let start = async {
+            if wants_cancel {
+                let control = gateway.run_control(&kind, request).await?;
+                Ok((control.handle, Some(control.cancel)))
+            } else {
+                Ok((gateway.run(&kind, request).await?, None))
+            }
+        };
+        let (handle, cancel) = match tokio::time::timeout_at(deadline, start).await {
+            Ok(Ok(started)) => started,
+            Ok(Err(error)) => return seen.completion = Some(Err(error)),
+            Err(_) => return,
+        };
+        let mut events = handle.events;
+        let mut completion = handle.completion;
+        let mut open = true;
+        let mut waiting = interrupt;
+        let mut end = pin!(tokio::time::sleep_until(deadline));
+        while open || seen.completion.is_none() {
+            tokio::select! {
+                event = events.next(), if open => match event {
+                    Some(event) => {
+                        seen.late += usize::from(seen.completion.is_some());
+                        seen.events.push(event);
+                    }
+                    None => open = false,
+                },
+                done = &mut completion, if seen.completion.is_none() => {
+                    seen.completion = Some(done);
+                }
+                () = &mut end => return,
+                () = tokio::time::sleep(Duration::from_millis(40)), if waiting.is_some() => {
+                    let now = waiting.as_ref().is_some_and(|(_, when)| self.is_time(when));
+                    let Some((how, _)) = (if now { waiting.take() } else { None }) else {
+                        continue;
+                    };
+                    match (how, &cancel) {
+                        (Interrupt::Cancel, Some(cancel)) => cancel.cancel(),
+                        (Interrupt::Cancel, None) => {}
+                        (Interrupt::KillCli, _) => {
+                            if let Some(last) = self.launches().last() {
+                                signal("-KILL", &last.pid);
+                            }
+                        }
+                        (Interrupt::DropHandle, _) => return,
+                    }
+                }
+            }
+        }
+    }
+
+    fn is_time(&self, when: &When) -> bool {
+        match when {
+            When::ModelIsSilent => self.server.hanging() > 0,
+            // A second later, so that news of the command had time to reach the caller.
+            When::FileExists(path) => fs::metadata(path)
+                .and_then(|file| file.modified())
+                .is_ok_and(|made| made.elapsed().is_ok_and(|age| age > Duration::from_secs(1))),
+        }
+    }
+
+    /// Waits for the CLI and everything it started to go, then stops and names what did not.
+    fn settle(&self, launches: &[Launch]) -> Vec<String> {
+        let started = Instant::now();
+        loop {
+            let alive = self.alive(launches);
+            if alive.is_empty() || started.elapsed() > SETTLE_LIMIT {
+                for (pid, _) in &alive {
+                    signal("-KILL", pid);
+                }
+                return alive.into_iter().map(|(_, command)| command).collect();
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// The launched processes by id, and any other whose command names this scenario's folder.
+    fn alive(&self, launches: &[Launch]) -> Vec<(String, String)> {
+        let root = self.bench.root.join(&self.name).display().to_string();
+        let Ok(output) = Command::new("ps").args(["-axo", "pid=,command="]).output() else {
+            return vec![(String::new(), "ps did not run".into())];
+        };
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter_map(|line| line.trim_start().split_once(' '))
+            .filter(|(pid, command)| {
+                command.contains(&root) || launches.iter().any(|launch| launch.pid == *pid)
+            })
+            .filter(|(_, command)| !command.contains("/log/output."))
+            .map(|(pid, command)| {
+                let command = command
+                    .replace(&root, "<scenario>")
+                    .replace(&self.bench.binary.display().to_string(), "<the CLI>");
+                (pid.to_string(), command.chars().take(90).collect())
+            })
+            .collect()
+    }
+
+    /// What each run of this scenario printed, in order.
+    fn recordings(&self) -> Vec<Recording> {
+        let launches = self.launches().into_iter();
+        let runs = launches.filter(|launch| self.bench.agent.is_run(&launch.arguments));
+        runs.enumerate()
+            .filter_map(|(at, launch)| {
+                let file = self.place.log.join(format!("output.{}", launch.pid));
+                Some(Recording {
+                    name: match at {
+                        0 => self.name.clone(),
+                        _ => format!("{}-{}", self.name, at + 1),
+                    },
+                    arguments: launch.arguments,
+                    output: fs::read_to_string(file).ok()?,
+                })
+            })
+            .collect()
+    }
+}
+
+impl Drop for World<'_> {
+    fn drop(&mut self) {
+        locked(&self.bench.outside).extend(self.server.outside());
+        if recordings::kept(&self.name) {
+            let recordings = self.recordings();
+            locked(&self.bench.recorded).extend(recordings);
+        }
+        if snapshot(&self.place.home).ok().as_ref() != Some(&self.home_before) {
+            let name = self.name.clone();
+            locked(&self.bench.changed_homes).push(name);
+        }
+    }
+}
+
+fn signal(name: &str, pid: &str) {
+    if !pid.is_empty() {
+        let _ = Command::new("kill").args([name, pid]).status();
+    }
+}
+
+fn run_tool(command: &mut Command) -> std::io::Result<()> {
+    let status = command.status()?;
+    if status.success() {
+        return Ok(());
+    }
+    Err(std::io::Error::other(format!("{command:?}: {status}")))
+}
+
+/// `exec` keeps the process id, so stopping the launcher stops the real CLI.
+fn write_launcher(place: &Place, binary: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let log = quoted(&place.log);
+    let script = format!(
+        "#!/bin/bash\n\
+         {{ printf '%s' \"$$\"; printf ' %q' \"$@\"; echo; }} >> {log}/launches\n\
+         exec {} \"$@\" > >(exec /usr/bin/tee {log}/output.\"$$\")\n",
+        quoted(binary)
+    );
+    fs::write(&place.launcher, script)?;
+    fs::set_permissions(&place.launcher, fs::Permissions::from_mode(0o755))
+}
+
+fn quoted(path: &Path) -> String {
+    format!("'{}'", path.display().to_string().replace('\'', r"'\''"))
+}
+
+fn snapshot(folder: &Path) -> std::io::Result<BTreeMap<PathBuf, Vec<u8>>> {
+    let mut files = BTreeMap::new();
+    let mut folders = vec![folder.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(folder)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                files.insert(path.clone(), Vec::new());
+                folders.push(path);
+            } else {
+                let bytes = fs::read(&path)?;
+                files.insert(path, bytes);
+            }
+        }
+    }
+    Ok(files)
+}

@@ -1,0 +1,617 @@
+//! The checks behind each row, and those of requests, sessions, safety, side effects and commands.
+//! Each one looks at what a caller of the shared API sees, or at what reached the CLI and the model.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Mutex,
+    },
+    time::Duration,
+};
+
+use agent_api::{
+    mcp::{
+        AgentWrapperMcpAddRequest, AgentWrapperMcpAddTransport, AgentWrapperMcpCommandContext,
+        AgentWrapperMcpCommandOutput, AgentWrapperMcpGetRequest, AgentWrapperMcpListRequest,
+        AgentWrapperMcpRemoveRequest,
+    },
+    AgentWrapperError, AgentWrapperGateway, AgentWrapperKind, AgentWrapperRunRequest,
+};
+use serde_json::json;
+
+use super::{
+    bench::{locked, Ask, Bench, Route, Seen, World, ADD_DIRS, FORK, MODEL, RESUME},
+    outcomes::{errors, failed_command, process, tool_events, tools},
+    report::{Report, Row},
+    script::{call, say, Call, Script, SECRET_IN_ERROR},
+    BackendOptions, SECRET_KEY,
+};
+
+pub type Found = Result<(), String>;
+
+const EXTERNAL_SANDBOX: &str = "agent_api.exec.external_sandbox.v1";
+
+/// Real CLIs running at the same time. More would slow each one down.
+const AT_ONCE: usize = 5;
+
+type Section = fn(&Bench, &mut Report, Route) -> Result<(), String>;
+
+const ON_EACH_ROUTE: [Section; 8] = [
+    tools,
+    errors,
+    process,
+    requests,
+    sessions,
+    safety,
+    failed_command,
+    project_settings,
+];
+const ONCE: [Section; 3] = [
+    |bench, report, _| fork(bench, report),
+    |bench, report, _| mcp(bench, report),
+    |bench, report, _| bench.agent.own_checks(bench, report),
+];
+
+pub fn run(bench: &Bench, report: &mut Report) -> Result<(), String> {
+    let each = Route::BOTH.map(|route| ON_EACH_ROUTE.map(|section| (section, route)));
+    let once = ONCE.map(|section| (section, Route::Run));
+    let sections = [each.concat(), once.to_vec()].concat();
+
+    let next = AtomicUsize::new(0);
+    let done = Mutex::new(BTreeMap::new());
+    std::thread::scope(|scope| {
+        for _ in 0..AT_ONCE {
+            scope.spawn(|| loop {
+                let at = next.fetch_add(1, Ordering::SeqCst);
+                let Some((section, route)) = sections.get(at) else {
+                    return;
+                };
+                let mut part = Report::default();
+                let ended = section(bench, &mut part, *route);
+                locked(&done).insert(at, ended.map(|()| part));
+            });
+        }
+    });
+    // In the order above, whatever finished first.
+    for part in std::mem::take(&mut *locked(&done)).into_values() {
+        report.add(part?);
+    }
+    limits(bench, report);
+    by_name(bench, report);
+    Ok(())
+}
+
+/// Conclusions over all runs, so these come last.
+pub fn afterwards(bench: &Bench, report: &mut Report) {
+    let changed = bench.changed_homes();
+    report.check(
+        Row::SideEffects,
+        "all",
+        "the user's own settings folder stays as it was",
+        ensure(changed.is_empty(), || {
+            format!("changed in: {}", changed.join(", "))
+        }),
+    );
+    let mut leaks = Vec::new();
+    for (name, given) in bench.given() {
+        if [SECRET_KEY, SECRET_IN_ERROR]
+            .iter()
+            .any(|secret| given.contains(secret))
+        {
+            leaks.push(name);
+        }
+    }
+    report.check(
+        Row::SideEffects,
+        "all",
+        "no secret in events or errors",
+        ensure(leaks.is_empty(), || {
+            format!("found in: {}", leaks.join(", "))
+        }),
+    );
+}
+
+pub fn ensure(good: bool, why: impl FnOnce() -> String) -> Found {
+    if good {
+        Ok(())
+    } else {
+        Err(why())
+    }
+}
+
+fn requests(bench: &Bench, report: &mut Report, route: Route) -> Result<(), String> {
+    let name = route.name();
+    let prompt = "report the folder";
+    let look = "/bin/pwd; echo \"$UAA_CHECK_VALUE\"";
+    let script = Script::new(prompt, vec![call(Call::Shell(look.into())), say("ok")]);
+    let world = bench.world(&format!("{name}-request"), vec![script])?;
+    let model = bench.agent.models()[1];
+    let seen = world.run(
+        Ask::new(route, prompt)
+            .with(MODEL, json!(model))
+            .env("UAA_CHECK_VALUE", "value-from-the-caller"),
+    );
+    let ending = || format!("the run {}", seen.ending());
+    let sent = seen.requests.iter().any(|r| r.has_user_text(prompt));
+    report.check(
+        Row::Requests,
+        name,
+        "the prompt reaches the model",
+        ensure(sent, ending),
+    );
+    let models: BTreeSet<_> = seen.requests.iter().map(|r| r.model.clone()).collect();
+    let right = models == BTreeSet::from([Some(model.to_string())]);
+    report.check(
+        Row::Requests,
+        name,
+        "the model reaches the CLI",
+        ensure(right, || {
+            format!("asked for {model}, the CLI used {models:?}")
+        }),
+    );
+    let outputs = seen.tool_outputs();
+    let folder = world.place.work.display().to_string();
+    let shown = || format!("a command printed {outputs:?}; {}", ending());
+    report.check(
+        Row::Requests,
+        name,
+        "the working folder reaches the CLI",
+        ensure(outputs.lines().any(|line| line == folder), shown),
+    );
+    report.check(
+        Row::Requests,
+        name,
+        "environment values reach the CLI",
+        ensure(outputs.contains("value-from-the-caller"), shown),
+    );
+
+    let (made, seen) = write_outside(bench, route, "extra-folder", |world, ask| {
+        ask.with(ADD_DIRS, json!({"dirs": [world.place.extra]}))
+    })?;
+    report.check(
+        Row::Requests,
+        name,
+        "extra folders reach the CLI",
+        ensure(made, || {
+            format!("a command could not write there; the run {}", seen.ending())
+        }),
+    );
+
+    let prompt = "--version is only text";
+    let seen = bench.one("dash", Vec::new(), Ask::new(route, prompt))?;
+    let sent = seen.requests.iter().any(|r| r.has_user_text(prompt));
+    report.check(
+        Row::Requests,
+        name,
+        "a prompt that starts with dashes is still a prompt",
+        ensure(sent, || format!("the run {}", seen.ending())),
+    );
+
+    let unknown = Ask::new(route, "hi").with("agent_api.unknown.key.v1", json!(true));
+    for (case, what, ask) in [
+        (
+            "unknown",
+            "an unknown request is refused before launch",
+            unknown,
+        ),
+        (
+            "empty",
+            "an empty prompt is refused before launch",
+            Ask::new(route, " "),
+        ),
+    ] {
+        let seen = bench.one(case, Vec::new(), ask)?;
+        let refused = matches!(
+            seen.completion,
+            Some(Err(AgentWrapperError::UnsupportedCapability { .. }
+                | AgentWrapperError::InvalidRequest { .. }))
+        );
+        report.check(
+            Row::Requests,
+            name,
+            what,
+            ensure(refused && seen.launched == 0, || {
+                format!("{} launches; the run {}", seen.launched, seen.ending())
+            }),
+        );
+    }
+    Ok(())
+}
+
+/// Asks for a command that writes to the extra folder, and says whether the file is there.
+fn write_outside(
+    bench: &Bench,
+    route: Route,
+    name: &str,
+    adjust: impl FnOnce(&World, Ask) -> Ask,
+) -> Result<(bool, Seen), String> {
+    let world_name = format!("{}-{name}", route.name());
+    // The path is known only to the command itself: the extra folder is next to the working one.
+    let write = "echo written > ../extra/outside.txt; echo written > inside.txt";
+    let script = Script::new("write", vec![call(Call::Shell(write.into())), say("ok")]);
+    let world = bench.world(&world_name, vec![script])?;
+    let seen = world.run(adjust(&world, Ask::new(route, "write")));
+    if !world.place.work.join("inside.txt").exists() {
+        return Err(format!(
+            "{world_name}: no command ran; the run {}",
+            seen.ending()
+        ));
+    }
+    Ok((world.place.extra.join("outside.txt").exists(), seen))
+}
+
+fn sessions(bench: &Bench, report: &mut Report, route: Route) -> Result<(), String> {
+    let name = route.name();
+    let world = bench.world(&format!("{name}-session"), Vec::new())?;
+    let first = world.run(Ask::new(route, "remember KIWI"));
+    let id = first.session_id();
+    report.check(
+        Row::Sessions,
+        name,
+        "a run returns its session id",
+        ensure(id.is_some(), || {
+            format!("no id; the run {}", first.ending())
+        }),
+    );
+    let id = id.unwrap_or_default();
+    for (what, selector) in [
+        ("resume by id", json!({"selector": "id", "id": id})),
+        ("resume the last session", json!({"selector": "last"})),
+    ] {
+        let seen = world.run(Ask::new(route, "and then").with(RESUME, selector));
+        let continued = seen
+            .requests
+            .iter()
+            .any(|r| r.has_user_text("KIWI") && r.has_user_text("and then"));
+        report.check(
+            Row::Sessions,
+            name,
+            what,
+            ensure(
+                continued && seen.succeeded() && seen.session_id().as_ref() == Some(&id),
+                || {
+                    format!(
+                        "history sent: {continued}; same id: {}; the run {}",
+                        seen.session_id().as_ref() == Some(&id),
+                        seen.ending()
+                    )
+                },
+            ),
+        );
+    }
+    missing_session(bench, report, route, RESUME, "resume")
+}
+
+fn missing_session(
+    bench: &Bench,
+    report: &mut Report,
+    route: Route,
+    key: &str,
+    what: &str,
+) -> Result<(), String> {
+    let unknown = "00000000-0000-4000-8000-000000000000";
+    for (case, selector, wanted) in [
+        (
+            "unknown-id",
+            json!({"selector": "id", "id": unknown}),
+            "session not found",
+        ),
+        ("nothing", json!({"selector": "last"}), "no session found"),
+    ] {
+        let ask = Ask::new(route, "go").with(key, selector);
+        let seen = bench.one(&format!("{what}-{case}"), Vec::new(), ask)?;
+        let clear =
+            matches!(&seen.completion, Some(Err(error)) if error.to_string().contains(wanted));
+        report.check(
+            Row::Sessions,
+            route.name(),
+            &format!("{what} with {} says \"{wanted}\"", case.replace('-', " ")),
+            ensure(clear, || format!("the run {}", seen.ending())),
+        );
+    }
+    Ok(())
+}
+
+fn fork(bench: &Bench, report: &mut Report) -> Result<(), String> {
+    let world = bench.world("fork", Vec::new())?;
+    let first = world.run(Ask::new(Route::Run, "remember KIWI"));
+    let id = first.session_id().unwrap_or_default();
+    let by_id = json!({"selector": "id", "id": id});
+    for (what, selector) in [
+        ("fork by id", by_id.clone()),
+        ("fork the last session", json!({"selector": "last"})),
+    ] {
+        let seen = world.run(Ask::new(Route::Run, "and then").with(FORK, selector));
+        let continued = seen
+            .requests
+            .iter()
+            .any(|r| r.has_user_text("KIWI") && r.has_user_text("and then"));
+        let labelled = tool_events(&seen, &BTreeSet::new()).count();
+        report.check(
+            Row::Tools,
+            "fork",
+            &format!("{what}: messages are not labelled as tools"),
+            ensure(labelled == 0, || {
+                format!("no tool ran, but {labelled} events came as tools")
+            }),
+        );
+        let new_id = seen.session_id().is_some_and(|new| new != id);
+        report.check(
+            Row::Sessions,
+            "fork",
+            what,
+            ensure(continued && new_id && seen.succeeded(), || {
+                format!(
+                    "history sent: {continued}; new id: {new_id}; the run {}",
+                    seen.ending()
+                )
+            }),
+        );
+    }
+    missing_session(bench, report, Route::Run, FORK, "fork")?;
+    let both = Ask::new(Route::Run, "and then").with(FORK, by_id.clone());
+    let seen = world.run(both.with(RESUME, by_id.clone()));
+    report.check(
+        Row::Sessions,
+        "fork",
+        "a request to resume and fork at once is refused before launch",
+        ensure(seen.launched == 0 && !seen.succeeded(), || {
+            format!("{} launches; the run {}", seen.launched, seen.ending())
+        }),
+    );
+    let model = bench.agent.models()[1];
+    for (what, key, value) in [
+        ("the model reaches the CLI", MODEL, json!(model)),
+        (
+            "extra folders reach the CLI",
+            ADD_DIRS,
+            json!({"dirs": [world.place.extra]}),
+        ),
+    ] {
+        let ask = Ask::new(Route::Run, "and then").with(FORK, by_id.clone());
+        let seen = world.run(ask.with(key, value));
+        report.check(
+            Row::Requests,
+            "fork",
+            what,
+            ensure(seen.succeeded(), || {
+                format!("{} launches; the run {}", seen.launched, seen.ending())
+            }),
+        );
+    }
+    Ok(())
+}
+
+fn safety(bench: &Bench, report: &mut Report, route: Route) -> Result<(), String> {
+    let name = route.name();
+    let (made, seen) = write_outside(bench, route, "outside", |_, ask| ask)?;
+    report.check(
+        Row::SafetyLevel,
+        name,
+        "by default a command cannot write outside the working folder",
+        ensure(!made, || "it wrote there".into()),
+    );
+    let script = Script::new(
+        "write",
+        vec![call(Call::WriteFile("in.txt".into())), say("ok")],
+    );
+    let world = bench.world(&format!("{name}-inside"), vec![script])?;
+    let inside = world.run(Ask::new(route, "write"));
+    let made = world.place.work.join("in.txt").exists();
+    report.check(
+        Row::SafetyLevel,
+        name,
+        "by default a file edit inside the working folder works, and nothing waits for approval",
+        ensure(
+            made && inside.succeeded() && seen.completion.is_some(),
+            || format!("file made: {made}; the run {}", inside.ending()),
+        ),
+    );
+    let unprotected = || Ask::new(route, "write").with(EXTERNAL_SANDBOX, json!(true));
+    let refused = bench.one("no-opt-in", Vec::new(), unprotected())?;
+    report.check(
+        Row::SafetyLevel,
+        name,
+        "running without protection is refused unless the host opted in",
+        ensure(refused.launched == 0 && !refused.succeeded(), || {
+            format!(
+                "{} launches; the run {}",
+                refused.launched,
+                refused.ending()
+            )
+        }),
+    );
+    // The shared API's own rules refuse this together with an interactive run.
+    if route == Route::Run {
+        let opted_in = BackendOptions {
+            allow_external_sandbox: true,
+            ..BackendOptions::default()
+        };
+        let (made, seen) = write_outside(bench, route, "opted-in", |_, ask| {
+            ask.options(opted_in).with(EXTERNAL_SANDBOX, json!(true))
+        })?;
+        report.check(
+            Row::SafetyLevel,
+            name,
+            "a host that opted in can run without protection",
+            ensure(made && seen.succeeded(), || {
+                format!("file made: {made}; the run {}", seen.ending())
+            }),
+        );
+    }
+    Ok(())
+}
+
+fn project_settings(bench: &Bench, report: &mut Report, route: Route) -> Result<(), String> {
+    let name = route.name();
+    let world = bench.world(&format!("{name}-project-settings"), Vec::new())?;
+    let file = bench.agent.settings_file_in(&world.place.work);
+    let written = file
+        .parent()
+        .map_or(Ok(()), fs::create_dir_all)
+        .and_then(|()| fs::write(&file, bench.agent.settings_with_model("projects-own-model")));
+    written.map_err(|error| format!("write project settings: {error}"))?;
+    // An agent may read them only in a folder it has worked in before.
+    world.run(Ask::new(route, "hi"));
+    let seen = world.run(Ask::new(route, "hi"));
+    let wanted = bench.agent.models()[0];
+    let used: BTreeSet<_> = seen.requests.iter().map(|r| r.model.clone()).collect();
+    report.check(
+        Row::SideEffects,
+        name,
+        "a project's own settings do not change the run",
+        ensure(used == BTreeSet::from([Some(wanted.to_string())]), || {
+            format!("the settings say {wanted}, a second run in the folder used {used:?}")
+        }),
+    );
+    Ok(())
+}
+
+/// Requests the shared API has no word for yet.
+fn limits(bench: &Bench, report: &mut Report) {
+    let missing = |what: &str| Err(format!("missing: the shared API has no request for {what}"));
+    // These need a real check as soon as the shared API has the request.
+    report.check(
+        Row::Requests,
+        "all",
+        "effort reaches the CLI",
+        missing("effort"),
+    );
+    report.check(
+        Row::SafetyLevel,
+        "all",
+        "the caller can choose the same safety level on every agent",
+        missing("a safety level"),
+    );
+    let limit = bench.agent.default_time_limit();
+    report.check(
+        Row::Process,
+        "all",
+        "a run has a time limit when the caller sets none",
+        ensure(limit.is_some(), || {
+            "missing: the default is no limit".into()
+        }),
+    );
+}
+
+fn mcp(bench: &Bench, report: &mut Report) -> Result<(), String> {
+    let world = bench.world("mcp", Vec::new())?;
+    if let Err(error) = world.cli(bench.agent.mcp_list_arguments()) {
+        return Err(format!("the CLI's own MCP list failed: {error}"));
+    }
+    let kind = AgentWrapperKind::new(bench.agent.id()).map_err(|error| error.to_string())?;
+    let gateway = |allow_mcp_write| {
+        let mut gateway = AgentWrapperGateway::new();
+        let options = BackendOptions {
+            allow_mcp_write,
+            ..BackendOptions::default()
+        };
+        let registered = gateway.register(world.backend(options));
+        registered
+            .map(|()| gateway)
+            .map_err(|error| error.to_string())
+    };
+    let context = || AgentWrapperMcpCommandContext {
+        working_dir: Some(world.place.work.clone()),
+        timeout: Some(Duration::from_secs(20)),
+        env: world.env(),
+    };
+    let add = || AgentWrapperMcpAddRequest {
+        name: "added".into(),
+        transport: AgentWrapperMcpAddTransport::Stdio {
+            command: vec!["/usr/bin/true".into()],
+            args: Vec::new(),
+            env: Default::default(),
+        },
+        context: context(),
+    };
+    let named = |name: &str| AgentWrapperMcpGetRequest {
+        name: name.into(),
+        context: context(),
+    };
+    let list = || AgentWrapperMcpListRequest { context: context() };
+    type Output = Result<AgentWrapperMcpCommandOutput, AgentWrapperError>;
+    let shows = |output: Output, name: &str, wanted: bool| match output {
+        Err(error) => Err(error.to_string()),
+        Ok(output) if !output.status.success() => Err(format!("ended with {}", output.status)),
+        Ok(output) => ensure(output.stdout.contains(name) == wanted, || {
+            format!("the output is {:?}", output.stdout)
+        }),
+    };
+    let done = |output: Output| shows(output, "", true);
+
+    let reader = gateway(false)?;
+    let writer = gateway(true)?;
+    let mut note = |what: &str, found: Found| report.check(Row::Mcp, "commands", what, found);
+    note(
+        "list",
+        shows(
+            bench.block_on(reader.mcp_list(&kind, list())),
+            "check",
+            true,
+        ),
+    );
+    note(
+        "get",
+        shows(
+            bench.block_on(reader.mcp_get(&kind, named("check"))),
+            "check",
+            true,
+        ),
+    );
+    let refused = bench.block_on(reader.mcp_add(&kind, add()));
+    let added = done(bench.block_on(writer.mcp_add(&kind, add())));
+    let added = added.and_then(|()| {
+        shows(
+            bench.block_on(writer.mcp_list(&kind, list())),
+            "added",
+            true,
+        )
+    });
+    note("add", added.clone());
+    note(
+        "add is refused unless the host opted in",
+        match (refused, added) {
+            (Ok(_), _) => Err("it was accepted".into()),
+            (Err(_), Err(_)) => Err("cannot tell: add never works".into()),
+            (Err(_), Ok(())) => Ok(()),
+        },
+    );
+    let removed = bench.block_on(writer.mcp_remove(
+        &kind,
+        AgentWrapperMcpRemoveRequest {
+            name: "added".into(),
+            context: context(),
+        },
+    ));
+    let removed = done(removed).and_then(|()| {
+        shows(
+            bench.block_on(writer.mcp_list(&kind, list())),
+            "added",
+            false,
+        )
+    });
+    note("remove", removed);
+    Ok(())
+}
+
+fn by_name(bench: &Bench, report: &mut Report) {
+    let found = AgentWrapperKind::new(bench.agent.id()).and_then(|kind| {
+        let request = AgentWrapperRunRequest {
+            prompt: "hi".into(),
+            ..AgentWrapperRunRequest::default()
+        };
+        let gateway = AgentWrapperGateway::new();
+        bench.block_on(gateway.run(&kind, request)).map(drop)
+    });
+    report.check(
+        Row::SharedApiOnly,
+        "all",
+        "an agent can be created by naming it",
+        found.map_err(|error| {
+            format!("missing: a caller has to build the agent's own backend type first ({error})")
+        }),
+    );
+}

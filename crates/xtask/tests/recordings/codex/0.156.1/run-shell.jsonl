@@ -1,0 +1,6 @@
+{"type":"thread.started","thread_id":"01a2a54e-a52e-7481-961b-a5a6eef55ac7"}
+{"type":"turn.started"}
+{"type":"item.started","item":{"id":"item_0","type":"command_execution","command":"/bin/zsh -lc 'echo out$((40+2))mark'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_0","type":"command_execution","command":"/bin/zsh -lc 'echo out$((40+2))mark'","aggregated_output":"out42mark\n","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"The answer is ANSWER-MARK."}}
+{"type":"turn.completed","usage":{"input_tokens":97222,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":14786,"reasoning_output_tokens":0}}

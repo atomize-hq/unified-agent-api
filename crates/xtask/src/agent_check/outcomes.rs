@@ -1,0 +1,489 @@
+//! Checks of what a run shows and how it ends: events, tools, text, result, errors, usage, process.
+
+use std::{collections::BTreeSet, time::Duration};
+
+use agent_api::{AgentWrapperEvent, AgentWrapperEventKind as Kind};
+use serde_json::{json, Value};
+
+use super::{
+    bench::{event_text, Ask, Bench, Interrupt, Route, Seen, When},
+    checks::{ensure, Found},
+    report::{Report, Row},
+    script::{call, say, Call, Failure, Reply, Script, Turn, INPUT_TOKENS, OUTPUT_TOKENS},
+    server::MCP_RESULT,
+};
+
+const ANSWER: &str = "The answer is ANSWER-MARK.";
+const THOUGHT: &str = "Thinking about THOUGHT-MARK first.";
+/// The shared API allows 64 KiB of text and 64 KiB of data in one event.
+const LARGEST_EVENT: usize = 140_000;
+
+/// Returns the item kinds of an ordinary answer. No tool ran, so none of them is a tool.
+fn text(bench: &Bench, report: &mut Report, route: Route) -> Result<BTreeSet<String>, String> {
+    let name = route.name();
+    let turn = Turn {
+        think: Some(THOUGHT.into()),
+        say: Some(ANSWER.into()),
+        ..Turn::default()
+    };
+    let scripts = vec![Script::new("answer", vec![Reply::Turn(turn)])];
+    let seen = bench.one("answer", scripts, Ask::new(route, "answer"))?;
+    let text = seen.text();
+    let times = text.matches("ANSWER-MARK").count();
+    report.check(
+        Row::Text,
+        name,
+        "the final answer appears once",
+        ensure(times == 1, || {
+            format!("it appears {times} times in {text:?}")
+        }),
+    );
+    let final_text = seen.final_text();
+    report.check(
+        Row::Text,
+        name,
+        "the completion holds the final answer",
+        ensure(final_text == Some(ANSWER), || {
+            format!("it holds {final_text:?}")
+        }),
+    );
+    let mixed = text.contains("THOUGHT-MARK");
+    report.check(
+        Row::Text,
+        name,
+        "reasoning is not in the answer text",
+        ensure(!mixed, || format!("the answer text is {text:?}")),
+    );
+    report.check(
+        Row::Events,
+        name,
+        "reasoning reaches the caller",
+        ensure(seen.everything().contains("THOUGHT-MARK"), || {
+            "no event has it, and nothing says it was left out".into()
+        }),
+    );
+    report.check(
+        Row::Result,
+        name,
+        "a run that answers is a success",
+        ensure(seen.succeeded(), || format!("the run {}", seen.ending())),
+    );
+    report.check(
+        Row::Result,
+        name,
+        "the completion comes after the last event",
+        ensure(seen.late == 0, || {
+            format!("{} events came later", seen.late)
+        }),
+    );
+    let given = seen.everything();
+    let counted = [INPUT_TOKENS, OUTPUT_TOKENS]
+        .iter()
+        .all(|count| given.contains(&count.to_string()));
+    report.check(
+        Row::Usage,
+        name,
+        "token counts reach the caller",
+        ensure(counted, || {
+            "missing: the CLI printed them, but no event or completion has them".into()
+        }),
+    );
+    let kinds: BTreeSet<_> = tool_events(&seen, &BTreeSet::new())
+        .map(|event| tool(event, "kind").to_string())
+        .collect();
+    report.check(
+        Row::Tools,
+        name,
+        "messages are not labelled as tools",
+        ensure(kinds.is_empty(), || {
+            let kinds: Vec<_> = kinds.iter().map(String::as_str).collect();
+            format!("no tool ran, but these came as tools: {}", kinds.join(", "))
+        }),
+    );
+
+    let long = "long answer ".repeat(20_000);
+    let scripts = vec![Script::new("explain", vec![say(&long)])];
+    let seen = bench.one("long-answer", scripts, Ask::new(route, "explain"))?;
+    let largest = seen
+        .events
+        .iter()
+        .map(|event| event_text(event).len())
+        .max();
+    report.check(
+        Row::Text,
+        name,
+        "a very long answer comes in events of limited size",
+        ensure(
+            seen.succeeded() && largest.is_some_and(|size| size < LARGEST_EVENT),
+            || {
+                format!(
+                    "largest event: {largest:?} bytes; the run {}",
+                    seen.ending()
+                )
+            },
+        ),
+    );
+
+    // Text before a tool call is not the final answer.
+    let first = Turn {
+        say: Some("Looking first.".into()),
+        calls: vec![Call::Shell("true".into())],
+        ..Turn::default()
+    };
+    let scripts = vec![Script::new("look", vec![Reply::Turn(first), say(ANSWER)])];
+    let seen = bench.one("two-messages", scripts, Ask::new(route, "look"))?;
+    let final_text = seen.final_text();
+    report.check(
+        Row::Text,
+        name,
+        "with two messages, the completion holds the last",
+        ensure(final_text == Some(ANSWER), || {
+            format!("it holds {final_text:?}")
+        }),
+    );
+    Ok(kinds)
+}
+
+fn tool<'a>(event: &'a AgentWrapperEvent, key: &str) -> &'a Value {
+    static NONE: Value = Value::Null;
+    event.data.as_ref().map_or(&NONE, |data| &data["tool"][key])
+}
+
+pub fn tool_events<'a>(
+    seen: &'a Seen,
+    message_kinds: &'a BTreeSet<String>,
+) -> impl Iterator<Item = &'a AgentWrapperEvent> {
+    seen.events.iter().filter(move |event| {
+        matches!(event.kind, Kind::ToolCall | Kind::ToolResult)
+            && !message_kinds.contains(&tool(event, "kind").to_string())
+    })
+}
+
+struct ToolCase {
+    name: &'static str,
+    call: Call,
+    input: &'static str,
+    /// What the tool gives back, when that is text the check can know.
+    result: Option<&'static str>,
+}
+
+fn tool_cases() -> [ToolCase; 6] {
+    let case = |name, call, input, result| ToolCase {
+        name,
+        call,
+        input,
+        result,
+    };
+    let text = String::from;
+    [
+        // The result is computed, so that it cannot be mistaken for the input.
+        case(
+            "shell",
+            Call::Shell(text("echo out$((40+2))mark")),
+            "40+2",
+            Some("out42mark"),
+        ),
+        case(
+            "file edit",
+            Call::WriteFile(text("edited.txt")),
+            "edited.txt",
+            None,
+        ),
+        case(
+            "web search",
+            Call::WebSearch(text("QUERY-MARK")),
+            "QUERY-MARK",
+            None,
+        ),
+        case(
+            "to-do list",
+            Call::ToDo(text("STEP-MARK")),
+            "STEP-MARK",
+            None,
+        ),
+        case(
+            "sub-agent",
+            Call::SubAgent(text("CHILD-MARK")),
+            "CHILD-MARK",
+            None,
+        ),
+        case(
+            "MCP tool",
+            Call::Mcp(text("MCP-INPUT-MARK")),
+            "MCP-INPUT-MARK",
+            Some(MCP_RESULT),
+        ),
+    ]
+}
+
+pub fn tools(bench: &Bench, report: &mut Report, route: Route) -> Result<(), String> {
+    let name = route.name();
+    let message_kinds = &text(bench, report, route)?;
+    for case in tool_cases() {
+        // A provider runs its own search within one reply, so the answer comes with it.
+        let replies = if matches!(case.call, Call::WebSearch(_)) {
+            vec![Reply::Turn(Turn {
+                calls: vec![case.call],
+                say: Some(ANSWER.into()),
+                ..Turn::default()
+            })]
+        } else {
+            vec![call(case.call), say(ANSWER)]
+        };
+        // The child's task is longer than the prompt's, so that no reply is meant for both.
+        let scripts = vec![
+            Script::new("CHILD-MARK", vec![say("child done")]),
+            Script::new("use the tool", replies),
+        ];
+        let world = bench.world(&format!("{name}-{}", case.name.replace(' ', "-")), scripts)?;
+        let seen = world.run(Ask::new(route, "use the tool"));
+        let what = |rest: &str| format!("{}: {rest}", case.name);
+
+        if case.name != "web search" && seen.tool_outputs().is_empty() {
+            return Err(format!(
+                "the {} scenario did not run on the {name} route: {}",
+                case.name,
+                seen.ending()
+            ));
+        }
+        let lost = seen.errors().next().map(str::to_string);
+        report.check(
+            Row::Events,
+            name,
+            &what("every event is read"),
+            lost.clone()
+                .map_or(Ok(()), |error| Err(format!("error event \"{error}\""))),
+        );
+        report.check(
+            Row::Result,
+            name,
+            &what("a run that lost events is no plain success"),
+            ensure(lost.is_none() || !seen.succeeded(), || {
+                "it ended as an ordinary success".into()
+            }),
+        );
+        let all: Vec<_> = tool_events(&seen, message_kinds).collect();
+        report.check(
+            Row::Events,
+            name,
+            &what("the caller can see it"),
+            ensure(
+                !all.is_empty() || seen.everything().contains(case.input),
+                || "no event shows it".into(),
+            ),
+        );
+        let named = !all.is_empty()
+            && all.iter().all(|event| {
+                tool(event, "tool_name")
+                    .as_str()
+                    .is_some_and(|n| !n.is_empty())
+            });
+        report.check(
+            Row::Tools,
+            name,
+            &what("name"),
+            present(&all, named, "no name"),
+        );
+        let has = |mark: &str| all.iter().any(|event| event_text(event).contains(mark));
+        report.check(
+            Row::Tools,
+            name,
+            &what("input"),
+            present(&all, has(case.input), "no input"),
+        );
+        if let Some(result) = case.result {
+            report.check(
+                Row::Tools,
+                name,
+                &what("result"),
+                present(&all, has(result), "no result, only sizes at most"),
+            );
+        }
+        report.check(
+            Row::Tools,
+            name,
+            &what("call and result paired by id"),
+            present(&all, paired(&all), "a call without a result, or no id"),
+        );
+    }
+    Ok(())
+}
+
+fn present(events: &[&AgentWrapperEvent], good: bool, why: &str) -> Found {
+    if events.is_empty() {
+        return Err("no tool event at all".into());
+    }
+    ensure(good, || why.to_string())
+}
+
+fn paired(events: &[&AgentWrapperEvent]) -> bool {
+    let ids = |kind: Kind| -> BTreeSet<&str> {
+        let events = events.iter().filter(|event| event.kind == kind);
+        events
+            .filter_map(|event| {
+                let used = tool(event, "tool_use_id").as_str();
+                used.or_else(|| tool(event, "backend_item_id").as_str())
+            })
+            .collect()
+    };
+    let calls = ids(Kind::ToolCall);
+    !calls.is_empty() && calls == ids(Kind::ToolResult)
+}
+
+pub fn failed_command(bench: &Bench, report: &mut Report, route: Route) -> Result<(), String> {
+    let name = route.name();
+    let script = Script::new(
+        "fail",
+        vec![call(Call::Shell("exit 3".into())), say(ANSWER)],
+    );
+    let seen = bench.one("failed-command", vec![script], Ask::new(route, "fail"))?;
+    let results: Vec<_> = seen
+        .of(Kind::ToolResult)
+        .filter(|event| {
+            tool(event, "kind")
+                .as_str()
+                .is_some_and(|kind| kind.starts_with("command"))
+        })
+        .collect();
+    let codes: Vec<_> = results
+        .iter()
+        .map(|event| tool(event, "exit_code"))
+        .collect();
+    let words: Vec<_> = results.iter().map(|event| tool(event, "status")).collect();
+    report.check(
+        Row::Tools,
+        name,
+        "a command that exits with 3 says so",
+        ensure(codes == [&json!(3)], || {
+            format!("exit codes {}, status {}", json!(codes), json!(words))
+        }),
+    );
+    report.check(
+        Row::Tools,
+        name,
+        "a command that fails has another status than one that works",
+        ensure(words != [&json!("completed")], || {
+            format!("status {}", json!(words))
+        }),
+    );
+    report.check(
+        Row::Result,
+        name,
+        "a failed command alone does not fail the run",
+        ensure(seen.succeeded(), || format!("the run {}", seen.ending())),
+    );
+    Ok(())
+}
+
+pub fn errors(bench: &Bench, report: &mut Report, route: Route) -> Result<(), String> {
+    let name = route.name();
+    let mut endings = Vec::new();
+    for (case, failure) in [
+        ("sign-in", Failure::SignIn),
+        ("usage limit", Failure::UsageLimit),
+        ("rejected model", Failure::RejectedModel),
+        ("server error", Failure::Server),
+    ] {
+        let script = Script::new("go", vec![Reply::Fail(failure)]);
+        let seen = bench.one(&case.replace(' ', "-"), vec![script], Ask::new(route, "go"))?;
+        report.check(
+            Row::Result,
+            name,
+            &format!("{case}: the run is not a success"),
+            ensure(seen.completion.is_some() && !seen.succeeded(), || {
+                format!("the run {}", seen.ending())
+            }),
+        );
+        endings.push((case, seen.ending()));
+    }
+    for (case, how) in [
+        ("timeout", None),
+        ("cancel", Some(Interrupt::Cancel)),
+        ("crash", Some(Interrupt::KillCli)),
+    ] {
+        let mut ask = Ask::new(route, "go");
+        ask = match how {
+            None => ask.timeout(Duration::from_secs(3)),
+            Some(how) => ask.interrupt(how, When::ModelIsSilent),
+        };
+        let script = Script::new("go", vec![Reply::Hang]);
+        let seen = bench.one(case, vec![script], ask)?;
+        endings.push((case, seen.ending()));
+    }
+    for (case, ending) in &endings {
+        if *case == "server error" {
+            continue;
+        }
+        let same: Vec<_> = endings
+            .iter()
+            .filter(|(other, text)| other != case && text == ending)
+            .map(|(other, _)| *other)
+            .collect();
+        let ended = !ending.starts_with("did not end") && !ending.starts_with("succeeded");
+        report.check(
+            Row::Errors,
+            name,
+            &format!("{case} can be told apart"),
+            ensure(same.is_empty() && ended, || {
+                format!("same as {}: {ending}", same.join(", "))
+            }),
+        );
+    }
+    Ok(())
+}
+
+pub fn process(bench: &Bench, report: &mut Report, route: Route) -> Result<(), String> {
+    let name = route.name();
+    for (what, how) in [
+        ("the time limit", None),
+        ("cancel", Some(Interrupt::Cancel)),
+        ("dropping the run", Some(Interrupt::DropHandle)),
+        ("a crash", Some(Interrupt::KillCli)),
+    ] {
+        // The command's own arguments name the scenario folder, so it can be found afterwards.
+        let wait = "echo started > started; exec /usr/bin/tail -f \"$PWD/started\"";
+        let script = Script::new("wait", vec![call(Call::Shell(wait.into())), say("ok")]);
+        let world = bench.world(
+            &format!("{name}-stop-{}", what.replace(' ', "-")),
+            vec![script],
+        )?;
+        let started = world.place.work.join("started");
+        let ask = Ask::new(route, "wait");
+        let seen = world.run(match how {
+            None => ask.timeout(Duration::from_secs(5)),
+            Some(how) => ask.interrupt(how, When::FileExists(started.clone())),
+        });
+        if !started.exists() {
+            return Err(format!("the command never started: {}", seen.ending()));
+        }
+        if how == Some(Interrupt::Cancel) {
+            report.check(
+                Row::Events,
+                name,
+                "events arrive while the run is under way",
+                ensure(seen.of(Kind::ToolCall).next().is_some(), || {
+                    "nothing told of the running command".into()
+                }),
+            );
+        }
+        if how != Some(Interrupt::DropHandle) {
+            report.check(
+                Row::Process,
+                name,
+                &format!("{what} ends a run with a command under way"),
+                ensure(seen.completion.is_some() && !seen.succeeded(), || {
+                    format!("after {} s the run {}", seen.took.as_secs(), seen.ending())
+                }),
+            );
+        }
+        report.check(
+            Row::Process,
+            name,
+            &format!("{what} leaves no process behind"),
+            ensure(seen.leftovers.is_empty(), || {
+                format!("still running: {}", seen.leftovers.join("; "))
+            }),
+        );
+    }
+    Ok(())
+}

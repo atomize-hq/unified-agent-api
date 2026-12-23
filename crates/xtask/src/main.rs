@@ -61,6 +61,9 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 #[allow(clippy::enum_variant_names)]
 enum Command {
+    /// Work with one agent.
+    #[command(subcommand)]
+    Agent(xtask::agent_check::AgentCommand),
     /// Read-only fixed-profile isolated maintenance binding probe; grants no admission.
     IsolatedMaintenanceBindingCheck,
     /// Collect an isolated CI witness into target/depth-ci; grants no admission.
@@ -214,6 +217,7 @@ fn main() {
     let cli = Cli::parse();
 
     let exit_code = match cli.command {
+        Command::Agent(command) => xtask::agent_check::run(command),
         Command::IsolatedMaintenanceBindingCheck => {
             match std::env::current_dir()
                 .map_err(|e| e.to_string())

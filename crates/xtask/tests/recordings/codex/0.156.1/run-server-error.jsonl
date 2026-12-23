@@ -1,0 +1,4 @@
+{"type":"thread.started","thread_id":"01a2a54e-a73b-7390-9e09-c47b22ce56d6"}
+{"type":"turn.started"}
+{"type":"error","message":"We’re currently experiencing high demand, which may cause temporary errors."}
+{"type":"turn.failed","error":{"message":"We’re currently experiencing high demand, which may cause temporary errors."}}

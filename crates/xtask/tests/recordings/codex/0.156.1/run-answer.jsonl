@@ -1,0 +1,5 @@
+{"type":"thread.started","thread_id":"01a2a54e-9c76-73f2-ab7c-5e2d80f05f66"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"reasoning","text":"Thinking about THOUGHT-MARK first."}}
+{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"The answer is ANSWER-MARK."}}
+{"type":"turn.completed","usage":{"input_tokens":48611,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":7393,"reasoning_output_tokens":0}}
