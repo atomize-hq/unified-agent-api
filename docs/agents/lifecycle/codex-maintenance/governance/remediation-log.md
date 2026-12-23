@@ -6,7 +6,7 @@ Refresh planned from `docs/agents/lifecycle/codex-maintenance/governance/mainten
 
 - basis ref: `cli_manifests/codex/latest_validated.txt`
 - trigger kind: `upstream_release_detected`
-- request sha256: `19f9335b8edaf77644d04acdc59521b278b3ea7c183ada66b0c576875a1a9a84`
+- request sha256: `b4a8917b4f1e6bf0f5f40c5f8d0bf98c47dd9bb3073abc54990e1a87b590337f`
 - canonical handoff: `docs/agents/lifecycle/codex-maintenance/HANDOFF.md`
 - derivative pr summary: `docs/agents/lifecycle/codex-maintenance/governance/pr-summary.md`
 

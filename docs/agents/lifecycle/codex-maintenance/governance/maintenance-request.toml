@@ -51,13 +51,295 @@ expected_post_run_debt_count = 2
 surface_kind = "commands"
 command_path = "codex completion"
 surface_id = "completion"
-evidence_ref = "docs/specs/unified-agent-api/non-tui-support-debt.md"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "commands"
+command_path = "codex migrate-nfs-db"
+surface_id = "migrate-nfs-db"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--cloud-skills-snapshot"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--log-dir"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--print-startup-config"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--startup-client-info"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--startup-oauth"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--startup-sign-out"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex doctor"
+surface_id = "--network-only"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec"
+surface_id = "--cyber-access-program"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec"
+surface_id = "--no-subagents"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec"
+surface_id = "--subagents"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec"
+surface_id = "--trust"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec fork"
+surface_id = "--cyber-access-program"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec fork"
+surface_id = "--trust"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec resume"
+surface_id = "--cyber-access-program"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec resume"
+surface_id = "--trust"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec review"
+surface_id = "--cyber-access-program"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec review"
+surface_id = "--trust"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--chatgpt-account-id"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--chatgpt-token-stdin"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--executor-credential-stdin"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--linux-sandbox-pid-namespace"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--linux-sandbox-transparent-tcp"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--proxy-private-ips-via-upstream"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--registration-bearer-stdin"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--tcp-upstream-proxy"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-audience"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-auth"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-issuer"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-max-clock-skew-seconds"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-shared-secret-file"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-token-file"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-token-sha256"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--executor-credential-stdin"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--linux-sandbox-pid-namespace"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--linux-sandbox-transparent-tcp"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--proxy-private-ips-via-upstream"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--registration-bearer-stdin"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--tcp-upstream-proxy"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex mcp add"
+surface_id = "--oauth-client-secret"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex migrate-nfs-db"
+surface_id = "--staging-dir"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex queue"
+surface_id = "--resume"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex review"
+surface_id = "--trust"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "flags"
+command_path = "codex sandbox"
+surface_id = "--transparent-tcp"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "global_flags"
+command_path = "codex"
+surface_id = "--cloud"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "global_flags"
+command_path = "codex"
+surface_id = "--env"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
 
 [[support_surface_audit.unbaselined_gap_surface]]
 surface_kind = "positional_args"
 command_path = "codex completion"
 surface_id = "SHELL"
-evidence_ref = "docs/specs/unified-agent-api/non-tui-support-debt.md"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
+
+[[support_surface_audit.unbaselined_gap_surface]]
+surface_kind = "subcommands"
+command_path = "codex sandbox uninstall"
+surface_id = "uninstall"
+evidence_ref = "cli_manifests/codex/reports/0.179.0/coverage.any.json"
 
 [[support_surface_audit.preexisting_unsupported_surface]]
 surface_kind = "commands"
@@ -77,9 +359,244 @@ command_path = "codex completion"
 surface_id = "completion"
 
 [[support_surface_audit.missing_wrapper_support]]
+surface_kind = "commands"
+command_path = "codex migrate-nfs-db"
+surface_id = "migrate-nfs-db"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--cloud-skills-snapshot"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--log-dir"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--print-startup-config"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--startup-client-info"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--startup-oauth"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--startup-sign-out"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex doctor"
+surface_id = "--network-only"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec"
+surface_id = "--cyber-access-program"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec"
+surface_id = "--no-subagents"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec"
+surface_id = "--subagents"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec"
+surface_id = "--trust"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec fork"
+surface_id = "--cyber-access-program"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec fork"
+surface_id = "--trust"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec resume"
+surface_id = "--cyber-access-program"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec resume"
+surface_id = "--trust"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec review"
+surface_id = "--cyber-access-program"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec review"
+surface_id = "--trust"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--chatgpt-account-id"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--chatgpt-token-stdin"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--executor-credential-stdin"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--linux-sandbox-pid-namespace"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--linux-sandbox-transparent-tcp"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--proxy-private-ips-via-upstream"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--registration-bearer-stdin"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--tcp-upstream-proxy"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-audience"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-auth"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-issuer"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-max-clock-skew-seconds"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-shared-secret-file"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-token-file"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-token-sha256"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--executor-credential-stdin"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--linux-sandbox-pid-namespace"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--linux-sandbox-transparent-tcp"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--proxy-private-ips-via-upstream"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--registration-bearer-stdin"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--tcp-upstream-proxy"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex mcp add"
+surface_id = "--oauth-client-secret"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex migrate-nfs-db"
+surface_id = "--staging-dir"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex queue"
+surface_id = "--resume"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex review"
+surface_id = "--trust"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "flags"
+command_path = "codex sandbox"
+surface_id = "--transparent-tcp"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "global_flags"
+command_path = "codex"
+surface_id = "--cloud"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "global_flags"
+command_path = "codex"
+surface_id = "--env"
+
+[[support_surface_audit.missing_wrapper_support]]
 surface_kind = "positional_args"
 command_path = "codex completion"
 surface_id = "SHELL"
+
+[[support_surface_audit.missing_wrapper_support]]
+surface_kind = "subcommands"
+command_path = "codex sandbox uninstall"
+surface_id = "uninstall"
 
 [[support_surface_audit.missing_backend_support]]
 surface_kind = "commands"
@@ -87,9 +604,244 @@ command_path = "codex completion"
 surface_id = "completion"
 
 [[support_surface_audit.missing_backend_support]]
+surface_kind = "commands"
+command_path = "codex migrate-nfs-db"
+surface_id = "migrate-nfs-db"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--cloud-skills-snapshot"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--log-dir"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--print-startup-config"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--startup-client-info"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--startup-oauth"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--startup-sign-out"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex doctor"
+surface_id = "--network-only"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec"
+surface_id = "--cyber-access-program"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec"
+surface_id = "--no-subagents"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec"
+surface_id = "--subagents"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec"
+surface_id = "--trust"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec fork"
+surface_id = "--cyber-access-program"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec fork"
+surface_id = "--trust"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec resume"
+surface_id = "--cyber-access-program"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec resume"
+surface_id = "--trust"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec review"
+surface_id = "--cyber-access-program"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec review"
+surface_id = "--trust"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--chatgpt-account-id"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--chatgpt-token-stdin"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--executor-credential-stdin"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--linux-sandbox-pid-namespace"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--linux-sandbox-transparent-tcp"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--proxy-private-ips-via-upstream"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--registration-bearer-stdin"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--tcp-upstream-proxy"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-audience"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-auth"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-issuer"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-max-clock-skew-seconds"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-shared-secret-file"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-token-file"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-token-sha256"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--executor-credential-stdin"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--linux-sandbox-pid-namespace"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--linux-sandbox-transparent-tcp"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--proxy-private-ips-via-upstream"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--registration-bearer-stdin"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--tcp-upstream-proxy"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex mcp add"
+surface_id = "--oauth-client-secret"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex migrate-nfs-db"
+surface_id = "--staging-dir"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex queue"
+surface_id = "--resume"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex review"
+surface_id = "--trust"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "flags"
+command_path = "codex sandbox"
+surface_id = "--transparent-tcp"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "global_flags"
+command_path = "codex"
+surface_id = "--cloud"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "global_flags"
+command_path = "codex"
+surface_id = "--env"
+
+[[support_surface_audit.missing_backend_support]]
 surface_kind = "positional_args"
 command_path = "codex completion"
 surface_id = "SHELL"
+
+[[support_surface_audit.missing_backend_support]]
+surface_kind = "subcommands"
+command_path = "codex sandbox uninstall"
+surface_id = "uninstall"
 
 [[support_surface_audit.required_uplifts_this_run]]
 surface_kind = "commands"
@@ -105,9 +857,620 @@ required_writes = [
 ]
 
 [[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "commands"
+command_path = "codex migrate-nfs-db"
+surface_id = "migrate-nfs-db"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--cloud-skills-snapshot"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--log-dir"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--print-startup-config"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--startup-client-info"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--startup-oauth"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--startup-sign-out"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex doctor"
+surface_id = "--network-only"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec"
+surface_id = "--cyber-access-program"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec"
+surface_id = "--no-subagents"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec"
+surface_id = "--subagents"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec"
+surface_id = "--trust"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec fork"
+surface_id = "--cyber-access-program"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec fork"
+surface_id = "--trust"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec resume"
+surface_id = "--cyber-access-program"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec resume"
+surface_id = "--trust"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec review"
+surface_id = "--cyber-access-program"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec review"
+surface_id = "--trust"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--chatgpt-account-id"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--chatgpt-token-stdin"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--executor-credential-stdin"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--linux-sandbox-pid-namespace"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--linux-sandbox-transparent-tcp"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--proxy-private-ips-via-upstream"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--registration-bearer-stdin"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--tcp-upstream-proxy"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-audience"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-auth"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-issuer"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-max-clock-skew-seconds"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-shared-secret-file"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-token-file"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-token-sha256"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--executor-credential-stdin"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--linux-sandbox-pid-namespace"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--linux-sandbox-transparent-tcp"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--proxy-private-ips-via-upstream"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--registration-bearer-stdin"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--tcp-upstream-proxy"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex mcp add"
+surface_id = "--oauth-client-secret"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex migrate-nfs-db"
+surface_id = "--staging-dir"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex queue"
+surface_id = "--resume"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex review"
+surface_id = "--trust"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "flags"
+command_path = "codex sandbox"
+surface_id = "--transparent-tcp"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "global_flags"
+command_path = "codex"
+surface_id = "--cloud"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "global_flags"
+command_path = "codex"
+surface_id = "--env"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
 surface_kind = "positional_args"
 command_path = "codex completion"
 surface_id = "SHELL"
+reason = "unbaselined_gap"
+required_writes = [
+  "wrapper",
+  "backend",
+  "manifest",
+  "publication",
+  "packet_docs",
+]
+
+[[support_surface_audit.required_uplifts_this_run]]
+surface_kind = "subcommands"
+command_path = "codex sandbox uninstall"
+surface_id = "uninstall"
 reason = "unbaselined_gap"
 required_writes = [
   "wrapper",
@@ -138,9 +1501,291 @@ surface_id = "completion"
 surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
 
 [[support_surface_audit.publication_impacts]]
+surface_kind = "commands"
+command_path = "codex migrate-nfs-db"
+surface_id = "migrate-nfs-db"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--cloud-skills-snapshot"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--log-dir"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--print-startup-config"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--startup-client-info"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--startup-oauth"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex app-server"
+surface_id = "--startup-sign-out"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex doctor"
+surface_id = "--network-only"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec"
+surface_id = "--cyber-access-program"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec"
+surface_id = "--no-subagents"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec"
+surface_id = "--subagents"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec"
+surface_id = "--trust"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec fork"
+surface_id = "--cyber-access-program"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec fork"
+surface_id = "--trust"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec resume"
+surface_id = "--cyber-access-program"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec resume"
+surface_id = "--trust"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec review"
+surface_id = "--cyber-access-program"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec review"
+surface_id = "--trust"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--chatgpt-account-id"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--chatgpt-token-stdin"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--executor-credential-stdin"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--linux-sandbox-pid-namespace"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--linux-sandbox-transparent-tcp"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--proxy-private-ips-via-upstream"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--registration-bearer-stdin"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--tcp-upstream-proxy"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-audience"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-auth"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-issuer"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-max-clock-skew-seconds"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-shared-secret-file"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-token-file"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec-server"
+surface_id = "--ws-token-sha256"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--executor-credential-stdin"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--linux-sandbox-pid-namespace"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--linux-sandbox-transparent-tcp"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--proxy-private-ips-via-upstream"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--registration-bearer-stdin"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex exec-server forward"
+surface_id = "--tcp-upstream-proxy"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex mcp add"
+surface_id = "--oauth-client-secret"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex migrate-nfs-db"
+surface_id = "--staging-dir"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex queue"
+surface_id = "--resume"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex review"
+surface_id = "--trust"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "flags"
+command_path = "codex sandbox"
+surface_id = "--transparent-tcp"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "global_flags"
+command_path = "codex"
+surface_id = "--cloud"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "global_flags"
+command_path = "codex"
+surface_id = "--env"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
 surface_kind = "positional_args"
 command_path = "codex completion"
 surface_id = "SHELL"
+surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
+
+[[support_surface_audit.publication_impacts]]
+surface_kind = "subcommands"
+command_path = "codex sandbox uninstall"
+surface_id = "uninstall"
 surface_doc = "docs/specs/unified-agent-api/support-matrix.md"
 
 [execution_contract]
