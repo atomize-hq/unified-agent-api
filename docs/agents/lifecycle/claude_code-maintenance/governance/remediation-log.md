@@ -6,7 +6,7 @@ Refresh planned from `docs/agents/lifecycle/claude_code-maintenance/governance/m
 
 - basis ref: `cli_manifests/claude_code/latest_validated.txt`
 - trigger kind: `upstream_release_detected`
-- request sha256: `bee000b30c364ac22196b6bae5afc2724e79c2aadf926afab2e10581bb005b86`
+- request sha256: `799c1712f70eaa3f627651071e7760dd021716afed9e0d5784804060f5a5a67a`
 - canonical handoff: `docs/agents/lifecycle/claude_code-maintenance/HANDOFF.md`
 - derivative pr summary: `docs/agents/lifecycle/claude_code-maintenance/governance/pr-summary.md`
 

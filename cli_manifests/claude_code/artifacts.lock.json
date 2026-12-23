@@ -59,6 +59,36 @@
       "download_url": "https://registry.npmjs.org/@anthropic-ai/claude-code-win32-x64/-/claude-code-win32-x64-2.1.274.tgz",
       "sha256": "c09fdf0d2d143c03824fbf531c25ce0904e939494c93711ac186cb7aa99f45e8",
       "size_bytes": 105492042
+    },
+    {
+      "claude_code_version": "2.1.352",
+      "target_triple": "darwin-arm64",
+      "package_name": "@anthropic-ai/claude-code-darwin-arm64",
+      "package_version": "2.1.352",
+      "asset_name": "claude-code-darwin-arm64-2.1.352.tgz",
+      "download_url": "https://registry.npmjs.org/@anthropic-ai/claude-code-darwin-arm64/-/claude-code-darwin-arm64-2.1.352.tgz",
+      "sha256": "99c8a19ae9d3586344030898302231c15bf10dca71df5b9c37fb5d2f8f2daa90",
+      "size_bytes": 157098622
+    },
+    {
+      "claude_code_version": "2.1.352",
+      "target_triple": "linux-x64",
+      "package_name": "@anthropic-ai/claude-code-linux-x64",
+      "package_version": "2.1.352",
+      "asset_name": "claude-code-linux-x64-2.1.352.tgz",
+      "download_url": "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-2.1.352.tgz",
+      "sha256": "aa6c5fe617c96991641336efaa28c37f302a8cd4ea30b7b2c1fae20c0932b2b6",
+      "size_bytes": 162471018
+    },
+    {
+      "claude_code_version": "2.1.352",
+      "target_triple": "win32-x64",
+      "package_name": "@anthropic-ai/claude-code-win32-x64",
+      "package_version": "2.1.352",
+      "asset_name": "claude-code-win32-x64-2.1.352.tgz",
+      "download_url": "https://registry.npmjs.org/@anthropic-ai/claude-code-win32-x64/-/claude-code-win32-x64-2.1.352.tgz",
+      "sha256": "8d9d1c3f1445568bf4fd2ce7ed74da46d2bf257200ac7d7ce56f03c157351ffd",
+      "size_bytes": 165221307
     }
   ]
 }
