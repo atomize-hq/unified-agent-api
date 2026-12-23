@@ -1,0 +1,54 @@
+# Agent support checklist
+
+Status: **Draft**. It binds nothing until a maintainer approves it.
+
+One list of what "supported" means for every agent. An agent is supported at a version when its real
+CLI passes every row, seen from the shared API. `cargo run -p xtask -- agent check <agent>` runs the
+pinned CLI against a fake model server on this computer and reports each row. A row that needs a
+shared API feature that does not exist yet fails with the reason "missing".
+
+A row may be left out only when the CLI has no such feature, or a maintainer agreed. Say which.
+
+| # | Area | What must be true |
+|---|---|---|
+| 1 | Requests | Prompt, folder, model, effort, environment and extra folders reach the CLI, on every way to start a run. Unknown, empty and conflicting requests are refused before launch. The CLI is sent only commands and flags that its version has. |
+| 2 | Events | Every event the CLI prints is read, while the run is under way. An unknown event is kept and never breaks a run. |
+| 3 | Tools | Every tool call has a name, input, result and outcome, paired by id. A message is not a tool. |
+| 4 | Text | The final answer appears once, and the completion holds it. Reasoning is kept separate. Events have a size limit. |
+| 5 | Result | A run is a success only when it succeeded and nothing was lost. The completion comes after the last event. |
+| 6 | Errors | The caller can tell apart sign-in, usage limit, rejected model, timeout, cancel and crash. |
+| 7 | Usage | Input and output token counts reach the caller. |
+| 8 | Sessions | Resume by id, resume last and fork work, and return the session's id. A missing session gives a clear error, never a new session. |
+| 9 | Safety level | The same request gives the same protection on every agent. The default is protected and never waits for a person. Running unprotected needs the host's opt-in. |
+| 10 | Process | Time limits, cancel and cleanup work. No process is left behind. A run has a time limit when the caller sets none. |
+| 11 | Side effects | An agent can run without touching the user's normal settings, and a project's settings do not change the run. No secret appears in events or errors. |
+| 12 | MCP | List, get, add and remove work where the CLI has them. Changes need the host's opt-in. |
+| 13 | Shared API only | All of the above works by naming the agent, without code for that agent. |
+
+## Where the rows come from
+
+| Source | What it asks for | Row |
+|---|---|---|
+| `feature_rich` profile, in `crates/xtask/src/agent_lifecycle.rs` | Extra folders; external sandbox; MCP; resume and fork; structured tools | 1; 9; 12; 8; 3 |
+| Onboarding tiers, in `docs/backlog/uaa-0022-runtime-follow-on-codex-runner.md` | Sessions and a run through the shared API as the least; the richer features as optional | 8, 13; now required where the CLI has them |
+| [Onboarding charter](cli-agent-onboarding-charter.md) | Unknown keys refused before launch; no prompts by default; limited sizes; no secrets or raw lines in errors; completion last; unmapped events kept | 1; 9; 4; 11; 5; 2 |
+| [Support-depth contract](support-depth-contract.md), dimensions | `R1`, `V1`, `G1`; `E1`; `X1`, `X3`; `X2`; `X4`; `A1` | 1; 6; 11 (sizes: 4); 9, 11; 9; the pinned version and checksum of each run |
+| Support-depth contract, templates | `OUT3`; `LC2`; `S1`; `MCP1` | 2, 5; 5, 10; 8; 12 |
+
+## Left out, and why
+
+- **Evidence, receipts, approvals and qualification states.** The check is run again instead.
+- **Obligations for commands other than running an agent** (`OUT1`, `OUT2`, `OUT4`, `LC1`, `LC3`,
+  `LC4`, `FX1`, `B1`, `N1`, `EX1`). No caller of the shared API can reach those commands. The
+  exception is MCP, which has its own row.
+- **Backend types stay out of the public API; supported keys are advertised.** The type-leak guard,
+  the capability matrix and the `agent_api` tests already check these.
+- **Wrapper crate layout, offline parser and test-double rules** of the charter. They describe how a
+  wrapper is built, not what a caller gets.
+- **Raw tool text.** The shared API's tool events carry sizes only, on purpose. Row 3 asks for input
+  and result, so that rule has to change, with size limits and without secrets, before row 3 passes.
+
+## Not checked yet
+
+- Row 9 compares agents. It needs a shared safety level and a second agent in the check.
+- Only the computer that runs the check is covered. Its first line names the system.
