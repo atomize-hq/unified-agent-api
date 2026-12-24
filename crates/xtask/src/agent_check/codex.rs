@@ -15,7 +15,7 @@ use codex::{CodexClient, ExecStreamRequest, SandboxCommandRequest, SandboxPlatfo
 use serde_json::{json, Value};
 
 use super::{
-    bench::{Bench, Place},
+    bench::{Bench, Place, Route, Unknown},
     report::{Report, Row},
     script::{
         all_text, call_id, say, Call, Failure, Item, ModelRequest, Reply, Script, Turn,
@@ -156,6 +156,41 @@ url = "{url}/mcp"
             Reply::Fail(failure) => failed(*failure),
             Reply::Hang => HttpReply::json(500, &json!({})),
         }
+    }
+
+    fn unknown_events(&self) -> &'static [Unknown] {
+        &[
+            Unknown {
+                route: Route::Run,
+                what: "event",
+                after: r#""type":"item.completed""#,
+                changes: &[(
+                    r#""type":"item.completed""#,
+                    r#""type":"uaa_check_unknown""#,
+                )],
+            },
+            Unknown {
+                route: Route::Run,
+                what: "item",
+                after: r#""type":"item.completed","item":{"id":"item_0""#,
+                changes: &[
+                    (r#""id":"item_0""#, r#""id":"item_900""#),
+                    (
+                        r#""type":"command_execution""#,
+                        r#""type":"uaa_check_unknown""#,
+                    ),
+                ],
+            },
+            Unknown {
+                route: Route::Interactive,
+                what: "event",
+                after: r#""method":"item/completed""#,
+                changes: &[(
+                    r#""method":"item/completed""#,
+                    r#""method":"uaa_check_unknown""#,
+                )],
+            },
+        ]
     }
 
     fn own_checks(&self, bench: &Bench, report: &mut Report) -> Result<(), String> {

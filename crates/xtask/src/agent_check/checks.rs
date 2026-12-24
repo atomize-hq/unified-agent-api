@@ -23,7 +23,7 @@ use serde_json::json;
 
 use super::{
     bench::{locked, Ask, Bench, Route, Seen, World, ADD_DIRS, FORK, MODEL, RESUME},
-    outcomes::{errors, failed_command, process, tool_events, tools},
+    outcomes::{errors, failed_command, process, tool_events, tools, unknown_events},
     report::{Report, Row},
     script::{call, say, Call, Script, SECRET_IN_ERROR},
     BackendOptions, SECRET_KEY,
@@ -48,7 +48,8 @@ const ON_EACH_ROUTE: [Section; 8] = [
     failed_command,
     project_settings,
 ];
-const ONCE: [Section; 3] = [
+const ONCE: [Section; 4] = [
+    |bench, report, _| unknown_events(bench, report),
     |bench, report, _| fork(bench, report),
     |bench, report, _| mcp(bench, report),
     |bench, report, _| bench.agent.own_checks(bench, report),

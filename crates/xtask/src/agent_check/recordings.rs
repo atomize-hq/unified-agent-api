@@ -110,7 +110,7 @@ pub fn write(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{super::bench, *};
 
     #[test]
     fn local_words_are_replaced() {
@@ -136,7 +136,13 @@ mod tests {
                 }
                 files += 1;
                 let text = fs::read_to_string(&path).unwrap();
-                for word in ["/Users/", "/home/", "/private/", "/var/folders/"] {
+                for word in [
+                    "/Users/",
+                    "/home/",
+                    "/private/",
+                    "/var/folders/",
+                    bench::UNKNOWN_NAME,
+                ] {
                     assert!(!text.contains(word), "{} has {word}", path.display());
                 }
                 for (key, stand_in) in [

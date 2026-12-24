@@ -7,6 +7,10 @@ CLI passes every row, seen from the shared API. `cargo run -p xtask -- agent che
 pinned CLI against a fake model server on this computer and reports each row. A row that needs a
 shared API feature that does not exist yet fails with the reason "missing".
 
+Everything the check reads is what the real CLI printed, with one exception. For the unknown events
+of row 2 it adds one line of a made-up type to a real run, because no CLI prints an event that does
+not exist. That line is never part of a recording.
+
 A row may be left out only when the CLI has no such feature, or a maintainer agreed. Say which.
 
 | # | Area | What must be true |
@@ -21,7 +25,7 @@ A row may be left out only when the CLI has no such feature, or a maintainer agr
 | 8 | Sessions | Resume by id, resume last and fork work, and return the session's id. A missing session gives a clear error, never a new session. |
 | 9 | Safety level | The same request gives the same protection on every agent. The default is protected and never waits for a person. Running unprotected needs the host's opt-in. |
 | 10 | Process | Time limits, cancel and cleanup work. No process is left behind. A run has a time limit when the caller sets none. |
-| 11 | Side effects | An agent can run without touching the user's normal settings, and a project's settings do not change the run. No secret appears in events or errors. |
+| 11 | Side effects | An agent can run without touching the user's normal settings, and a project's settings do not change the run (addition, not agreed yet: see below). No secret appears in events or errors. |
 | 12 | MCP | List, get, add and remove work where the CLI has them. Changes need the host's opt-in. |
 | 13 | Shared API only | All of the above works by naming the agent, without code for that agent. |
 
@@ -47,6 +51,19 @@ A row may be left out only when the CLI has no such feature, or a maintainer agr
   wrapper is built, not what a caller gets.
 - **Raw tool text.** The shared API's tool events carry sizes only, on purpose. Row 3 asks for input
   and result, so that rule has to change, with size limits and without secrets, before row 3 passes.
+
+## Waiting for a decision
+
+- **Row 11, project settings.** "A project's settings do not change the run" was added while the
+  check was written. The agreed plan asks only that an agent can run without touching the user's
+  normal settings. The check runs and counts until a maintainer keeps or drops this part.
+
+## Known traps when fixing
+
+- **Codex 0.156.1 prints two `id` keys in a web search item**, such as `"id":"item_0"` and then
+  `"id":"ws_uaa_0_0"`. The first is the item's id, in the same form as every other item. A parser
+  that keeps the last one gets the wrong id, and a strict one refuses the line. See
+  `crates/xtask/tests/recordings/codex/0.156.1/run-web-search.jsonl`.
 
 ## Not checked yet
 

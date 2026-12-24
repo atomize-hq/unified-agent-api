@@ -71,6 +71,23 @@ pub struct Place {
     temp: PathBuf,
 }
 
+/// A line of a type no CLI has, added to the output of a real run.
+///
+/// This is the only invented output in the check: a real CLI cannot be made to print an event that
+/// does not exist. It is a copy of a line of the same run with its type changed, so that nothing
+/// else about it is unusual. Recordings are taken before it is added and never hold it.
+pub struct Unknown {
+    pub route: Route,
+    pub what: &'static str,
+    /// The first line with this text is the one to copy, and the new line comes right after it.
+    pub after: &'static str,
+    /// What to replace in the copy.
+    pub changes: &'static [(&'static str, &'static str)],
+}
+
+/// The made-up type's name, in any spelling an agent needs.
+pub const UNKNOWN_NAME: &str = "uaa_check_unknown";
+
 pub struct Launch {
     pub pid: String,
     pub arguments: String,
@@ -327,7 +344,7 @@ impl<'a> World<'a> {
         }
         fs::write(own, bench.agent.settings_with_model("users-own-model"))?;
         bench.agent.write_settings(&place)?;
-        write_launcher(&place, &bench.binary)?;
+        write_launcher(&place, &bench.binary, None)?;
         let home_before = snapshot(&place.home)?;
         Ok(Self {
             bench,
@@ -355,6 +372,17 @@ impl<'a> World<'a> {
         .into_iter()
         .map(|(key, value)| (key.to_string(), value))
         .collect()
+    }
+
+    /// From now on, runs of this scenario print this line too.
+    pub fn add_unknown(&self, unknown: &Unknown) -> Result<(), String> {
+        write_launcher(&self.place, &self.bench.binary, Some(unknown))
+            .map_err(|error| format!("write the launcher: {error}"))
+    }
+
+    /// Whether the line was really printed.
+    pub fn unknown_was_added(&self) -> bool {
+        self.place.log.join("added").exists()
     }
 
     /// Asks the real CLI directly, without the wrapper.
@@ -586,21 +614,41 @@ fn run_tool(command: &mut Command) -> std::io::Result<()> {
 }
 
 /// `exec` keeps the process id, so stopping the launcher stops the real CLI.
-fn write_launcher(place: &Place, binary: &Path) -> std::io::Result<()> {
+fn write_launcher(place: &Place, binary: &Path, unknown: Option<&Unknown>) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
-    let log = quoted(&place.log);
+    let path = |path: &Path| quoted(&path.display().to_string());
+    let log = path(&place.log);
+    let add = unknown.map_or(String::new(), |unknown| {
+        let changes = unknown.changes.iter().map(|(from, to)| {
+            format!(
+                "from={}; to={}; copy=${{copy/\"$from\"/$to}}\n",
+                quoted(from),
+                quoted(to)
+            )
+        });
+        format!(
+            " | while IFS= read -r line; do\n\
+             printf '%s\\n' \"$line\"\n\
+             if [[ ! -e {log}/added && $line == *{}* ]]; then\n\
+             copy=$line\n{}\
+             printf '%s\\n' \"$copy\" | /usr/bin/tee {log}/added\n\
+             fi\ndone",
+            quoted(unknown.after),
+            changes.collect::<String>()
+        )
+    });
     let script = format!(
         "#!/bin/bash\n\
          {{ printf '%s' \"$$\"; printf ' %q' \"$@\"; echo; }} >> {log}/launches\n\
-         exec {} \"$@\" > >(exec /usr/bin/tee {log}/output.\"$$\")\n",
-        quoted(binary)
+         exec {} \"$@\" > >(/usr/bin/tee {log}/output.\"$$\"{add})\n",
+        path(binary)
     );
     fs::write(&place.launcher, script)?;
     fs::set_permissions(&place.launcher, fs::Permissions::from_mode(0o755))
 }
 
-fn quoted(path: &Path) -> String {
-    format!("'{}'", path.display().to_string().replace('\'', r"'\''"))
+fn quoted(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
 }
 
 fn snapshot(folder: &Path) -> std::io::Result<BTreeMap<PathBuf, Vec<u8>>> {

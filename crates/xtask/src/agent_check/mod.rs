@@ -27,7 +27,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::agent_registry::AgentRegistry;
-use bench::{Bench, Place};
+use bench::{Bench, Place, Unknown};
 use report::Report;
 use script::{ModelRequest, Reply};
 use server::HttpReply;
@@ -79,6 +79,8 @@ trait Agent: Sync {
     /// `None` for anything but a model request.
     fn read_model_request(&self, target: &str, body: &Value) -> Option<ModelRequest>;
     fn write_model_reply(&self, reply: &Reply, round: usize) -> HttpReply;
+    /// One line of a made-up type for each place where the CLI's output has types.
+    fn unknown_events(&self) -> &'static [Unknown];
     /// Checks of features only this agent's wrapper has.
     fn own_checks(&self, bench: &Bench, report: &mut Report) -> Result<(), String>;
 }

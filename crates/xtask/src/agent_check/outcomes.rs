@@ -6,7 +6,7 @@ use agent_api::{AgentWrapperEvent, AgentWrapperEventKind as Kind};
 use serde_json::{json, Value};
 
 use super::{
-    bench::{event_text, Ask, Bench, Interrupt, Route, Seen, When},
+    bench::{event_text, Ask, Bench, Interrupt, Route, Seen, When, UNKNOWN_NAME},
     checks::{ensure, Found},
     report::{Report, Row},
     script::{call, say, Call, Failure, Reply, Script, Turn, INPUT_TOKENS, OUTPUT_TOKENS},
@@ -304,6 +304,53 @@ pub fn tools(bench: &Bench, report: &mut Report, route: Route) -> Result<(), Str
             name,
             &what("call and result paired by id"),
             present(&all, paired(&all), "a call without a result, or no id"),
+        );
+    }
+    Ok(())
+}
+
+/// Unlike the tools above, these are types nobody has seen yet.
+pub fn unknown_events(bench: &Bench, report: &mut Report) -> Result<(), String> {
+    for unknown in bench.agent.unknown_events() {
+        let name = unknown.route.name();
+        let replies = vec![call(Call::Shell("echo hi".into())), say(ANSWER)];
+        let world = bench.world(
+            &format!("{name}-unknown-{}", unknown.what),
+            vec![Script::new("go", replies)],
+        )?;
+        let kept = |seen: &Seen| seen.of(Kind::Unknown).count();
+        let usual = kept(&world.run(Ask::new(unknown.route, "go")));
+        world.add_unknown(unknown)?;
+        let seen = world.run(Ask::new(unknown.route, "go"));
+        if !world.unknown_was_added() {
+            return Err(format!("no unknown {} was added on {name}", unknown.what));
+        }
+        let what = |rest: &str| format!("unknown {}: {rest}", unknown.what);
+        let shown = kept(&seen) > usual || seen.everything().contains(UNKNOWN_NAME);
+        let error = seen.errors().next();
+        report.check(
+            Row::Events,
+            name,
+            &what("the caller sees it as unknown, not as an error"),
+            match error {
+                Some(error) => Err(format!("error event \"{error}\"")),
+                None => ensure(shown, || "it was dropped without a word".into()),
+            },
+        );
+        let answer = (seen.text().matches(ANSWER).count(), seen.final_text());
+        report.check(
+            Row::Events,
+            name,
+            &what("the rest of the run is still read"),
+            ensure(answer == (1, Some(ANSWER)), || {
+                format!("answer in the events and in the completion: {answer:?}")
+            }),
+        );
+        report.check(
+            Row::Events,
+            name,
+            &what("the run does not fail because of it"),
+            ensure(seen.succeeded(), || format!("the run {}", seen.ending())),
         );
     }
     Ok(())
