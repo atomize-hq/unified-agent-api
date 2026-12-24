@@ -78,49 +78,49 @@ pub(in crate::backends::codex) fn map_app_server_notification(
     method: &str,
     params: &Value,
 ) -> Option<AgentWrapperEvent> {
-    let event =
-        match method {
-            "item/agentMessage/delta" | "agentMessage/delta" => delta_text(params)
-                .map(|text| text_event(AgentWrapperEventKind::TextOutput, text, None)),
-            "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta" => delta_text(params)
-                .map(|text| text_event(AgentWrapperEventKind::Reasoning, text, None)),
-            "reasoning/text/delta" => params["content"]["text"]
-                .as_str()
-                .or_else(|| params["text"].as_str())
-                .or_else(|| params.as_str())
-                .map(|text| text_event(AgentWrapperEventKind::Reasoning, text, None)),
-            "turn/started" | "turn/completed" => Some(status_event(None)),
-            // Codex's own words can hold anything, so only what they are about is passed on.
-            "configWarning" => Some(status_event(Some(
-                "codex configuration warning (details redacted)".into(),
-            ))),
-            "warning" => Some(status_event(Some(
-                "codex warning (details redacted)".into(),
-            ))),
-            "item/started" | "item/completed"
-                if params["item"]["type"].as_str().is_some_and(is_message) =>
-            {
-                return None;
-            }
-            "item/started" => item_event(params, ToolPhase::Start),
-            "item/completed" => item_event(params, ToolPhase::Complete),
-            "item/commandExecution/outputDelta" => command_output(params),
-            "turn/plan/updated" => plan_event(params),
-            // DEF-03: backend messages can contain credentials even when retrying.
-            "error" => Some(if params["willRetry"] == true {
-                status_event(Some(
-                    "codex app-server retrying after error (details redacted)".into(),
-                ))
-            } else {
-                error_event("codex app-server error (details redacted)".into())
-            }),
-            "item/fileChange/patchUpdated"
-            | "serverRequest/resolved"
-            | "thread/closed"
-            | "thread/tokenUsage/updated" => return None,
-            _ if is_housekeeping(method, params) => return None,
-            _ => None,
-        };
+    let event = match method {
+        "item/agentMessage/delta" | "agentMessage/delta" => {
+            delta_text(params).map(|text| text_event(AgentWrapperEventKind::TextOutput, text, None))
+        }
+        "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta" => {
+            delta_text(params).map(|text| text_event(AgentWrapperEventKind::Reasoning, text, None))
+        }
+        "reasoning/text/delta" => params["content"]["text"]
+            .as_str()
+            .or_else(|| params["text"].as_str())
+            .or_else(|| params.as_str())
+            .map(|text| text_event(AgentWrapperEventKind::Reasoning, text, None)),
+        "turn/started" | "turn/completed" => Some(status_event(None)),
+        // Codex's own words can hold anything, so only what they are about is passed on.
+        "configWarning" => Some(status_event(Some(
+            "codex configuration warning (details redacted)".into(),
+        ))),
+        "warning" => Some(status_event(Some(
+            "codex warning (details redacted)".into(),
+        ))),
+        "item/started" | "item/completed"
+            if params["item"]["type"].as_str().is_some_and(is_message) =>
+        {
+            return None;
+        }
+        "item/started" => item_event(params, ToolPhase::Start),
+        "item/completed" => item_event(params, ToolPhase::Complete),
+        "item/commandExecution/outputDelta" => command_output(params),
+        "turn/plan/updated" => plan_event(params),
+        // DEF-03: backend messages can contain credentials even when retrying.
+        "error" => Some(if params["willRetry"] == true {
+            status_event(Some(
+                "codex app-server retrying after error (details redacted)".into(),
+            ))
+        } else {
+            error_event("codex app-server error (details redacted)".into())
+        }),
+        "item/fileChange/patchUpdated" | "serverRequest/resolved" | "thread/closed" => return None,
+        // The broker empties the ones it cannot read, so that they are noticed.
+        "thread/tokenUsage/updated" if !params.is_null() => return None,
+        _ if is_housekeeping(method, params) => return None,
+        _ => None,
+    };
     Some(event.unwrap_or_else(|| unknown_event(method, is_known(method))))
 }
 

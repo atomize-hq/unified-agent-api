@@ -23,7 +23,9 @@ use serde_json::json;
 
 use super::{
     bench::{locked, Ask, Bench, Route, Seen, World, ADD_DIRS, FORK, MODEL, RESUME},
-    outcomes::{errors, failed_command, process, slow_caller, tool_events, tools, unknown_events},
+    outcomes::{
+        counted, errors, failed_command, process, slow_caller, tool_events, tools, unknown_events,
+    },
     report::{Report, Row},
     script::{call, say, Call, Script, SECRET_IN_ERROR},
     BackendOptions, SECRET_KEY,
@@ -267,9 +269,9 @@ fn sessions(bench: &Bench, report: &mut Report, route: Route) -> Result<(), Stri
         }),
     );
     let id = id.unwrap_or_default();
-    for (what, selector) in [
-        ("resume by id", json!({"selector": "id", "id": id})),
-        ("resume the last session", json!({"selector": "last"})),
+    for (runs, what, selector) in [
+        (2, "resume by id", json!({"selector": "id", "id": id})),
+        (3, "resume the last session", json!({"selector": "last"})),
     ] {
         let seen = world.run(Ask::new(route, "and then").with(RESUME, selector));
         let continued = seen
@@ -290,6 +292,12 @@ fn sessions(bench: &Bench, report: &mut Report, route: Route) -> Result<(), Stri
                     )
                 },
             ),
+        );
+        report.check(
+            Row::Usage,
+            name,
+            &format!("{what}: token counts say whether earlier runs are in them"),
+            counted(&seen, runs),
         );
     }
     missing_session(bench, report, route, RESUME, "resume")
@@ -330,9 +338,9 @@ fn fork(bench: &Bench, report: &mut Report) -> Result<(), String> {
     let first = world.run(Ask::new(Route::Run, "remember KIWI"));
     let id = first.session_id().unwrap_or_default();
     let by_id = json!({"selector": "id", "id": id});
-    for (what, selector) in [
-        ("fork by id", by_id.clone()),
-        ("fork the last session", json!({"selector": "last"})),
+    for (runs, what, selector) in [
+        (2, "fork by id", by_id.clone()),
+        (3, "fork the last session", json!({"selector": "last"})),
     ] {
         let seen = world.run(Ask::new(Route::Run, "and then").with(FORK, selector));
         let continued = seen
@@ -347,6 +355,13 @@ fn fork(bench: &Bench, report: &mut Report) -> Result<(), String> {
             ensure(labelled == 0, || {
                 format!("no tool ran, but {labelled} events came as tools")
             }),
+        );
+        // Each fork starts from a session with one more run than the fork before it.
+        report.check(
+            Row::Usage,
+            "fork",
+            &format!("{what}: token counts say whether earlier runs are in them"),
+            counted(&seen, runs),
         );
         let new_id = seen.session_id().is_some_and(|new| new != id);
         report.check(

@@ -21,7 +21,7 @@ A row may be left out only when the CLI has no such feature, or a maintainer agr
 | 4 | Text | The final answer appears once, and the completion holds it. Reasoning is kept separate. Events have a size limit. |
 | 5 | Result | A run is a success only when it succeeded and nothing was lost. The completion comes after the last event. |
 | 6 | Errors | The caller can tell apart sign-in, usage limit, rejected model, timeout, cancel and crash. |
-| 7 | Usage | Input and output token counts reach the caller. |
+| 7 | Usage | Input and output token counts reach the caller, and say whether earlier runs of the session are in them. |
 | 8 | Sessions | Resume by id, resume last and fork work, and return the session's id. A missing session gives a clear error, never a new session. |
 | 9 | Safety level | The same request gives the same protection on every agent. The default is protected and never waits for a person. Running unprotected needs the host's opt-in. |
 | 10 | Process | Time limits, cancel and cleanup work. No process is left behind. A run has a time limit when the caller sets none. |

@@ -12,6 +12,7 @@ use futures_core::Stream;
 
 mod agent_kind;
 mod cancel_settlement;
+mod outcome;
 #[allow(dead_code)]
 mod runtime_advertising;
 use cancel_settlement::AgentWrapperCancelInner;
@@ -40,6 +41,7 @@ mod backend_harness;
 
 pub mod backends;
 pub mod mcp;
+pub use outcome::{AgentWrapperUsage, AgentWrapperUsageScope};
 pub use runtime_support::{list_runtime_support, resolve_runtime_support, RuntimeSupportRecord};
 
 const CAPABILITY_CONTROL_CANCEL_V1: &str = "agent_api.control.cancel.v1";
@@ -149,6 +151,8 @@ pub struct AgentWrapperCompletion {
     pub status: ExitStatus,
     /// A backend may populate `final_text` when it can deterministically extract it.
     pub final_text: Option<String>,
+    /// `None` when the agent did not say, which is not the same as zero.
+    pub usage: Option<AgentWrapperUsage>,
     /// Optional backend-specific completion payload.
     ///
     /// This payload MUST obey the bounds and enforcement behavior defined in

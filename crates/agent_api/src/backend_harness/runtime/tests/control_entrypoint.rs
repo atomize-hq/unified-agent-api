@@ -99,6 +99,7 @@ async fn control_entrypoint_exposes_cancel_handle_wired_to_driver() {
                 status: success_exit_status(),
                 final_text: None,
                 data: None,
+                usage: None,
             })
         }
 
@@ -254,6 +255,7 @@ async fn control_entrypoint_returns_before_spawn_finishes() {
                 status: success_exit_status(),
                 final_text: None,
                 data: None,
+                usage: None,
             })
         }
 
@@ -403,6 +405,7 @@ async fn run_entrypoint_returns_before_spawn_finishes() {
                 status: success_exit_status(),
                 final_text: None,
                 data: None,
+                usage: None,
             })
         }
 
@@ -550,6 +553,7 @@ async fn control_entrypoint_cancels_while_startup_is_in_flight() {
                 status: success_exit_status(),
                 final_text: None,
                 data: None,
+                usage: None,
             })
         }
 

@@ -222,6 +222,7 @@ mod tests {
                 status: std::process::ExitStatus::default(),
                 final_text,
                 data,
+                usage: None,
             });
             assert_eq!(stream.observed(None, "OK", Some(&[])).bounded, bounded);
         }

@@ -19,7 +19,7 @@ use super::{
     report::{Report, Row},
     script::{
         all_text, call_id, say, Call, Failure, Item, ModelRequest, Reply, Script, Turn,
-        INPUT_TOKENS, OUTPUT_TOKENS, SECRET_IN_ERROR, WRITTEN,
+        CACHED_TOKENS, INPUT_TOKENS, OUTPUT_TOKENS, REASONING_TOKENS, SECRET_IN_ERROR, WRITTEN,
     },
     server::HttpReply,
     Agent, BackendOptions, KEY_ENV,
@@ -284,8 +284,8 @@ fn turn_events(turn: &Turn, round: usize) -> String {
     send(
         "response.completed",
         json!({"response": {"id": response_id, "usage": {
-            "input_tokens": INPUT_TOKENS, "input_tokens_details": {"cached_tokens": 0},
-            "output_tokens": OUTPUT_TOKENS, "output_tokens_details": {"reasoning_tokens": 0},
+            "input_tokens": INPUT_TOKENS, "input_tokens_details": {"cached_tokens": CACHED_TOKENS},
+            "output_tokens": OUTPUT_TOKENS, "output_tokens_details": {"reasoning_tokens": REASONING_TOKENS},
             "total_tokens": INPUT_TOKENS + OUTPUT_TOKENS,
         }}}),
     );

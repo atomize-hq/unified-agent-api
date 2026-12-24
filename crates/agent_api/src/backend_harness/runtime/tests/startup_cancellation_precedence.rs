@@ -81,6 +81,7 @@ async fn control_startup_failure_prefers_cancelled_when_cancel_arrives_before_fa
                 status: success_exit_status(),
                 final_text: None,
                 data: None,
+                usage: None,
             })
         }
 

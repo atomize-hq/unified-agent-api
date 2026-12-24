@@ -1,10 +1,12 @@
 //! Ordered, run-owned native requests and immutable file-change snapshots.
+use super::super::usage::TurnUsage;
 use super::super::{
     interaction::{CodexInteractionReply, CodexInteractionRequest, Handler},
     CodexBackendError, CodexBackendEvent, PINNED_APPROVAL_REQUIRED,
 };
 use super::notifications;
 use super::text_pieces::TextPieces;
+use crate::AgentWrapperUsage;
 use codex::mcp::{
     AppNotification, AppServerMessage, AppServerMessageStream, AppServerReplyOwnership,
     AppServerRequest, AppServerRetention, McpError,
@@ -165,6 +167,11 @@ struct PendingReply {
     owner: AppServerReplyOwnership,
     callback_pending: bool,
 }
+/// What a turn that ended well leaves behind.
+pub(super) struct Finished {
+    pub(super) final_text: Option<String>,
+    pub(super) usage: Option<AgentWrapperUsage>,
+}
 struct Broker {
     thread: Option<String>,
     turn: Option<String>,
@@ -175,10 +182,17 @@ struct Broker {
     serial: usize,
     final_text: Option<String>,
     text: TextPieces,
+    usage: TurnUsage,
     /// The latest to-do list of this turn.
     plan: Option<Value>,
 }
 impl Broker {
+    fn finished(self) -> Finished {
+        Finished {
+            usage: self.usage.of_turn(),
+            final_text: self.final_text,
+        }
+    }
     fn queue(
         &mut self,
         message: AppServerMessage,
@@ -388,6 +402,13 @@ impl Broker {
             events.push(notice(method, params))?;
             return Ok(true);
         }
+        if method == "thread/tokenUsage/updated" {
+            // It can be about an earlier turn of this session, which counts too.
+            if !self.usage.read(&params, self.turn.as_deref()) {
+                events.push(notice(method, Value::Null))?;
+            }
+            return Ok(false);
+        }
         let turn = if method == "turn/started" {
             params
                 .get("turn")
@@ -513,7 +534,7 @@ pub(super) async fn run(
     mut scope: mpsc::UnboundedReceiver<Scope>,
     handler: Option<Handler>,
     events: &mut Output,
-) -> Result<Option<String>, CodexBackendError> {
+) -> Result<Finished, CodexBackendError> {
     let mut state = Broker {
         thread: None,
         turn: None,
@@ -524,6 +545,7 @@ pub(super) async fn run(
         serial: 0,
         final_text: None,
         text: TextPieces::default(),
+        usage: TurnUsage::default(),
         plan: None,
     };
     // Whether a message that waited for its session or turn may be ready now. Those come first.
@@ -546,7 +568,7 @@ pub(super) async fn run(
             };
             drop(retention);
             if state.process(message, handler.as_ref(), events, &stream)? {
-                return Ok(state.final_text);
+                return Ok(state.finished());
             }
             continue;
         }
@@ -562,7 +584,7 @@ pub(super) async fn run(
                 // Nobody can answer this one, whatever it belongs to, so it waits for nothing.
                 let refused=handler.is_none()&&matches!(message,AppServerMessage::Request(_));
                 if refused||state.ready(&message) {
-                    if state.process(message,handler.as_ref(),events,&stream)? {return Ok(state.final_text);}
+                    if state.process(message,handler.as_ref(),events,&stream)? {return Ok(state.finished());}
                 } else {state.queue(message,&stream)?;}
             }
             Some((serial,result))=state.callbacks.next(),if !state.callbacks.is_empty()=>{

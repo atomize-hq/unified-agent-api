@@ -13,7 +13,7 @@ use std::{
 
 use agent_api::{
     AgentWrapperCompletion, AgentWrapperError, AgentWrapperEvent, AgentWrapperEventKind,
-    AgentWrapperGateway, AgentWrapperKind, AgentWrapperRunRequest,
+    AgentWrapperGateway, AgentWrapperKind, AgentWrapperRunRequest, AgentWrapperUsage,
 };
 use futures_util::StreamExt;
 use serde_json::{json, Value};
@@ -219,6 +219,13 @@ impl Seen {
     pub fn final_text(&self) -> Option<&str> {
         match &self.completion {
             Some(Ok(done)) => done.final_text.as_deref(),
+            _ => None,
+        }
+    }
+
+    pub fn usage(&self) -> Option<AgentWrapperUsage> {
+        match &self.completion {
+            Some(Ok(done)) => done.usage,
             _ => None,
         }
     }

@@ -4,7 +4,10 @@ use std::sync::{
 };
 
 use futures_util::StreamExt;
-use tokio::sync::{mpsc, oneshot, Notify};
+use tokio::{
+    sync::{mpsc, oneshot, Notify},
+    task::JoinHandle,
+};
 
 use super::normalize_request;
 use super::settlement::{
@@ -234,11 +237,13 @@ async fn drive_control_backend_startup<A: BackendHarnessAdapter, E: ControlEvent
                 }
             };
             let BackendSpawn { events, completion, events_observability } = spawned;
+            let events_read = tokio::spawn(pump_backend_events_with_cancel(
+                adapter.clone(), events, tx, cancel_signal.clone(), events_observability,
+            ));
             tokio::spawn(send_completion_with_custody(
-                adapter.clone(), completion, cancel_signal.clone(), request_termination,
+                adapter, completion, events_read, cancel_signal, request_termination,
                 custody, publisher, completion_tx,
             ));
-            tokio::spawn(pump_backend_events_with_cancel(adapter, events, tx, cancel_signal, events_observability));
         }
     }
 }
@@ -255,13 +260,21 @@ fn start_backend_runtime<A: BackendHarnessAdapter>(
         events_observability,
     } = spawned;
 
+    let events_read = tokio::spawn(pump_backend_events(
+        adapter.clone(),
+        events,
+        tx,
+        events_observability,
+    ));
+
     tokio::spawn({
-        let adapter = adapter.clone();
         async move {
             let completion_outcome = completion.await;
             let completion_outcome: Result<AgentWrapperCompletion, AgentWrapperError> =
                 match completion_outcome {
-                    Ok(typed) => adapter.map_completion(typed),
+                    Ok(typed) => all_read(events_read)
+                        .await
+                        .and_then(|()| adapter.map_completion(typed)),
                     Err(err) => Err(AgentWrapperError::Backend {
                         message: adapter.redact_error(BackendHarnessErrorPhase::Completion, &err),
                     }),
@@ -271,13 +284,14 @@ fn start_backend_runtime<A: BackendHarnessAdapter>(
             let _ = completion_tx.send(completion_outcome);
         }
     });
+}
 
-    tokio::spawn(pump_backend_events(
-        adapter,
-        events,
-        tx,
-        events_observability,
-    ));
+/// A run can say what it cost, or that something went wrong, in its very last line. So its result is
+/// made only once all its output has been read, also when the caller stopped listening.
+async fn all_read(events_read: JoinHandle<()>) -> Result<(), AgentWrapperError> {
+    events_read.await.map_err(|_| AgentWrapperError::Backend {
+        message: "reading the events of the run failed".to_string(),
+    })
 }
 
 async fn pump_backend_events<A: BackendHarnessAdapter>(
@@ -422,6 +436,7 @@ async fn send_completion_with_cancel<A: BackendHarnessAdapter>(
     send_completion_with_custody(
         adapter,
         completion,
+        tokio::spawn(async {}),
         cancel,
         request_termination,
         None,
@@ -435,6 +450,7 @@ async fn send_completion_with_cancel<A: BackendHarnessAdapter>(
 async fn send_completion_with_custody<A: BackendHarnessAdapter>(
     adapter: Arc<A>,
     mut completion: DynBackendCompletionFuture<A::BackendCompletion, A::BackendError>,
+    events_read: JoinHandle<()>,
     cancel: HarnessCancelSignal,
     request_termination: Option<RequestTerminationHook>,
     custody: Option<BackendAttemptCustody>,
@@ -458,6 +474,16 @@ async fn send_completion_with_custody<A: BackendHarnessAdapter>(
     if let Some(publisher) = publisher {
         finish_attempt_settlement(publisher, &settlement, custody.as_ref());
     }
+    // Only a success needs the rest of the output. A cancelled run is decided, and its output may never end.
+    let all_read = if completion_outcome.is_ok() && !cancelled {
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => Ok(()),
+            read = all_read(events_read) => read,
+        }
+    } else {
+        Ok(())
+    };
     // Cancellation still selects its exact normative value; separate acknowledgment retains
     // cleanup failure. A successful non-cancel completion cannot hide that failure, and an error that
     // already names it keeps its own reason.
@@ -467,7 +493,7 @@ async fn send_completion_with_custody<A: BackendHarnessAdapter>(
         let reported = matches!(&completion_outcome, Err(err) if adapter.reports_cleanup(err));
         match (settlement, completion_outcome) {
             (Err(error), _) if !reported => Err(error),
-            (_, Ok(typed)) => adapter.map_completion(typed),
+            (_, Ok(typed)) => all_read.and_then(|()| adapter.map_completion(typed)),
             (_, Err(err)) => Err(AgentWrapperError::Backend {
                 message: adapter.redact_error(BackendHarnessErrorPhase::Completion, &err),
             }),

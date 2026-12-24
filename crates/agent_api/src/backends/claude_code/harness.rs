@@ -740,6 +740,7 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
             status: completion.status,
             final_text: crate::bounds::enforce_final_text_bound(completion.final_text),
             data: handle_facet,
+            usage: None,
         })
     }
 

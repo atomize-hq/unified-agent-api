@@ -79,6 +79,13 @@ Runtime rejection parity (pinned):
 - What the backend concludes from such a failure (a missing session, a rejected model or folder) MUST
   be decided from the original before it is redacted.
 
+## Token usage (pinned)
+
+`turn.completed` carries `usage` with `input_tokens`, `cached_input_tokens`, `output_tokens` and
+`reasoning_output_tokens`. They become `AgentWrapperCompletion.usage`, and it is `None` when one is missing.
+Codex counts the whole session here and says nothing of what it held before. A new session therefore covers
+`Run` and a resumed one covers `Session`. The tokens of sub-agents are not included.
+
 ## `agent_api.exec.add_dirs.v1` mapping (pinned)
 
 The add-dir extension key is owned by:

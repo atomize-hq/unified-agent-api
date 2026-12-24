@@ -26,7 +26,7 @@ use crate::{
     },
     backends::spawn_path::resolve_effective_working_dir,
     AgentWrapperCompletion, AgentWrapperError, AgentWrapperEvent, AgentWrapperEventKind,
-    AgentWrapperKind, AgentWrapperRunRequest,
+    AgentWrapperKind, AgentWrapperRunRequest, AgentWrapperUsage,
 };
 
 use super::super::session_selectors::{
@@ -81,6 +81,8 @@ pub(super) struct CodexHandleFacetState {
     pub(super) thread_id: Option<String>,
     pub(super) handle_facet_emitted: bool,
     pub(super) oversize_warning_emitted: bool,
+    /// What the run route said of its tokens. Complete once all its output has been read.
+    pub(super) usage: Option<AgentWrapperUsage>,
 }
 
 #[derive(Debug)]
@@ -102,6 +104,7 @@ pub(super) enum CodexBackendEvent {
 pub(super) struct CodexBackendCompletion {
     pub(super) status: ExitStatus,
     pub(super) final_text: Option<String>,
+    pub(super) usage: Option<AgentWrapperUsage>,
     pub(super) backend_error_message: Option<String>,
     pub(super) selection_failure_message: Option<String>,
 }
@@ -482,6 +485,7 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
                     working_dir,
                     effective_timeout,
                     env,
+                    handle_state,
                 })
                 .await
             } {
@@ -615,6 +619,7 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
         let CodexBackendCompletion {
             status,
             final_text,
+            usage,
             backend_error_message,
             selection_failure_message,
         } = completion;
@@ -627,16 +632,16 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
             return Err(AgentWrapperError::Backend { message });
         }
 
-        let handle_facet = self
-            .handle_state
-            .lock()
-            .ok()
+        let state = self.handle_state.lock().ok();
+        let usage = usage.or_else(|| state.as_ref().and_then(|state| state.usage));
+        let handle_facet = state
             .and_then(|state| state.thread_id.clone())
             .map(|thread_id| session_handle_facet(&thread_id));
 
         Ok(AgentWrapperCompletion {
             status,
             final_text: crate::bounds::enforce_final_text_bound(final_text),
+            usage,
             data: handle_facet,
         })
     }

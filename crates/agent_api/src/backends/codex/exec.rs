@@ -40,6 +40,7 @@ pub(super) struct ExecFlowRequest {
     pub(super) working_dir: Option<PathBuf>,
     pub(super) effective_timeout: Option<Duration>,
     pub(super) env: BTreeMap<String, String>,
+    pub(super) handle_state: Arc<Mutex<super::CodexHandleFacetState>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -185,6 +186,7 @@ pub(super) async fn spawn_exec_or_resume_flow(
         working_dir,
         effective_timeout,
         env,
+        handle_state,
     } = req;
 
     let effective_model_id = model_id.clone().or_else(|| config.model.clone());
@@ -290,7 +292,8 @@ pub(super) async fn spawn_exec_or_resume_flow(
         _ => found_id.clone(),
     };
     let resume_selector = resume.clone();
-    let suppress_transport_errors = resume_selector.is_some();
+    let resumed = resume_selector.is_some();
+    let suppress_transport_errors = resumed;
     let stream_state = Arc::new(Mutex::new(CodexStreamState::default()));
 
     let handle = match resume_request {
@@ -383,6 +386,7 @@ pub(super) async fn spawn_exec_or_resume_flow(
                     } else {
                         exec_completion.last_message
                     },
+                    usage: None,
                     backend_error_message,
                     selection_failure_message: None,
                 };
@@ -446,6 +450,7 @@ pub(super) async fn spawn_exec_or_resume_flow(
                 let completion = super::CodexBackendCompletion {
                     status,
                     final_text: None,
+                    usage: None,
                     backend_error_message,
                     selection_failure_message,
                 };
@@ -486,6 +491,11 @@ pub(super) async fn spawn_exec_or_resume_flow(
                         }
                         stop.request_termination();
                         continue;
+                    }
+                    if let (ThreadEvent::TurnCompleted(turn), Ok(mut state)) =
+                        (&thread_ev, handle_state.lock())
+                    {
+                        state.usage = super::usage::of_exec(turn, resumed);
                     }
 
                     let suppress_add_dirs_runtime_rejection = has_add_dirs

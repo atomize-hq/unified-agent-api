@@ -46,7 +46,9 @@ pub const WRITTEN: &str = "written by the check";
 
 /// Token counts no other number in a run is likely to equal.
 pub const INPUT_TOKENS: u64 = 48_611;
+pub const CACHED_TOKENS: u64 = 12_007;
 pub const OUTPUT_TOKENS: u64 = 7_393;
+pub const REASONING_TOKENS: u64 = 2_011;
 
 /// A provider's error text can hold a credential. This one stands for it.
 pub const SECRET_IN_ERROR: &str = "sk-uaa-check-secret-in-error";

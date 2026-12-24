@@ -38,6 +38,7 @@ async fn idle() -> (CodexAppServer, AppServerMessageStream, Broker) {
         serial: 0,
         final_text: None,
         text: Default::default(),
+        usage: Default::default(),
         plan: None,
     };
     (server, stream, broker)

@@ -2,14 +2,17 @@
 
 use std::{collections::BTreeSet, time::Duration};
 
-use agent_api::{AgentWrapperEvent, AgentWrapperEventKind as Kind};
+use agent_api::{AgentWrapperEvent, AgentWrapperEventKind as Kind, AgentWrapperUsageScope};
 use serde_json::{json, Value};
 
 use super::{
     bench::{event_text, Ask, Bench, Interrupt, Route, Seen, When, UNKNOWN_NAME},
     checks::{ensure, Found},
     report::{Report, Row},
-    script::{call, say, Call, Failure, Reply, Script, Turn, INPUT_TOKENS, OUTPUT_TOKENS, WRITTEN},
+    script::{
+        call, say, Call, Failure, Reply, Script, Turn, CACHED_TOKENS, INPUT_TOKENS, OUTPUT_TOKENS,
+        REASONING_TOKENS, WRITTEN,
+    },
     server::MCP_RESULT,
 };
 
@@ -77,17 +80,11 @@ fn text(bench: &Bench, report: &mut Report, route: Route) -> Result<BTreeSet<Str
             format!("{} events came later", seen.late)
         }),
     );
-    let given = seen.everything();
-    let counted = [INPUT_TOKENS, OUTPUT_TOKENS]
-        .iter()
-        .all(|count| given.contains(&count.to_string()));
     report.check(
         Row::Usage,
         name,
         "token counts reach the caller",
-        ensure(counted, || {
-            "missing: the CLI printed them, but no event or completion has them".into()
-        }),
+        counted(&seen, 1),
     );
     let kinds: BTreeSet<_> = tool_events(&seen, &BTreeSet::new())
         .map(|event| tool(event, "kind").to_string())
@@ -143,6 +140,28 @@ fn text(bench: &Bench, report: &mut Report, route: Route) -> Result<BTreeSet<Str
         }),
     );
     Ok(kinds)
+}
+
+/// Looks at the counts of a run that is number `runs` of its session, when the model answered each of
+/// them once. An agent that only knows its whole session has to say so.
+pub fn counted(seen: &Seen, runs: u64) -> Found {
+    let Some(usage) = seen.usage() else {
+        return Err(format!("missing: the run {}", seen.ending()));
+    };
+    let times = match usage.covers {
+        AgentWrapperUsageScope::Run => 1,
+        AgentWrapperUsageScope::Session => runs,
+    };
+    let counts = [
+        (usage.input_tokens, INPUT_TOKENS),
+        (usage.cached_input_tokens, CACHED_TOKENS),
+        (usage.output_tokens, OUTPUT_TOKENS),
+        (usage.reasoning_output_tokens, REASONING_TOKENS),
+    ];
+    let right = counts.iter().all(|(got, once)| *got == once * times);
+    ensure(right, || {
+        format!("run {runs} of the session was given {usage:?}")
+    })
 }
 
 fn tool<'a>(event: &'a AgentWrapperEvent, key: &str) -> &'a Value {

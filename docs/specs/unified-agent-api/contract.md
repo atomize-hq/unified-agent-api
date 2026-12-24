@@ -162,11 +162,34 @@ pub struct AgentWrapperCompletion {
     pub status: ExitStatus,
     /// A backend may populate `final_text` when it can deterministically extract it.
     pub final_text: Option<String>,
+    /// `None` when the agent did not say, which is not the same as zero.
+    pub usage: Option<AgentWrapperUsage>,
     /// Optional backend-specific completion payload.
     ///
     /// This payload MUST obey the bounds and enforcement behavior defined in
     /// `event-envelope-schema-spec.md` (see "Completion payload bounds").
     pub data: Option<serde_json::Value>,
+}
+
+/// Tokens the model used, as the agent counted them. The agent's own count, not a price.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AgentWrapperUsage {
+    /// Everything the model was given, the cached part included.
+    pub input_tokens: u64,
+    pub cached_input_tokens: u64,
+    /// Everything the model wrote, its reasoning included.
+    pub output_tokens: u64,
+    pub reasoning_output_tokens: u64,
+    pub covers: AgentWrapperUsageScope,
+}
+
+/// What the counts of an `AgentWrapperUsage` are the sum of.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AgentWrapperUsageScope {
+    /// This run alone. Counts of several runs can be added up.
+    Run,
+    /// The whole session so far, earlier runs included. Adding these up would count runs twice.
+    Session,
 }
 
 #[derive(Clone, Debug)]

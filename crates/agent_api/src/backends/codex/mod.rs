@@ -130,6 +130,7 @@ mod mcp_management;
 mod policy;
 mod tool_contents;
 mod tool_events;
+mod usage;
 
 use super::session_selectors::{SessionSelectorV1, EXT_SESSION_FORK_V1, EXT_SESSION_RESUME_V1};
 use harness::{

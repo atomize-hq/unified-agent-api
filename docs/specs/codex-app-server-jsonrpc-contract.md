@@ -308,6 +308,12 @@ whole history. So do `item/fileChange/patchUpdated`, `serverRequest/resolved` an
 `thread/tokenUsage/updated`, which the backend reads itself, and known messages of other threads, such as a
 sub-agent's.
 
+`thread/tokenUsage/updated` of this thread gives the completion's usage. `tokenUsage.total` counts the whole
+session, for a resumed thread and a fork too, so the total before this turn MUST be subtracted and the
+usage covers `Run`. Codex sends that earlier total under an earlier turn id before the turn starts. If it
+did not, it is `total` minus `last` of the first update of this turn. The counts of a sub-agent arrive
+for its own thread and are not included.
+
 Every other notification method MUST be kept as `AgentWrapperEventKind::Unknown`:
 - whichever thread it names, and when it names none, so the method is looked at before the thread;
 - also a known method in a shape the backend cannot read, and an item of an unknown type;

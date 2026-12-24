@@ -168,6 +168,7 @@ mod tests {
                 status: success_exit_status(),
                 final_text: None,
                 data: None,
+                usage: None,
             }))
             .unwrap();
 
@@ -208,6 +209,7 @@ mod tests {
                 status: success_exit_status(),
                 final_text: None,
                 data: None,
+                usage: None,
             }))
             .unwrap();
 

@@ -47,6 +47,8 @@ Rules (pinned):
   2) the consumer-visible `events` stream has reached finality.
 
 - If the consumer opts out by dropping `events`, `completion` MAY resolve after (1) without waiting for (2).
+  An `Ok` completion MUST still wait until the backend has read all output of the agent, because the last
+  line can hold the token counts.
 
 This ensures that if a consumer observes `completion` resolving while still holding `events`, the
 consumer-visible stream is final (no late-arriving events).
@@ -177,6 +179,15 @@ Rules (v1, normative):
 
 - `AgentWrapperRunHandle.completion` MUST resolve exactly once.
 - On success, `completion` MUST contain the underlying process `ExitStatus`.
+- `AgentWrapperCompletion.usage`:
+  - MUST be `None` when the agent did not report every count. A backend MUST NOT fill a missing count with
+    zero, and MUST NOT estimate one.
+  - `covers` MUST be `Run` only when the counts hold nothing of earlier runs of the same session, for a
+    resumed session and a fork too. A backend that knows what a session used before SHOULD subtract it.
+    Otherwise it MUST say `Session`.
+  - Tokens of sub-agents are counted only as far as the agent itself includes them in its counts. A
+    backend documents what that is.
+  - A failed run has no completion and so no usage. That does not mean it used nothing.
 - `AgentWrapperCompletion.final_text`:
   - MAY be populated when the backend can deterministically extract a “final” text response.
   - MUST be `None` if the backend cannot do so safely or deterministically.

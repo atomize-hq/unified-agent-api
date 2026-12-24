@@ -1,6 +1,7 @@
 //! What a managed run makes of its server's protocol: which events count, which end of a turn is one,
 //! and what happens when the server stays silent, answers something else or fails at the end.
 use super::*;
+use agent_api::AgentWrapperUsageScope;
 use serde_json::Value;
 
 const RPC: &str = "backend error: codex app-server rpc error";
@@ -208,6 +209,74 @@ async fn reasoning_reaches_the_caller_exactly_once() {
             ],
             "{begin:?}"
         );
+    }
+}
+
+/// Codex counts the whole session. The caller gets what this run used, in every way to begin one.
+#[tokio::test]
+async fn the_usage_of_a_run_leaves_out_everything_else() {
+    let used = |thread: &str, turn: &str, total: [u64; 4], last: [u64; 4]| {
+        let counts = |[input, cached, output, reasoning]: [u64; 4]| {
+            json!({"inputTokens":input,"cachedInputTokens":cached,"cacheWriteInputTokens":0,
+                "outputTokens":output,"reasoningOutputTokens":reasoning,"totalTokens":input + output})
+        };
+        let usage = json!({"total":counts(total),"last":counts(last),"modelContextWindow":null});
+        (
+            "thread/tokenUsage/updated",
+            json!({"threadId":thread,"turnId":turn,"tokenUsage":usage}),
+        )
+    };
+    let unreadable = (
+        "thread/tokenUsage/updated",
+        json!({"threadId":"owned","turnId":"turn","tokenUsage":{"total":{"inputTokens":"many"}}}),
+    );
+    let earlier = used("owned", "earlier", [100, 40, 30, 10], [100, 40, 30, 10]);
+    let first = used("owned", "turn", [120, 45, 37, 13], [20, 5, 7, 3]);
+    let second = used("owned", "turn", [150, 60, 48, 17], [30, 15, 11, 4]);
+    // What a sub-agent used comes for its own session.
+    let sub_agent = used("child", "turn", [900, 800, 700, 600], [900, 800, 700, 600]);
+    let all = Some([50, 20, 18, 7]);
+    let cases = [
+        (
+            vec![earlier, first.clone(), sub_agent, second.clone()],
+            all,
+            0,
+        ),
+        (vec![first, second.clone()], all, 0),
+        (
+            vec![second.clone(), unreadable.clone()],
+            Some([30, 15, 11, 4]),
+            1,
+        ),
+        (vec![unreadable], None, 1),
+        (vec![], None, 0),
+    ];
+    for begin in Begin::EACH_OPERATION {
+        for (messages, expected, unknown) in cases.clone() {
+            let mut script = messages;
+            script.push(("item/completed", answer("done")));
+            script.push(("turn/completed", ended("owned", "turn")));
+            let run = CodexBackend::new(scripted(begin, &script))
+                .run(request(begin))
+                .await
+                .unwrap();
+            let (events, completion) = tokio::join!(run.events.collect::<Vec<_>>(), run.completion);
+            let usage = completion.unwrap().usage;
+            let counts = usage.map(|usage| {
+                assert_eq!(usage.covers, AgentWrapperUsageScope::Run);
+                [
+                    usage.input_tokens,
+                    usage.cached_input_tokens,
+                    usage.output_tokens,
+                    usage.reasoning_output_tokens,
+                ]
+            });
+            assert_eq!(counts, expected, "{begin:?}");
+            let noticed = events
+                .iter()
+                .filter(|event| event.kind == AgentWrapperEventKind::Unknown);
+            assert_eq!(noticed.count(), unknown, "{begin:?}");
+        }
     }
 }
 

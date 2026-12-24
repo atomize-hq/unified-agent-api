@@ -253,7 +253,7 @@ pub(super) async fn run(
             }
             active_turn = Some(id.clone());
             let _ = scope_tx.send(super::broker::Scope::Turn(id));
-            std::future::pending::<Result<Option<String>, CodexBackendError>>().await
+            std::future::pending::<Result<super::broker::Finished, CodexBackendError>>().await
         };
         let handler = if req.non_interactive {
             None
@@ -280,8 +280,8 @@ pub(super) async fn run(
     // This retained process owner outlives the cancelled RPC future.
     let status = server.shutdown_and_wait().await;
     output.flush().await;
-    let final_text = match outcome {
-        Ok(text) => text,
+    let finished = match outcome {
+        Ok(finished) => finished,
         Err(error) => return Err(super::with_cleanup_error(error, status.map(|_| ()))),
     };
     let status = status.map_err(CodexBackendError::AppServer)?;
@@ -292,7 +292,8 @@ pub(super) async fn run(
     }
     Ok(CodexBackendCompletion {
         status,
-        final_text,
+        final_text: finished.final_text,
+        usage: finished.usage,
         backend_error_message: None,
         selection_failure_message: None,
     })
