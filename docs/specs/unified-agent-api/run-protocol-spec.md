@@ -131,6 +131,10 @@ Polling them never requests cancellation or starts a process.
   does not establish that no spawn was attempted. Only the separate positive
   `closed_before_any_spawn` observation establishes that admission closed first.
 
+A failed run can end in an error without a completion. Its exit status is then in the wait statuses of
+`process_settlement()`: Codex and Claude Code MUST publish them however the run ended, also after a
+non-zero exit. Only a run started with `run_control` has a handle to ask, so `run` does not offer this.
+
 An absent observation means the backend supplied no such evidence. These
 observations do not establish descendant cleanup, delivery or authority.
 

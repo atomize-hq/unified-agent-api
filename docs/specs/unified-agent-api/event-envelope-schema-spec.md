@@ -90,10 +90,15 @@ replacement (`{"dropped": {"reason": "oversize"}}`).
     "bytes": { "stdout": "integer", "stderr": "integer", "diff": "integer", "result": "integer" },
 
     "tool_name": "string|null",
-    "tool_use_id": "string|null"
+    "tool_use_id": "string|null",
+
+    "input": { "text": "string", "truncated": "boolean" },
+    "output": { "text": "string", "truncated": "boolean" }
   }
 }
 ```
+
+`input` and `output` are absent unless the run asked for them; see "Contents on request".
 
 ### Field rules (v1, normative)
 
@@ -116,9 +121,30 @@ replacement (`{"dropped": {"reason": "oversize"}}`).
     empty, longer than 256 bytes or holds a control character is replaced as a whole by `(unusual name)`.
 
 Safety (v1, normative):
-- The tools facet is metadata-only.
-- `AgentWrapperEvent.data` MUST NOT include raw tool inputs/outputs, raw backend lines, diffs/patches,
-  or tool payload JSON.
+- The tools facet is metadata-only unless the run asked for contents.
+- Without that request `AgentWrapperEvent.data` MUST NOT include raw tool inputs/outputs, raw backend
+  lines, diffs/patches, or tool payload JSON. With it, they MUST appear in `tool.input` and
+  `tool.output` only. Raw backend lines are never included.
+
+### Contents on request (v1, normative)
+
+A run asks with [`agent_api.tools.contents.v1`](extensions-spec.md). Then:
+
+- `input` is on `ToolCall` events and `output` on `ToolResult` events. A field is absent when the CLI gave
+  nothing for it, so its absence is no sign that a tool did or returned nothing.
+- `text` is the CLI's text, or JSON when the CLI gave something else.
+- Each text is limited by its size inside a JSON string, so that both together stay under the `data`
+  bound. A longer one is cut between two characters and has `truncated: true`; nothing is added to it.
+- Codex gives:
+
+| Tool | `input` | `output` |
+|---|---|---|
+| Command | The command line | Its whole output, when it has ended |
+| File change | The changed paths and kinds | The same. Only the app-server also gives the diff: `codex exec` never prints it |
+| Web search | The query | Results, when Codex gives any. 0.156.1 gave none |
+| To-do list | The list | The last list |
+| Sub-agent | The task given to it | The state of each sub-agent. Its answer comes with a later `wait` call |
+| MCP tool | The arguments | The result, or the error |
 
 ### Codex private MCP observations (normative)
 
@@ -131,7 +157,10 @@ path. Synthetic events, other servers, the app-server path and ordinary
 controlled runs MUST NOT carry observations.
 
 The name of the called server and tool is not private: it is in `tool_name` of the generic event, in
-observed and in ordinary runs alike. Both kinds of run MUST give the same generic event data.
+observed and in ordinary runs alike. Both kinds of run MUST give the same generic event data, except for
+contents on request: in an observed run, `input` and `output` MUST stay absent for every call of the
+observed server, also a failed one. A private value is therefore delivered at most once, and never by a
+generic event. An ordinary run that asks for contents gets them for every server.
 
 The observation is outside the serialized envelope. Its inputs and results
 can contain secrets and MUST NOT be copied to generic events, diagnostics or

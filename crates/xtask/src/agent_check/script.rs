@@ -26,6 +26,9 @@ pub enum Call {
     WebSearch(String),
     ToDo(String),
     SubAgent(String),
+    /// Wait for the sub-agent that the last tool call started. Holds what that call gave back, which
+    /// only the request for this reply knows.
+    WaitForSubAgent(String),
     /// The `echo` tool of the check's own MCP server.
     Mcp(String),
 }
@@ -150,7 +153,15 @@ pub fn next_reply(scripts: &[Script], request: &ModelRequest) -> (Reply, usize) 
         .map_or(0, |last| last + 1);
     let last = script.replies.len().saturating_sub(1);
     let reply = script.replies.get(round.min(last)).cloned();
-    (reply.unwrap_or_else(|| say("ok")), round)
+    let mut reply = reply.unwrap_or_else(|| say("ok"));
+    if let Reply::Turn(turn) = &mut reply {
+        for call in &mut turn.calls {
+            if let Call::WaitForSubAgent(spawned) = call {
+                *spawned = request.tool_outputs().last().unwrap_or("").to_string();
+            }
+        }
+    }
+    (reply, round)
 }
 
 /// Every string in a JSON value, joined. Tool output comes as text or as a list of parts.

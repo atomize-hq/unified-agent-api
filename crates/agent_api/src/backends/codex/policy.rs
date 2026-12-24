@@ -16,6 +16,7 @@ pub(super) const SUPPORTED_EXTENSION_KEYS_DEFAULT: &[&str] = &[
     EXT_CODEX_SANDBOX_MODE,
     super::EXT_SESSION_RESUME_V1,
     super::EXT_SESSION_FORK_V1,
+    super::tool_contents::EXT_TOOLS_CONTENTS_V1,
 ];
 
 pub(super) const SUPPORTED_EXTENSION_KEYS_EXTERNAL_SANDBOX_OPT_IN: &[&str] = &[
@@ -26,6 +27,7 @@ pub(super) const SUPPORTED_EXTENSION_KEYS_EXTERNAL_SANDBOX_OPT_IN: &[&str] = &[
     EXT_CODEX_SANDBOX_MODE,
     super::EXT_SESSION_RESUME_V1,
     super::EXT_SESSION_FORK_V1,
+    super::tool_contents::EXT_TOOLS_CONTENTS_V1,
     EXT_EXTERNAL_SANDBOX_V1,
 ];
 

@@ -332,6 +332,14 @@ fn call_item(call: &Call, id: &str) -> Value {
             Some("multi_agent_v1"),
             json!({"message": task}),
         ),
+        Call::WaitForSubAgent(spawned) => {
+            let spawned: Value = serde_json::from_str(spawned).unwrap_or_default();
+            function(
+                "wait_agent",
+                Some("multi_agent_v1"),
+                json!({"targets": [spawned["agent_id"]], "timeout_ms": 10_000}),
+            )
+        }
         Call::Mcp(text) => function("echo", Some("mcp__check"), json!({"text": text})),
     }
 }

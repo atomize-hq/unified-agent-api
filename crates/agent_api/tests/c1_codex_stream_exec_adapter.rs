@@ -275,7 +275,7 @@ async fn parse_errors_do_not_leak_raw_lines_and_stream_continues() {
 }
 
 #[tokio::test]
-async fn unreadable_events_are_unknown_do_not_leak_and_stream_continues() {
+async fn normalize_errors_do_not_leak_raw_lines_and_stream_continues() {
     for session in SESSIONS {
         let (seen, completion) = run(
             config("normalize_error_midstream", session),

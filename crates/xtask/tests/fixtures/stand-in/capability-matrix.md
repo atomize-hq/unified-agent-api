@@ -40,6 +40,7 @@ Do not edit by hand.
 
 | capability id | `acorn` | `claude_code` | `codex` | `hazel_cli` | `orchid` |
 |---|---|---|---|---|---|
+| `agent_api.tools.contents.v1` | — | — | ✅ | — | — |
 | `agent_api.tools.mcp.get.v1` | — | — | ✅ | — | — |
 | `agent_api.tools.mcp.list.v1` | — | ✅ | ✅ | — | — |
 | `agent_api.tools.results.v1` | — | ✅ | ✅ | — | — |

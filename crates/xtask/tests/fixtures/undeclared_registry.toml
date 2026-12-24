@@ -19,6 +19,7 @@ always_on = [
   "agent_api.control.cancel.v1",
   "agent_api.tools.structured.v1",
   "agent_api.tools.results.v1",
+  "agent_api.tools.contents.v1",
   "agent_api.artifacts.final_text.v1",
   "agent_api.session.handle.v1",
   "agent_api.session.fork.v1",

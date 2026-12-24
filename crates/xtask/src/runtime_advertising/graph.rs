@@ -398,8 +398,20 @@ impl<'ast> Visit<'ast> for Graph<'_> {
                 }
             }
         } else if ![
-            "cfg", "doc", "allow", "warn", "deny", "forbid", "inline", "cold", "must_use", "error",
-            "from", "source", "serde",
+            "cfg",
+            "non_exhaustive",
+            "doc",
+            "allow",
+            "warn",
+            "deny",
+            "forbid",
+            "inline",
+            "cold",
+            "must_use",
+            "error",
+            "from",
+            "source",
+            "serde",
         ]
         .contains(&name.as_str())
         {

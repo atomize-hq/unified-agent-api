@@ -50,9 +50,9 @@ A row may be left out only when the CLI has no such feature, or a maintainer agr
 - **Wrapper crate layout, offline parser and test-double rules** of the charter. They describe how a
   wrapper is built, not what a caller gets.
 - **Tool contents in an ordinary run.** A maintainer decided that inputs and results are opt-in for
-  each run. Today's shared API has no such request, and its
-  [event rules](unified-agent-api/event-envelope-schema-spec.md) forbid contents in every event. Those
-  rules have to allow the opt-in before row 3 can pass.
+  each run. The request is
+  [`agent_api.tools.contents.v1`](unified-agent-api/extensions-spec.md). Row 3 looks for contents with
+  the request and checks that they are absent without it.
 
 ## Waiting for a decision
 

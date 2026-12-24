@@ -58,7 +58,9 @@ Notes:
 - Buckets are a naming convention only; they do not imply hierarchy or inheritance.
 - New universal buckets SHOULD be introduced in this spec before shipping new `agent_api.*` ids.
 - Backend-specific capabilities MUST stay under `backend.<agent_kind>.*` until the capability’s
-  semantics are proven cross-agent.
+  semantics are proven cross-agent. A key whose meaning the shared contract defines MAY ship with one
+  agent first if it is on the exception list of `capability-matrix-audit`; every agent that does not
+  support it MUST refuse it before launch.
 - `agent_api.exec.add_dirs.v1` is the exec-bucket capability id that gates the universal add-dirs
   extension key (see Standard capability ids).
 
@@ -197,6 +199,9 @@ This section defines stable universal capability ids and their minimum semantics
 - `agent_api.tools.results.v1`:
   - The backend can emit `ToolResult` events for tool completions and tool failures only when
     deterministically attributable (not “every failure becomes ToolResult”).
+- `agent_api.tools.contents.v1`:
+  - The stable capability id and R0 gate for the request of the same name, with which a caller asks for
+    the inputs and results of tool calls. `docs/specs/unified-agent-api/extensions-spec.md` owns it.
 - `agent_api.tools.mcp.list.v1`:
   - The backend supports listing configured MCP servers via the non-run MCP management API (see
     `docs/specs/unified-agent-api/mcp-management-spec.md`).

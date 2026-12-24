@@ -160,6 +160,8 @@ pub fn tool_events<'a>(
     })
 }
 
+const CONTENTS: &str = "agent_api.tools.contents.v1";
+
 struct ToolCase {
     name: &'static str,
     call: Call,
@@ -222,15 +224,20 @@ pub fn tools(bench: &Bench, report: &mut Report, route: Route) -> Result<(), Str
     let name = route.name();
     let message_kinds = &text(bench, report, route)?;
     for case in tool_cases() {
-        // A provider runs its own search within one reply, so the answer comes with it.
-        let replies = if matches!(case.call, Call::WebSearch(_)) {
-            vec![Reply::Turn(Turn {
+        let replies = match case.call {
+            // A provider runs its own search within one reply, so the answer comes with it.
+            Call::WebSearch(_) => vec![Reply::Turn(Turn {
                 calls: vec![case.call],
                 say: Some(ANSWER.into()),
                 ..Turn::default()
-            })]
-        } else {
-            vec![call(case.call), say(ANSWER)]
+            })],
+            // What a sub-agent answers comes with a later call that waits for it.
+            Call::SubAgent(_) => vec![
+                call(case.call),
+                call(Call::WaitForSubAgent(String::new())),
+                say(ANSWER),
+            ],
+            _ => vec![call(case.call), say(ANSWER)],
         };
         // The child's task is longer than the prompt's, so that no reply is meant for both.
         let scripts = vec![
@@ -299,13 +306,28 @@ pub fn tools(bench: &Bench, report: &mut Report, route: Route) -> Result<(), Str
                 })
             },
         );
-        // These need a run with contents on as soon as the shared API has that request. The case
-        // holds the texts to look for.
-        let missing = "missing: the shared API has no request to turn tool contents on";
-        let mut wanted = vec!["with contents on: input"];
-        wanted.extend(case.result.map(|_| "with contents on: result"));
-        for part in wanted {
-            report.check(Row::Tools, name, &what(part), Err(missing.into()));
+        let ask = Ask::new(route, "use the tool").with(CONTENTS, json!(true));
+        let told = world.run(ask);
+        let holds = |kind: Kind, field: &str, wanted: &str| {
+            let mut texts = told.of(kind).map(|event| &tool(event, field)["text"]);
+            let found = texts.any(|text| text.as_str().is_some_and(|text| text.contains(wanted)));
+            ensure(found, || {
+                format!("no {field} has {wanted:?}; {}", told.ending())
+            })
+        };
+        report.check(
+            Row::Tools,
+            name,
+            &what("with contents on: input"),
+            holds(Kind::ToolCall, "input", case.input),
+        );
+        if let Some(result) = case.result {
+            report.check(
+                Row::Tools,
+                name,
+                &what("with contents on: result"),
+                holds(Kind::ToolResult, "output", result),
+            );
         }
         report.check(
             Row::Tools,

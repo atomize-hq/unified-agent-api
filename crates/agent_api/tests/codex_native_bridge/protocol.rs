@@ -178,6 +178,95 @@ async fn reasoning_reaches_the_caller_exactly_once() {
     }
 }
 
+/// What each tool was given and gave back arrives in every way to begin a run, and only when asked.
+#[tokio::test]
+async fn tool_contents_arrive_only_when_asked_for() {
+    let items = [
+        json!({"type":"commandExecution","command":"IN-1","aggregatedOutput":"OUT-1","exitCode":0}),
+        json!({"type":"fileChange","changes":[{"path":"IN-2","kind":{"type":"add"},"diff":"OUT-2"}]}),
+        json!({"type":"mcpToolCall","server":"s","tool":"t","arguments":{"a":"IN-3"},"result":{"b":"OUT-3"}}),
+        json!({"type":"mcpToolCall","server":"s","tool":"t","arguments":"IN-4","error":{"message":"OUT-4"}}),
+        json!({"type":"webSearch","query":"IN-5","results":["OUT-5"]}),
+        json!({"type":"collabAgentToolCall","tool":"wait","prompt":"IN-6",
+            "agentsStates":{"child":{"status":"completed","message":"OUT-6"}}}),
+    ];
+    let mut script = Vec::new();
+    for (at, item) in items.iter().enumerate() {
+        for (method, status) in [
+            ("item/started", "inProgress"),
+            ("item/completed", "completed"),
+        ] {
+            let mut item = item.clone();
+            item["id"] = format!("item-{at}").into();
+            item["status"] = status.into();
+            script.push((
+                method,
+                json!({"threadId":"owned","turnId":"turn","item":item}),
+            ));
+        }
+    }
+    script.push((
+        "turn/plan/updated",
+        json!({"threadId":"owned","turnId":"turn","plan":[{"step":"IN-7 OUT-7","status":"pending"}]}),
+    ));
+    script.push(("item/completed", answer("own text")));
+    script.push(("turn/completed", ended("owned", "turn")));
+    for begin in Begin::EACH_OPERATION {
+        for asked in [
+            None,
+            Some(json!(false)),
+            Some(json!(true)),
+            Some(json!({"max_bytes":4})),
+        ] {
+            let mut request = request(begin);
+            if let Some(value) = &asked {
+                request
+                    .extensions
+                    .insert("agent_api.tools.contents.v1".into(), value.clone());
+            }
+            let run = CodexBackend::new(scripted(begin, &script))
+                .run(request)
+                .await
+                .unwrap();
+            let (events, completion) = tokio::join!(run.events.collect::<Vec<_>>(), run.completion);
+            completion.unwrap();
+            let context = format!("{begin:?} {asked:?}");
+            let all = format!("{events:?}");
+            if asked != Some(json!(true)) {
+                assert!(!all.contains("OUT-7"), "{context}");
+            }
+            if asked.is_none() || asked == Some(json!(false)) {
+                assert!(!all.contains("IN-") && !all.contains("OUT-"), "{context}");
+                assert!(!all.contains("truncated"), "{context}");
+                continue;
+            }
+            for (kind, field, mark) in [
+                (AgentWrapperEventKind::ToolCall, "input", "IN-"),
+                (AgentWrapperEventKind::ToolResult, "output", "OUT-"),
+            ] {
+                let found: Vec<_> = events
+                    .iter()
+                    .filter(|event| event.kind == kind)
+                    .map(|event| &event.data.as_ref().unwrap()["tool"][field])
+                    .collect();
+                assert_eq!(found.len(), 7, "{context}");
+                for (at, contents) in found.into_iter().enumerate() {
+                    let text = contents["text"].as_str().unwrap();
+                    if asked == Some(json!(true)) {
+                        assert!(
+                            text.contains(&format!("{mark}{}", at + 1)),
+                            "{context} {text}"
+                        );
+                        assert_eq!(contents["truncated"], false, "{context}");
+                    } else {
+                        assert!(text.len() <= 4, "{context} {text}");
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Warnings name no turn, and one of them no session either.
 #[tokio::test]
 async fn warnings_reach_the_caller_without_their_words() {

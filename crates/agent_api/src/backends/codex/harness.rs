@@ -68,6 +68,7 @@ pub(super) struct CodexHarnessAdapter {
     mcp_custody: codex::mcp::McpProcessCustody,
     config: CodexBackendConfig,
     pub(super) observed_mcp_server: Option<String>,
+    pub(super) tool_contents: super::tool_contents::ToolContents,
     pub(super) interaction_handler: Option<super::interaction::Handler>,
     run_start_cwd: Option<PathBuf>,
     started_at: tokio::time::Instant,
@@ -139,6 +140,7 @@ pub(super) fn new_harness_adapter(
         config,
         interaction_handler: None,
         observed_mcp_server: None,
+        tool_contents: Default::default(),
         run_start_cwd,
         started_at: tokio::time::Instant::now(),
         termination,
@@ -328,6 +330,7 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
         request: &AgentWrapperRunRequest,
     ) -> Result<Self::Policy, AgentWrapperError> {
         let mut exec_policy = validate_and_extract_exec_policy(request)?;
+        super::tool_contents::requested(request)?;
 
         let effective_working_dir =
             effective_working_dir_for_add_dirs(&self.config, self.run_start_cwd.as_ref(), request)?;
@@ -540,6 +543,7 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
                 }
 
                 let mut mapped = vec![map_thread_event(&ev)];
+                self.tool_contents.add_from_exec(&mut mapped[0], &ev);
 
                 let emit_handle_facet: Option<String> =
                     self.handle_state.lock().ok().and_then(|mut state| {
@@ -585,9 +589,12 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
             }
             CodexBackendEvent::AppServerNotification(notification) => match notification {
                 codex::mcp::AppNotification::Raw { method, params } => {
-                    super::fork::map_app_server_notification(&method, &params)
-                        .into_iter()
-                        .collect()
+                    let mut event = super::fork::map_app_server_notification(&method, &params);
+                    if let Some(event) = &mut event {
+                        self.tool_contents
+                            .add_from_app_server(event, &method, &params);
+                    }
+                    event.into_iter().collect()
                 }
                 codex::mcp::AppNotification::Error { .. } => {
                     vec![error_event(super::PINNED_STREAM_ERROR.to_string())]

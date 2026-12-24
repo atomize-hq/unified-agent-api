@@ -361,6 +361,27 @@ Runtime rejection behavior (v1, normative):
   `AgentWrapperEventKind::Error` event with the same safe/redacted message before closing the
   stream.
 
+### `agent_api.tools.contents.v1` (boolean or object)
+
+Owner: this spec (`extensions-spec.md`).
+
+Schema:
+- `true`: give the contents of tool calls, with a limit of 16384 bytes each.
+- `{"max_bytes": N}`: the same with a limit of `N` bytes each. `N` MUST be an integer from 1 to 24576.
+- `false`, or absent: do not give them.
+
+Meaning:
+- What went into a tool call arrives in `tool.input` of its `ToolCall` events, and what came out in
+  `tool.output` of its `ToolResult`. [The event schema](event-envelope-schema-spec.md) owns both fields.
+- Contents can hold secrets. A caller that asks for them is responsible for where they go. Nothing else
+  about the run changes, and errors, statuses and other events MUST NOT hold them.
+
+Validation rules:
+- Any other value, an unknown key or a number out of range MUST fail before spawn with
+  `AgentWrapperError::InvalidRequest { message: "invalid agent_api.tools.contents.v1" }`, without the
+  value that was sent.
+- The key works with new, resumed and forked sessions.
+
 ### `agent_api.session.resume.v1` (object)
 
 Owner: this spec (`extensions-spec.md`).

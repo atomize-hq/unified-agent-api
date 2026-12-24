@@ -281,7 +281,8 @@ Notification methods (wire) that MUST be handled:
     [the tools facet](unified-agent-api/event-envelope-schema-spec.md). `aggregatedOutput` counts as
     `bytes.stdout`, because Codex does not keep the two outputs of a command apart here.
   - Read item identity/type from `params.item.id` / `params.item.type`, and scope from
-    `params.threadId` / `params.turnId`. Do not copy command, patch, result or other item payloads.
+    `params.threadId` / `params.turnId`. Copy command, patch, result or other item payloads only for a run
+    that asked with `agent_api.tools.contents.v1`, and only as the tools facet allows.
 - `turn/started` → `AgentWrapperEventKind::Status` (safe `message`, optional)
 - `turn/completed` → `AgentWrapperEventKind::Status` (safe `message`, optional)
 - `error` with `willRetry=true` → `AgentWrapperEventKind::Status`, using the fixed message

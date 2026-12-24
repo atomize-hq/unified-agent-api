@@ -9,6 +9,10 @@ pub fn expected(agent: &str, os: &str, arch: &str, write: bool, sandbox: bool) -
         "agent_api.events.live",
         "agent_api.config.model.v1",
     ]);
+    // Added on purpose after that revision.
+    if agent == "codex" {
+        ids.insert("agent_api.tools.contents.v1");
+    }
     if matches!(agent, "codex" | "claude_code") {
         ids.extend([
             "agent_api.session.resume.v1",

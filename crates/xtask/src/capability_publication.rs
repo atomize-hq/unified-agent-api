@@ -21,11 +21,13 @@ use crate::{
 };
 
 pub const CURRENT_MANIFEST_FILENAME: &str = "current.json";
-pub const AGENT_API_ORTHOGONALITY_ALLOWLIST: [&str; 8] = [
+pub const AGENT_API_ORTHOGONALITY_ALLOWLIST: [&str; 9] = [
     "agent_api.run",
     "agent_api.events",
     "agent_api.events.live",
     "agent_api.exec.non_interactive",
+    // Codex only until Claude Code supports it in Phase 4. Then remove this entry.
+    "agent_api.tools.contents.v1",
     "agent_api.tools.mcp.list.v1",
     "agent_api.tools.mcp.get.v1",
     "agent_api.tools.mcp.add.v1",

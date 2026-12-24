@@ -125,3 +125,67 @@ async fn native_results_stay_paired_and_private_on_exec_and_resume() {
         }
     }
 }
+
+/// With tool contents on, an observed run still gives each private value once, through the
+/// observation, and an ordinary run gives it as contents because its caller asked for that.
+#[tokio::test]
+async fn tool_contents_never_repeat_what_is_observed_privately() {
+    let mut started = call("item_1");
+    started["type"] = json!("item.started");
+    let mut failed = call("item_2");
+    failed["item"]["status"] = json!("failed");
+    failed["item"]["result"] = json!(null);
+    failed["item"]["error"] = json!({"message":"private-error"});
+    let mut other = call("item_3");
+    other["item"]["server"] = json!("unrelated");
+    other["item"]["arguments"] = json!({"input":"asked for"});
+    other["item"]["result"] = json!({"content":[],"structured_content":"given back"});
+    let (_home, backend, mut request) = fixture(&[started, call("item_1"), failed, other]);
+    request
+        .extensions
+        .insert("agent_api.tools.contents.v1".into(), json!(true));
+    for resume in [false, true] {
+        if resume {
+            request.extensions.insert(
+                "agent_api.session.resume.v1".into(),
+                json!({"selector":"id","id":"session"}),
+            );
+        }
+        let observed = run_control_with_mcp_observations(&backend, "notes", request.clone())
+            .await
+            .unwrap();
+        let deliveries: Vec<_> = observed.handle.events.collect().await;
+        assert!(observed.handle.completion.await.unwrap().status.success());
+        let mut seen = String::new();
+        let mut private = Vec::new();
+        for delivery in &deliveries {
+            seen += &format!("{:?}", delivery.event);
+            if let Some(call) = &delivery.mcp {
+                private.push((call.item_id.as_str(), &call.arguments["input"]));
+            }
+        }
+        assert_eq!(private, [("item_1", &json!("private-argument"))]);
+        assert!(!seen.contains("private-"), "{seen}");
+        // Another server's calls are not observed, so what was asked for is there.
+        assert!(seen.contains("given back"), "{seen}");
+
+        for control in [false, true] {
+            let handle = if control {
+                backend.run_control(request.clone()).await.unwrap().handle
+            } else {
+                backend.run(request.clone()).await.unwrap()
+            };
+            let events: Vec<_> = handle.events.collect().await;
+            assert!(handle.completion.await.unwrap().status.success());
+            let count = |text: &str| {
+                let fields = events.iter().filter_map(|event| event.data.as_ref());
+                fields
+                    .filter(|data| data.to_string().contains(text))
+                    .count()
+            };
+            assert_eq!(count("private-argument"), 1);
+            assert_eq!(count("private-result"), 1);
+            assert_eq!(count("private-error"), 1);
+        }
+    }
+}
