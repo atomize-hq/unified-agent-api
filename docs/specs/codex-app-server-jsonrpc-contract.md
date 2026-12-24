@@ -266,15 +266,20 @@ Notification methods (wire) that MUST be handled:
   - `event.text = Some(delta)` (bounded per `event-envelope-schema-spec.md`; split if needed)
 - `item/reasoning/summaryTextDelta` and `item/reasoning/textDelta` with object `params.delta: string` →
   `AgentWrapperEventKind::Reasoning` (same bounds as above)
-  - A completed `reasoning` item repeats the text. It MUST be passed on only when no piece of that item
-    came before, so that the caller gets the reasoning exactly once.
+  - A completed `reasoning` or `agentMessage` item repeats the text. It MUST be passed on only when no
+    piece of that item came before, so that the caller gets the text exactly once.
 - `item/commandExecution/outputDelta` → `AgentWrapperEventKind::ToolCall` with phase `delta` and only the
   number of bytes
 - `turn/plan/updated` → one tool call of kind `todo_list` for each turn: `ToolCall` with phase `start` for
   the first list and `delta` for later ones, then `ToolResult` right before `turn/completed` is passed on.
   Codex sends no id for it, so the id is `<turn id>:todo_list`.
-- `item/started` → `AgentWrapperEventKind::ToolCall` (metadata-only; do not include raw params)
-- `item/completed` → `AgentWrapperEventKind::ToolResult` (metadata-only; do not include raw params)
+- `item/started` → `AgentWrapperEventKind::ToolCall` and `item/completed` → `AgentWrapperEventKind::ToolResult`
+  (metadata-only; do not include raw params), for the item types `commandExecution`, `fileChange`,
+  `mcpToolCall`, `webSearch` and `collabAgentToolCall` only
+  - `userMessage`, `agentMessage` and `reasoning` items are no tools and MUST NOT arrive as tool events.
+  - Name, status, exit code and byte counts follow
+    [the tools facet](unified-agent-api/event-envelope-schema-spec.md). `aggregatedOutput` counts as
+    `bytes.stdout`, because Codex does not keep the two outputs of a command apart here.
   - Read item identity/type from `params.item.id` / `params.item.type`, and scope from
     `params.threadId` / `params.turnId`. Do not copy command, patch, result or other item payloads.
 - `turn/started` → `AgentWrapperEventKind::Status` (safe `message`, optional)

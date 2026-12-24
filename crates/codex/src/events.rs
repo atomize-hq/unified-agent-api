@@ -279,11 +279,14 @@ pub enum ItemDeltaPayload {
 /// Item status supplied by the CLI for bookkeeping.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum ItemStatus {
     #[default]
     InProgress,
     Completed,
     Failed,
+    /// Refused before it ran, by a person or by a rule.
+    Declined,
     #[serde(other)]
     Unknown,
 }

@@ -3,7 +3,10 @@ use serde_json::Value;
 
 use crate::{AgentWrapperEvent, AgentWrapperEventKind, AgentWrapperKind};
 
-use super::{PINNED_STREAM_ERROR, TOOLS_FACET_SCHEMA};
+use super::{
+    tool_events::{fixed_name, json_bytes, mcp_name, ToolBytes, ToolEvent, ToolPhase, ToolStatus},
+    PINNED_STREAM_ERROR,
+};
 
 pub(super) fn map_thread_event(event: &ThreadEvent) -> AgentWrapperEvent {
     match event {
@@ -57,22 +60,6 @@ fn stream_error() -> AgentWrapperEvent {
     error_event(PINNED_STREAM_ERROR.to_string())
 }
 
-#[derive(Copy, Clone, Debug)]
-pub(super) enum ToolPhase {
-    Start,
-    Delta,
-    Complete,
-    Fail,
-}
-
-#[derive(Copy, Clone, Debug, Default)]
-pub(super) struct ToolBytes {
-    pub(super) stdout: usize,
-    pub(super) stderr: usize,
-    pub(super) diff: usize,
-    pub(super) result: usize,
-}
-
 fn is_toolish_item_type(item_type: &str) -> bool {
     matches!(
         item_type,
@@ -83,63 +70,6 @@ fn is_toolish_item_type(item_type: &str) -> bool {
             | "web_search"
             | "todo_list"
     )
-}
-
-/// What one event says about one tool call.
-pub(super) struct ToolEvent<'a> {
-    pub(super) item_id: &'a str,
-    pub(super) thread_id: &'a str,
-    pub(super) turn_id: &'a str,
-    pub(super) kind: &'a str,
-    pub(super) phase: ToolPhase,
-    pub(super) exit_code: Option<i32>,
-    pub(super) bytes: ToolBytes,
-}
-
-impl ToolEvent<'_> {
-    pub(super) fn into_event(self) -> AgentWrapperEvent {
-        let kind = match self.phase {
-            ToolPhase::Start | ToolPhase::Delta => AgentWrapperEventKind::ToolCall,
-            ToolPhase::Complete | ToolPhase::Fail => AgentWrapperEventKind::ToolResult,
-        };
-        AgentWrapperEvent {
-            agent_kind: AgentWrapperKind("codex".to_string()),
-            kind,
-            channel: Some("tool".to_string()),
-            text: None,
-            message: None,
-            data: Some(self.facet()),
-        }
-    }
-
-    fn facet(&self) -> Value {
-        let (phase, status) = match self.phase {
-            ToolPhase::Start => ("start", "running"),
-            ToolPhase::Delta => ("delta", "running"),
-            ToolPhase::Complete => ("complete", "completed"),
-            ToolPhase::Fail => ("fail", "failed"),
-        };
-        serde_json::json!({
-            "schema": TOOLS_FACET_SCHEMA,
-            "tool": {
-                "backend_item_id": self.item_id,
-                "thread_id": self.thread_id,
-                "turn_id": self.turn_id,
-                "kind": self.kind,
-                "phase": phase,
-                "status": status,
-                "exit_code": self.exit_code,
-                "bytes": {
-                    "stdout": self.bytes.stdout,
-                    "stderr": self.bytes.stderr,
-                    "diff": self.bytes.diff,
-                    "result": self.bytes.result
-                },
-                "tool_name": null,
-                "tool_use_id": null
-            }
-        })
-    }
 }
 
 /// The longest type name that is passed on. Codex's own are shorter.
@@ -195,13 +125,6 @@ pub(super) fn text_event(
     }
 }
 
-fn tool_result_bytes(value: &Option<Value>) -> usize {
-    let Some(value) = value else {
-        return 0;
-    };
-    serde_json::to_vec(value).map(|v| v.len()).unwrap_or(0)
-}
-
 // Display metadata is not an authority assertion. These IDs are the exact
 // already-normalized SDK values and may have been inherited or generated.
 fn world_lane_completed_message_facet_v1(
@@ -239,7 +162,7 @@ fn map_item_snapshot_event(
     phase: ToolPhase,
 ) -> AgentWrapperEvent {
     use codex::ItemPayload;
-    let (kind, exit_code, bytes) = match &envelope.item.payload {
+    let (kind, name, exit_code, bytes) = match &envelope.item.payload {
         ItemPayload::AgentMessage(content) => {
             let data = matches!(phase, ToolPhase::Complete)
                 .then(|| world_lane_completed_message_facet_v1(envelope, &content.text));
@@ -254,6 +177,7 @@ fn map_item_snapshot_event(
         }
         ItemPayload::CommandExecution(state) => (
             "command_execution",
+            None,
             state.exit_code,
             ToolBytes {
                 stdout: state.stdout.len(),
@@ -263,6 +187,7 @@ fn map_item_snapshot_event(
         ),
         ItemPayload::FileChange(state) => (
             "file_change",
+            None,
             state.exit_code,
             ToolBytes {
                 stdout: state.stdout.len(),
@@ -272,10 +197,20 @@ fn map_item_snapshot_event(
             },
         ),
         // Count only what a tool gave back, never what it was asked.
-        ItemPayload::McpToolCall(state) => ("mcp_tool_call", None, result_only(&state.result)),
-        ItemPayload::WebSearch(state) => ("web_search", None, result_only(&state.results)),
-        ItemPayload::CollabToolCall(_) => ("collab_tool_call", None, ToolBytes::default()),
-        ItemPayload::TodoList(_) => ("todo_list", None, ToolBytes::default()),
+        ItemPayload::McpToolCall(state) => (
+            "mcp_tool_call",
+            Some(mcp_name(&state.server_name, &state.tool_name)),
+            None,
+            result_only(&state.result),
+        ),
+        ItemPayload::WebSearch(state) => ("web_search", None, None, result_only(&state.results)),
+        ItemPayload::CollabToolCall(state) => (
+            "collab_tool_call",
+            Some(state.tool.clone()),
+            None,
+            ToolBytes::default(),
+        ),
+        ItemPayload::TodoList(_) => ("todo_list", None, None, ToolBytes::default()),
         // The Codex crate can grow a type before this file knows it.
         _ => return unknown_event("item", false),
     };
@@ -284,8 +219,10 @@ fn map_item_snapshot_event(
         thread_id: &envelope.thread_id,
         turn_id: &envelope.turn_id,
         kind,
+        name: name.or_else(|| fixed_name(kind)),
         phase,
-        exit_code,
+        status: ToolStatus::from(&envelope.item.status),
+        exit_code: exit_code.map(i64::from),
         bytes,
     }
     .into_event()
@@ -293,14 +230,14 @@ fn map_item_snapshot_event(
 
 fn result_only(value: &Option<Value>) -> ToolBytes {
     ToolBytes {
-        result: tool_result_bytes(value),
+        result: json_bytes(value.as_ref()),
         ..ToolBytes::default()
     }
 }
 
 fn map_item_delta_event(delta: &codex::ItemDelta) -> AgentWrapperEvent {
     use codex::ItemDeltaPayload;
-    let (kind, exit_code, bytes) = match &delta.delta {
+    let (kind, name, exit_code, bytes) = match &delta.delta {
         ItemDeltaPayload::AgentMessage(content) => {
             return text_event(AgentWrapperEventKind::TextOutput, &content.text_delta, None);
         }
@@ -313,6 +250,7 @@ fn map_item_delta_event(delta: &codex::ItemDelta) -> AgentWrapperEvent {
         }
         ItemDeltaPayload::CommandExecution(state) => (
             "command_execution",
+            None,
             state.exit_code,
             ToolBytes {
                 stdout: state.stdout.len(),
@@ -322,6 +260,7 @@ fn map_item_delta_event(delta: &codex::ItemDelta) -> AgentWrapperEvent {
         ),
         ItemDeltaPayload::FileChange(state) => (
             "file_change",
+            None,
             state.exit_code,
             ToolBytes {
                 stdout: state.stdout.len(),
@@ -330,10 +269,19 @@ fn map_item_delta_event(delta: &codex::ItemDelta) -> AgentWrapperEvent {
                 result: 0,
             },
         ),
-        ItemDeltaPayload::McpToolCall(state) => ("mcp_tool_call", None, result_only(&state.result)),
-        ItemDeltaPayload::WebSearch(state) => ("web_search", None, result_only(&state.results)),
-        ItemDeltaPayload::CollabToolCall(_) => ("collab_tool_call", None, ToolBytes::default()),
-        ItemDeltaPayload::TodoList(_) => ("todo_list", None, ToolBytes::default()),
+        ItemDeltaPayload::McpToolCall(state) => {
+            ("mcp_tool_call", None, None, result_only(&state.result))
+        }
+        ItemDeltaPayload::WebSearch(state) => {
+            ("web_search", None, None, result_only(&state.results))
+        }
+        ItemDeltaPayload::CollabToolCall(state) => (
+            "collab_tool_call",
+            Some(state.tool.clone()),
+            None,
+            ToolBytes::default(),
+        ),
+        ItemDeltaPayload::TodoList(_) => ("todo_list", None, None, ToolBytes::default()),
         _ => return unknown_event("item", false),
     };
     ToolEvent {
@@ -341,8 +289,10 @@ fn map_item_delta_event(delta: &codex::ItemDelta) -> AgentWrapperEvent {
         thread_id: &delta.thread_id,
         turn_id: &delta.turn_id,
         kind,
+        name: name.or_else(|| fixed_name(kind)),
         phase: ToolPhase::Delta,
-        exit_code,
+        status: ToolStatus::Running,
+        exit_code: exit_code.map(i64::from),
         bytes,
     }
     .into_event()
@@ -352,20 +302,18 @@ fn map_item_failed_event(envelope: &codex::ItemEnvelope<codex::ItemFailure>) -> 
     // IMPORTANT: `ItemFailure.extra["item_type"]` is populated from a *top-level* `item_type` field
     // on the `item.failed` JSON object, not from a nested `{ "extra": { ... } }` object.
     let item_type = envelope.item.extra.get("item_type").and_then(Value::as_str);
-    let Some(item_type) = item_type else {
+    let Some(item_type) = item_type.filter(|item_type| is_toolish_item_type(item_type)) else {
         return stream_error();
     };
-    if !is_toolish_item_type(item_type) {
-        return stream_error();
-    }
-
     // Metadata only: no exit code, and all byte counts are zero.
     ToolEvent {
         item_id: &envelope.item.item_id,
         thread_id: &envelope.thread_id,
         turn_id: &envelope.turn_id,
         kind: item_type,
+        name: fixed_name(item_type),
         phase: ToolPhase::Fail,
+        status: ToolStatus::Failed,
         exit_code: None,
         bytes: ToolBytes::default(),
     }
@@ -411,7 +359,9 @@ mod world_lane_completed_message_tests_v1 {
                         thread_id: "thread-1",
                         turn_id: "turn-1",
                         kind: "mcp_tool_call",
+                        name: Some(format!("mcp__job_service__{tool}")),
                         phase: ToolPhase::Complete,
+                        status: ToolStatus::Completed,
                         exit_code: None,
                         bytes: ToolBytes {
                             result: serde_json::to_vec(&result).unwrap().len(),

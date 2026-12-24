@@ -100,6 +100,20 @@ replacement (`{"dropped": {"reason": "oversize"}}`).
 - `tool.kind` is an open set.
 - `bytes.*` are integer counts; use `0` when absent/unknown.
 - `exit_code` is `integer|null`.
+- `phase` says which event this is, and `status` how the call stands. A call that ended without success
+  has phase `complete` or `fail` and status `failed`, so a consumer MUST read `status` for the outcome.
+- Codex (both routes):
+  - `status` is the one Codex sent: in progress → `running`; completed → `completed`; failed, declined or
+    interrupted → `failed`; any other word → `unknown`. When Codex sends none, it follows the event.
+  - `tool_use_id` is the item id, the same in every event of one call.
+  - `tool_name` is the tool's name as the model knows it: `shell` for a command,
+    `apply_patch` for a file change, `web_search`, `update_plan` for a to-do list,
+    `mcp__<server>__<tool>` for an MCP tool, and Codex's own name in snake case for a sub-agent call
+    (`spawn_agent`, `wait`). It MAY be `null` only in a `delta` or `fail` event for which Codex names no
+    tool; the start of the same call has it.
+  - The name MUST be built only from the fields that name the server and the tool, never from arguments,
+    results or error text. Dots, hyphens, slashes and other printable characters are kept. A name that is
+    empty, longer than 256 bytes or holds a control character is replaced as a whole by `(unusual name)`.
 
 Safety (v1, normative):
 - The tools facet is metadata-only.
@@ -115,6 +129,9 @@ reported error MAY accompany its own `ToolResult` as a private typed value.
 The observation MUST use the same ordered, bounded delivery and cancellation
 path. Synthetic events, other servers, the app-server path and ordinary
 controlled runs MUST NOT carry observations.
+
+The name of the called server and tool is not private: it is in `tool_name` of the generic event, in
+observed and in ordinary runs alike. Both kinds of run MUST give the same generic event data.
 
 The observation is outside the serialized envelope. Its inputs and results
 can contain secrets and MUST NOT be copied to generic events, diagnostics or

@@ -446,13 +446,16 @@ impl Broker {
                 }
             }
         }
-        if notifications::is_text_piece(&method) {
-            if let Some(id) = identity(&params, "itemId") {
-                self.streamed.insert(id.to_string());
-            }
+        let readable = params["delta"].is_string();
+        if let Some(item_type) = notifications::type_of_text_piece(&method).filter(|_| readable) {
+            // Without an id, a piece counts for the next finished text of its type.
+            let id = identity(&params, "itemId").unwrap_or(item_type);
+            self.streamed.insert(id.to_string());
         }
         if method == "item/completed" {
-            let came = identity(&params["item"], "id").is_some_and(|id| self.streamed.remove(id));
+            let item = &params["item"];
+            let mut came = identity(item, "id").is_some_and(|id| self.streamed.remove(id));
+            came |= identity(item, "type").is_some_and(|kind| self.streamed.remove(kind));
             // The finished item repeats its text, which is news only when no piece of it came.
             if let Some((method, text)) = notifications::whole_text(&params["item"]) {
                 if !came {
@@ -471,17 +474,6 @@ impl Broker {
         if super::is_approval_request_notification(&method, &params) {
             return Err(failure());
         }
-        let params = if matches!(method.as_str(), "item/started" | "item/completed")
-            && params
-                .get("item")
-                .and_then(|item| item.get("type"))
-                .and_then(Value::as_str)
-                == Some("fileChange")
-        {
-            serde_json::json!({"threadId":params["threadId"],"turnId":params["turnId"],"item":{"id":params["item"]["id"],"type":"fileChange"}})
-        } else {
-            params
-        };
         if method == "turn/plan/updated" && params["plan"].is_array() {
             let plan = serde_json::json!({
                 "threadId": params["threadId"], "turnId": params["turnId"], "plan": params["plan"]

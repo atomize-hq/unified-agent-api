@@ -1,5 +1,10 @@
 //! What the messages of `codex app-server` mean to a caller.
-use super::super::mapping::{text_event, unknown_event, ToolBytes, ToolEvent, ToolPhase};
+use super::super::{
+    mapping::{text_event, unknown_event},
+    tool_events::{
+        fixed_name, json_bytes, mcp_name, snake_case, ToolBytes, ToolEvent, ToolPhase, ToolStatus,
+    },
+};
 use super::{error_event, status_event, AgentWrapperEvent, AgentWrapperEventKind, Value};
 
 /// Sent on every fork: this crate still asks for the whole history. Any other notice is news.
@@ -55,16 +60,21 @@ pub(super) fn is_warning(method: &str) -> bool {
     matches!(method, "configWarning" | "warning")
 }
 
-/// Text of an item under way.
-pub(super) fn is_text_piece(method: &str) -> bool {
-    matches!(
-        method,
-        "item/agentMessage/delta" | "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta"
-    )
+/// The type of the item that a piece of text belongs to.
+pub(super) fn type_of_text_piece(method: &str) -> Option<&'static str> {
+    match method {
+        "item/agentMessage/delta" => Some("agentMessage"),
+        "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta" => Some("reasoning"),
+        _ => None,
+    }
 }
 
 /// The whole text of a finished item, with the method its pieces have.
 pub(super) fn whole_text(item: &Value) -> Option<(&'static str, String)> {
+    if item["type"] == "agentMessage" {
+        let text = item["text"].as_str().filter(|text| !text.is_empty())?;
+        return Some(("item/agentMessage/delta", text.to_string()));
+    }
     if item["type"] != "reasoning" {
         return None;
     }
@@ -77,21 +87,20 @@ pub(super) fn whole_text(item: &Value) -> Option<(&'static str, String)> {
     Some(("item/reasoning/summaryTextDelta", text))
 }
 
-fn is_known_item(item_type: &str) -> bool {
+/// Items that are messages. The caller gets their text, and they are no tools.
+fn is_message(item_type: &str) -> bool {
+    matches!(item_type, "agentMessage" | "reasoning" | "userMessage")
+}
+
+fn is_tool(item_type: &str) -> bool {
     matches!(
         item_type,
-        "agentMessage"
-            | "collabAgentToolCall"
-            | "commandExecution"
-            | "fileChange"
-            | "mcpToolCall"
-            | "reasoning"
-            | "userMessage"
-            | "webSearch"
+        "collabAgentToolCall" | "commandExecution" | "fileChange" | "mcpToolCall" | "webSearch"
     )
 }
 
-/// `None` only for messages that this backend acts on without telling the caller.
+/// `None` only for messages that this backend acts on without telling the caller, and for the start and
+/// the end of a text, which comes by itself.
 pub(in crate::backends::codex) fn map_app_server_notification(
     method: &str,
     params: &Value,
@@ -115,6 +124,11 @@ pub(in crate::backends::codex) fn map_app_server_notification(
             "warning" => Some(status_event(Some(
                 "codex warning (details redacted)".into(),
             ))),
+            "item/started" | "item/completed"
+                if params["item"]["type"].as_str().is_some_and(is_message) =>
+            {
+                return None;
+            }
             "item/started" => item_event(params, ToolPhase::Start),
             "item/completed" => item_event(params, ToolPhase::Complete),
             "item/commandExecution/outputDelta" => command_output(params),
@@ -149,17 +163,39 @@ fn either<'a>(params: &'a Value, new: &str, old: &str) -> Option<&'a str> {
 fn item_event(params: &Value, phase: ToolPhase) -> Option<AgentWrapperEvent> {
     let item = &params["item"];
     let kind = item["type"].as_str().or(params["item_type"].as_str())?;
-    if item.is_object() && !is_known_item(kind) {
+    if item.is_object() && !is_tool(kind) {
         return Some(unknown_event(kind, false));
     }
+    let name = match (kind, item["tool"].as_str()) {
+        ("mcpToolCall", Some(tool)) => item["server"].as_str().map(|server| mcp_name(server, tool)),
+        ("collabAgentToolCall", Some(tool)) => Some(snake_case(tool)),
+        _ => fixed_name(kind),
+    };
+    let status = match (item["status"].as_str(), phase) {
+        (Some(word), _) => ToolStatus::from_word(word),
+        // Codex sends none for a web search. It then follows from the message.
+        (None, ToolPhase::Complete) => ToolStatus::Completed,
+        (None, _) => ToolStatus::Running,
+    };
+    let length = |value: &Value| value.as_str().map_or(0, str::len);
+    let changes = item["changes"].as_array().into_iter().flatten();
+    let result = item.get("result").or_else(|| item.get("results"));
     let event = ToolEvent {
         item_id: item["id"].as_str().or(params["item_id"].as_str())?,
         thread_id: either(params, "threadId", "thread_id")?,
         turn_id: either(params, "turnId", "turn_id")?,
         kind,
+        name,
         phase,
-        exit_code: None,
-        bytes: ToolBytes::default(),
+        status,
+        exit_code: item["exitCode"].as_i64(),
+        bytes: ToolBytes {
+            // Codex keeps both outputs of a command together.
+            stdout: length(&item["aggregatedOutput"]),
+            stderr: 0,
+            diff: changes.map(|change| length(&change["diff"])).sum(),
+            result: json_bytes(result),
+        },
     };
     Some(event.into_event())
 }
@@ -171,7 +207,9 @@ fn command_output(params: &Value) -> Option<AgentWrapperEvent> {
         thread_id: params["threadId"].as_str()?,
         turn_id: params["turnId"].as_str()?,
         kind: "commandExecution",
+        name: fixed_name("commandExecution"),
         phase: ToolPhase::Delta,
+        status: ToolStatus::Running,
         exit_code: None,
         bytes: ToolBytes {
             stdout: params["delta"].as_str()?.len(),
@@ -185,16 +223,19 @@ fn command_output(params: &Value) -> Option<AgentWrapperEvent> {
 fn plan_event(params: &Value) -> Option<AgentWrapperEvent> {
     params["plan"].as_array()?;
     let turn_id = params["turnId"].as_str()?;
+    let (phase, status) = match params[PLAN_PHASE].as_str() {
+        Some("complete") => (ToolPhase::Complete, ToolStatus::Completed),
+        Some("delta") => (ToolPhase::Delta, ToolStatus::Running),
+        _ => (ToolPhase::Start, ToolStatus::Running),
+    };
     let event = ToolEvent {
         item_id: &format!("{turn_id}:todo_list"),
         thread_id: params["threadId"].as_str()?,
         turn_id,
         kind: "todo_list",
-        phase: match params[PLAN_PHASE].as_str() {
-            Some("complete") => ToolPhase::Complete,
-            Some("delta") => ToolPhase::Delta,
-            _ => ToolPhase::Start,
-        },
+        name: fixed_name("todo_list"),
+        phase,
+        status,
         exit_code: None,
         bytes: ToolBytes::default(),
     };

@@ -120,7 +120,8 @@ fn a_missing_status_follows_the_event_and_a_sent_one_is_kept() {
         ("completed", json!(null), ItemStatus::Completed),
         ("completed", json!("failed"), ItemStatus::Failed),
         ("completed", json!("in_progress"), ItemStatus::InProgress),
-        ("completed", json!("declined"), ItemStatus::Unknown),
+        ("completed", json!("declined"), ItemStatus::Declined),
+        ("completed", json!("a new word"), ItemStatus::Unknown),
         ("started", json!("completed"), ItemStatus::Completed),
     ] {
         for kind in ["command_execution", "a_new_kind"] {

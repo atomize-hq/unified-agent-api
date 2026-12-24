@@ -118,9 +118,8 @@ async fn items_keep_their_order_and_identity_and_only_the_own_turn_counts() {
                 "unknown codex event: future/nowhere",
                 "codex event with an unexpected shape: item/agentMessage/delta",
                 r#"ToolResult commandExecution command ("complete", "completed")"#,
-                r#"ToolCall agentMessage answer ("start", "running")"#,
+                // Its text comes once, and a message is no tool.
                 "own text",
-                r#"ToolResult agentMessage answer ("complete", "completed")"#,
             ],
             "{begin:?}"
         );
@@ -149,6 +148,11 @@ async fn reasoning_reaches_the_caller_exactly_once() {
         let script = [
             piece("a", "in "),
             piece("a", "pieces"),
+            // Nobody can read this piece, so it is no reason to leave the whole text out.
+            (
+                "item/reasoning/textDelta",
+                json!({"threadId":"owned","turnId":"turn","itemId":"b","delta":42}),
+            ),
             done("a", json!(["in pieces"]), json!([])),
             done("b", json!(["whole", "summary"]), json!(["not this too"])),
             done("c", json!([]), json!(["raw"])),

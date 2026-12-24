@@ -48,7 +48,7 @@ JSONL
 
 fn call(id: &str) -> Value {
     json!({"type":"item.completed", "item": {
-        "id":id,"type":"mcp_tool_call","server":"private-server","tool":"private-tool",
+        "id":id,"type":"mcp_tool_call","server":"notes","tool":"files/read",
         "arguments":{"input":"private-argument"},"status":"completed","error":null,
         "result":{"content":[],"structured_content":{"key":"private-result"}}
     }})
@@ -85,10 +85,9 @@ async fn native_results_stay_paired_and_private_on_exec_and_resume() {
                 json!({"selector":"id","id":"session"}),
             );
         }
-        let observed =
-            run_control_with_mcp_observations(&backend, "private-server", request.clone())
-                .await
-                .unwrap();
+        let observed = run_control_with_mcp_observations(&backend, "notes", request.clone())
+            .await
+            .unwrap();
         let deliveries: Vec<_> = observed.handle.events.collect().await;
         assert!(observed.handle.completion.await.unwrap().status.success());
         assert!(!format!("{deliveries:?}").contains("private-"));
@@ -108,6 +107,14 @@ async fn native_results_stay_paired_and_private_on_exec_and_resume() {
             }
         }
         assert_eq!(paired, ["item_1", "item_6"]);
+        // What was called is no secret. Only what went in and came out is.
+        let names = deliveries.iter().filter_map(|delivery| {
+            let tool = delivery.event.data.as_ref()?.get("tool")?;
+            Some(tool["tool_name"].as_str().unwrap())
+        });
+        let mut expected = ["mcp__notes__files/read"; 8];
+        expected[7] = "mcp__unrelated__files/read";
+        assert_eq!(names.collect::<Vec<_>>(), expected);
         let normal = backend.run_control(request.clone()).await.unwrap();
         let events: Vec<_> = normal.handle.events.collect().await;
         assert!(normal.handle.completion.await.unwrap().status.success());

@@ -95,7 +95,8 @@ parser normalizes by:
 
 Item status: when the CLI sends none, `ItemSnapshot.status` MUST follow the event, so it is `Completed`
 for `item.completed` and `InProgress` for `item.started`. Codex 0.156.1 sends none for web searches, to-do
-lists and messages. A status that the CLI did send MUST NOT be overridden.
+lists and messages. A status that the CLI did send MUST NOT be overridden. `declined` is `ItemStatus::Declined`; a word this
+crate does not know is `ItemStatus::Unknown`.
 
 Codex 0.156.1 prints two `id` keys in one web search item. The last one is used. It is the same in the
 started and the completed line, so both have the same `item_id`.
