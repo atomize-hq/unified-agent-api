@@ -145,7 +145,7 @@ impl AgentWrapperCancelHandle {
     /// This method MUST be idempotent.
     ///
     /// If cancellation is requested before `AgentWrapperRunHandle.completion` resolves, the completion
-    /// MUST resolve to `Err(AgentWrapperError::Backend { message: "cancelled" })`.
+    /// MUST resolve to `Err(AgentWrapperError::Backend { message: "cancelled", reason: Cancelled })`.
     ///
     /// Canonical semantics: `run-protocol-spec.md` ("Explicit cancellation semantics").
     pub fn cancel(&self);
@@ -164,6 +164,9 @@ pub struct AgentWrapperCompletion {
     pub final_text: Option<String>,
     /// `None` when the agent did not say, which is not the same as zero.
     pub usage: Option<AgentWrapperUsage>,
+    /// How many times something the agent printed could not be read. Each one is an `Error` event too.
+    /// Above zero the run finished, but it is not a complete one.
+    pub lost_events: u64,
     /// Optional backend-specific completion payload.
     ///
     /// This payload MUST obey the bounds and enforcement behavior defined in
@@ -220,7 +223,33 @@ pub enum AgentWrapperError {
     #[error("invalid request: {message}")]
     InvalidRequest { message: String },
     #[error("backend error: {message}")]
-    Backend { message: String },
+    Backend {
+        message: String,
+        reason: AgentWrapperErrorReason,
+    },
+}
+
+/// Why a run failed, as far as the backend knows. Only `NotStarted` says that the prompt was not
+/// submitted. After any other reason it may have reached the model.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[non_exhaustive]
+pub enum AgentWrapperErrorReason {
+    /// The agent never got ready to take a prompt, so nothing was submitted.
+    NotStarted,
+    /// The model provider refused the agent's sign-in or key.
+    SignIn,
+    /// The account has used up what it may use.
+    UsageLimit,
+    /// The model provider does not offer the model to this account.
+    RejectedModel,
+    /// The time limit of the run, or one the backend sets for a single answer, ran out.
+    TimedOut,
+    /// The caller cancelled the run.
+    Cancelled,
+    /// The agent program ended without saying why.
+    Crashed,
+    /// Anything else, and whatever the backend cannot tell.
+    Other,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

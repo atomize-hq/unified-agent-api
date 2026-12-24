@@ -108,7 +108,7 @@ async fn explicit_cancel_interrupts_turn_and_completion_is_cancelled() {
     assert_eq!(methods.iter().filter(|m| *m == "turn/interrupt").count(), 1);
 
     match completion_outcome {
-        Err(AgentWrapperError::Backend { ref message }) if message == "cancelled" => {}
+        Err(AgentWrapperError::Backend { ref message, .. }) if message == "cancelled" => {}
         other => panic!("expected cancelled completion error, got {other:?}"),
     }
 }

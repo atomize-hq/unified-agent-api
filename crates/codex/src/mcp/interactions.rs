@@ -38,7 +38,33 @@ pub struct AppServerMessageStream {
     pub(super) state: Arc<InteractionState>,
     pub(super) terminal: bool,
 }
+/// Why the client stopped reading the messages of one connection.
+#[derive(Clone)]
+pub struct AppServerEnding(Arc<InteractionState>);
+impl AppServerEnding {
+    /// `None` while messages are still read. A call that finds the connection closed cannot tell why.
+    pub fn error(&self) -> Option<McpError> {
+        let ended = self.0.ended.lock().expect("interaction lock");
+        ended.as_ref().map(Ended::error)
+    }
+}
+#[derive(Clone)]
+enum Ended {
+    Disconnected,
+    GaveUp(String),
+}
+impl Ended {
+    fn error(&self) -> McpError {
+        match self {
+            Self::Disconnected => McpError::Disconnected,
+            Self::GaveUp(why) => McpError::Transport(why.clone()),
+        }
+    }
+}
 impl AppServerMessageStream {
+    pub fn ending(&self) -> AppServerEnding {
+        AppServerEnding(self.state.clone())
+    }
     /// Charge additional retained JSON, such as a private item snapshot in an adapter.
     pub fn retain_json(&self, bytes: usize) -> Result<AppServerRetention, McpError> {
         self.state
@@ -163,6 +189,8 @@ pub(super) struct InteractionState {
     pending: Mutex<Pending>,
     writer: mpsc::UnboundedSender<super::jsonrpc::WriteMessage>,
     errors: mpsc::UnboundedSender<McpError>,
+    /// The first reason counts. What follows from it is no reason of its own.
+    ended: Mutex<Option<Ended>>,
     budget: Arc<Semaphore>,
 }
 impl InteractionState {
@@ -174,6 +202,7 @@ impl InteractionState {
             pending: Mutex::new(Pending::default()),
             writer,
             errors,
+            ended: Mutex::default(),
             budget: Arc::new(Semaphore::new(MAX_RETAINED)),
         })
     }
@@ -335,8 +364,15 @@ impl InteractionState {
         }
     }
     pub(super) fn fail(&self, message: &str) {
+        self.end(Ended::GaveUp(message.into()));
+    }
+    pub(super) fn disconnected(&self) {
+        self.end(Ended::Disconnected);
+    }
+    fn end(&self, why: Ended) {
         self.close();
-        let _ = self.errors.send(McpError::Transport(message.into()));
+        let mut ended = self.ended.lock().expect("interaction lock");
+        let _ = self.errors.send(ended.get_or_insert(why).error());
     }
 }
 

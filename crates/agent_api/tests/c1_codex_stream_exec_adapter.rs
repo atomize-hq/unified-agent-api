@@ -10,8 +10,8 @@ use std::{
 
 use agent_api::{
     backends::codex::{CodexBackend, CodexBackendConfig},
-    AgentWrapperBackend, AgentWrapperError, AgentWrapperEvent, AgentWrapperEventKind,
-    AgentWrapperRunRequest,
+    AgentWrapperBackend, AgentWrapperError, AgentWrapperErrorReason, AgentWrapperEvent,
+    AgentWrapperEventKind, AgentWrapperRunRequest,
 };
 use futures_core::Stream;
 use serde_json::Value;
@@ -95,13 +95,23 @@ async fn run(
     config: CodexBackendConfig,
     request: AgentWrapperRunRequest,
 ) -> (Vec<AgentWrapperEvent>, agent_api::AgentWrapperCompletion) {
+    let (seen, completion) = run_to_end(config, request).await;
+    (seen, completion.unwrap())
+}
+
+async fn run_to_end(
+    config: CodexBackendConfig,
+    request: AgentWrapperRunRequest,
+) -> (
+    Vec<AgentWrapperEvent>,
+    Result<agent_api::AgentWrapperCompletion, AgentWrapperError>,
+) {
     let handle = CodexBackend::new(config).run(request).await.unwrap();
     let mut events = handle.events;
     let seen = drain_to_none(events.as_mut(), Duration::from_secs(5)).await;
     let completion = tokio::time::timeout(Duration::from_secs(5), handle.completion)
         .await
-        .expect("completion resolves")
-        .unwrap();
+        .expect("completion resolves");
     (seen, completion)
 }
 
@@ -301,7 +311,8 @@ async fn normalize_errors_do_not_leak_raw_lines_and_stream_continues() {
 #[tokio::test]
 async fn nonzero_exit_is_redacted_and_completion_is_ok_with_nonzero_status() {
     for session in SESSIONS {
-        let (seen, completion) = run(config("nonzero_exit", session), request(session)).await;
+        let (seen, completion) =
+            run_to_end(config("nonzero_exit", session), request(session)).await;
         assert!(
             find_first_kind(&seen, AgentWrapperEventKind::Error).is_some(),
             "expected an Error event for the non-zero exit"
@@ -310,8 +321,13 @@ async fn nonzero_exit_is_redacted_and_completion_is_ok_with_nonzero_status() {
             !any_event_contains(&seen, "RAW-STDERR-SECRET"),
             "expected stderr redaction on non-zero exit"
         );
-        assert!(!completion.status.success());
-        assert_eq!(completion.final_text, None);
+        // A failed run is an error, in the words of its last event. The program said nothing of why.
+        let Err(AgentWrapperError::Backend { message, reason }) = completion else {
+            panic!("a failed run is no success: {completion:?}");
+        };
+        assert_eq!(seen.last().unwrap().message.as_ref(), Some(&message));
+        assert!(!message.contains("RAW-STDERR-SECRET"));
+        assert_eq!(reason, AgentWrapperErrorReason::Crashed);
     }
 }
 
@@ -388,12 +404,13 @@ async fn short_model_ids_do_not_reclassify_transport_failures_as_runtime_rejecti
         let completion = tokio::time::timeout(Duration::from_secs(2), completion)
             .await
             .expect("completion resolves")
-            .expect("non-zero exit still resolves completion");
-        assert!(
-            !completion.status.success(),
-            "expected non-zero completion for model {requested_model}"
-        );
-        assert_eq!(completion.final_text, None);
+            .expect_err("a non-zero exit is an error");
+        let AgentWrapperError::Backend { message, reason } = completion else {
+            panic!("expected a backend error for model {requested_model}: {completion:?}");
+        };
+        assert_eq!(seen.last().unwrap().message.as_ref(), Some(&message));
+        // Codex reported something, but not that it rejects the model.
+        assert_eq!(reason, AgentWrapperErrorReason::Other);
     }
 }
 
@@ -505,7 +522,7 @@ async fn dropping_events_unblocks_buffered_model_runtime_rejection_completion() 
         .expect("completion resolves after dropping events")
         .unwrap_err();
     match err {
-        AgentWrapperError::Backend { message } => {
+        AgentWrapperError::Backend { message, .. } => {
             assert_eq!(
                 message,
                 "codex backend error: model rejected by runtime (details redacted)"
@@ -626,7 +643,7 @@ async fn dropping_events_unblocks_buffered_config_model_runtime_rejection_comple
         .expect("completion resolves after dropping events")
         .unwrap_err();
     match err {
-        AgentWrapperError::Backend { message } => {
+        AgentWrapperError::Backend { message, .. } => {
             assert_eq!(
                 message,
                 "codex backend error: model rejected by runtime (details redacted)"
@@ -708,7 +725,7 @@ async fn exec_add_dirs_runtime_rejection_emits_single_terminal_error_and_no_leak
         .expect("completion resolves")
         .expect_err("expected runtime rejection completion error");
     match err {
-        AgentWrapperError::Backend { message } => {
+        AgentWrapperError::Backend { message, .. } => {
             assert_eq!(message, ADD_DIRS_RUNTIME_REJECTION_MESSAGE);
             for sentinel in ADD_DIR_LEAK_SENTINELS {
                 assert!(

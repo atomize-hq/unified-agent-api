@@ -81,7 +81,7 @@ for line in sys.stdin:
         .await
         .unwrap();
     assert!(
-        matches!(raw, Err(crate::AgentWrapperError::Backend { message }) if message == "cancelled"),
+        matches!(raw, Err(crate::AgentWrapperError::Backend { message, .. }) if message == "cancelled"),
         "checked MCP cleanup must preserve the exact cancellation result"
     );
 }
@@ -187,7 +187,7 @@ for line in sys.stdin:
             .unwrap();
         if cancel_during_initialize {
             assert!(
-                matches!(result, Err(crate::AgentWrapperError::Backend { message })
+                matches!(result, Err(crate::AgentWrapperError::Backend { message, .. })
                     if message == "cancelled"),
                 "held-startup cancellation remains exact and checked"
             );

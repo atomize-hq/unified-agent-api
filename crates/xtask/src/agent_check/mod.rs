@@ -81,6 +81,8 @@ trait Agent: Sync {
     fn write_model_reply(&self, reply: &Reply, round: usize) -> HttpReply;
     /// One line of a made-up type for each place where the CLI's output has types.
     fn unknown_events(&self) -> &'static [Unknown];
+    /// A line that is no valid JSON, on a route that goes on reading after one.
+    fn broken_line(&self) -> Option<&'static Unknown>;
     /// Checks of features only this agent's wrapper has.
     fn own_checks(&self, bench: &Bench, report: &mut Report) -> Result<(), String>;
 }

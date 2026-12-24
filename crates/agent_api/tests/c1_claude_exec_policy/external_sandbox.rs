@@ -233,7 +233,7 @@ async fn external_sandbox_help_preflight_failure_returns_backend_error_before_pr
         .expect("completion resolves")
         .expect_err("expected completion error on preflight failure");
     match err {
-        AgentWrapperError::Backend { message } => {
+        AgentWrapperError::Backend { message, .. } => {
             assert!(!message.contains(&secret));
         }
         other => panic!("expected AgentWrapperError::Backend, got: {other:?}"),

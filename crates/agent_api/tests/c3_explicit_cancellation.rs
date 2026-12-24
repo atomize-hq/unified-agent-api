@@ -156,7 +156,7 @@ async fn explicit_cancel_terminates_blocking_backend_and_completion_is_cancelled
             "expected backend stderr to never leak into message/text/data"
         );
         match completion_outcome {
-            Err(AgentWrapperError::Backend { ref message }) if message == "cancelled" => {}
+            Err(AgentWrapperError::Backend { ref message, .. }) if message == "cancelled" => {}
             other => panic!("expected cancelled completion error, got {other:?}"),
         }
         #[cfg(unix)]
@@ -191,7 +191,7 @@ async fn dropping_events_does_not_prevent_explicit_cancel() {
             .await
             .expect("completion resolves after cancel");
         match completion_outcome {
-            Err(AgentWrapperError::Backend { ref message }) if message == "cancelled" => {}
+            Err(AgentWrapperError::Backend { ref message, .. }) if message == "cancelled" => {}
             other => panic!("expected cancelled completion error, got {other:?}"),
         }
         #[cfg(unix)]

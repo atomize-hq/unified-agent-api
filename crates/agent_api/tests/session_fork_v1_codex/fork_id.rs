@@ -194,7 +194,7 @@ async fn fork_id_oversize_forked_thread_id_refuses_before_child_input() {
         .await
         .expect("completion resolves");
     assert!(matches!(result,
-        Err(AgentWrapperError::Backend { message })
+        Err(AgentWrapperError::Backend { message, .. })
         if message == "codex app-server rpc error"
     ));
     let methods = read_logged_request_methods(&request_log);
@@ -367,7 +367,7 @@ async fn fork_id_not_found_translates_to_session_not_found_and_never_leaks_backe
         .expect("completion resolves")
         .unwrap_err();
     match err {
-        AgentWrapperError::Backend { message } => assert_eq!(message, "session not found"),
+        AgentWrapperError::Backend { message, .. } => assert_eq!(message, "session not found"),
         other => panic!("expected Backend error, got: {other:?}"),
     }
 }
@@ -417,7 +417,7 @@ async fn fork_id_with_accepted_add_dirs_rejects_before_app_server_startup() {
     .expect_err("accepted add-dirs on fork should reject before startup");
 
     match err {
-        AgentWrapperError::Backend { message } => {
+        AgentWrapperError::Backend { message, .. } => {
             assert_eq!(message, "add_dirs unsupported for codex fork")
         }
         other => panic!("expected Backend error, got: {other:?}"),

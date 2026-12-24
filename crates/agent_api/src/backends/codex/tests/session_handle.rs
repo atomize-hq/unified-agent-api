@@ -69,8 +69,7 @@ fn handle_facet_emitted_once_on_thread_started_and_attached_to_completion() {
             status: success_exit_status(),
             final_text: None,
             usage: None,
-            backend_error_message: None,
-            selection_failure_message: None,
+            failure: None,
         })
         .expect("completion maps");
     assert_eq!(
@@ -111,8 +110,7 @@ fn whitespace_thread_id_is_treated_as_unknown() {
             status: success_exit_status(),
             final_text: None,
             usage: None,
-            backend_error_message: None,
-            selection_failure_message: None,
+            failure: None,
         })
         .expect("completion maps");
     assert_eq!(completion.data, None);
@@ -157,8 +155,7 @@ fn oversize_thread_id_is_omitted_and_warns_once() {
             status: success_exit_status(),
             final_text: None,
             usage: None,
-            backend_error_message: None,
-            selection_failure_message: None,
+            failure: None,
         })
         .expect("completion maps");
     assert_eq!(completion.data, None);

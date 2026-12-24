@@ -402,7 +402,7 @@ fn claude_completion_returns_backend_error_when_backend_error_message_is_present
         .expect_err("completion should surface a backend error");
 
     match err {
-        AgentWrapperError::Backend { message } => assert_eq!(
+        AgentWrapperError::Backend { message, .. } => assert_eq!(
             message,
             super::super::util::ADD_DIRS_RUNTIME_REJECTION_MESSAGE
         ),

@@ -540,7 +540,13 @@ async fn a_server_that_fails_after_a_completed_turn_fails_the_run() {
         let settlement = run.cancel.process_settlement().unwrap();
         let (events, completion) =
             tokio::join!(run.handle.events.collect::<Vec<_>>(), run.handle.completion);
-        assert_eq!(completion.unwrap_err().to_string(), RPC, "{begin:?}");
+        let error = completion.unwrap_err();
+        assert_eq!(error.to_string(), RPC, "{begin:?}");
+        let crashed = agent_api::AgentWrapperErrorReason::Crashed;
+        assert!(
+            matches!(error, AgentWrapperError::Backend { reason, .. } if reason == crashed),
+            "{begin:?}"
+        );
         let text: String = events.into_iter().filter_map(|e| e.text).collect();
         assert_eq!(text, "native final");
         let exits = settlement.await.observations.unwrap();

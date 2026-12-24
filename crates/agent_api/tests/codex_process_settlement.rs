@@ -106,7 +106,7 @@ exec /bin/sleep 30
         .await
         .unwrap();
     assert!(
-        matches!(raw, Err(AgentWrapperError::Backend { message }) if message == "cancelled"),
+        matches!(raw, Err(AgentWrapperError::Backend { message, .. }) if message == "cancelled"),
         "physical observation cannot replace normative raw cancellation"
     );
     assert!(actual.acknowledged);
@@ -169,7 +169,7 @@ async fn test_universal_cancel_before_startup_has_positive_admission_closeout() 
     .await
     .unwrap();
     assert!(
-        matches!(control.handle.completion.await, Err(AgentWrapperError::Backend { message }) if message == "cancelled")
+        matches!(control.handle.completion.await, Err(AgentWrapperError::Backend { message, .. }) if message == "cancelled")
     );
     assert!(!marker.exists());
 }

@@ -84,7 +84,7 @@ fn answered<T>(
     };
     if !status.map_err(CodexBackendError::AppServer)?.success() {
         return Err(CodexBackendError::AppServer(McpError::Server(
-            "app-server exit failed".into(),
+            super::super::failure::EXIT_FAILED.into(),
         )));
     }
     Ok(found)

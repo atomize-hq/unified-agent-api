@@ -1,5 +1,5 @@
 //! Ordered, run-owned native requests and immutable file-change snapshots.
-use super::super::usage::TurnUsage;
+use super::super::{failure, usage::TurnUsage};
 use super::super::{
     interaction::{CodexInteractionReply, CodexInteractionRequest, Handler},
     CodexBackendError, CodexBackendEvent, PINNED_APPROVAL_REQUIRED,
@@ -57,7 +57,7 @@ const REFUSALS: [&str; 3] = [
     "native interaction retained-byte limit exceeded",
     "invalid or oversized app-server frame",
 ];
-fn ended(error: McpError) -> CodexBackendError {
+pub(super) fn ended(error: McpError) -> CodexBackendError {
     match error {
         McpError::Transport(why) if REFUSALS.contains(&why.as_str()) => failure(),
         other => CodexBackendError::AppServer(other),
@@ -384,9 +384,10 @@ impl Broker {
             if Some(id) != self.turn.as_deref() {
                 return Ok(false);
             }
-            if turn.get("items").and_then(Value::as_array).is_none()
-                || turn.get("error").is_some_and(|error| !error.is_null())
-            {
+            if let Some(error) = turn.get("error").filter(|error| !error.is_null()) {
+                return Err(failure::of_turn(error));
+            }
+            if turn.get("items").and_then(Value::as_array).is_none() {
                 return Err(protocol());
             }
             match turn.get("status").and_then(Value::as_str) {
@@ -421,7 +422,7 @@ impl Broker {
             return Ok(false);
         }
         if method == "error" && params.get("willRetry").and_then(Value::as_bool) != Some(true) {
-            return Err(protocol());
+            return Err(failure::of_turn(&params["error"]));
         }
         if method == "item/started" || method == "item/completed" {
             let item = params.get("item").ok_or_else(failure)?;

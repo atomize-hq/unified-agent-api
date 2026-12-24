@@ -48,7 +48,7 @@ fn sample_stdio_transport() -> AgentWrapperMcpAddTransport {
 
 fn assert_runtime_conflict(err: AgentWrapperError) {
     match err {
-        AgentWrapperError::Backend { message } => {
+        AgentWrapperError::Backend { message, .. } => {
             assert_eq!(message, PINNED_MCP_RUNTIME_CONFLICT);
         }
         other => panic!("expected Backend error, got {other:?}"),
@@ -57,7 +57,7 @@ fn assert_runtime_conflict(err: AgentWrapperError) {
 
 fn assert_timeout_error(err: AgentWrapperError) {
     match err {
-        AgentWrapperError::Backend { message } => {
+        AgentWrapperError::Backend { message, .. } => {
             assert_eq!(message, super::super::PINNED_TIMEOUT_FAILURE);
         }
         other => panic!("expected Backend error, got {other:?}"),

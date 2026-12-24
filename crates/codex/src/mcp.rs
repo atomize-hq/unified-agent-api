@@ -46,8 +46,8 @@ pub use native_params::{
 };
 mod interactions;
 pub use interactions::{
-    AppServerMessage, AppServerMessageStream, AppServerReplyOwnership, AppServerRequest,
-    AppServerRetention,
+    AppServerEnding, AppServerMessage, AppServerMessageStream, AppServerReplyOwnership,
+    AppServerRequest, AppServerRetention,
 };
 
 mod interaction_validation;

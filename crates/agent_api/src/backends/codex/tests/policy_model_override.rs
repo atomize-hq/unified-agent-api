@@ -27,7 +27,7 @@ fn codex_policy_fork_model_override_is_rejected_pre_spawn() {
         .validate_and_extract_policy(&request)
         .expect_err("policy extraction should fail");
     match err {
-        AgentWrapperError::Backend { message } => {
+        AgentWrapperError::Backend { message, .. } => {
             assert_eq!(message, "model override unsupported for codex fork");
         }
         other => panic!("expected Backend error, got: {other:?}"),

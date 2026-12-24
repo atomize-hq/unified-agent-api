@@ -363,7 +363,7 @@ async fn codex_mcp_add_zero_timeout_fails_before_spawn_or_write() {
         .expect_err("zero-timeout add should fail before spawning");
 
     match err {
-        AgentWrapperError::Backend { message } => {
+        AgentWrapperError::Backend { message, .. } => {
             assert!(
                 message.contains("timeout"),
                 "zero-timeout add should return a timeout backend error: {message}"
@@ -411,7 +411,7 @@ async fn codex_mcp_remove_zero_timeout_fails_before_spawn_or_write() {
         .expect_err("zero-timeout remove should fail before spawning");
 
     match err {
-        AgentWrapperError::Backend { message } => {
+        AgentWrapperError::Backend { message, .. } => {
             assert!(
                 message.contains("timeout"),
                 "zero-timeout remove should return a timeout backend error: {message}"

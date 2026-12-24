@@ -15,7 +15,8 @@ use super::{
         session_handle_facet, status_event,
     },
     util::{
-        build_fresh_run_print_request, json_contains_add_dirs_runtime_rejection_signal,
+        build_fresh_run_print_request, error_reason, exit_reason, generic_non_zero_exit_message,
+        json_contains_add_dirs_runtime_rejection_signal,
         json_contains_model_runtime_rejection_signal, json_contains_not_found_signal, parse_bool,
         preflight_allow_flag_support, render_backend_error_message,
         resolve_claude_effective_working_dir, resolve_completion_messages, startup_failure_spawn,
@@ -31,8 +32,8 @@ use crate::{
         normalize_add_dirs_v1, BackendHarnessAdapter, BackendHarnessErrorPhase, BackendSpawn,
         DynBackendEventStream, NormalizedRequest,
     },
-    AgentWrapperCompletion, AgentWrapperError, AgentWrapperEvent, AgentWrapperEventKind,
-    AgentWrapperKind, AgentWrapperRunRequest,
+    AgentWrapperCompletion, AgentWrapperError, AgentWrapperErrorReason, AgentWrapperEvent,
+    AgentWrapperEventKind, AgentWrapperKind, AgentWrapperRunRequest,
 };
 
 use super::super::session_selectors::{
@@ -257,6 +258,7 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
                         .await
                         .map_err(|_| AgentWrapperError::Backend {
                             message: "claude process settlement failed".to_string(),
+                            reason: crate::AgentWrapperErrorReason::Other,
                         })
                 })
             }),
@@ -726,7 +728,18 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
         completion: Self::BackendCompletion,
     ) -> Result<AgentWrapperCompletion, AgentWrapperError> {
         if let Some(message) = completion.backend_error_message {
-            return Err(AgentWrapperError::Backend { message });
+            let reason = if message == PINNED_MODEL_RUNTIME_REJECTION {
+                AgentWrapperErrorReason::RejectedModel
+            } else {
+                AgentWrapperErrorReason::Other
+            };
+            return Err(AgentWrapperError::Backend { message, reason });
+        }
+        if !completion.status.success() {
+            return Err(AgentWrapperError::Backend {
+                message: generic_non_zero_exit_message(&completion.status),
+                reason: exit_reason(&completion.status),
+            });
         }
 
         let handle_facet = self
@@ -741,7 +754,12 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
             final_text: crate::bounds::enforce_final_text_bound(completion.final_text),
             data: handle_facet,
             usage: None,
+            lost_events: 0,
         })
+    }
+
+    fn error_reason(&self, err: &Self::BackendError) -> AgentWrapperErrorReason {
+        error_reason(err)
     }
 
     fn redact_error(&self, phase: BackendHarnessErrorPhase, err: &Self::BackendError) -> String {

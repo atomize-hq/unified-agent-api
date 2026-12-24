@@ -243,3 +243,7 @@ The Claude backend MUST:
 All other Claude backend failures (spawn failures, parse failures, non-zero exit unrelated to
 selection) MUST be surfaced as `AgentWrapperError::Backend { message }` with a safe/redacted
 message (MUST NOT embed raw Claude output).
+
+The reason is `NotStarted` when the program could not be started, `TimedOut`, `Cancelled`, `Crashed` when a
+signal ended it, and `RejectedModel` when Claude Code reports that. A non-zero exit is otherwise `Other`:
+how Claude Code reports a refused sign-in or a usage limit is not recorded yet.

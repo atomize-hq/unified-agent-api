@@ -7,9 +7,10 @@ CLI passes every row, seen from the shared API. `cargo run -p xtask -- agent che
 pinned CLI against a fake model server on this computer and reports each row. A row that needs a
 shared API feature that does not exist yet fails with the reason "missing".
 
-Everything the check reads is what the real CLI printed, with one exception. For the unknown events
-of row 2 it adds one line of a made-up type to a real run, because no CLI prints an event that does
-not exist. That line is never part of a recording.
+Everything the check reads is what the real CLI printed, with two exceptions. For the unknown events
+of row 2 it adds one line of a made-up type to a real run, and for the lost events of row 5 one line
+that is no valid JSON, because no CLI can be made to print either. Those lines are never part of a
+recording.
 
 A row may be left out only when the CLI has no such feature, or a maintainer agreed. Say which.
 
@@ -19,8 +20,8 @@ A row may be left out only when the CLI has no such feature, or a maintainer agr
 | 2 | Events | Every event the CLI prints is read, while the run is under way. An unknown event is kept and never breaks a run. In an ordinary run no event is unknown: the check fails and names its type, so that a new CLI version cannot add one unseen. |
 | 3 | Tools | The caller always gets every tool call's name and outcome, with call and result paired by id. Inputs and results are off by default. A caller can turn them on for a run, and then gets them with size limits. A message is not a tool. |
 | 4 | Text | The final answer appears once, and the completion holds it. Reasoning is kept separate. Events have a size limit. |
-| 5 | Result | A run is a success only when it succeeded and nothing was lost. The completion comes after the last event. |
-| 6 | Errors | The caller can tell apart sign-in, usage limit, rejected model, timeout, cancel and crash. |
+| 5 | Result | A run is a plain success only when it succeeded and nothing was lost. A run that finished but lost something says so in its result, and keeps the rest. The completion comes after the last event. |
+| 6 | Errors | The caller can tell apart sign-in, usage limit, rejected model, timeout, cancel and crash, by a reason and not by the wording. |
 | 7 | Usage | Input and output token counts reach the caller, and say whether earlier runs of the session are in them. |
 | 8 | Sessions | Resume by id, resume last and fork work, and return the session's id. A missing session gives a clear error, never a new session. |
 | 9 | Safety level | The same request gives the same protection on every agent. The default is protected and never waits for a person. Running unprotected needs the host's opt-in. |

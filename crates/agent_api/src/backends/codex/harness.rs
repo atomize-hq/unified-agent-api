@@ -92,9 +92,6 @@ pub(super) enum CodexBackendEvent {
     /// The app server named the session of this run. Nothing else is known yet.
     SessionIdentified(String),
     AppServerNotification(codex::mcp::AppNotification),
-    NonZeroExit {
-        status: ExitStatus,
-    },
     TerminalError {
         message: String,
     },
@@ -105,14 +102,16 @@ pub(super) struct CodexBackendCompletion {
     pub(super) status: ExitStatus,
     pub(super) final_text: Option<String>,
     pub(super) usage: Option<AgentWrapperUsage>,
-    pub(super) backend_error_message: Option<String>,
-    pub(super) selection_failure_message: Option<String>,
+    /// Set for every run that did not end well.
+    pub(super) failure: Option<super::failure::Failure>,
 }
 
 #[derive(Debug)]
 pub(super) enum CodexBackendError {
     Exec(ExecStreamError),
     AppServer(codex::mcp::McpError),
+    /// Codex itself said that the turn failed.
+    Reported(crate::AgentWrapperErrorReason),
     AppServerCleanup {
         original: Box<CodexBackendError>,
         cleanup: codex::mcp::McpError,
@@ -247,7 +246,10 @@ pub(super) fn render_backend_error_message(err: &CodexBackendError) -> String {
         {
             "codex native approval policy unsupported (details redacted)".into()
         }
-        CodexBackendError::AppServer(_) => "codex app-server rpc error".to_string(),
+        CodexBackendError::AppServer(_) | CodexBackendError::Reported(_) => {
+            let known = super::failure::message(super::failure::reason(err));
+            known.unwrap_or("codex app-server rpc error").to_string()
+        }
         CodexBackendError::AppServerCleanup { original, cleanup } => {
             // Both raw outcomes remain retained; expose only safe classification.
             let kind = match cleanup {
@@ -355,12 +357,14 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
         if fork.is_some() && accepted_model_override_v1(request)? {
             return Err(AgentWrapperError::Backend {
                 message: super::PINNED_MODEL_OVERRIDE_UNSUPPORTED_FOR_FORK.to_string(),
+                reason: crate::AgentWrapperErrorReason::NotStarted,
             });
         }
 
         if fork.is_some() && !exec_policy.add_dirs.is_empty() {
             return Err(AgentWrapperError::Backend {
                 message: PINNED_ADD_DIRS_UNSUPPORTED_FOR_FORK.to_string(),
+                reason: crate::AgentWrapperErrorReason::NotStarted,
             });
         }
 
@@ -605,9 +609,6 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
                 }
                 _ => Vec::new(),
             },
-            CodexBackendEvent::NonZeroExit { status } => vec![error_event(format!(
-                "codex exited non-zero: {status:?} (stderr redacted)"
-            ))],
             CodexBackendEvent::TerminalError { message } => vec![error_event(message)],
         }
     }
@@ -620,16 +621,11 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
             status,
             final_text,
             usage,
-            backend_error_message,
-            selection_failure_message,
+            failure,
         } = completion;
 
-        if let Some(message) = backend_error_message {
-            return Err(AgentWrapperError::Backend { message });
-        }
-
-        if let Some(message) = selection_failure_message {
-            return Err(AgentWrapperError::Backend { message });
+        if let Some(super::failure::Failure { message, reason }) = failure {
+            return Err(AgentWrapperError::Backend { message, reason });
         }
 
         let state = self.handle_state.lock().ok();
@@ -643,6 +639,7 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
             final_text: crate::bounds::enforce_final_text_bound(final_text),
             usage,
             data: handle_facet,
+            lost_events: 0,
         })
     }
 
@@ -650,6 +647,9 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
         matches!(err, CodexBackendError::AppServerCleanup { .. })
     }
 
+    fn error_reason(&self, err: &Self::BackendError) -> crate::AgentWrapperErrorReason {
+        super::failure::reason(err)
+    }
     fn redact_error(&self, _phase: BackendHarnessErrorPhase, err: &Self::BackendError) -> String {
         render_backend_error_message(err)
     }

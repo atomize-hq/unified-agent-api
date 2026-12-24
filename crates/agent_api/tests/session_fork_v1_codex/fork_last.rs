@@ -150,7 +150,7 @@ async fn fork_last_empty_list_translates_to_no_session_found_and_emits_terminal_
         .expect("completion resolves")
         .unwrap_err();
     match err {
-        AgentWrapperError::Backend { message } => assert_eq!(message, "no session found"),
+        AgentWrapperError::Backend { message, .. } => assert_eq!(message, "no session found"),
         other => panic!("expected Backend error, got: {other:?}"),
     }
 }
@@ -202,7 +202,7 @@ async fn fork_last_with_accepted_add_dirs_rejects_before_app_server_startup() {
         .expect_err("accepted add-dirs on fork should reject before startup");
 
     match err {
-        AgentWrapperError::Backend { message } => {
+        AgentWrapperError::Backend { message, .. } => {
             assert_eq!(message, "add_dirs unsupported for codex fork")
         }
         other => panic!("expected Backend error, got: {other:?}"),

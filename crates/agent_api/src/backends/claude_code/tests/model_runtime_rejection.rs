@@ -113,7 +113,7 @@ async fn claude_runtime_model_rejection_is_safely_redacted_and_parity_is_preserv
         .map_completion(completion)
         .expect_err("runtime rejection must map to Backend error");
     match err {
-        crate::AgentWrapperError::Backend { message } => {
+        crate::AgentWrapperError::Backend { message, .. } => {
             assert_eq!(message, super::super::util::PINNED_MODEL_RUNTIME_REJECTION);
             assert!(!message.contains(secret));
             assert!(!message.contains(requested_model));

@@ -125,6 +125,7 @@ impl BackendHarnessAdapter for ToyAdapter {
             final_text: Some("done".to_string()),
             data: None,
             usage: None,
+            lost_events: 0,
         })
     }
 

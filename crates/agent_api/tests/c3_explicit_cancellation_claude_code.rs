@@ -99,7 +99,7 @@ async fn explicit_cancel_terminates_blocking_backend_and_completion_is_cancelled
     .expect("cancellation should terminate the backend and close the event stream");
 
     match completion_outcome {
-        Err(AgentWrapperError::Backend { ref message }) if message == "cancelled" => {}
+        Err(AgentWrapperError::Backend { ref message, .. }) if message == "cancelled" => {}
         other => panic!("expected cancelled completion error, got {other:?}"),
     }
 }
@@ -131,7 +131,7 @@ async fn dropping_events_does_not_prevent_explicit_cancel() {
         .await
         .expect("completion resolves after cancel");
     match completion_outcome {
-        Err(AgentWrapperError::Backend { ref message }) if message == "cancelled" => {}
+        Err(AgentWrapperError::Backend { ref message, .. }) if message == "cancelled" => {}
         other => panic!("expected cancelled completion error, got {other:?}"),
     }
 }

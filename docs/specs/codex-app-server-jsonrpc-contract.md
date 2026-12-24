@@ -152,6 +152,14 @@ Failure behavior (pinned):
 - Method failures MUST be surfaced as a JSON-RPC error response (`{"error":{code,message,data?}}`).
 - Clients MUST treat JSON-RPC errors as terminal for the fork attempt and MUST translate them into
   safe `AgentWrapperError::Backend` messages (MUST NOT embed raw backend output).
+- The reason of a failed run comes from the non-retrying `error`, the failed `turn/completed` or the refused
+  call that ended it. `codexErrorInfo` decides when it says `usageLimitExceeded` or `unauthorized`. Codex
+  0.156.1 mostly says `other` there, and then its text decides, with the texts and the fixed messages of
+  `codex-streaming-exec-contract.md` ("Failures Codex reports itself").
+- `Crashed` means that Codex closed the connection, or exited badly after its turn. A line nobody can read
+  also ends the run, because it may have been the end of the turn. The client closes the connection then, so
+  the reason is `Other`, whichever call notices it first.
+- `NotStarted` covers everything up to the end of the handshake. The prompt goes out in `turn/start` only.
 
 ### `turn/start` (v2) — send follow-up prompt to the forked thread
 
@@ -217,7 +225,7 @@ Required backend behavior (pinned):
   `agent_api.exec.add_dirs.v1` payload, the Codex backend MUST fail the run before sending
   `thread/list`, `thread/fork`, or `turn/start`.
 - The failure MUST be returned directly as:
-  - `AgentWrapperError::Backend { message: "add_dirs unsupported for codex fork" }`
+  - `AgentWrapperError::Backend { message: "add_dirs unsupported for codex fork", reason: NotStarted }`
 - If the add-dir payload is malformed, out of bounds, missing, or resolves to a missing or
   non-directory path, the run MUST fail earlier as the exact AD-C03 `InvalidRequest` template
   (`invalid agent_api.exec.add_dirs.v1`, `invalid agent_api.exec.add_dirs.v1.dirs`, or
@@ -247,7 +255,7 @@ Required backend behavior (pinned):
   `agent_api.config.model.v1` payload, the Codex backend MUST fail the run before sending
   `thread/list`, `thread/fork`, or `turn/start`.
 - The failure MUST be returned directly as:
-  - `AgentWrapperError::Backend { message: "model override unsupported for codex fork" }`
+  - `AgentWrapperError::Backend { message: "model override unsupported for codex fork", reason: NotStarted }`
 - Because no run handle is returned on this path, the backend MUST NOT emit any user-visible event
   stream item for this rejection.
 - Future support for model-selection-on-fork requires a new pinned contract revision that names
@@ -351,7 +359,7 @@ UI is supplied. The opt-in native client interaction API below and UAA's
 [interaction contract](codex-interaction-contract.md) define application-supplied decisions;
 noninteractive=true does not invoke that handler. When a consumer-visible
 stream exists, emit exactly one terminal Error with that message, close the stream and resolve
-completion with `Err(AgentWrapperError::Backend { message: "approval required" })`. Raw approval
+completion with `Err(AgentWrapperError::Backend { message: "approval required", reason: Other })`. Raw approval
 commands, reasons and details MUST NOT appear in public events or errors.
 
 ## Cancellation / termination wiring (pinned)
@@ -396,7 +404,7 @@ Pinned translation into Unified Agent API failure:
   1) If the consumer-visible events stream exists and is still open, emit exactly one terminal
      `AgentWrapperEventKind::Error` event with `event.message == <pinned message>` (bounded).
   2) Close the events stream.
-  3) Resolve `completion` with `Err(AgentWrapperError::Backend { message: <pinned message> })`.
+  3) Resolve `completion` with `Err(AgentWrapperError::Backend { message: <pinned message>, reason: TimedOut })`.
 
 ## Owned-process shutdown (pinned)
 

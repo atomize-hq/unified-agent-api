@@ -176,13 +176,21 @@ async fn a_result_follows_the_exit_of_its_program_and_not_the_end_of_its_output(
                 }
             };
             let (_, completion) = tokio::join!(reads, run.handle.completion);
-            let completion = completion.unwrap();
             assert!(ended, "{session:?}: the end of the turn was reported late");
             assert!(
                 marker.exists(),
                 "{session:?}: the program was still running"
             );
-            assert_eq!(completion.status.code(), Some(status));
+            match completion {
+                Ok(completion) => assert_eq!((completion.status.code(), status), (Some(0), 0)),
+                Err(error) => {
+                    assert_ne!(status, 0, "{error}");
+                    assert!(
+                        error.to_string().contains("codex exited non-zero"),
+                        "{error}"
+                    );
+                }
+            }
             let observed = futures_util::FutureExt::now_or_never(settlement)
                 .expect("the exit was read before the result arrived");
             let exits = observed.observations.unwrap();

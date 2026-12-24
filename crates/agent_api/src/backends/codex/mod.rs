@@ -122,6 +122,7 @@ pub use mcp_observation::{
     CodexObservedRunControl, CodexObservedRunHandle,
 };
 mod exec;
+mod failure;
 mod fork;
 mod harness;
 mod interaction;

@@ -223,6 +223,7 @@ mod tests {
                 final_text,
                 data,
                 usage: None,
+                lost_events: 0,
             });
             assert_eq!(stream.observed(None, "OK", Some(&[])).bounded, bounded);
         }

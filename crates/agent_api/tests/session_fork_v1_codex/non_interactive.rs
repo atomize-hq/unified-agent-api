@@ -94,7 +94,7 @@ async fn approval_required_fails_fast_interrupts_turn_and_surfaces_approval_requ
         .expect("completion resolves")
         .unwrap_err();
     match err {
-        AgentWrapperError::Backend { message } => assert_eq!(message, "approval required"),
+        AgentWrapperError::Backend { message, .. } => assert_eq!(message, "approval required"),
         other => panic!("expected Backend error, got: {other:?}"),
     }
     let methods = read_logged_request_methods(&request_log);

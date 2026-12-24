@@ -298,6 +298,8 @@ Pinned rules (v1):
   - wait/IO errors while running the command,
   - timeout expiration (best-effort kill/cleanup),
   - failures to capture stdout/stderr streams (including join/task failures in async implementations).
+- The `reason` is `NotStarted` when the program could not be started, `TimedOut` when the time ran out, and
+  otherwise `Other`.
 - For any `Err(AgentWrapperError::Backend { .. })`, implementations MUST NOT surface partial stdout/stderr in the error
   message and MUST NOT attempt to return `AgentWrapperMcpCommandOutput` (output is available only in the `Ok(...)` case).
 

@@ -196,7 +196,7 @@ async fn assert_exec_add_dirs_runtime_rejection(
         .expect("completion resolves")
         .unwrap_err();
     match err {
-        AgentWrapperError::Backend { message } => {
+        AgentWrapperError::Backend { message, .. } => {
             assert_eq!(message, ADD_DIRS_RUNTIME_REJECTION_MESSAGE);
             for sentinel in ADD_DIR_LEAK_SENTINELS {
                 assert!(

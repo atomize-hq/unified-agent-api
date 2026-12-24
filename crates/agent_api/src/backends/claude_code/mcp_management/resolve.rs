@@ -126,7 +126,12 @@ pub(super) fn resolve_claude_binary_path(
         invocation_cwd,
         effective_working_dir,
     )
-    .ok_or_else(|| super::backend_error(super::PINNED_SPAWN_FAILURE))
+    .ok_or_else(|| {
+        super::backend_error(
+            super::PINNED_SPAWN_FAILURE,
+            crate::AgentWrapperErrorReason::NotStarted,
+        )
+    })
 }
 
 fn resolve_claude_home_layout(

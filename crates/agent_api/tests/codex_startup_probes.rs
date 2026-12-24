@@ -73,9 +73,12 @@ esac
                 .await
                 .unwrap();
             if supported {
+                let error = completion.unwrap_err().to_string();
+                let exit_99 =
+                    "backend error: codex exited non-zero: ExitStatus(unix_wait_status(25344))";
                 assert!(
-                    !completion.unwrap().status.success(),
-                    "fake exec must return exit 99"
+                    error.starts_with(exit_99),
+                    "fake exec must return exit 99: {error}"
                 );
             } else {
                 assert_eq!(

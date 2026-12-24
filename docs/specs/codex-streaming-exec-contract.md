@@ -78,6 +78,25 @@ Runtime rejection parity (pinned):
   passed on.
 - What the backend concludes from such a failure (a missing session, a rejected model or folder) MUST
   be decided from the original before it is redacted.
+- When Codex exits badly, the backend MUST first read everything it printed, and then fail the run. The
+  last `error` or `turn.failed` decides the reason. An earlier one is a failure Codex got over:
+
+  | Reason | What Codex 0.156.1 says | `message` |
+  |---|---|---|
+  | `SignIn` | `401 Unauthorized`, or that the user has to sign in again | `"codex backend error: sign-in refused (details redacted)"` |
+  | `UsageLimit` | `hit your usage limit`, or `Quota exceeded` | `"codex backend error: usage limit reached (details redacted)"` |
+  | `RejectedModel` | `model_not_found` | `"model rejected by runtime"` |
+  | `Crashed` | Nothing: it was killed, or reported no failure and every line could be read | `"codex exited non-zero: <status> (stderr redacted)"` |
+  | `Other` | Anything else | the same |
+
+  There is no code on this route, so the text decides. `agent check codex` compares it with the real program.
+
+## A line nobody can read (pinned)
+
+A line that is no text, no JSON or has no `type` becomes one Error event and adds one to `lost_events`.
+Reading goes on with the next line, and the final answer and usage are kept. If the lost line was
+`thread.started` or `turn.started`, later events do not say what they belong to: they arrive as `Unknown`,
+and `usage` is `None`.
 
 ## Token usage (pinned)
 

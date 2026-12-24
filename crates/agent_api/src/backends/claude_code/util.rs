@@ -10,7 +10,7 @@ use tokio::sync::OnceCell;
 use crate::{
     backend_harness::{BackendSpawn, DynBackendEventStream},
     backends::spawn_path::resolve_effective_working_dir,
-    AgentWrapperError,
+    AgentWrapperError, AgentWrapperErrorReason,
 };
 
 use super::super::session_selectors::SessionSelectorV1;
@@ -138,6 +138,33 @@ pub(super) fn render_backend_error_message(err: &ClaudeBackendError) -> String {
     }
 }
 
+/// Claude Code's own reports are not read yet, so a run it ends itself stays unexplained.
+pub(super) fn exit_reason(status: &std::process::ExitStatus) -> AgentWrapperErrorReason {
+    #[cfg(unix)]
+    if std::os::unix::process::ExitStatusExt::signal(status).is_some() {
+        return AgentWrapperErrorReason::Crashed;
+    }
+    let _ = status;
+    AgentWrapperErrorReason::Other
+}
+
+pub(super) fn error_reason(err: &ClaudeBackendError) -> AgentWrapperErrorReason {
+    use claude_code::ClaudeCodeError as Claude;
+    let (ClaudeBackendError::Spawn(err) | ClaudeBackendError::Completion(err)) = err else {
+        return AgentWrapperErrorReason::Other;
+    };
+    match err {
+        Claude::MissingBinary
+        | Claude::Spawn { .. }
+        | Claude::InvalidRequest(_)
+        | Claude::PrepareClaudeHome { .. }
+        | Claude::ClaudeHomeSeedIo { .. } => AgentWrapperErrorReason::NotStarted,
+        Claude::Timeout { .. } => AgentWrapperErrorReason::TimedOut,
+        Claude::NonZeroExit { status } => exit_reason(status),
+        _ => AgentWrapperErrorReason::Other,
+    }
+}
+
 pub(super) fn startup_failure_spawn(
     err: ClaudeBackendError,
     emit_external_sandbox_warning: bool,
@@ -177,6 +204,7 @@ pub(super) fn resolve_claude_effective_working_dir(
     if selected_working_dir.is_some_and(Path::is_relative) && resolved_working_dir.is_none() {
         return Err(AgentWrapperError::Backend {
             message: PINNED_WORKING_DIR_RESOLUTION_FAILURE.to_string(),
+            reason: crate::AgentWrapperErrorReason::NotStarted,
         });
     }
 

@@ -168,6 +168,11 @@ pub(crate) trait BackendHarnessAdapter: Send + Sync + 'static {
         false
     }
 
+    /// Why the run failed. Without an answer of its own a backend claims nothing.
+    fn error_reason(&self, _err: &Self::BackendError) -> crate::AgentWrapperErrorReason {
+        crate::AgentWrapperErrorReason::Other
+    }
+
     /// Produces a safe/redacted message for a backend error at a given phase.
     ///
     /// This message MUST NOT contain raw backend stdout/stderr lines or raw JSONL lines.

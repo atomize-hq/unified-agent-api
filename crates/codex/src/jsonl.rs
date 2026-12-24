@@ -430,16 +430,27 @@ pub(crate) async fn forward_json_events<R>(
 where
     R: AsyncRead + Unpin,
 {
-    let mut lines = BufReader::new(reader).lines();
+    let mut lines = BufReader::new(reader).split(b'\n');
     let mut context = StreamContext::default();
     loop {
-        let line = match lines.next_line().await {
-            Ok(Some(line)) => line,
+        let bytes = match lines.next_segment().await {
+            Ok(Some(bytes)) => bytes,
             Ok(None) => break,
             Err(err) => {
                 return Err(CodexError::CaptureIo(err).into());
             }
         };
+        // Only this line is lost when it is no text.
+        let (mut line, unreadable) = match String::from_utf8(bytes) {
+            Ok(line) => (line, None),
+            Err(err) => {
+                let line = String::from_utf8_lossy(err.as_bytes()).into_owned();
+                (line, Some(err.utf8_error()))
+            }
+        };
+        if line.ends_with('\r') {
+            line.pop();
+        }
 
         if line.trim().is_empty() {
             continue;
@@ -462,7 +473,13 @@ where
             }
         }
 
-        let event = normalize_thread_event(&line, &mut context);
+        let event = match unreadable {
+            None => normalize_thread_event(&line, &mut context),
+            Some(err) => Err(ExecStreamError::Parse {
+                line,
+                source: <serde_json::Error as serde::de::Error>::custom(err),
+            }),
+        };
         if sender.send(event).await.is_err() {
             break;
         }

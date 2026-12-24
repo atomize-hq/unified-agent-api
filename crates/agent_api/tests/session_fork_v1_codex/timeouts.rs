@@ -92,7 +92,7 @@ async fn fork_id_request_timeout_is_honored_and_emits_terminal_error() {
     );
 
     match completion_outcome {
-        Err(AgentWrapperError::Backend { ref message })
+        Err(AgentWrapperError::Backend { ref message, .. })
             if message == PINNED_CODEX_TIMEOUT_MESSAGE => {}
         other => panic!("expected timeout completion error, got {other:?}"),
     }
@@ -158,7 +158,7 @@ async fn fork_id_default_timeout_is_honored_when_request_timeout_absent() {
     .expect("default timeout should terminate the backend and close the event stream");
 
     match completion_outcome {
-        Err(AgentWrapperError::Backend { ref message })
+        Err(AgentWrapperError::Backend { ref message, .. })
             if message == PINNED_CODEX_TIMEOUT_MESSAGE => {}
         other => panic!("expected timeout completion error, got {other:?}"),
     }
@@ -279,7 +279,8 @@ async fn fork_id_timeout_counts_down_without_polling_completion() {
         .unwrap_err();
 
     match completion_outcome {
-        AgentWrapperError::Backend { ref message } if message == PINNED_CODEX_TIMEOUT_MESSAGE => {}
+        AgentWrapperError::Backend { ref message, .. }
+            if message == PINNED_CODEX_TIMEOUT_MESSAGE => {}
         other => panic!("expected timeout completion error, got {other:?}"),
     }
 }

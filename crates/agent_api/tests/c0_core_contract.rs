@@ -91,6 +91,7 @@ impl AgentWrapperBackend for DummyBackend {
         Box::pin(async move {
             Err(AgentWrapperError::Backend {
                 message: "dummy backend".to_string(),
+                reason: agent_api::AgentWrapperErrorReason::Other,
             })
         })
     }
@@ -151,6 +152,7 @@ impl AgentWrapperBackend for McpBackend {
         Box::pin(async move {
             Err(AgentWrapperError::Backend {
                 message: "mcp backend does not support run".to_string(),
+                reason: agent_api::AgentWrapperErrorReason::Other,
             })
         })
     }

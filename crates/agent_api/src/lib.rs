@@ -41,7 +41,7 @@ mod backend_harness;
 
 pub mod backends;
 pub mod mcp;
-pub use outcome::{AgentWrapperUsage, AgentWrapperUsageScope};
+pub use outcome::{AgentWrapperErrorReason, AgentWrapperUsage, AgentWrapperUsageScope};
 pub use runtime_support::{list_runtime_support, resolve_runtime_support, RuntimeSupportRecord};
 
 const CAPABILITY_CONTROL_CANCEL_V1: &str = "agent_api.control.cancel.v1";
@@ -153,6 +153,9 @@ pub struct AgentWrapperCompletion {
     pub final_text: Option<String>,
     /// `None` when the agent did not say, which is not the same as zero.
     pub usage: Option<AgentWrapperUsage>,
+    /// How many pieces of the agent's output nobody could read. Above zero, this is not a complete run,
+    /// though the agent ended well.
+    pub lost_events: u64,
     /// Optional backend-specific completion payload.
     ///
     /// This payload MUST obey the bounds and enforcement behavior defined in
@@ -191,7 +194,11 @@ pub enum AgentWrapperError {
     #[error("invalid request: {message}")]
     InvalidRequest { message: String },
     #[error("backend error: {message}")]
-    Backend { message: String },
+    Backend {
+        /// Safe to show. Two different failures can have the same text, so look at `reason`.
+        message: String,
+        reason: AgentWrapperErrorReason,
+    },
 }
 
 pub trait AgentWrapperBackend: Send + Sync {
@@ -808,6 +815,7 @@ mod tests {
             Box::pin(async {
                 Err(AgentWrapperError::Backend {
                     message: "run not used in tests".to_string(),
+                    reason: crate::AgentWrapperErrorReason::Other,
                 })
             })
         }

@@ -134,7 +134,7 @@ async fn assert_codex_runtime_model_rejection(
             .map_completion(completion)
             .expect_err("runtime rejection must map to Backend error");
         match err {
-            AgentWrapperError::Backend { message } => {
+            AgentWrapperError::Backend { message, .. } => {
                 assert_eq!(
                     message,
                     "codex backend error: model rejected by runtime (details redacted)"
@@ -214,7 +214,7 @@ async fn assert_codex_runtime_model_rejection(
             .map_completion(completion)
             .expect_err("runtime rejection must map to Backend error");
         match err {
-            AgentWrapperError::Backend { message } => {
+            AgentWrapperError::Backend { message, .. } => {
                 assert_eq!(
                     message,
                     "codex backend error: model rejected by runtime (details redacted)"

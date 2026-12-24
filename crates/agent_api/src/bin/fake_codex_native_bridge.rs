@@ -134,6 +134,12 @@ fn main() {
             notification(&mut out, "thread/started", json!({"threadId":"owned"}));
             break;
         }
+        // Nobody can read what comes instead of the answer.
+        if named("NATIVE_GARBLE_AT") {
+            writeln!(out, "SECRET {{").unwrap();
+            out.flush().unwrap();
+            continue;
+        }
         if env::var_os("NATIVE_NO_MODEL").is_some() {
             assert!(params["model"].is_null(), "a model was sent");
         }

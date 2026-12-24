@@ -222,6 +222,9 @@ fn during_start(error: CodexBackendError, ready: bool) -> CodexBackendError {
         CodexBackendError::AppServer(codex::mcp::McpError::Transport(why)) if !ready => {
             CodexBackendError::AppServer(codex::mcp::McpError::Handshake(why))
         }
+        CodexBackendError::AppServer(error @ codex::mcp::McpError::Disconnected) if !ready => {
+            CodexBackendError::AppServer(codex::mcp::McpError::Handshake(error.to_string()))
+        }
         error => error,
     }
 }

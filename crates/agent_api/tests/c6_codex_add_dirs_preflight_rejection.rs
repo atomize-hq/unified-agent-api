@@ -4,7 +4,9 @@
 #[path = "c2_codex_session_resume_v1/support.rs"]
 mod support;
 
-use agent_api::{AgentWrapperBackend, AgentWrapperError, AgentWrapperEventKind};
+use agent_api::{
+    AgentWrapperBackend, AgentWrapperError, AgentWrapperErrorReason, AgentWrapperEventKind,
+};
 
 use support::{
     add_dirs_extension, add_dirs_fixture, assert_no_add_dir_sentinel_leaks_in_events, base_env,
@@ -72,7 +74,7 @@ async fn assert_preflight_rejection_case(external_sandbox: bool) {
         .expect("completion resolves")
         .unwrap_err();
     match err {
-        AgentWrapperError::Backend { message } => {
+        AgentWrapperError::Backend { message, .. } => {
             assert_eq!(message, ADD_DIRS_RUNTIME_REJECTION_MESSAGE);
         }
         other => panic!("expected Backend error, got: {other:?}"),
@@ -124,10 +126,11 @@ async fn exec_add_dirs_slow_supported_probe_is_not_limited_by_run_timeout() {
     let completion = tokio::time::timeout(STREAM_TIMEOUT, handle.completion)
         .await
         .expect("completion resolves")
-        .expect("spawned exec path should still produce a completion");
+        .expect_err("the spawned program exits non-zero");
     assert!(
-        !completion.status.success(),
-        "fake exec path exits non-zero so the regression proves spawn happened"
+        matches!(&completion, AgentWrapperError::Backend { message, reason: AgentWrapperErrorReason::Crashed }
+            if message.starts_with("codex exited non-zero:")),
+        "the program's own non-zero exit proves that it ran: {completion:?}"
     );
 
     let exec_log = std::fs::read_to_string(&fixture_backend.exec_log)
@@ -171,10 +174,11 @@ async fn exec_add_dirs_env_sensitive_probe_uses_request_env() {
     let completion = tokio::time::timeout(STREAM_TIMEOUT, handle.completion)
         .await
         .expect("completion resolves")
-        .expect("spawned exec path should still produce a completion");
+        .expect_err("the spawned program exits non-zero");
     assert!(
-        !completion.status.success(),
-        "fake exec path exits non-zero so the regression proves spawn happened"
+        matches!(&completion, AgentWrapperError::Backend { message, reason: AgentWrapperErrorReason::Crashed }
+            if message.starts_with("codex exited non-zero:")),
+        "the program's own non-zero exit proves that it ran: {completion:?}"
     );
 
     let exec_log = std::fs::read_to_string(&fixture_backend.exec_log)

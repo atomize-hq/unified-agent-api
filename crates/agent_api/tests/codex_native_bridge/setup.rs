@@ -65,6 +65,6 @@ async fn interactive_resume_of_an_unknown_id_reports_session_not_found() {
         Some("session not found")
     );
     assert!(
-        matches!(completion, Err(AgentWrapperError::Backend { message }) if message == "session not found")
+        matches!(completion, Err(AgentWrapperError::Backend { message, .. }) if message == "session not found")
     );
 }

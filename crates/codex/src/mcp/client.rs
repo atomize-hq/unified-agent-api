@@ -25,6 +25,9 @@ pub enum McpError {
     Handshake(String),
     #[error("transport task failed: {0}")]
     Transport(String),
+    /// The server closed the connection. Nothing was wrong with what it said before.
+    #[error("server disconnected")]
+    Disconnected,
     #[error("server returned JSON-RPC error {code}: {message}")]
     Rpc {
         code: i64,

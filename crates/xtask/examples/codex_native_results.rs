@@ -222,17 +222,19 @@ async fn observe(
             observation.reply_matches = c.final_text.as_deref() == Some(REPLY);
             None
         }
-        Err(AgentWrapperError::Backend { message }) if absence(step) == Some(message.as_str()) => {
+        Err(AgentWrapperError::Backend { message, .. })
+            if absence(step) == Some(message.as_str()) =>
+        {
             observation.session_not_found = true;
             None
         }
-        Err(AgentWrapperError::Backend { message })
+        Err(AgentWrapperError::Backend { message, .. })
             if cases::rejected(step) && message == refuse::POLICY =>
         {
             observation.policy_rejected = true;
             None
         }
-        Err(AgentWrapperError::Backend { message }) if message == "cancelled" => {
+        Err(AgentWrapperError::Backend { message, .. }) if message == "cancelled" => {
             observation.cancelled = true;
             Some(NativeFailure::Cancelled)
         }

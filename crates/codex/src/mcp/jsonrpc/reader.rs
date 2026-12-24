@@ -60,7 +60,7 @@ pub(super) async fn reader_task(
             interactions,
         } => {
             if let Some(delivery) = interactions {
-                delivery.state.fail("app-server disconnected");
+                delivery.state.disconnected();
             }
             sinks.lock().await.clear();
         }

@@ -115,7 +115,8 @@ provides an explicit cancellation signal that is orthogonal to drop semantics.
 - Completion outcome and precedence (pinned):
   - If cancellation is requested before `completion` resolves (i.e., before it would resolve as `Ok(...)` or `Err(...)`),
     `completion` MUST resolve to:
-    - `Err(AgentWrapperError::Backend { message })` where `message == "cancelled"`.
+    - `Err(AgentWrapperError::Backend { message, reason })` where `message == "cancelled"` and
+      `reason == Cancelled`.
     This MUST override any backend error completion that would otherwise occur after cancellation is requested.
   - If `completion` resolves before cancellation is requested, `cancel()` is a no-op and MUST NOT
     change the resolved completion value.
@@ -142,7 +143,7 @@ Polling them never requests cancellation or starts a process.
   does not establish that no spawn was attempted. Only the separate positive
   `closed_before_any_spawn` observation establishes that admission closed first.
 
-A failed run can end in an error without a completion. Its exit status is then in the wait statuses of
+A failed run ends in an error without a completion. Its exit status is then in the wait statuses of
 `process_settlement()`: Codex and Claude Code MUST publish them however the run ended, also after a
 non-zero exit. Only a run started with `run_control` has a handle to ask, so `run` does not offer this.
 
@@ -178,7 +179,26 @@ Rules (v1, normative):
 ## Required completion semantics (v1, normative)
 
 - `AgentWrapperRunHandle.completion` MUST resolve exactly once.
-- On success, `completion` MUST contain the underlying process `ExitStatus`.
+- `Ok` means that the agent finished successfully. Every failed run MUST be an `Err`, a program that exits
+  non-zero or is killed included. On success, `completion` MUST contain the underlying process `ExitStatus`.
+- The `reason` of `AgentWrapperError::Backend`:
+  - A backend MUST give the most exact reason it knows, and `Other` when it knows none. It MUST NOT guess:
+    `Crashed` is only for a program that was killed, or that ended badly without reporting why. A
+    connection the backend closed itself is no crash.
+  - `NotStarted` MUST mean that the prompt was not submitted. A request refused before launch was not
+    submitted either. After any other reason the caller has to assume that the prompt may have reached the
+    model.
+  - A backend MUST NOT submit a prompt a second time by itself.
+  - `message` MUST be fixed text or values that cannot hold a secret. An agent's own explanation decides the
+    reason and MUST NOT be passed on: it can contain a credential.
+- `AgentWrapperCompletion.lost_events`:
+  - counts everything the agent printed that nobody could read. Each one MUST also be an
+    `AgentWrapperEventKind::Error` event at once. An `Unknown` event was read, and is not counted.
+  - MUST be counted until all output has been read, also after the caller stopped reading events.
+  - When the agent still finishes, the run stays `Ok` and keeps its final text and its usage, because an
+    error would lose both and a second try could repeat what was already done. **`Ok` with `lost_events`
+    above zero is not a complete run.** A lost line can be the one that held the usage, or the one that
+    later lines refer to.
 - `AgentWrapperCompletion.usage`:
   - MUST be `None` when the agent did not report every count. A backend MUST NOT fill a missing count with
     zero, and MUST NOT estimate one.

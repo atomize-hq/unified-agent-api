@@ -114,7 +114,7 @@ pub(crate) fn assert_unsupported_capability(err: AgentWrapperError, expected_cap
 
 pub(crate) fn backend_error_message(err: AgentWrapperError) -> String {
     match err {
-        AgentWrapperError::Backend { message } => message,
+        AgentWrapperError::Backend { message, .. } => message,
         other => panic!("expected Backend error, got {other:?}"),
     }
 }

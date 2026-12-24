@@ -202,7 +202,7 @@ pub(super) async fn assert_backend_error_message(
         .expect("completion resolves")
         .unwrap_err();
     match err {
-        AgentWrapperError::Backend { message } => assert_eq!(message, expected_message),
+        AgentWrapperError::Backend { message, .. } => assert_eq!(message, expected_message),
         other => panic!("expected Backend error, got: {other:?}"),
     }
 }

@@ -615,7 +615,7 @@ fn codex_config_env(
 
 fn backend_error_message(err: AgentWrapperError) -> String {
     match err {
-        AgentWrapperError::Backend { message } => message,
+        AgentWrapperError::Backend { message, .. } => message,
         other => panic!("expected Backend error, got {other:?}"),
     }
 }

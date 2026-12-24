@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use codex::{CodexError, ExecStreamError, ExecStreamRequest, ThreadEvent};
+use codex::{CodexError, ExecStreamError, ExecStreamRequest, ThreadEvent, TurnFailed};
 use futures_core::Stream;
 use futures_util::StreamExt;
 use tokio::sync::{mpsc, oneshot};
@@ -16,7 +16,10 @@ use tokio::sync::{mpsc, oneshot};
 use crate::{
     backend_harness::{BackendSpawn, EventObservabilitySignal, DEFAULT_EVENT_CHANNEL_CAPACITY},
     backends::spawn_path::resolve_effective_working_dir,
+    AgentWrapperErrorReason,
 };
+
+use super::failure::{self, Failure};
 
 mod last_session;
 
@@ -47,22 +50,32 @@ pub(super) struct ExecFlowRequest {
 struct CodexStreamState {
     saw_thread_id: bool,
     saw_stream_error: bool,
-    backend_error_message: Option<String>,
+    failure: Option<Failure>,
+    /// What the last failure that Codex reported was about.
+    reported: Option<AgentWrapperErrorReason>,
     last_transport_error_code: Option<String>,
     last_transport_error_message: Option<String>,
 }
 
-#[derive(Debug)]
-enum CodexTailEvent {
-    NonZeroExit { status: ExitStatus },
-    TerminalError { message: String },
-}
-
-fn snapshot_backend_error_message(stream_state: &Arc<Mutex<CodexStreamState>>) -> Option<String> {
-    stream_state
-        .lock()
-        .ok()
-        .and_then(|snapshot| snapshot.backend_error_message.clone())
+/// Why a run that ended badly did so, when nothing more special is known.
+fn unexplained(state: &CodexStreamState, status: ExitStatus) -> Failure {
+    #[cfg(unix)]
+    let killed = std::os::unix::process::ExitStatusExt::signal(&status).is_some();
+    #[cfg(not(unix))]
+    let killed = false;
+    let reason = match state.reported {
+        Some(reason) if reason != AgentWrapperErrorReason::Other => reason,
+        // The report may have been in a line that nobody could read.
+        None if !state.saw_stream_error => AgentWrapperErrorReason::Crashed,
+        _ if killed => AgentWrapperErrorReason::Crashed,
+        _ => AgentWrapperErrorReason::Other,
+    };
+    let message = failure::message(reason).map(str::to_string);
+    Failure {
+        message: message
+            .unwrap_or_else(|| format!("codex exited non-zero: {status:?} (stderr redacted)")),
+        reason,
+    }
 }
 
 async fn forward_backend_event(
@@ -344,7 +357,7 @@ pub(super) async fn spawn_exec_or_resume_flow(
 
     let (completion_tx, completion_rx) =
         oneshot::channel::<Result<super::CodexBackendCompletion, super::CodexBackendError>>();
-    let (tail_tx, tail_rx) = oneshot::channel::<Option<CodexTailEvent>>();
+    let (tail_tx, tail_rx) = oneshot::channel::<Option<String>>();
     let (events_done_tx, events_done_rx) = oneshot::channel::<()>();
     let stream_state_for_completion = Arc::clone(&stream_state);
     let has_effective_model_id = effective_model_id.is_some();
@@ -373,86 +386,48 @@ pub(super) async fn spawn_exec_or_resume_flow(
                 // `ThreadEvent::Error` can set backend-owned failure state, so this wait is a
                 // correctness boundary rather than a latency optimization.
                 wait_for_event_processing(&mut events_done_rx, waits_on_event_classification).await;
-                let status = exec_completion.status;
-                let backend_error_message =
-                    snapshot_backend_error_message(&stream_state_for_completion);
-                let tail = backend_error_message
-                    .clone()
-                    .map(|message| CodexTailEvent::TerminalError { message });
+                let state = stream_state_for_completion.lock();
+                let failure = state.ok().and_then(|state| state.failure.clone());
+                let tail = failure.as_ref().map(|failure| failure.message.clone());
                 let completion = super::CodexBackendCompletion {
-                    status,
-                    final_text: if backend_error_message.is_some() {
-                        None
-                    } else {
-                        exec_completion.last_message
-                    },
+                    status: exec_completion.status,
+                    final_text: exec_completion.last_message,
                     usage: None,
-                    backend_error_message,
-                    selection_failure_message: None,
+                    failure,
                 };
                 let _ = completion_tx.send(Ok(completion));
                 let _ = tail_tx.send(tail);
             }
             Err(ExecStreamError::Codex(CodexError::NonZeroExit { status, stderr })) => {
-                wait_for_event_processing(&mut events_done_rx, waits_on_event_classification).await;
+                // Everything Codex printed is read first. The reason can be in its last line.
+                wait_for_event_processing(&mut events_done_rx, true).await;
+                let state = stream_state_for_completion.lock();
+                let state = state.map(|state| state.clone()).unwrap_or_default();
 
-                let backend_error_message =
-                    snapshot_backend_error_message(&stream_state_for_completion);
-                let bypass_flag_unsupported_message =
-                    if external_sandbox && is_unknown_bypass_flag_stderr(&stderr) {
-                        Some(super::PINNED_EXTERNAL_SANDBOX_FLAG_UNSUPPORTED.to_string())
-                    } else {
-                        None
-                    };
-
-                let selection_failure_message = if backend_error_message.is_some() {
-                    None
+                let says_not_found =
+                    |text: &Option<String>| text.as_deref().is_some_and(super::is_not_found_signal);
+                let not_found = !state.saw_thread_id
+                    && !state.saw_stream_error
+                    && (super::is_not_found_signal(&stderr)
+                        || says_not_found(&state.last_transport_error_message)
+                        || says_not_found(&state.last_transport_error_code));
+                let selector = resume_selector.as_ref().filter(|_| not_found);
+                let failure = if let Some(failure) = state.failure.clone() {
+                    failure
+                } else if external_sandbox && is_unknown_bypass_flag_stderr(&stderr) {
+                    Failure::other(super::PINNED_EXTERNAL_SANDBOX_FLAG_UNSUPPORTED)
+                } else if let Some(selector) = selector {
+                    Failure::other(super::pinned_selection_failure_message(selector))
                 } else {
-                    bypass_flag_unsupported_message.or_else(|| {
-                        resume_selector.as_ref().and_then(|selector| {
-                            let snapshot = stream_state_for_completion.lock().ok()?;
-                            if snapshot.saw_thread_id || snapshot.saw_stream_error {
-                                return None;
-                            }
-
-                            let stderr_not_found = super::is_not_found_signal(&stderr);
-                            let transport_message_not_found = snapshot
-                                .last_transport_error_message
-                                .as_deref()
-                                .is_some_and(super::is_not_found_signal);
-                            let transport_code_not_found = snapshot
-                                .last_transport_error_code
-                                .as_deref()
-                                .is_some_and(super::is_not_found_signal);
-
-                            if stderr_not_found
-                                || transport_message_not_found
-                                || transport_code_not_found
-                            {
-                                Some(super::pinned_selection_failure_message(selector).to_string())
-                            } else {
-                                None
-                            }
-                        })
-                    })
+                    unexplained(&state, status)
                 };
 
-                let terminal_message = backend_error_message
-                    .clone()
-                    .or_else(|| selection_failure_message.clone());
-
-                let tail = if let Some(message) = terminal_message {
-                    CodexTailEvent::TerminalError { message }
-                } else {
-                    CodexTailEvent::NonZeroExit { status }
-                };
-
+                let tail = failure.message.clone();
                 let completion = super::CodexBackendCompletion {
                     status,
                     final_text: None,
                     usage: None,
-                    backend_error_message,
-                    selection_failure_message,
+                    failure: Some(failure),
                 };
                 let _ = completion_tx.send(Ok(completion));
                 let _ = tail_tx.send(Some(tail));
@@ -486,8 +461,7 @@ pub(super) async fn spawn_exec_or_resume_flow(
                     }) {
                         if let Ok(mut snapshot) = stream_state.lock() {
                             snapshot.saw_thread_id = true;
-                            snapshot.backend_error_message =
-                                Some(super::PINNED_OTHER_SESSION.to_string());
+                            snapshot.failure = Some(Failure::other(super::PINNED_OTHER_SESSION));
                         }
                         stop.request_termination();
                         continue;
@@ -523,14 +497,21 @@ pub(super) async fn spawn_exec_or_resume_flow(
                             snapshot.saw_thread_id = true;
                         }
 
-                        if suppress_add_dirs_runtime_rejection {
-                            snapshot.backend_error_message =
-                                Some(super::PINNED_ADD_DIRS_RUNTIME_REJECTION.to_string());
-                        } else if suppress_model_runtime_rejection
-                            && snapshot.backend_error_message.is_none()
+                        if let ThreadEvent::Error(error)
+                        | ThreadEvent::TurnFailed(TurnFailed { error, .. }) = &thread_ev
                         {
-                            snapshot.backend_error_message =
-                                Some(super::PINNED_MODEL_RUNTIME_REJECTION.to_string());
+                            let code = error.code.as_deref();
+                            snapshot.reported = Some(failure::reported(&error.message, code));
+                        }
+
+                        if suppress_add_dirs_runtime_rejection {
+                            snapshot.failure =
+                                Some(Failure::other(super::PINNED_ADD_DIRS_RUNTIME_REJECTION));
+                        } else if suppress_model_runtime_rejection && snapshot.failure.is_none() {
+                            snapshot.failure = Some(Failure {
+                                message: super::PINNED_MODEL_RUNTIME_REJECTION.to_string(),
+                                reason: AgentWrapperErrorReason::RejectedModel,
+                            });
                         } else if suppress_transport_errors
                             && matches!(thread_ev, ThreadEvent::Error(_))
                         {
@@ -579,15 +560,8 @@ pub(super) async fn spawn_exec_or_resume_flow(
             None => None,
         };
 
-        if let Some(tail) = tail {
-            let event = match tail {
-                CodexTailEvent::NonZeroExit { status } => {
-                    super::CodexBackendEvent::NonZeroExit { status }
-                }
-                CodexTailEvent::TerminalError { message } => {
-                    super::CodexBackendEvent::TerminalError { message }
-                }
-            };
+        if let Some(message) = tail {
+            let event = super::CodexBackendEvent::TerminalError { message };
             forward_backend_event(&event_tx, &mut forward, Ok(event)).await;
         }
     });

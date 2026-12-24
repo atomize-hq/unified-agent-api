@@ -82,6 +82,7 @@ async fn control_startup_failure_prefers_cancelled_when_cancel_arrives_before_fa
                 final_text: None,
                 data: None,
                 usage: None,
+                lost_events: 0,
             })
         }
 
@@ -137,7 +138,7 @@ async fn control_startup_failure_prefers_cancelled_when_cancel_arrives_before_fa
     assert!(
         matches!(
             outcome,
-            Err(AgentWrapperError::Backend { ref message }) if message == "cancelled"
+            Err(AgentWrapperError::Backend { ref message, .. }) if message == "cancelled"
         ),
         "startup failure must resolve to the pinned cancelled error when cancel wins"
     );
@@ -171,6 +172,7 @@ async fn control_startup_failure_prefers_cancelled_while_error_send_is_backpress
     let task = tokio::spawn(surface_control_startup_failure(
         toy_kind(),
         "toy backend error (redacted): phase=spawn".to_string(),
+        crate::AgentWrapperErrorReason::Other,
         cancel_signal.clone(),
         Some(request_termination),
         tx,
@@ -184,7 +186,7 @@ async fn control_startup_failure_prefers_cancelled_while_error_send_is_backpress
     assert!(
         matches!(
             outcome,
-            Err(AgentWrapperError::Backend { ref message }) if message == "cancelled"
+            Err(AgentWrapperError::Backend { ref message, .. }) if message == "cancelled"
         ),
         "cancellation must win while the spawn error send is pending"
     );

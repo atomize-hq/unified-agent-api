@@ -7,7 +7,7 @@ use agent_api::{
         claude_code::{ClaudeCodeBackend, ClaudeCodeBackendConfig},
         codex::{CodexBackend, CodexBackendConfig},
     },
-    AgentWrapperBackend, AgentWrapperRunRequest,
+    AgentWrapperBackend, AgentWrapperError, AgentWrapperRunRequest,
 };
 use futures_util::StreamExt;
 
@@ -43,10 +43,10 @@ async fn the_exit_status_of_a_failed_run_is_in_its_process_settlement() {
         let settlement = run.cancel.process_settlement().expect("offered");
         let events: Vec<_> = run.handle.events.collect().await;
         let completion = run.handle.completion.await;
-        // Whether a failed exit is an error or a completion with that status differs today.
-        if let Ok(done) = &completion {
-            assert_eq!(done.status.code(), Some(7), "{agent}");
-        }
+        assert!(
+            matches!(&completion, Err(AgentWrapperError::Backend { .. })),
+            "{agent}: a failed exit is never a completion: {completion:?}"
+        );
         assert!(!format!("{events:?} {completion:?}").contains("SECRET"));
         let settled = tokio::time::timeout(Duration::from_secs(5), settlement)
             .await

@@ -70,7 +70,7 @@ async fn cancellation_closes_events_but_does_not_accelerate_completion() {
     assert!(
         matches!(
             outcome,
-            Err(AgentWrapperError::Backend { ref message }) if message == "cancelled"
+            Err(AgentWrapperError::Backend { ref message, .. }) if message == "cancelled"
         ),
         "completion must resolve to the pinned cancelled error after backend exit"
     );

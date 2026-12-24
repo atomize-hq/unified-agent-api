@@ -171,7 +171,7 @@ async fn assert_runtime_rejection_parity(
         .unwrap_or_else(|_| panic!("{test_name}: completion should resolve after stream finality"))
         .expect_err("completion should surface a backend error");
     match err {
-        AgentWrapperError::Backend { message } => {
+        AgentWrapperError::Backend { message, .. } => {
             assert_eq!(
                 message, ADD_DIRS_RUNTIME_REJECTION_MESSAGE,
                 "{test_name}: completion error should match the terminal Error event message"
@@ -349,10 +349,11 @@ async fn nested_add_dirs_rejection_detail_does_not_override_result_error() {
     let completion = tokio::time::timeout(STREAM_TIMEOUT, completion)
         .await
         .expect("completion should resolve after stream finality")
-        .expect("completion should not become a backend error");
+        .expect_err("a run that exits non-zero has failed");
     assert!(
-        !completion.status.success(),
-        "nested detail trap should still preserve the non-zero exit status"
+        matches!(&completion, AgentWrapperError::Backend { message, reason: agent_api::AgentWrapperErrorReason::Other }
+            if message == "claude_code exited non-zero: code=1 (output redacted)"),
+        "nested detail trap must stay an unexplained non-zero exit: {completion:?}"
     );
 }
 

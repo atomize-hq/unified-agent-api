@@ -4,8 +4,8 @@ use std::{collections::BTreeMap, fs, path::PathBuf, pin::Pin, time::Duration};
 
 use agent_api::{
     backends::claude_code::{ClaudeCodeBackend, ClaudeCodeBackendConfig},
-    AgentWrapperBackend, AgentWrapperError, AgentWrapperEvent, AgentWrapperEventKind,
-    AgentWrapperRunRequest,
+    AgentWrapperBackend, AgentWrapperError, AgentWrapperErrorReason, AgentWrapperEvent,
+    AgentWrapperEventKind, AgentWrapperRunRequest,
 };
 use futures_core::Stream;
 use serde_json::json;
@@ -340,7 +340,7 @@ async fn fork_last_selection_failure_is_translated_and_emits_one_terminal_error_
         .expect("completion resolves")
         .unwrap_err();
     match err {
-        AgentWrapperError::Backend { message } => assert_eq!(message, "no session found"),
+        AgentWrapperError::Backend { message, .. } => assert_eq!(message, "no session found"),
         other => panic!("expected Backend error, got: {other:?}"),
     }
 }
@@ -406,13 +406,13 @@ async fn fork_id_selection_failure_is_translated_and_emits_one_terminal_error_ev
         .expect("completion resolves")
         .unwrap_err();
     match err {
-        AgentWrapperError::Backend { message } => assert_eq!(message, "session not found"),
+        AgentWrapperError::Backend { message, .. } => assert_eq!(message, "session not found"),
         other => panic!("expected Backend error, got: {other:?}"),
     }
 }
 
 #[tokio::test]
-async fn fork_last_generic_failure_emits_tail_terminal_error_and_completion_is_ok_non_success() {
+async fn fork_last_generic_failure_emits_tail_terminal_error_and_completion_is_an_error() {
     let prompt = "hello world";
     let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
@@ -468,12 +468,16 @@ async fn fork_last_generic_failure_emits_tail_terminal_error_and_completion_is_o
     let completion = tokio::time::timeout(Duration::from_secs(2), completion)
         .await
         .expect("completion resolves")
-        .unwrap();
-    assert!(!completion.status.success());
+        .expect_err("a run that exits non-zero has failed");
+    assert!(
+        matches!(&completion, AgentWrapperError::Backend { message, reason: AgentWrapperErrorReason::Other }
+            if message == "claude_code exited non-zero: code=1 (output redacted)"),
+        "{completion:?}"
+    );
 }
 
 #[tokio::test]
-async fn fork_id_generic_failure_emits_tail_terminal_error_and_completion_is_ok_non_success() {
+async fn fork_id_generic_failure_emits_tail_terminal_error_and_completion_is_an_error() {
     let prompt = "hello world";
     let fork_id = "sess-123";
 
@@ -535,6 +539,10 @@ async fn fork_id_generic_failure_emits_tail_terminal_error_and_completion_is_ok_
     let completion = tokio::time::timeout(Duration::from_secs(2), completion)
         .await
         .expect("completion resolves")
-        .unwrap();
-    assert!(!completion.status.success());
+        .expect_err("a run that exits non-zero has failed");
+    assert!(
+        matches!(&completion, AgentWrapperError::Backend { message, reason: AgentWrapperErrorReason::Other }
+            if message == "claude_code exited non-zero: code=1 (output redacted)"),
+        "{completion:?}"
+    );
 }

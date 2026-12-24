@@ -12,8 +12,9 @@ use std::{
 };
 
 use agent_api::{
-    AgentWrapperCompletion, AgentWrapperError, AgentWrapperEvent, AgentWrapperEventKind,
-    AgentWrapperGateway, AgentWrapperKind, AgentWrapperRunRequest, AgentWrapperUsage,
+    AgentWrapperCompletion, AgentWrapperError, AgentWrapperErrorReason, AgentWrapperEvent,
+    AgentWrapperEventKind, AgentWrapperGateway, AgentWrapperKind, AgentWrapperRunRequest,
+    AgentWrapperUsage,
 };
 use futures_util::StreamExt;
 use serde_json::{json, Value};
@@ -179,15 +180,31 @@ pub struct Seen {
 
 impl Seen {
     pub fn succeeded(&self) -> bool {
-        matches!(&self.completion, Some(Ok(done)) if done.status.success())
+        matches!(&self.completion, Some(Ok(done)) if done.status.success() && done.lost_events == 0)
+    }
+
+    pub fn reason(&self) -> Option<AgentWrapperErrorReason> {
+        match &self.completion {
+            Some(Err(AgentWrapperError::Backend { reason, .. })) => Some(*reason),
+            _ => None,
+        }
     }
 
     /// The run in the words a caller can read: how it ended, and the last error event.
     pub fn ending(&self) -> String {
         let ended = match &self.completion {
             None => "did not end".to_string(),
+            Some(Ok(done)) if done.lost_events > 0 => {
+                format!(
+                    "ended with {} and lost {} events",
+                    done.status, done.lost_events
+                )
+            }
             Some(Ok(done)) if done.status.success() => "succeeded".to_string(),
             Some(Ok(done)) => format!("ended with {}", done.status),
+            Some(Err(AgentWrapperError::Backend { message, reason })) => {
+                format!("failed as {reason:?}: \"{message}\"")
+            }
             Some(Err(error)) => format!("error \"{error}\""),
         };
         match self.errors().last() {

@@ -110,7 +110,10 @@ impl SettlementObservation {
         self.wait_published()
             .await
             .result
-            .map_err(|message| AgentWrapperError::Backend { message })
+            .map_err(|message| AgentWrapperError::Backend {
+                message,
+                reason: crate::AgentWrapperErrorReason::Other,
+            })
     }
     async fn wait_published(&self) -> PublishedSettlement {
         loop {

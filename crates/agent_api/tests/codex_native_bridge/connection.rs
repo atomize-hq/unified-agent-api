@@ -1,6 +1,7 @@
 //! What a managed run says when its connection ends, when native asks for too much, and when native
 //! asks a question nobody can answer.
 use super::*;
+use agent_api::AgentWrapperErrorReason as Reason;
 use serde_json::Value;
 
 const RPC: &str = "codex app-server rpc error";
@@ -20,6 +21,8 @@ struct Ended {
     /// The reason, without what a failed cleanup adds to it.
     reason: String,
     unclean: bool,
+    /// The same as a value that code can look at.
+    kind: Reason,
     methods: Vec<String>,
     /// Everything native was told about its own requests.
     replies: String,
@@ -48,7 +51,11 @@ async fn failed(
     // This entry point also waits for the program's own end, and reports when that went wrong.
     let run = backend.run_control(request).await.unwrap().handle;
     let (events, completion) = tokio::join!(run.events.collect::<Vec<_>>(), run.completion);
-    let Err(AgentWrapperError::Backend { message }) = completion else {
+    let Err(AgentWrapperError::Backend {
+        message,
+        reason: kind,
+    }) = completion
+    else {
         panic!("{completion:?}");
     };
     let errors: Vec<_> = events
@@ -69,6 +76,7 @@ async fn failed(
         text: events.iter().filter_map(|e| e.text.as_deref()).collect(),
         reason: reason.to_owned(),
         unclean: !cleanup.is_empty(),
+        kind,
         methods: read("methods").lines().map(str::to_owned).collect(),
         replies: read("replies"),
     }
@@ -96,10 +104,11 @@ async fn a_connection_lost_before_the_turn_is_a_failure_of_the_protocol() {
                     let ended =
                         failed(env(begin, "NATIVE_EXIT_AT", step), None, request(begin)).await;
                     let expected = match step {
-                        "initialize" => "codex app-server handshake failed",
-                        _ => RPC,
+                        "initialize" => ("codex app-server handshake failed", Reason::NotStarted),
+                        _ => (RPC, Reason::Crashed),
                     };
-                    assert_eq!(ended.reason, expected, "{begin:?} {step}");
+                    let found = (ended.reason.as_str(), ended.kind);
+                    assert_eq!(found, expected, "{begin:?} {step}");
                     assert_eq!(ended.methods.last().unwrap(), step, "{begin:?}");
                 });
             }
@@ -116,9 +125,71 @@ async fn a_connection_lost_during_the_turn_keeps_what_was_said_before() {
         let lost = raw(begin, "raw_disconnect", &[said.to_string()]);
         let ended = failed(lost, None, request(begin)).await;
         assert_eq!(
-            (ended.text.as_str(), ended.reason.as_str()),
-            ("before", RPC)
+            (ended.text.as_str(), ended.reason.as_str(), ended.kind),
+            ("before", RPC, Reason::Crashed)
         );
+    }
+}
+
+/// A line nobody can read ends the connection. Codex still ran, so this is no crash, and the call that
+/// waits for its answer may be the first to notice.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_broken_line_before_the_turn_is_not_called_a_crash() {
+    let mut attempts = Vec::new();
+    for begin in Begin::ALL {
+        for step in begin.steps() {
+            for _ in 0..4 {
+                attempts.push(async move {
+                    let config = env(begin, "NATIVE_GARBLE_AT", step);
+                    let ended = failed(config, None, request(begin)).await;
+                    let expected = match step {
+                        "initialize" => Reason::NotStarted,
+                        _ => Reason::Other,
+                    };
+                    assert_eq!(ended.kind, expected, "{begin:?} {step}");
+                });
+            }
+        }
+    }
+    futures_util::future::join_all(attempts).await;
+}
+
+/// Codex says why a turn failed in one of two messages. Its words can hold a key, so the caller gets
+/// words of ours.
+#[tokio::test]
+async fn a_failure_codex_explains_has_its_own_reason_and_words() {
+    let sign_in = "unexpected status 401 Unauthorized: Incorrect API key provided: SECRET";
+    let model = r#"{"error":{"code":"model_not_found","message":"SECRET"}}"#;
+    for begin in Begin::EACH_OPERATION {
+        for (text, code, words, kind) in [
+            (sign_in, "other", "sign-in refused", Reason::SignIn),
+            (
+                "SECRET",
+                "usageLimitExceeded",
+                "usage limit reached",
+                Reason::UsageLimit,
+            ),
+            (
+                model,
+                "other",
+                "model rejected by runtime",
+                Reason::RejectedModel,
+            ),
+            ("SECRET", "serverOverloaded", RPC, Reason::Other),
+        ] {
+            let error = json!({"message":text,"codexErrorInfo":code});
+            for message in [
+                json!({"method":"error","params":{"threadId":"owned","turnId":"turn",
+                    "willRetry":false,"error":error}}),
+                json!({"method":"turn/completed","params":{"threadId":"owned",
+                    "turn":{"id":"turn","status":"failed","items":[],"error":error}}}),
+            ] {
+                let run = raw(begin, "raw", &[message.to_string()]);
+                let ended = failed(run, None, request(begin)).await;
+                assert_eq!(ended.kind, kind, "{begin:?}: {message}");
+                assert!(ended.reason.contains(words), "{}", ended.reason);
+            }
+        }
     }
 }
 
@@ -196,6 +267,8 @@ async fn refused_requests_and_exceeded_limits_stay_refusals() {
             let handler = Some((SILENT, calls.clone()));
             let ended = failed(raw(begin, "raw", &lines), handler, request(begin)).await;
             assert_eq!(ended.reason, expected, "{begin:?}: {what}");
+            // The client closed the connection, so nothing crashed.
+            assert_eq!(ended.kind, Reason::Other, "{begin:?}: {what}");
             assert!(calls.load(Ordering::SeqCst) <= asked, "{begin:?}: {what}");
             assert!(!ended.replies.contains("\"result\""), "{begin:?}: {what}");
         }

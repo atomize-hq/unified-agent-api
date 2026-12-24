@@ -69,9 +69,13 @@ pub(super) async fn run_claude_mcp(
     runner::finalize_claude_mcp_output(&argv, captured)
 }
 
-fn backend_error(message: &'static str) -> AgentWrapperError {
+fn backend_error(
+    message: &'static str,
+    reason: crate::AgentWrapperErrorReason,
+) -> AgentWrapperError {
     AgentWrapperError::Backend {
         message: message.to_string(),
+        reason,
     }
 }
 

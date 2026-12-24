@@ -193,6 +193,15 @@ url = "{url}/mcp"
         ]
     }
 
+    fn broken_line(&self) -> Option<&'static Unknown> {
+        Some(&Unknown {
+            route: Route::Run,
+            what: "broken line",
+            after: r#""type":"item.completed""#,
+            changes: &[(r#"{"type":"#, r#"{"type"#)],
+        })
+    }
+
     fn own_checks(&self, bench: &Bench, report: &mut Report) -> Result<(), String> {
         sandbox_command(bench, report)?;
         full_auto(bench, report)

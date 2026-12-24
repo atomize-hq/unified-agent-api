@@ -151,7 +151,7 @@ async fn assert_buffered_add_dirs_runtime_rejection(
         .map_completion(completion)
         .expect_err("add-dir runtime rejection must map to Backend error");
     match err {
-        AgentWrapperError::Backend { message } => assert_eq!(message, expected_message),
+        AgentWrapperError::Backend { message, .. } => assert_eq!(message, expected_message),
         other => panic!("expected Backend error, got: {other:?}"),
     }
 
@@ -244,7 +244,7 @@ async fn assert_buffered_selection_failure(
         .map_completion(completion)
         .expect_err("selection failure must map to Backend error");
     match err {
-        AgentWrapperError::Backend { message } => assert_eq!(message, expected_message),
+        AgentWrapperError::Backend { message, .. } => assert_eq!(message, expected_message),
         other => panic!("expected Backend error, got: {other:?}"),
     }
 
@@ -352,7 +352,7 @@ async fn assert_dropping_events_waits_for_add_dirs_classification(
         .map_completion(completion)
         .expect_err("selection failure must map to Backend error");
     match err {
-        AgentWrapperError::Backend { message } => assert_eq!(message, expected_message),
+        AgentWrapperError::Backend { message, .. } => assert_eq!(message, expected_message),
         other => panic!("expected Backend error, got: {other:?}"),
     }
 }

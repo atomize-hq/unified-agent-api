@@ -118,5 +118,10 @@ pub(super) fn resolve_codex_binary_path(
         invocation_cwd,
         effective_working_dir,
     )
-    .ok_or_else(|| backend_error(PINNED_SPAWN_FAILURE))
+    .ok_or_else(|| {
+        backend_error(
+            PINNED_SPAWN_FAILURE,
+            crate::AgentWrapperErrorReason::NotStarted,
+        )
+    })
 }

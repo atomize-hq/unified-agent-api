@@ -20,3 +20,26 @@ pub enum AgentWrapperUsageScope {
     /// The whole session so far, earlier runs included. Adding these up would count runs twice.
     Session,
 }
+
+/// Why a run failed, as far as the backend knows. Only [`NotStarted`](Self::NotStarted) says that the
+/// prompt was not submitted. After any other reason it may have reached the model.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[non_exhaustive]
+pub enum AgentWrapperErrorReason {
+    /// The agent never got ready to take a prompt, so nothing was submitted.
+    NotStarted,
+    /// The model provider refused the agent's sign-in or key.
+    SignIn,
+    /// The account has used up what it may use.
+    UsageLimit,
+    /// The model provider does not offer the model to this account.
+    RejectedModel,
+    /// The time limit of the run, or one the backend sets for a single answer, ran out.
+    TimedOut,
+    /// The caller cancelled the run.
+    Cancelled,
+    /// The agent program ended without saying why.
+    Crashed,
+    /// Anything else, and whatever the backend cannot tell.
+    Other,
+}

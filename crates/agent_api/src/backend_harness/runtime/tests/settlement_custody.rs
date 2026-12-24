@@ -47,6 +47,7 @@ impl BackendHarnessAdapter for CustodyAdapter {
                     if fail {
                         Err(AgentWrapperError::Backend {
                             message: "injected checked settlement failure".into(),
+                            reason: crate::AgentWrapperErrorReason::Other,
                         })
                     } else {
                         Ok(())
@@ -169,7 +170,7 @@ async fn test_startup_cancel_waits_for_ack_and_keeps_failed_settlement_separate(
     );
     adapter.release.notify_one();
     assert!(
-        matches!(completion.await, Err(AgentWrapperError::Backend { message }) if message == "cancelled")
+        matches!(completion.await, Err(AgentWrapperError::Backend { message, .. }) if message == "cancelled")
     );
     // Mandatory enclosing join: the completion's normative cancellation value does not prove
     // cleanup. An enclosing terminal publisher checking this result must refuse success.
@@ -342,7 +343,7 @@ async fn test_disposal_observation_precedes_hidden_failure_and_cancel_ack() {
             );
             adapter.release.notify_one();
             assert!(
-                matches!(completion.await, Err(AgentWrapperError::Backend { message }) if message == expected)
+                matches!(completion.await, Err(AgentWrapperError::Backend { message, .. }) if message == expected)
             );
             assert_eq!(settlement.await.is_err(), fail_ack);
         }
@@ -391,7 +392,8 @@ async fn test_a_reason_that_names_the_failed_cleanup_is_kept() {
         let settlement = control.cancel.settlement().unwrap();
         drop(control.handle.events);
         adapter.release.notify_one();
-        let Err(AgentWrapperError::Backend { message }) = control.handle.completion.await else {
+        let Err(AgentWrapperError::Backend { message, .. }) = control.handle.completion.await
+        else {
             panic!("a failed cleanup is never a success");
         };
         assert_eq!(message, expected, "fails={fails} names={names}");

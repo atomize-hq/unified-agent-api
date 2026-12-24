@@ -19,8 +19,9 @@ use super::{
 };
 
 use crate::{
-    AgentWrapperCancelHandle, AgentWrapperCompletion, AgentWrapperError, AgentWrapperEvent,
-    AgentWrapperEventKind, AgentWrapperRunControl, AgentWrapperRunHandle, AgentWrapperRunRequest,
+    AgentWrapperCancelHandle, AgentWrapperCompletion, AgentWrapperError, AgentWrapperErrorReason,
+    AgentWrapperEvent, AgentWrapperEventKind, AgentWrapperRunControl, AgentWrapperRunHandle,
+    AgentWrapperRunRequest,
 };
 
 #[allow(dead_code)]
@@ -84,6 +85,7 @@ fn pump_error_event(agent_kind: crate::AgentWrapperKind, message: String) -> Age
 fn cancelled_completion_error() -> AgentWrapperError {
     AgentWrapperError::Backend {
         message: "cancelled".to_string(),
+        reason: AgentWrapperErrorReason::Cancelled,
     }
 }
 
@@ -98,6 +100,7 @@ fn request_termination_best_effort(request_termination: Option<&RequestTerminati
 async fn surface_spawn_failure(
     agent_kind: crate::AgentWrapperKind,
     message: String,
+    reason: AgentWrapperErrorReason,
     tx: mpsc::Sender<AgentWrapperEvent>,
     completion_tx: oneshot::Sender<Result<AgentWrapperCompletion, AgentWrapperError>>,
 ) {
@@ -109,7 +112,7 @@ async fn surface_spawn_failure(
         }
     }
     drop(tx);
-    let _ = completion_tx.send(Err(AgentWrapperError::Backend { message }));
+    let _ = completion_tx.send(Err(AgentWrapperError::Backend { message, reason }));
 }
 
 /// The default path never retains native content. An opt-in backend can pair
@@ -152,6 +155,7 @@ impl<A: BackendHarnessAdapter> ControlEvent<A> for AgentWrapperEvent {
 async fn surface_control_startup_failure<E: From<AgentWrapperEvent> + Send>(
     agent_kind: crate::AgentWrapperKind,
     message: String,
+    reason: AgentWrapperErrorReason,
     cancel_signal: HarnessCancelSignal,
     request_termination: Option<RequestTerminationHook>,
     tx: mpsc::Sender<E>,
@@ -191,7 +195,7 @@ async fn surface_control_startup_failure<E: From<AgentWrapperEvent> + Send>(
     }
 
     drop(tx);
-    let _ = completion_tx.send(Err(AgentWrapperError::Backend { message }));
+    let _ = completion_tx.send(Err(AgentWrapperError::Backend { message, reason }));
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -228,10 +232,13 @@ async fn drive_control_backend_startup<A: BackendHarnessAdapter, E: ControlEvent
                 Err(err) => {
                     if let Some(publisher) = &publisher { publisher.request_disposal(); }
                     let settlement = settle_attempt(custody.as_ref()).await;
-                    let message = if settlement.is_err() { "backend process settlement failed".to_string() }
-                        else { adapter.redact_error(BackendHarnessErrorPhase::Spawn, &err) };
+                    let (message, reason) = if settlement.is_err() {
+                        ("backend process settlement failed".to_string(), AgentWrapperErrorReason::Other)
+                    } else {
+                        (adapter.redact_error(BackendHarnessErrorPhase::Spawn, &err), adapter.error_reason(&err))
+                    };
                     if let Some(publisher) = publisher { finish_attempt_settlement(publisher, &settlement, custody.as_ref()); }
-                    surface_control_startup_failure(agent_kind, message, cancel_signal,
+                    surface_control_startup_failure(agent_kind, message, reason, cancel_signal,
                         request_termination, tx, completion_tx).await;
                     return;
                 }
@@ -274,9 +281,10 @@ fn start_backend_runtime<A: BackendHarnessAdapter>(
                 match completion_outcome {
                     Ok(typed) => all_read(events_read)
                         .await
-                        .and_then(|()| adapter.map_completion(typed)),
+                        .and_then(|lost| complete(&*adapter, typed, lost)),
                     Err(err) => Err(AgentWrapperError::Backend {
                         message: adapter.redact_error(BackendHarnessErrorPhase::Completion, &err),
+                        reason: adapter.error_reason(&err),
                     }),
                 }
                 .map(crate::bounds::enforce_completion_bounds);
@@ -288,9 +296,23 @@ fn start_backend_runtime<A: BackendHarnessAdapter>(
 
 /// A run can say what it cost, or that something went wrong, in its very last line. So its result is
 /// made only once all its output has been read, also when the caller stopped listening.
-async fn all_read(events_read: JoinHandle<()>) -> Result<(), AgentWrapperError> {
+/// Gives how many events were lost.
+async fn all_read(events_read: JoinHandle<u64>) -> Result<u64, AgentWrapperError> {
     events_read.await.map_err(|_| AgentWrapperError::Backend {
         message: "reading the events of the run failed".to_string(),
+        reason: AgentWrapperErrorReason::Other,
+    })
+}
+
+fn complete<A: BackendHarnessAdapter>(
+    adapter: &A,
+    completion: A::BackendCompletion,
+    lost_events: u64,
+) -> Result<AgentWrapperCompletion, AgentWrapperError> {
+    let completion = adapter.map_completion(completion)?;
+    Ok(AgentWrapperCompletion {
+        lost_events,
+        ..completion
     })
 }
 
@@ -299,7 +321,9 @@ async fn pump_backend_events<A: BackendHarnessAdapter>(
     mut events: DynBackendEventStream<A::BackendEvent, A::BackendError>,
     tx: mpsc::Sender<AgentWrapperEvent>,
     events_observability: Option<super::EventObservabilitySignal>,
-) {
+) -> u64 {
+    // Lost events count until the end, also when nobody listens any more.
+    let mut lost = 0;
     // BH-C04 (SEAM-3) pinned semantics:
     // - Forward mapped + bounds-enforced universal events while the receiver is alive.
     // - Receiver drop MUST be detected only via `tx.send(...).await` returning `Err(_)`.
@@ -309,6 +333,7 @@ async fn pump_backend_events<A: BackendHarnessAdapter>(
     //   dropped only once the backend stream has ended (receiver drop is not finality).
     let mut forward = true;
     while let Some(outcome) = events.next().await {
+        lost += u64::from(outcome.is_err());
         if !forward {
             continue;
         }
@@ -339,6 +364,7 @@ async fn pump_backend_events<A: BackendHarnessAdapter>(
 
     // Finality signal (BH-C04): drop the sender only after the backend stream ends.
     drop(tx);
+    lost
 }
 
 #[allow(dead_code)]
@@ -348,7 +374,9 @@ async fn pump_backend_events_with_cancel<A: BackendHarnessAdapter, E: ControlEve
     tx: mpsc::Sender<E>,
     cancel: HarnessCancelSignal,
     events_observability: Option<super::EventObservabilitySignal>,
-) {
+) -> u64 {
+    // Lost events count until the end, also when nobody listens any more.
+    let mut lost = 0;
     // CA-C02 (SEAM-2) semantics:
     // - Explicit cancellation is orthogonal to receiver drop.
     // - On cancellation: stop forwarding immediately, proactively close the universal stream by
@@ -373,6 +401,7 @@ async fn pump_backend_events_with_cancel<A: BackendHarnessAdapter, E: ControlEve
             }
             maybe_outcome = events.next() => {
                 let Some(outcome) = maybe_outcome else { break; };
+                lost += u64::from(outcome.is_err());
                 if !forward {
                     continue;
                 }
@@ -423,6 +452,7 @@ async fn pump_backend_events_with_cancel<A: BackendHarnessAdapter, E: ControlEve
     // BH-C04 finality posture: if cancellation never occurred, drop the sender only after typed
     // backend stream end.
     drop(tx);
+    lost
 }
 
 #[allow(dead_code)]
@@ -436,7 +466,7 @@ async fn send_completion_with_cancel<A: BackendHarnessAdapter>(
     send_completion_with_custody(
         adapter,
         completion,
-        tokio::spawn(async {}),
+        tokio::spawn(async { 0 }),
         cancel,
         request_termination,
         None,
@@ -450,7 +480,7 @@ async fn send_completion_with_cancel<A: BackendHarnessAdapter>(
 async fn send_completion_with_custody<A: BackendHarnessAdapter>(
     adapter: Arc<A>,
     mut completion: DynBackendCompletionFuture<A::BackendCompletion, A::BackendError>,
-    events_read: JoinHandle<()>,
+    events_read: JoinHandle<u64>,
     cancel: HarnessCancelSignal,
     request_termination: Option<RequestTerminationHook>,
     custody: Option<BackendAttemptCustody>,
@@ -478,11 +508,11 @@ async fn send_completion_with_custody<A: BackendHarnessAdapter>(
     let all_read = if completion_outcome.is_ok() && !cancelled {
         tokio::select! {
             biased;
-            _ = cancel.cancelled() => Ok(()),
+            _ = cancel.cancelled() => Ok(0),
             read = all_read(events_read) => read,
         }
     } else {
-        Ok(())
+        Ok(0)
     };
     // Cancellation still selects its exact normative value; separate acknowledgment retains
     // cleanup failure. A successful non-cancel completion cannot hide that failure, and an error that
@@ -493,9 +523,10 @@ async fn send_completion_with_custody<A: BackendHarnessAdapter>(
         let reported = matches!(&completion_outcome, Err(err) if adapter.reports_cleanup(err));
         match (settlement, completion_outcome) {
             (Err(error), _) if !reported => Err(error),
-            (_, Ok(typed)) => all_read.and_then(|()| adapter.map_completion(typed)),
+            (_, Ok(typed)) => all_read.and_then(|lost| complete(&*adapter, typed, lost)),
             (_, Err(err)) => Err(AgentWrapperError::Backend {
                 message: adapter.redact_error(BackendHarnessErrorPhase::Completion, &err),
+                reason: adapter.error_reason(&err),
             }),
         }
         .map(crate::bounds::enforce_completion_bounds)
@@ -594,7 +625,14 @@ pub(crate) async fn run_harnessed_backend<A: BackendHarnessAdapter>(
             Ok(spawned) => spawned,
             Err(err) => {
                 let message = adapter.redact_error(BackendHarnessErrorPhase::Spawn, &err);
-                surface_spawn_failure(agent_kind, message, tx, completion_tx).await;
+                surface_spawn_failure(
+                    agent_kind,
+                    message,
+                    adapter.error_reason(&err),
+                    tx,
+                    completion_tx,
+                )
+                .await;
                 return;
             }
         };

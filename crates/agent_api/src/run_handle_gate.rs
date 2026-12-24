@@ -49,6 +49,7 @@ pub(crate) fn gated_run_parts<E: Send + 'static>(
         let result = completion_rx.await.unwrap_or_else(|_| {
             Err(AgentWrapperError::Backend {
                 message: "completion channel dropped".to_string(),
+                reason: crate::AgentWrapperErrorReason::Other,
             })
         });
 
@@ -169,6 +170,7 @@ mod tests {
                 final_text: None,
                 data: None,
                 usage: None,
+                lost_events: 0,
             }))
             .unwrap();
 
@@ -210,6 +212,7 @@ mod tests {
                 final_text: None,
                 data: None,
                 usage: None,
+                lost_events: 0,
             }))
             .unwrap();
 

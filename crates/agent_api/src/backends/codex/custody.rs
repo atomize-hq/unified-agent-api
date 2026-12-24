@@ -40,6 +40,7 @@ pub(super) fn exec(custody: &codex::ExecProcessCustody) -> BackendAttemptCustody
                     .await
                     .map_err(|_| AgentWrapperError::Backend {
                         message: "codex process settlement failed".to_string(),
+                        reason: crate::AgentWrapperErrorReason::Other,
                     })
             })
         }),
@@ -69,6 +70,7 @@ pub(super) fn app_server(
                     .await
                     .map_err(|_| AgentWrapperError::Backend {
                         message: "codex MCP process settlement failed".to_string(),
+                        reason: crate::AgentWrapperErrorReason::Other,
                     })
             })
         }),

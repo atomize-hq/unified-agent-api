@@ -2,7 +2,10 @@
 
 use std::{collections::BTreeSet, time::Duration};
 
-use agent_api::{AgentWrapperEvent, AgentWrapperEventKind as Kind, AgentWrapperUsageScope};
+use agent_api::{
+    AgentWrapperErrorReason as Reason, AgentWrapperEvent, AgentWrapperEventKind as Kind,
+    AgentWrapperUsageScope,
+};
 use serde_json::{json, Value};
 
 use super::{
@@ -517,14 +520,51 @@ pub fn slow_caller(bench: &Bench, report: &mut Report, route: Route) -> Result<(
     Ok(())
 }
 
+/// One line nobody can read costs that line, not the answer and the counts that come after it.
+pub fn broken_line(bench: &Bench, report: &mut Report) -> Result<(), String> {
+    let Some(broken) = bench.agent.broken_line() else {
+        return Ok(());
+    };
+    let name = broken.route.name();
+    let replies = vec![call(Call::Shell("echo hi".into())), say(ANSWER)];
+    let world = bench.world(
+        &format!("{name}-broken-line"),
+        vec![Script::new("go", replies)],
+    )?;
+    world.add_unknown(broken)?;
+    let seen = world.run(Ask::new(broken.route, "go"));
+    if !world.unknown_was_added() {
+        return Err(format!("no broken line was added on {name}"));
+    }
+    let lost = match &seen.completion {
+        Some(Ok(done)) => done.lost_events,
+        _ => 0,
+    };
+    let kept = seen.final_text() == Some(ANSWER) && seen.usage().is_some();
+    report.check(
+        Row::Result,
+        name,
+        "a broken line: an error event, a mark on the result, and the rest of the run",
+        ensure(seen.errors().count() == 1 && lost == 1 && kept, || {
+            let errors = seen.errors().count();
+            format!("{errors} error events; the run {}", seen.ending())
+        }),
+    );
+    Ok(())
+}
+
 pub fn errors(bench: &Bench, report: &mut Report, route: Route) -> Result<(), String> {
     let name = route.name();
     let mut endings = Vec::new();
-    for (case, failure) in [
-        ("sign-in", Failure::SignIn),
-        ("usage limit", Failure::UsageLimit),
-        ("rejected model", Failure::RejectedModel),
-        ("server error", Failure::Server),
+    for (case, failure, reason) in [
+        ("sign-in", Failure::SignIn, Reason::SignIn),
+        ("usage limit", Failure::UsageLimit, Reason::UsageLimit),
+        (
+            "rejected model",
+            Failure::RejectedModel,
+            Reason::RejectedModel,
+        ),
+        ("server error", Failure::Server, Reason::Other),
     ] {
         let script = Script::new("go", vec![Reply::Fail(failure)]);
         let seen = bench.one(&case.replace(' ', "-"), vec![script], Ask::new(route, "go"))?;
@@ -536,12 +576,12 @@ pub fn errors(bench: &Bench, report: &mut Report, route: Route) -> Result<(), St
                 format!("the run {}", seen.ending())
             }),
         );
-        endings.push((case, seen.ending()));
+        endings.push((case, reason, seen));
     }
-    for (case, how) in [
-        ("timeout", None),
-        ("cancel", Some(Interrupt::Cancel)),
-        ("crash", Some(Interrupt::KillCli)),
+    for (case, how, reason) in [
+        ("timeout", None, Reason::TimedOut),
+        ("cancel", Some(Interrupt::Cancel), Reason::Cancelled),
+        ("crash", Some(Interrupt::KillCli), Reason::Crashed),
     ] {
         let mut ask = Ask::new(route, "go");
         ask = match how {
@@ -550,24 +590,23 @@ pub fn errors(bench: &Bench, report: &mut Report, route: Route) -> Result<(), St
         };
         let script = Script::new("go", vec![Reply::Hang]);
         let seen = bench.one(case, vec![script], ask)?;
-        endings.push((case, seen.ending()));
+        endings.push((case, reason, seen));
     }
-    for (case, ending) in &endings {
+    for (case, reason, seen) in &endings {
         if *case == "server error" {
             continue;
         }
         let same: Vec<_> = endings
             .iter()
-            .filter(|(other, text)| other != case && text == ending)
-            .map(|(other, _)| *other)
+            .filter(|(other, _, of)| other != case && of.reason() == seen.reason())
+            .map(|(other, ..)| *other)
             .collect();
-        let ended = !ending.starts_with("did not end") && !ending.starts_with("succeeded");
         report.check(
             Row::Errors,
             name,
             &format!("{case} can be told apart"),
-            ensure(same.is_empty() && ended, || {
-                format!("same as {}: {ending}", same.join(", "))
+            ensure(same.is_empty() && seen.reason() == Some(*reason), || {
+                format!("same as {:?}; the run {}", same, seen.ending())
             }),
         );
     }

@@ -88,7 +88,7 @@ pub async fn all(backend: &CodexBackend, request: &AgentWrapperRunRequest) -> bo
             Err(error) if error.to_string().contains(UNKNOWN) => return false,
             Err(AgentWrapperError::InvalidRequest { .. }) => Refusal::Invalid,
             Err(AgentWrapperError::UnsupportedCapability { .. }) => Refusal::Unsupported,
-            Err(AgentWrapperError::Backend { message }) => match expected {
+            Err(AgentWrapperError::Backend { message, .. }) => match expected {
                 Refusal::Backend(known) if message == known => expected,
                 _ => return false,
             },

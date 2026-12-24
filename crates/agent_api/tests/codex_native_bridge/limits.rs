@@ -18,7 +18,7 @@ async fn finish(backend: CodexBackend, request: AgentWrapperRunRequest) -> Resul
             assert!(completion.status.success() && error.is_none());
             Ok(())
         }
-        Err(AgentWrapperError::Backend { message }) => {
+        Err(AgentWrapperError::Backend { message, .. }) => {
             assert_eq!(error.unwrap().message.as_ref(), Some(&message));
             Err(message)
         }

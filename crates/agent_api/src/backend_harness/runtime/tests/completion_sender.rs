@@ -44,7 +44,7 @@ async fn completion_sender_selects_cancelled_error_but_waits_for_backend_exit() 
     assert!(
         matches!(
             outcome,
-            Err(AgentWrapperError::Backend { ref message }) if message == "cancelled"
+            Err(AgentWrapperError::Backend { ref message, .. }) if message == "cancelled"
         ),
         "completion must resolve to the pinned cancelled error"
     );
@@ -145,6 +145,6 @@ async fn a_cancel_does_not_wait_for_output_that_never_ends() {
     let outcome = tokio::time::timeout(Duration::from_secs(5), completion).await;
     assert!(matches!(
         outcome.expect("the cancel ends the wait").unwrap(),
-        Err(AgentWrapperError::Backend { ref message }) if message == "cancelled"
+        Err(AgentWrapperError::Backend { ref message, .. }) if message == "cancelled"
     ));
 }

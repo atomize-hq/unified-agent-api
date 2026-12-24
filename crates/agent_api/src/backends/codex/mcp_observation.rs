@@ -145,6 +145,7 @@ pub async fn run_control_with_mcp_observations(
     if server.trim().is_empty() {
         return Err(AgentWrapperError::Backend {
             message: "MCP observation requires a server name".into(),
+            reason: crate::AgentWrapperErrorReason::NotStarted,
         });
     }
     backend::control::<CodexObservedEvent>(backend, request, Some(server.to_owned())).await

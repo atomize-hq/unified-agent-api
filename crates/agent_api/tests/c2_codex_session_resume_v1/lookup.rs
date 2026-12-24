@@ -45,7 +45,7 @@ async fn finish(run: AgentWrapperRunControl) -> (Result<(), String>, Vec<Option<
     .await
     .expect("the run ends");
     let outcome = completion.map(|_| ()).map_err(|error| match error {
-        AgentWrapperError::Backend { message } => message,
+        AgentWrapperError::Backend { message, .. } => message,
         other => panic!("expected Backend error, got: {other:?}"),
     });
     // The completion comes last, so nothing is left to wait for.

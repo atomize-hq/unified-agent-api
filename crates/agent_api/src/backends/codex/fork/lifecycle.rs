@@ -260,13 +260,18 @@ pub(super) async fn run(
         } else {
             req.interaction_handler
         };
+        let ending = messages.ending();
         let interactions = super::broker::run(messages, scope_rx, handler, &mut output);
         tokio::pin!(execution, interactions);
         tokio::select! {
             biased;
             Some(())=cancel.recv()=>Err(cancelled()),
             _=&mut expired=>Err(timed_out()),
-            result=&mut execution=>result,
+            // A call only finds the connection closed. Why it is comes with the messages.
+            result=&mut execution=>result.map_err(|error| match (error, ending.error()) {
+                (CodexBackendError::AppServer(McpError::ChannelClosed),Some(why))=>super::broker::ended(why),
+                (error,_)=>error,
+            }),
             result=&mut interactions=>result,
         }
     };
@@ -287,15 +292,14 @@ pub(super) async fn run(
     let status = status.map_err(CodexBackendError::AppServer)?;
     if !status.success() {
         return Err(CodexBackendError::AppServer(McpError::Server(
-            "app-server exit failed".into(),
+            super::super::failure::EXIT_FAILED.into(),
         )));
     }
     Ok(CodexBackendCompletion {
         status,
         final_text: finished.final_text,
         usage: finished.usage,
-        backend_error_message: None,
-        selection_failure_message: None,
+        failure: None,
     })
 }
 

@@ -150,7 +150,7 @@ async fn the_session_stays_known_when_the_run_goes_no_further() {
                 }
                 let (rest, completion) =
                     tokio::join!(run.events.collect::<Vec<_>>(), run.completion);
-                let Err(AgentWrapperError::Backend { message }) = completion else {
+                let Err(AgentWrapperError::Backend { message, .. }) = completion else {
                     panic!("{what}: {completion:?}");
                 };
                 assert_eq!(message.split(';').next(), Some(expected), "{what}");
@@ -245,7 +245,7 @@ async fn a_resume_that_opens_another_session_stops_before_using_it() {
                 .unwrap()
                 .handle;
             let (events, completion) = tokio::join!(run.events.collect::<Vec<_>>(), run.completion);
-            let Err(AgentWrapperError::Backend { message }) = completion else {
+            let Err(AgentWrapperError::Backend { message, .. }) = completion else {
                 panic!("{begin:?} {scenario}: {completion:?}");
             };
             assert_eq!(message, "codex resumed a different session", "{begin:?}");

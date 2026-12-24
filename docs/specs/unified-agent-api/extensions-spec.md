@@ -229,6 +229,8 @@ Runtime rejection behavior (v1, normative):
   determines that the requested model id cannot be honored at runtime, the backend MUST fail the
   run as:
   - `AgentWrapperError::Backend { message }`
+- Its `reason` is `RejectedModel` when the agent says so, and `NotStarted` when the run is refused
+  before launch.
 - This includes backend outcomes such as:
   - unknown model id,
   - unavailable model id for the current backend/runtime/account/provider state, or

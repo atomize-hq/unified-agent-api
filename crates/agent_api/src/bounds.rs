@@ -262,6 +262,7 @@ mod tests {
             final_text: None,
             data: Some(serde_json::Value::String("a".repeat(DATA_BOUND_BYTES + 10))),
             usage: None,
+            lost_events: 0,
         };
         let bounded = enforce_completion_bounds(completion);
         assert_eq!(
