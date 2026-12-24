@@ -592,7 +592,7 @@ impl Drop for World<'_> {
             let recordings = self.recordings();
             locked(&self.bench.recorded).extend(recordings);
         }
-        if snapshot(&self.place.home).ok().as_ref() != Some(&self.home_before) {
+        if home_changed(&self.place.home, &self.home_before) {
             let name = self.name.clone();
             locked(&self.bench.changed_homes).push(name);
         }
@@ -651,6 +651,13 @@ fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
+/// An empty `.cache` is no change: some CLIs make it on Linux and leave it unused. `remove_dir` takes
+/// away nothing but an empty folder, so a file, a link or a `.cache` in use still counts.
+fn home_changed(home: &Path, before: &BTreeMap<PathBuf, Vec<u8>>) -> bool {
+    let _ = fs::remove_dir(home.join(".cache"));
+    snapshot(home).ok().as_ref() != Some(before)
+}
+
 fn snapshot(folder: &Path) -> std::io::Result<BTreeMap<PathBuf, Vec<u8>>> {
     let mut files = BTreeMap::new();
     let mut folders = vec![folder.to_path_buf()];
@@ -667,4 +674,25 @@ fn snapshot(folder: &Path) -> std::io::Result<BTreeMap<PathBuf, Vec<u8>>> {
         }
     }
     Ok(files)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_an_empty_cache_folder_is_no_change_in_the_home() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let before = snapshot(home).unwrap();
+        fs::create_dir(home.join(".cache")).unwrap();
+        assert!(!home_changed(home, &before));
+        for made in [".cache/in-use", ".config"] {
+            fs::create_dir_all(home.join(made)).unwrap();
+            assert!(home_changed(home, &before), "{made}");
+            fs::remove_dir(home.join(made)).unwrap();
+        }
+        fs::write(home.join(".cache-file"), "").unwrap();
+        assert!(home_changed(home, &before));
+    }
 }
