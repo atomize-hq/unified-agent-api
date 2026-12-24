@@ -452,6 +452,52 @@ pub fn failed_command(bench: &Bench, report: &mut Report, route: Route) -> Resul
     Ok(())
 }
 
+/// The CLI has said everything long before this caller looks. More events than any queue holds.
+pub fn slow_caller(bench: &Bench, report: &mut Report, route: Route) -> Result<(), String> {
+    let name = route.name();
+    let queries: Vec<_> = (0..90).map(|at| format!("QUERY-{at}-MARK")).collect();
+    let turn = Turn {
+        calls: queries.iter().cloned().map(Call::WebSearch).collect(),
+        say: Some(ANSWER.into()),
+        ..Turn::default()
+    };
+    let scripts = vec![Script::new("look", vec![Reply::Turn(turn)])];
+    let ask = Ask::new(route, "look")
+        .with(CONTENTS, json!(true))
+        .read_after(Duration::from_secs(4));
+    let seen = bench.one("slow-caller", scripts, ask)?;
+    let done: Vec<_> = seen
+        .of(Kind::ToolResult)
+        .map(|event| tool(event, "tool_use_id"))
+        .collect();
+    let asked: Vec<_> = seen.of(Kind::ToolCall).collect();
+    let all = [asked.len(), done.len()] == [queries.len(); 2]
+        && queries
+            .iter()
+            .zip(asked.iter().zip(&done))
+            .all(|(query, (event, done))| {
+                let input = tool(event, "input")["text"].as_str();
+                input.is_some_and(|input| input.contains(query))
+                    && tool(event, "tool_use_id") == *done
+            });
+    let answers = seen.text().matches(ANSWER).count();
+    report.check(
+        Row::Events,
+        name,
+        "a caller that reads late gets every event, in order",
+        ensure(all && answers == 1 && seen.succeeded(), || {
+            format!(
+                "{} calls and {} results of {}, {answers} answers; the run {}",
+                asked.len(),
+                done.len(),
+                queries.len(),
+                seen.ending()
+            )
+        }),
+    );
+    Ok(())
+}
+
 pub fn errors(bench: &Bench, report: &mut Report, route: Route) -> Result<(), String> {
     let name = route.name();
     let mut endings = Vec::new();

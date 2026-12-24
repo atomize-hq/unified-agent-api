@@ -225,6 +225,9 @@ impl InteractionState {
             _bytes: bytes,
         })
     }
+    pub(super) fn has_room(&self, size: usize) -> bool {
+        self.budget.available_permits() >= size
+    }
     pub(super) fn reserve(&self, size: usize) -> Result<OwnedSemaphorePermit, McpError> {
         self.budget
             .clone()

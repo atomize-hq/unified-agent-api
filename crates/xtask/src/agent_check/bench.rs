@@ -113,6 +113,8 @@ pub struct Ask {
     request: AgentWrapperRunRequest,
     options: BackendOptions,
     interrupt: Option<(Interrupt, When)>,
+    /// How long the caller waits before it reads the first event.
+    read_after: Duration,
 }
 
 impl Ask {
@@ -125,6 +127,7 @@ impl Ask {
             },
             options: BackendOptions::default(),
             interrupt: None,
+            read_after: Duration::ZERO,
         }
     }
 
@@ -140,6 +143,11 @@ impl Ask {
 
     pub fn timeout(mut self, limit: Duration) -> Self {
         self.request.timeout = Some(limit);
+        self
+    }
+
+    pub fn read_after(mut self, wait: Duration) -> Self {
+        self.read_after = wait;
         self
     }
 
@@ -441,6 +449,7 @@ impl<'a> World<'a> {
             mut request,
             options,
             interrupt,
+            read_after,
         } = ask;
         request.working_dir = Some(self.place.work.clone());
         for (key, value) in self.env() {
@@ -455,7 +464,7 @@ impl<'a> World<'a> {
         let started = Instant::now();
         let mut seen = Seen::default();
         self.bench
-            .block_on(self.follow(request, options, interrupt, &mut seen));
+            .block_on(self.follow(request, options, interrupt, read_after, &mut seen));
         seen.took = started.elapsed();
         let launches = self.launches().split_off(launches_before);
         seen.leftovers = self.settle(&launches);
@@ -480,6 +489,7 @@ impl<'a> World<'a> {
         request: AgentWrapperRunRequest,
         options: BackendOptions,
         interrupt: Option<(Interrupt, When)>,
+        read_after: Duration,
         seen: &mut Seen,
     ) {
         let deadline = Instant::now() + RUN_LIMIT;
@@ -506,6 +516,7 @@ impl<'a> World<'a> {
             Ok(Err(error)) => return seen.completion = Some(Err(error)),
             Err(_) => return,
         };
+        tokio::time::sleep(read_after).await;
         let mut events = handle.events;
         let mut completion = handle.completion;
         let mut open = true;

@@ -144,7 +144,8 @@ async fn oversized_native_output_is_cut_at_the_published_limits() {
     }
 }
 
-/// Nobody reads the events, so a fixed number is kept. Then the run ends its program and fails.
+/// Nobody reads the events, so a fixed number is kept and the program waits. The time limit still ends
+/// it, before anybody reads.
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn unread_output_is_kept_up_to_a_fixed_number_of_events() {
@@ -155,13 +156,15 @@ async fn unread_output_is_kept_up_to_a_fixed_number_of_events() {
         config
             .env
             .insert("NATIVE_SPAWN_MARKER".into(), pid.display().to_string());
+        let mut limited = request(begin);
+        limited.timeout = Some(Duration::from_secs(1));
         let run = CodexBackend::new(config)
             .with_interaction_handler(|_| async {
                 Ok(CodexInteractionReply::Result(
                     json!({"decision":"acceptForSession"}),
                 ))
             })
-            .run(request(begin))
+            .run(limited)
             .await
             .unwrap();
         // Only a program whose exit was read leaves the process table.
@@ -180,7 +183,7 @@ async fn unread_output_is_kept_up_to_a_fixed_number_of_events() {
         let (events, completion) = tokio::join!(run.events.collect::<Vec<_>>(), run.completion);
         assert_eq!(
             completion.unwrap_err().to_string(),
-            "backend error: codex app-server rpc error",
+            format!("backend error: {TIMEOUT}"),
             "{begin:?}"
         );
         // Three buffers of 32 events lie between the program and the reader.

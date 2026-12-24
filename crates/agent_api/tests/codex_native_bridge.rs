@@ -694,3 +694,5 @@ mod policy_validation;
 mod protocol;
 #[path = "codex_native_bridge/setup.rs"]
 mod setup;
+#[path = "codex_native_bridge/slow_reader.rs"]
+mod slow_reader;

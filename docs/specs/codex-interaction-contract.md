@@ -51,8 +51,13 @@ public events or redacted error messages. The callback is a trusted application 
 receive sensitive native data.
 
 The native event handoff and its pending forwarding queue each use the existing backend event
-channel capacity. Forwarding is polled alongside native reading and callbacks. Overflow fails
-explicitly; it cannot grow an unbounded event queue or silently discard output. Process cleanup
+channel capacity. Forwarding is polled alongside native reading and callbacks. When the queue has no
+room for all events of one more message, the run stops reading native messages until the caller has
+read some events. A caller that reads slowly therefore makes Codex wait; it never makes the run fail
+or lose an event, and the queue never grows. Meanwhile event delivery, running callbacks and their
+replies, cancellation and the time limit go on. A native request that Codex sent behind unread events
+reaches the callback only once they are read, so a caller MUST keep reading the events of a run, or
+drop the event stream, for the run to go on. Process cleanup
 and callback invalidation precede final event draining. Universal completion still obeys the
 existing event-finality gate.
 

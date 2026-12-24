@@ -1,4 +1,4 @@
-use super::{NotificationHook, PendingRequests, WriteMessage};
+use super::{InteractionDelivery, NotificationHook, PendingRequests, WriteMessage};
 use crate::mcp::interactions::{AppServerMessage, Delivery, MAX_FRAME};
 use crate::mcp::{
     AppNotification, ApprovalKind, ApprovalRequest, CodexEvent, McpError, RequestId,
@@ -6,7 +6,7 @@ use crate::mcp::{
 };
 use serde::Deserialize;
 use serde_json::Value;
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, BufReader},
     process::ChildStdout,
@@ -134,6 +134,7 @@ async fn read_frames(
             } = &notification_hook
             {
                 if let Some(delivery) = interactions {
+                    make_room(delivery, frame_bytes).await;
                     let id = value["id"].take();
                     let method = value["method"].as_str().unwrap_or_default().to_owned();
                     let params = value["params"].take();
@@ -227,6 +228,7 @@ async fn read_frames(
                                 .state
                                 .resolved(&params["requestId"], params["threadId"].as_str());
                         }
+                        make_room(delivery, frame_bytes).await;
                         let bytes = match delivery.state.reserve(frame_bytes) {
                             Ok(bytes) => bytes,
                             Err(_) => {
@@ -268,6 +270,22 @@ async fn read_frames(
     }
 
     result
+}
+
+/// Large messages can fill the retained-JSON budget before they fill the queue. While the consumer still
+/// has messages to take, that is a slow consumer and this waits for it. Once it has taken all of them
+/// and there is still no room, the budget really is exceeded, and the caller finds that out.
+async fn make_room(delivery: &InteractionDelivery, bytes: usize) {
+    while !delivery.state.has_room(bytes) {
+        let free = delivery.messages.capacity();
+        if free == delivery.messages.max_capacity() {
+            // A message leaves the queue a moment before its bytes are given back.
+            return tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        if delivery.messages.reserve_many(free + 1).await.is_err() {
+            return;
+        }
+    }
 }
 
 fn fail_interactions(hook: &NotificationHook, message: &str) {

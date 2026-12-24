@@ -61,6 +61,15 @@ Backends that buffer events (non-live):
 - Within a single `AgentWrapperRunHandle`, events are emitted in the order produced by the backend mapping.
 - No cross-run ordering is implied.
 
+## Slow callers (v1, normative)
+
+- A caller MAY read the events of a run as slowly as it likes. A backend MUST NOT drop an event, or fail
+  the run, because the caller has not read yet.
+- A backend MUST keep only a bounded number of unread events. When that many wait, it MUST stop reading
+  the agent's output until the caller has read some, which can make the agent wait.
+- Explicit cancellation and the time limit MUST still end the agent's process while events are unread.
+- Dropping the `events` stream is no slow reading: the backend goes on reading and discards the events.
+
 ## Cancellation semantics (minimum)
 
 - Cancellation is best-effort:

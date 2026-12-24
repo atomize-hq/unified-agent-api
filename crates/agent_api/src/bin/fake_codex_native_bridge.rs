@@ -371,6 +371,16 @@ fn main() {
                         );
                     }
                     emit(&mut out, ack);
+                    if scenario == "file_flood" {
+                        // More than the client queues, and little enough to be written at once.
+                        for _ in 0..120 {
+                            notification(
+                                &mut out,
+                                "item/agentMessage/delta",
+                                json!({"threadId":"owned","turnId":"turn","delta":"text"}),
+                            );
+                        }
+                    }
                     if scenario.contains("drift")
                         || scenario == "file_completed"
                         || scenario.contains("resolved")
@@ -439,7 +449,9 @@ fn main() {
                     }
                 } else if scenario == "scripted" {
                     emit(&mut out, ack);
+                    // One environment value cannot hold many large messages.
                     let script = env::var("NATIVE_SCRIPT").unwrap();
+                    let script = script.replace("LARGE-TEXT", &"s".repeat(1_000_000));
                     let script: Vec<(String, Value)> = serde_json::from_str(&script).unwrap();
                     for (method, params) in script {
                         notification(&mut out, &method, params);

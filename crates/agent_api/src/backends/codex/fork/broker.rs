@@ -20,6 +20,9 @@ use tokio::sync::mpsc;
 
 const FRAME: usize = 1024 * 1024;
 const COUNT: usize = 16;
+/// The most events one message can become: the finished to-do list and the end of the turn, or a whole
+/// text and the item it came with.
+const MOST_EVENTS_OF_ONE_MESSAGE: usize = 2;
 pub(super) enum Scope {
     Thread(String),
     Turn(String),
@@ -117,6 +120,12 @@ impl Output {
             sender,
             queue: VecDeque::new(),
         }
+    }
+    /// Whether another message can be taken. A caller that reads slowly makes Codex wait, and loses
+    /// nothing.
+    fn has_room(&self) -> bool {
+        self.queue.len() + MOST_EVENTS_OF_ONE_MESSAGE
+            <= crate::backend_harness::DEFAULT_EVENT_CHANNEL_CAPACITY
     }
     fn push(&mut self, event: CodexBackendEvent) -> Result<(), CodexBackendError> {
         if self.queue.len() >= crate::backend_harness::DEFAULT_EVENT_CHANNEL_CAPACITY {
@@ -526,25 +535,38 @@ pub(super) async fn run(
         streamed: BTreeSet::new(),
         plan: None,
     };
+    // Whether a message that waited for its session or turn may be ready now. Those come first.
+    let mut held_are_ready = false;
     loop {
         // Callback completion is not response completion. Keep item revocation
         // authority while queued or blocked before the first actual write.
         state.pending.retain(|_, reply| reply.owner.is_pending());
+        // Only new messages wait for the caller. Output, answers and the scope go on below, and the
+        // owner of this future ends it for a cancelled or timed-out run.
+        let has_room = events.has_room();
+        if held_are_ready && has_room {
+            let ready = state
+                .queue
+                .iter()
+                .position(|(message, _)| state.ready(message));
+            let Some((message, retention)) = ready.and_then(|at| state.queue.remove(at)) else {
+                held_are_ready = false;
+                continue;
+            };
+            drop(retention);
+            if state.process(message, handler.as_ref(), events, &stream)? {
+                return Ok(state.final_text);
+            }
+            continue;
+        }
         tokio::select! {
             biased;
             _=events.next(),if !events.queue.is_empty()=>{},
             Some(update)=scope.recv()=>{
                 match update {Scope::Thread(id)=>state.thread=Some(id),Scope::Turn(id)=>state.turn=Some(id)}
-                let mut held=VecDeque::new();
-                while let Some((message,retention))=state.queue.pop_front() {
-                    if state.ready(&message) {
-                        drop(retention);
-                        if state.process(message,handler.as_ref(),events,&stream)? {return Ok(state.final_text);}
-                    } else {held.push_back((message,retention));}
-                }
-                state.queue=held;
+                held_are_ready=true;
             }
-            message=stream.recv()=>{
+            message=stream.recv(),if has_room=>{
                 let message=message.ok_or(CodexBackendError::AppServer(McpError::ChannelClosed))?.map_err(ended)?;
                 // Nobody can answer this one, whatever it belongs to, so it waits for nothing.
                 let refused=handler.is_none()&&matches!(message,AppServerMessage::Request(_));

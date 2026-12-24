@@ -451,7 +451,8 @@ bursts; it MUST NOT silently drop/truncate notifications. Retained transport req
 JSON shares a 16 MiB budget with adapter retention through
 `AppServerMessageStream::retain_json(bytes) -> AppServerRetention`. Additional owned JSON retained
 by adapters MUST hold a lease; one shared immutable allocation needs only one lease. Moving an
-allocation requires no second lease. Exhaustion fails explicitly. These serialized-byte bounds do
+allocation requires no second lease. While delivered messages still wait for the consumer, the reader
+MUST wait for room in that budget. Exhaustion with nothing left to deliver fails explicitly. These serialized-byte bounds do
 not claim to measure Rust allocator overhead. App-server stdout/stderr payloads MUST NOT be mirrored
 into ordinary transport logs. Existing constructors retain prompt refusal when no interaction
 consumer is installed. Ordinary MCP approval methods/semantics remain unchanged.
