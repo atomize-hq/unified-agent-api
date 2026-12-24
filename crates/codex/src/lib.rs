@@ -122,11 +122,12 @@ pub use cli::{
     SandboxPlatform, SandboxRun, StdioToUdsRequest, UpdateCommandRequest,
 };
 pub use events::{
-    CommandExecutionDelta, CommandExecutionState, EventError, FileChangeDelta, FileChangeKind,
-    FileChangeState, ItemDelta, ItemDeltaPayload, ItemEnvelope, ItemFailure, ItemPayload,
-    ItemSnapshot, ItemStatus, McpToolCallDelta, McpToolCallState, TextContent, TextDelta,
-    ThreadEvent, ThreadStarted, TodoItem, TodoListDelta, TodoListState, ToolCallStatus,
-    TurnCompleted, TurnFailed, TurnStarted, WebSearchDelta, WebSearchState, WebSearchStatus,
+    CollabAgentState, CollabToolCallState, CommandExecutionDelta, CommandExecutionState,
+    EventError, FileChangeDelta, FileChangeKind, FileChangeState, FileUpdate, FileUpdateKind,
+    ItemDelta, ItemDeltaPayload, ItemEnvelope, ItemFailure, ItemPayload, ItemSnapshot, ItemStatus,
+    McpToolCallDelta, McpToolCallState, TextContent, TextDelta, ThreadEvent, ThreadStarted,
+    TodoItem, TodoListDelta, TodoListState, ToolCallStatus, TurnCompleted, TurnFailed, TurnStarted,
+    WebSearchDelta, WebSearchState, WebSearchStatus,
 };
 pub use exec::{
     DynExecCompletion, DynThreadEventStream, ExecCompletion, ExecStream, ExecStreamControl,

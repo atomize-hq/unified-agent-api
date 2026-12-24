@@ -119,6 +119,8 @@ fn summarize_event(event: &ThreadEvent) -> String {
             ThreadEvent::MODEL_METADATA_FALLBACK_NOTICE.to_string()
         }
         ThreadEvent::Error(err) => format!("stream error: {}", err.message),
+        ThreadEvent::Unknown { event_type, .. } => format!("unknown event {event_type}"),
+        _ => "an event this example does not know".to_string(),
     }
 }
 
@@ -129,9 +131,11 @@ fn item_payload_label(payload: &ItemPayload) -> &'static str {
         ItemPayload::CommandExecution(_) => "command_execution",
         ItemPayload::FileChange(_) => "file_change",
         ItemPayload::McpToolCall(_) => "mcp_tool_call",
+        ItemPayload::CollabToolCall(_) => "collab_tool_call",
         ItemPayload::WebSearch(_) => "web_search",
         ItemPayload::TodoList(_) => "todo_list",
         ItemPayload::Error(_) => "error",
+        _ => "unknown",
     }
 }
 
@@ -142,8 +146,10 @@ fn item_delta_label(delta: &ItemDeltaPayload) -> &'static str {
         ItemDeltaPayload::CommandExecution(_) => "command_execution",
         ItemDeltaPayload::FileChange(_) => "file_change",
         ItemDeltaPayload::McpToolCall(_) => "mcp_tool_call",
+        ItemDeltaPayload::CollabToolCall(_) => "collab_tool_call",
         ItemDeltaPayload::WebSearch(_) => "web_search",
         ItemDeltaPayload::TodoList(_) => "todo_list",
         ItemDeltaPayload::Error(_) => "error",
+        _ => "unknown",
     }
 }

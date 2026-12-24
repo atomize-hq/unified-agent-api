@@ -12,10 +12,12 @@ use std::path::PathBuf;
 /// - `turn.completed` or `turn.failed` closes the stream; `error` captures transport-level failures.
 ///
 /// Item variants mirror the upstream `item_type` field: `agent_message`, `reasoning`,
-/// `command_execution`, `file_change`, `mcp_tool_call`, `web_search`, `todo_list`, and `error`.
-/// Unknown or future fields are preserved in `extra` maps to keep the parser forward-compatible.
+/// `command_execution`, `file_change`, `mcp_tool_call`, `collab_tool_call`, `web_search`, `todo_list`,
+/// and `error`. Unknown or future fields are preserved in `extra` maps, and unknown or future events
+/// as [`ThreadEvent::Unknown`], to keep the parser forward-compatible.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "type")]
+#[non_exhaustive]
 pub enum ThreadEvent {
     #[serde(rename = "thread.started", alias = "thread.resumed")]
     ThreadStarted(ThreadStarted),
@@ -26,11 +28,11 @@ pub enum ThreadEvent {
     #[serde(rename = "turn.failed")]
     TurnFailed(TurnFailed),
     #[serde(rename = "item.started", alias = "item.created")]
-    ItemStarted(ItemEnvelope<ItemSnapshot>),
+    ItemStarted(#[serde(deserialize_with = "started_item")] ItemEnvelope<ItemSnapshot>),
     #[serde(rename = "item.delta", alias = "item.updated")]
     ItemDelta(ItemDelta),
     #[serde(rename = "item.completed")]
-    ItemCompleted(ItemEnvelope<ItemSnapshot>),
+    ItemCompleted(#[serde(deserialize_with = "completed_item")] ItemEnvelope<ItemSnapshot>),
     #[serde(rename = "item.failed")]
     ItemFailed(ItemEnvelope<ItemFailure>),
     /// A pre-turn diagnostic recognized by the JSONL normalizer only.
@@ -39,9 +41,64 @@ pub enum ThreadEvent {
     ModelMetadataFallback,
     #[serde(rename = "error")]
     Error(EventError),
+    /// An event of a type this version of the crate does not know, or of a known type in a shape it
+    /// cannot read. It is kept, not lost, and it is never evidence that a run succeeded or ended.
+    ///
+    /// Only the JSONL parser makes these. `raw` is the event as the CLI printed it, so it can hold
+    /// private data.
+    #[serde(rename = "unknown")]
+    Unknown { event_type: String, raw: Value },
+}
+
+/// Codex leaves the status out of some items. It then follows from the event.
+fn with_status<'de, D>(
+    deserializer: D,
+    missing: &str,
+) -> Result<ItemEnvelope<ItemSnapshot>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let mut item = serde_json::Map::deserialize(deserializer)?;
+    if item.get("status").map_or(true, Value::is_null) {
+        item.insert("status".into(), missing.into());
+    }
+    serde_json::from_value(Value::Object(item)).map_err(serde::de::Error::custom)
+}
+
+fn started_item<'de, D>(deserializer: D) -> Result<ItemEnvelope<ItemSnapshot>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    with_status(deserializer, "in_progress")
+}
+
+fn completed_item<'de, D>(deserializer: D) -> Result<ItemEnvelope<ItemSnapshot>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    with_status(deserializer, "completed")
 }
 
 impl ThreadEvent {
+    /// Whether this version of the crate has a variant for the type the CLI printed.
+    pub fn is_known_type(event_type: &str) -> bool {
+        matches!(
+            event_type,
+            "thread.started"
+                | "thread.resumed"
+                | "turn.started"
+                | "turn.completed"
+                | "turn.failed"
+                | "item.started"
+                | "item.created"
+                | "item.delta"
+                | "item.updated"
+                | "item.completed"
+                | "item.failed"
+                | "error"
+        )
+    }
+
     /// Public notice without native JSON or a caller-controlled model name.
     pub const MODEL_METADATA_FALLBACK_NOTICE: &'static str =
         "Codex is using fallback model metadata. Tool behavior and performance may differ.";
@@ -56,7 +113,9 @@ impl ThreadEvent {
             ThreadEvent::ItemDelta(event) => Some(event.thread_id.as_str()),
             ThreadEvent::ItemCompleted(event) => Some(event.thread_id.as_str()),
             ThreadEvent::ItemFailed(event) => Some(event.thread_id.as_str()),
-            ThreadEvent::ModelMetadataFallback | ThreadEvent::Error(_) => None,
+            ThreadEvent::ModelMetadataFallback
+            | ThreadEvent::Error(_)
+            | ThreadEvent::Unknown { .. } => None,
         }
     }
 }
@@ -119,6 +178,7 @@ pub struct ItemSnapshot {
     pub item_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index: Option<u32>,
+    /// What the CLI said. When it said nothing: completed for `item.completed`, else in progress.
     #[serde(default)]
     pub status: ItemStatus,
     #[serde(flatten)]
@@ -157,29 +217,63 @@ pub struct ItemFailure {
 /// Fully-typed item payload for start/completed events.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "item_type", content = "content", rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum ItemPayload {
     AgentMessage(TextContent),
     Reasoning(TextContent),
     CommandExecution(CommandExecutionState),
     FileChange(FileChangeState),
     McpToolCall(McpToolCallState),
+    CollabToolCall(CollabToolCallState),
     WebSearch(WebSearchState),
     TodoList(TodoListState),
     Error(EventError),
+    /// An item of a type this version of the crate does not know, or of a known type in a shape it
+    /// cannot read. `raw` is the item as the CLI printed it, so it can hold private data.
+    Unknown {
+        item_type: String,
+        raw: Value,
+    },
+}
+
+impl ItemPayload {
+    /// Whether this version of the crate has a variant for the item type the CLI printed.
+    pub fn is_known_type(item_type: &str) -> bool {
+        matches!(
+            item_type,
+            "agent_message"
+                | "reasoning"
+                | "command_execution"
+                | "file_change"
+                | "mcp_tool_call"
+                | "collab_tool_call"
+                | "web_search"
+                | "todo_list"
+                | "error"
+        )
+    }
 }
 
 /// Delta form of an item payload. Each delta should be applied in order to reconstruct the item.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "item_type", content = "delta", rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum ItemDeltaPayload {
     AgentMessage(TextDelta),
     Reasoning(TextDelta),
     CommandExecution(CommandExecutionDelta),
     FileChange(FileChangeDelta),
     McpToolCall(McpToolCallDelta),
+    /// Codex repeats the whole call in an update.
+    CollabToolCall(CollabToolCallState),
     WebSearch(WebSearchDelta),
     TodoList(TodoListDelta),
     Error(EventError),
+    /// As [`ItemPayload::Unknown`].
+    Unknown {
+        item_type: String,
+        raw: Value,
+    },
 }
 
 /// Item status supplied by the CLI for bookkeeping.
@@ -259,10 +353,16 @@ pub struct CommandExecutionDelta {
 }
 
 /// File change or diff applied by the agent.
+///
+/// Codex 0.156.1 fills `changes` and nothing else. The other fields are the shape for one file that
+/// older logs hold.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct FileChangeState {
-    #[serde(alias = "file_path")]
-    pub path: PathBuf,
+    /// Every file of the edit. `codex exec` gives neither text nor diff.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changes: Vec<FileUpdate>,
+    #[serde(default, skip_serializing_if = "Option::is_none", alias = "file_path")]
+    pub path: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change: Option<FileChangeKind>,
     #[serde(default, skip_serializing_if = "Option::is_none", alias = "patch")]
@@ -285,6 +385,26 @@ pub struct FileChangeState {
     pub stderr: String,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
     pub extra: BTreeMap<String, Value>,
+}
+
+/// One file of a [`FileChangeState`].
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct FileUpdate {
+    pub path: PathBuf,
+    pub kind: FileUpdateKind,
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, Value>,
+}
+
+/// What happened to one file.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum FileUpdateKind {
+    Add,
+    Delete,
+    Update,
+    #[serde(other)]
+    Unknown,
 }
 
 /// Streaming delta describing a file change.
@@ -350,6 +470,36 @@ pub struct McpToolCallDelta {
     pub extra: BTreeMap<String, Value>,
 }
 
+/// State of a call that starts, messages or waits for a sub-agent.
+///
+/// A sub-agent's answer is not in the call that starts it. It arrives in `agents_states` of a later
+/// `wait` call.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct CollabToolCallState {
+    pub tool: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender_thread_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub receiver_thread_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+    /// By the sub-agent's thread id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub agents_states: BTreeMap<String, CollabAgentState>,
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, Value>,
+}
+
+/// Where one sub-agent stands, in Codex's own words.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct CollabAgentState {
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, Value>,
+}
+
 /// Lifecycle state for a tool call.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -392,6 +542,7 @@ pub struct WebSearchDelta {
 pub enum WebSearchStatus {
     #[default]
     Pending,
+    #[serde(alias = "in_progress")]
     Running,
     Completed,
     Failed,
@@ -420,7 +571,8 @@ pub struct TodoListDelta {
 /// Single todo item.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct TodoItem {
-    pub title: String,
+    #[serde(alias = "title")]
+    pub text: String,
     #[serde(default)]
     pub completed: bool,
     #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]

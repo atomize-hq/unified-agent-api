@@ -116,6 +116,7 @@ fn classify_codex_event(event: &ThreadEvent) -> NormalizedEventKind {
             classify_item_payload(&env.item.payload)
         }
         ThreadEvent::ItemDelta(delta) => classify_item_delta(&delta.delta),
+        _ => NormalizedEventKind::Unknown,
     }
 }
 
@@ -127,9 +128,11 @@ fn classify_item_payload(payload: &codex::ItemPayload) -> NormalizedEventKind {
         codex::ItemPayload::CommandExecution(_)
         | codex::ItemPayload::FileChange(_)
         | codex::ItemPayload::McpToolCall(_)
+        | codex::ItemPayload::CollabToolCall(_)
         | codex::ItemPayload::WebSearch(_) => NormalizedEventKind::ToolCall,
         codex::ItemPayload::TodoList(_) => NormalizedEventKind::Status,
         codex::ItemPayload::Error(_) => NormalizedEventKind::Error,
+        _ => NormalizedEventKind::Unknown,
     }
 }
 
@@ -141,9 +144,11 @@ fn classify_item_delta(payload: &codex::ItemDeltaPayload) -> NormalizedEventKind
         codex::ItemDeltaPayload::CommandExecution(_)
         | codex::ItemDeltaPayload::FileChange(_)
         | codex::ItemDeltaPayload::McpToolCall(_)
+        | codex::ItemDeltaPayload::CollabToolCall(_)
         | codex::ItemDeltaPayload::WebSearch(_) => NormalizedEventKind::ToolCall,
         codex::ItemDeltaPayload::TodoList(_) => NormalizedEventKind::Status,
         codex::ItemDeltaPayload::Error(_) => NormalizedEventKind::Error,
+        _ => NormalizedEventKind::Unknown,
     }
 }
 
@@ -161,10 +166,15 @@ mod tests {
     }
 
     #[test]
-    fn unexpected_native_event_names_are_redacted() {
+    fn unexpected_native_events_are_unknown_and_broken_lines_are_redacted() {
         let mut parser = JsonlThreadEventParser::new();
+        let kept = parser.parse_line(r#"{"type":"some.new.event"}"#);
+        assert_eq!(
+            classify_codex_event(&kept.unwrap().unwrap()),
+            NormalizedEventKind::Unknown
+        );
         let err = parser
-            .parse_line(r#"{"type":"PRIVATE_NATIVE_EVENT"}"#)
+            .parse_line(r#"{"name":"PRIVATE_NATIVE_EVENT"}"#)
             .unwrap_err();
         let error = codex_err(err);
         assert!(!error.redacted_summary().contains("PRIVATE_NATIVE_EVENT"));

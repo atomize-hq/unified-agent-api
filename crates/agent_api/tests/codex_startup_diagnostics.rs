@@ -1,10 +1,17 @@
 #![cfg(feature = "codex")]
 
-use codex::{ExecStreamError, JsonlThreadEventParser, ThreadEvent};
+use codex::{ItemPayload, JsonlThreadEventParser, ThreadEvent};
 
 const THREAD: &str = r#"{"type":"thread.started","thread_id":"session"}"#;
 const STREAM: &str = include_str!("fixtures/codex_0156_fallback.jsonl");
 const START: &str = r#"{"type":"turn.started"}"#;
+
+fn is_unknown(parser: &mut JsonlThreadEventParser, line: &str) -> bool {
+    matches!(
+        parser.parse_line(line),
+        Ok(Some(ThreadEvent::Unknown { .. }))
+    )
+}
 
 #[test]
 fn test_codex_startup_warning_is_not_a_turn() {
@@ -18,8 +25,8 @@ fn test_codex_startup_warning_is_not_a_turn() {
             serde_json::to_value(notice).unwrap(),
             serde_json::json!({"type":"model_metadata_fallback"})
         );
-        assert!(parser.parse_line(warning).is_err());
-        assert!(parser.parse_line(r#"{"type":"turn.completed"}"#).is_err());
+        assert!(is_unknown(&mut parser, warning));
+        assert!(is_unknown(&mut parser, r#"{"type":"turn.completed"}"#));
         let Some(ThreadEvent::TurnStarted(start)) = parser.parse_line(START).unwrap() else {
             panic!()
         };
@@ -29,15 +36,15 @@ fn test_codex_startup_warning_is_not_a_turn() {
             parser.parse_line(r#"{"type":"turn.completed"}"#),
             Ok(Some(ThreadEvent::TurnCompleted(_)))
         ));
-        assert!(parser.parse_line(warning).is_err());
+        assert!(is_unknown(&mut parser, warning));
     }
 }
 
 #[test]
-fn test_codex_startup_rejects_unrelated_and_malformed_events() {
+fn test_codex_startup_does_not_take_other_events_for_the_notice() {
     let warning = STREAM.lines().nth(1).unwrap();
     let mut parser = JsonlThreadEventParser::new();
-    assert!(parser.parse_line(warning).is_err());
+    assert!(is_unknown(&mut parser, warning));
     for line in [
         warning.replace("item.completed", "item.failed"),
         warning.replace("item_0", "item_1"),
@@ -54,13 +61,14 @@ fn test_codex_startup_rejects_unrelated_and_malformed_events() {
     ] {
         parser.reset();
         parser.parse_line(THREAD).unwrap();
-        let err = parser.parse_line(&line).unwrap_err();
-        assert!(matches!(
-            err,
-            ExecStreamError::Parse { .. } | ExecStreamError::Normalize { .. }
-        ));
-        assert!(!err.to_string().contains("PRIVATE"));
-        assert!(parser.parse_line(warning).is_err());
+        // A bare control character is not JSON. Everything else is kept as unknown.
+        if line.contains('\u{001b}') {
+            let err = parser.parse_line(&line).unwrap_err();
+            assert!(!err.to_string().contains("PRIVATE"));
+        } else {
+            assert!(is_unknown(&mut parser, &line), "{line}");
+        }
+        assert!(is_unknown(&mut parser, warning));
     }
     parser.reset();
     parser.parse_line(THREAD).unwrap();
@@ -68,12 +76,12 @@ fn test_codex_startup_rejects_unrelated_and_malformed_events() {
         parser.parse_line(r#"{"type":"error","message":"transport failed"}"#),
         Ok(Some(ThreadEvent::Error(_)))
     ));
-    assert!(parser.parse_line(warning).is_err());
+    assert!(is_unknown(&mut parser, warning));
     parser.parse_line(START).unwrap();
-    assert!(matches!(
-        parser.parse_line(warning),
-        Err(ExecStreamError::Parse { .. })
-    ));
+    let Ok(Some(ThreadEvent::ItemCompleted(item))) = parser.parse_line(warning) else {
+        panic!()
+    };
+    assert!(matches!(item.item.payload, ItemPayload::Error(_)));
     assert!(matches!(
         parser.parse_line(r#"{"type":"turn.failed","error":{"message":"failed"}}"#),
         Ok(Some(ThreadEvent::TurnFailed(_)))

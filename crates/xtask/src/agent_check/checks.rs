@@ -86,6 +86,13 @@ pub fn run(bench: &Bench, report: &mut Report) -> Result<(), String> {
 
 /// Conclusions over all runs, so these come last.
 pub fn afterwards(bench: &Bench, report: &mut Report) {
+    let unknown = bench.unknown(Route::Run);
+    report.check(
+        Row::Events,
+        Route::Run.name(),
+        "no ordinary run prints an event that nobody here knows",
+        ensure(unknown.is_empty(), || unknown.join("; ")),
+    );
     let changed = bench.changed_homes();
     report.check(
         Row::SideEffects,

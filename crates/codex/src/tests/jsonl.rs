@@ -345,12 +345,11 @@ fn normalize_stream_infers_missing_thread_and_turn() {
 }
 
 #[test]
-fn normalize_stream_errors_without_context() {
+fn normalize_stream_keeps_events_without_context_as_unknown() {
     let mut context = crate::jsonl::StreamContext::default();
     let line = r#"{"type":"turn.started"}"#;
-    let err = crate::jsonl::normalize_thread_event(line, &mut context).unwrap_err();
-    match err {
-        ExecStreamError::Normalize { .. } => {}
-        other => panic!("unexpected error: {other:?}"),
-    }
+    let event = crate::jsonl::normalize_thread_event(line, &mut context).unwrap();
+    assert!(
+        matches!(event, ThreadEvent::Unknown { event_type, .. } if event_type == "turn.started")
+    );
 }

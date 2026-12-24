@@ -15,7 +15,10 @@ use tokio::{
     task, time,
 };
 
-use crate::{CodexError, ExecStreamError, ThreadEvent};
+use crate::{
+    CodexError, ExecStreamError, ItemDelta, ItemDeltaPayload, ItemEnvelope, ItemPayload,
+    ItemSnapshot, ItemStatus, ThreadEvent,
+};
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct StreamContext {
@@ -23,6 +26,22 @@ pub(crate) struct StreamContext {
     current_turn_id: Option<String>,
     next_synthetic_turn: u32,
     after_thread_open: bool,
+}
+
+impl StreamContext {
+    /// The event's own thread, else the latest one.
+    fn thread_id_of(&self, value: &serde_json::Value) -> Option<String> {
+        extract_str_from_keys(value, &["thread_id", "conversation_id"])
+            .map(str::to_string)
+            .or_else(|| self.current_thread_id.clone())
+    }
+
+    /// The event's own turn, else the one under way.
+    fn turn_id_of(&self, value: &serde_json::Value) -> Option<String> {
+        extract_str(value, "turn_id")
+            .map(str::to_string)
+            .or_else(|| self.current_turn_id.clone())
+    }
 }
 
 /// Parses Codex `--json` JSONL logs into typed [`ThreadEvent`] values.
@@ -48,7 +67,8 @@ impl JsonlThreadEventParser {
     ///
     /// - Returns `Ok(None)` for empty / whitespace-only lines.
     /// - Otherwise returns `Ok(Some(ThreadEvent))` on success.
-    /// - Returns `Err(ExecStreamError)` on JSON parse / normalization / typed parse failures.
+    /// - Returns `Err(ExecStreamError)` when the line is not JSON or names no `type`. Any other event it
+    ///   cannot read is kept as unknown.
     pub fn parse_line(&mut self, line: &str) -> Result<Option<ThreadEvent>, ExecStreamError> {
         let line = line.strip_suffix('\r').unwrap_or(line);
         if line.chars().all(|ch| ch.is_whitespace()) {
@@ -450,17 +470,21 @@ where
     Ok(())
 }
 
+/// Reads one line. JSON that names its type always becomes an event: what this crate cannot read is
+/// kept as unknown. Only a line that is no such JSON is an error.
 pub(crate) fn normalize_thread_event(
     line: &str,
     context: &mut StreamContext,
 ) -> Result<ThreadEvent, ExecStreamError> {
     // Consume the one-line startup window even if this line is malformed.
     let after_thread_open = std::mem::take(&mut context.after_thread_open);
-    let mut value: serde_json::Value =
-        serde_json::from_str(line).map_err(|source| ExecStreamError::Parse {
+    let parse = || {
+        serde_json::from_str::<serde_json::Value>(line).map_err(|source| ExecStreamError::Parse {
             line: line.to_string(),
             source,
-        })?;
+        })
+    };
+    let value = parse()?;
 
     let event_type = value
         .get("type")
@@ -471,10 +495,26 @@ pub(crate) fn normalize_thread_event(
             message: "event missing `type`".to_string(),
         })?;
 
-    match event_type.as_str() {
+    if after_thread_open && event_type == "item.completed" && is_model_metadata_fallback(line) {
+        return Ok(ThreadEvent::ModelMetadataFallback);
+    }
+    let event = match known_event(value, &event_type, context) {
+        Some(event) => event,
+        None => unknown_event(parse()?, event_type, context),
+    };
+    context.after_thread_open = matches!(event, ThreadEvent::ThreadStarted(_));
+    Ok(event)
+}
+
+/// `None` when the type is new, a field is missing, or nothing before it names the thread or turn.
+fn known_event(
+    mut value: serde_json::Value,
+    event_type: &str,
+    context: &mut StreamContext,
+) -> Option<ThreadEvent> {
+    match event_type {
         "thread.started" | "thread.resumed" => {
-            let thread_id = extract_str_from_keys(&value, &["thread_id", "conversation_id", "id"])
-                .ok_or_else(|| missing(&event_type, "thread_id", line))?;
+            let thread_id = extract_str_from_keys(&value, &["thread_id", "conversation_id", "id"])?;
             context.current_thread_id = Some(thread_id.to_string());
             context.current_turn_id = None;
         }
@@ -487,10 +527,7 @@ pub(crate) fn normalize_thread_event(
                     context.next_synthetic_turn = next.saturating_add(1);
                     id
                 });
-            let thread_id = extract_str_from_keys(&value, &["thread_id", "conversation_id"])
-                .map(|s| s.to_string())
-                .or_else(|| context.current_thread_id.clone())
-                .ok_or_else(|| missing("turn.started", "thread_id", line))?;
+            let thread_id = context.thread_id_of(&value)?;
             set_str(&mut value, "turn_id", turn_id.clone());
             set_str(&mut value, "thread_id", thread_id.clone());
             context.current_thread_id = Some(thread_id);
@@ -499,46 +536,87 @@ pub(crate) fn normalize_thread_event(
         "turn.completed" | "turn.failed" => {
             let turn_id = extract_str_from_keys(&value, &["turn_id", "id"])
                 .map(|s| s.to_string())
-                .or_else(|| context.current_turn_id.clone())
-                .ok_or_else(|| missing(&event_type, "turn_id", line))?;
-            let thread_id = extract_str_from_keys(&value, &["thread_id", "conversation_id"])
-                .map(|s| s.to_string())
-                .or_else(|| context.current_thread_id.clone())
-                .ok_or_else(|| missing(&event_type, "thread_id", line))?;
+                .or_else(|| context.current_turn_id.clone())?;
+            let thread_id = context.thread_id_of(&value)?;
             set_str(&mut value, "turn_id", turn_id.clone());
             set_str(&mut value, "thread_id", thread_id.clone());
             context.current_turn_id = None;
             context.current_thread_id = Some(thread_id);
         }
-        "item.completed" if after_thread_open && is_model_metadata_fallback(line) => {
-            return Ok(ThreadEvent::ModelMetadataFallback);
-        }
         t if t.starts_with("item.") => {
-            normalize_item_payload(&mut value);
-            if event_type == "item.delta" || event_type == "item.updated" {
+            normalize_item_payload(&mut value, t);
+            if t == "item.delta" || t == "item.updated" {
                 normalize_item_delta_payload(&mut value);
             }
-            let turn_id = extract_str(&value, "turn_id")
-                .map(|s| s.to_string())
-                .or_else(|| context.current_turn_id.clone())
-                .ok_or_else(|| missing(&event_type, "turn_id", line))?;
-            let thread_id = extract_str_from_keys(&value, &["thread_id", "conversation_id"])
-                .map(|s| s.to_string())
-                .or_else(|| context.current_thread_id.clone())
-                .ok_or_else(|| missing(&event_type, "thread_id", line))?;
+            let turn_id = context.turn_id_of(&value)?;
+            let thread_id = context.thread_id_of(&value)?;
             set_str(&mut value, "turn_id", turn_id);
             set_str(&mut value, "thread_id", thread_id);
         }
         _ => {}
     }
+    serde_json::from_value(value).ok()
+}
 
-    let event =
-        serde_json::from_value::<ThreadEvent>(value).map_err(|source| ExecStreamError::Parse {
-            line: line.to_string(),
-            source,
-        })?;
-    context.after_thread_open = matches!(event, ThreadEvent::ThreadStarted(_));
-    Ok(event)
+/// Keeps what `known_event` could not read. An item that says which one it is keeps its place among
+/// the other items.
+fn unknown_event(
+    raw: serde_json::Value,
+    event_type: String,
+    context: &StreamContext,
+) -> ThreadEvent {
+    unknown_item(&raw, &event_type, context).unwrap_or(ThreadEvent::Unknown { event_type, raw })
+}
+
+fn unknown_item(
+    raw: &serde_json::Value,
+    event_type: &str,
+    context: &StreamContext,
+) -> Option<ThreadEvent> {
+    let item = raw.get("item").unwrap_or(raw);
+    let item_type = extract_str(item, "item_type")
+        .or_else(|| raw.get("item").and_then(|item| extract_str(item, "type")))?
+        .to_string();
+    let item_id = extract_str_from_keys(item, &["item_id", "id"])?.to_string();
+    let (thread_id, turn_id) = (context.thread_id_of(raw)?, context.turn_id_of(raw)?);
+    let kept = item.clone();
+    if matches!(event_type, "item.delta" | "item.updated") {
+        return Some(ThreadEvent::ItemDelta(ItemDelta {
+            thread_id,
+            turn_id,
+            item_id,
+            index: None,
+            delta: ItemDeltaPayload::Unknown {
+                item_type,
+                raw: kept,
+            },
+            extra: Default::default(),
+        }));
+    }
+    let said = item
+        .get("status")
+        .and_then(|status| serde_json::from_value(status.clone()).ok());
+    let envelope = |missing| ItemEnvelope {
+        thread_id,
+        turn_id,
+        item: ItemSnapshot {
+            item_id,
+            index: None,
+            status: said.unwrap_or(missing),
+            payload: ItemPayload::Unknown {
+                item_type,
+                raw: kept,
+            },
+            extra: Default::default(),
+        },
+    };
+    match event_type {
+        "item.started" | "item.created" => {
+            Some(ThreadEvent::ItemStarted(envelope(ItemStatus::InProgress)))
+        }
+        "item.completed" => Some(ThreadEvent::ItemCompleted(envelope(ItemStatus::Completed))),
+        _ => None,
+    }
 }
 
 // Codex 0.156.1 emits this advisory as its first error item, before a
@@ -637,7 +715,25 @@ fn normalize_item_delta_payload(value: &mut serde_json::Value) {
     }
 }
 
-fn normalize_item_payload(value: &mut serde_json::Value) {
+/// The fields Codex prints next to an item's id, for the types that are nothing but such fields.
+fn own_fields(item_type: &str) -> &'static [&'static str] {
+    match item_type {
+        "file_change" => &["changes"],
+        "collab_tool_call" => &[
+            "tool",
+            "sender_thread_id",
+            "receiver_thread_ids",
+            "prompt",
+            "agents_states",
+        ],
+        "web_search" => &["query", "action", "results"],
+        "todo_list" => &["items"],
+        "error" => &["message", "code"],
+        _ => &[],
+    }
+}
+
+fn normalize_item_payload(value: &mut serde_json::Value, event_type: &str) {
     let mut item_object = match value
         .get_mut("item")
         .and_then(|item| item.as_object_mut())
@@ -654,6 +750,8 @@ fn normalize_item_payload(value: &mut serde_json::Value) {
     }
 
     if !item_object.contains_key("content") {
+        let item_type = item_object.get("item_type").and_then(|v| v.as_str());
+        let own_fields = own_fields(item_type.unwrap_or_default());
         let mut content: Option<serde_json::Value> = None;
         if item_object
             .get("item_type")
@@ -674,6 +772,26 @@ fn normalize_item_payload(value: &mut serde_json::Value) {
                 call.insert("status".into(), status);
             }
             content = Some(serde_json::Value::Object(call));
+        } else if !own_fields.is_empty() {
+            // Without its first field this is no item of that type, so it stays as it is.
+            if item_object.contains_key(own_fields[0]) {
+                let mut own = serde_json::Map::new();
+                if own_fields[0] == "query" {
+                    // A web search has no status of its own.
+                    let status = match item_object.get("status") {
+                        Some(status) if !status.is_null() => status.clone(),
+                        _ if event_type == "item.completed" => "completed".into(),
+                        _ => "running".into(),
+                    };
+                    own.insert("status".into(), status);
+                }
+                for field in own_fields {
+                    if let Some(value) = item_object.remove(*field) {
+                        own.insert(field.to_string(), value);
+                    }
+                }
+                content = Some(serde_json::Value::Object(own));
+            }
         } else if let Some(text) = item_object.remove("text") {
             if let Some(text_str) = text.as_str() {
                 content = Some(serde_json::json!({ "text": text_str }));
@@ -722,12 +840,5 @@ fn normalize_item_payload(value: &mut serde_json::Value) {
             root.insert(key, v.take());
         }
         root.remove("item");
-    }
-}
-
-fn missing(event: &str, field: &str, line: &str) -> ExecStreamError {
-    ExecStreamError::Normalize {
-        line: line.to_string(),
-        message: format!("{event} missing `{field}` and no prior context to infer it"),
     }
 }

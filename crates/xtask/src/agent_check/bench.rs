@@ -254,6 +254,8 @@ pub struct Bench {
     outside: Mutex<BTreeSet<String>>,
     /// Every run's caller-visible text, for the check that no secret is in it.
     given: Mutex<Vec<(String, String)>>,
+    /// What each run said of events nobody knows, except the made-up ones.
+    unknown: Mutex<BTreeSet<(&'static str, String)>>,
     changed_homes: Mutex<Vec<String>>,
     recorded: Mutex<Vec<Recording>>,
 }
@@ -272,6 +274,7 @@ impl Bench {
             runtime,
             outside: Mutex::default(),
             given: Mutex::default(),
+            unknown: Mutex::default(),
             changed_homes: Mutex::default(),
             recorded: Mutex::default(),
         })
@@ -287,6 +290,13 @@ impl Bench {
 
     pub fn given(&self) -> Vec<(String, String)> {
         locked(&self.given).clone()
+    }
+
+    /// Whatever the CLI prints that arrives as unknown on this route.
+    pub fn unknown(&self, route: Route) -> Vec<String> {
+        let unknown = locked(&self.unknown);
+        let here = unknown.iter().filter(|(name, _)| *name == route.name());
+        here.map(|(_, what)| what.clone()).collect()
     }
 
     pub fn changed_homes(&self) -> Vec<String> {
@@ -436,6 +446,7 @@ impl<'a> World<'a> {
                 .extensions
                 .insert(NON_INTERACTIVE.into(), json!(false));
         }
+        let fork = request.extensions.contains_key(FORK);
         let started = Instant::now();
         let mut seen = Seen::default();
         self.bench
@@ -446,6 +457,16 @@ impl<'a> World<'a> {
         seen.launched = launches.len();
         seen.requests = self.server.requests().split_off(requests_before);
         locked(&self.bench.given).push((self.name.clone(), seen.everything()));
+        // A run with a line added on purpose shows that line, and proves nothing about the CLI.
+        if !self.unknown_was_added() {
+            // A fork uses the interactive route, whichever way it was asked for.
+            let route = if fork { Route::Interactive } else { route };
+            let unknown = seen.of(AgentWrapperEventKind::Unknown).map(|event| {
+                let what = event.message.as_deref().unwrap_or("without a name");
+                (route.name(), format!("{what} (in {})", self.name))
+            });
+            locked(&self.bench.unknown).extend(unknown);
+        }
         seen
     }
 

@@ -100,9 +100,9 @@ Offline parsing MUST tolerate Windows CRLF artifacts:
 
 Note: the parser MUST trim only the trailing `\\r` (not full `.trim()`), per `crates/codex/JSONL_COMPAT.md`.
 
-## Scenario F: Unknown `type` yields a per-line error and continues
+## Scenario F: Unknown `type` is kept and parsing continues
 
-Offline parsing MUST surface unknown event types as a per-line error without aborting the parse:
+Offline parsing MUST keep unknown event types without aborting the parse:
 
 - Given an input stream containing:
   1. a valid `thread.started` line
@@ -110,7 +110,7 @@ Offline parsing MUST surface unknown event types as a per-line error without abo
   3. a valid `turn.started` line
 - The emitted record stream MUST include:
   - success for (1),
-  - an error outcome for (2) (typically `ExecStreamError::Parse` from typed deserialization),
+  - `ThreadEvent::Unknown` for (2), with its `type` and the JSON as printed,
   - success for (3).
 
 ## Scenario G: `line_number` reflects physical lines (including blanks)

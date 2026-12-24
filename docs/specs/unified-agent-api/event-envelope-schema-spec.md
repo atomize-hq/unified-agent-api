@@ -125,7 +125,8 @@ deduplication guarantee.
 
 ### Recommended `tool.kind` values (non-normative)
 
-- Codex built-ins: `command_execution`, `file_change`, `mcp_tool_call`, `web_search`
+- Codex built-ins: `command_execution`, `file_change`, `mcp_tool_call`, `web_search`, `todo_list`,
+  `collab_tool_call` (a call to a sub-agent)
 - Claude built-ins: `tool_use`, `tool_result`
 
 ## Session handle facet (handle.v1) (v1, normative)
@@ -201,6 +202,13 @@ Emission points:
 
 - Backends map their native event types to the stable kinds.
 - If the backend cannot classify an event, it must use `Unknown`.
+- `message` of an `Unknown` event names the native type, because nothing else says what it was. The
+  name comes from the CLI's output, so a backend MUST pass on only a short, plain identifier and use fixed
+  text for any other. Codex names pass when they have at most 64 characters, all of them letters or
+  `_`, `.` and `/`, start with a small letter and have no two capitals in a row. The message says so when
+  a known type had an unexpected shape. The native content MUST NOT be passed on.
+- An `Unknown` event is kept, so it is not a lost event, and it does not fail a run. Callers MUST NOT take
+  it as evidence that a run succeeded or ended.
 
 ## Channel suggestions (non-normative)
 

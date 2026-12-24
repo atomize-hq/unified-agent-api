@@ -292,6 +292,9 @@ For each emitted `AgentWrapperEvent`:
 - `AgentWrapperEventKind::{ToolCall, ToolResult, Unknown}`
   - `text` MUST be `None`.
   - `message` MAY be `Some` (safe/redacted) for operator-facing summaries, but SHOULD be `None` by default.
+- `AgentWrapperEventKind::Unknown`
+  - `message` SHOULD name the native type. See "Kind mapping rules" in `event-envelope-schema-spec.md`.
+  - It is a kept event, not a lost one, and never evidence of success or completion.
 
 `data`:
 - MAY be present for any kind.

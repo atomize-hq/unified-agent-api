@@ -18,6 +18,7 @@ fn stored_thread_id(event: &ThreadEvent) -> &String {
         ThreadEvent::ModelMetadataFallback | ThreadEvent::Error(_) => {
             panic!("diagnostics have no thread id")
         }
+        other => panic!("no thread id: {other:?}"),
     }
 }
 

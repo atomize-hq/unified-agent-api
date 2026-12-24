@@ -275,24 +275,24 @@ async fn parse_errors_do_not_leak_raw_lines_and_stream_continues() {
 }
 
 #[tokio::test]
-async fn normalize_errors_do_not_leak_raw_lines_and_stream_continues() {
+async fn unreadable_events_are_unknown_do_not_leak_and_stream_continues() {
     for session in SESSIONS {
         let (seen, completion) = run(
             config("normalize_error_midstream", session),
             request(session),
         )
         .await;
-        let first_error = find_first_kind(&seen, AgentWrapperEventKind::Error)
-            .expect("expected an Error event for the normalize failure");
+        let first_unknown = find_first_kind(&seen, AgentWrapperEventKind::Unknown)
+            .expect("expected an Unknown event for JSON that cannot be read");
         assert!(
             !any_event_contains(&seen, "RAW-LINE-SECRET-NORM"),
             "expected redaction to avoid raw JSONL line content"
         );
         assert!(
             seen.iter()
-                .skip(first_error + 1)
+                .skip(first_unknown + 1)
                 .any(|ev| ev.kind == AgentWrapperEventKind::Status),
-            "expected the stream to continue after a per-line error"
+            "expected the stream to continue after an unknown event"
         );
         assert!(completion.status.success());
     }

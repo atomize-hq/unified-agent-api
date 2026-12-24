@@ -16,7 +16,7 @@ A row may be left out only when the CLI has no such feature, or a maintainer agr
 | # | Area | What must be true |
 |---|---|---|
 | 1 | Requests | Prompt, folder, model, effort, environment and extra folders reach the CLI, on every way to start a run. Unknown, empty and conflicting requests are refused before launch. The CLI is sent only commands and flags that its version has. |
-| 2 | Events | Every event the CLI prints is read, while the run is under way. An unknown event is kept and never breaks a run. |
+| 2 | Events | Every event the CLI prints is read, while the run is under way. An unknown event is kept and never breaks a run. In an ordinary run no event is unknown: the check fails and names its type, so that a new CLI version cannot add one unseen. |
 | 3 | Tools | The caller always gets every tool call's name and outcome, with call and result paired by id. Inputs and results are off by default. A caller can turn them on for a run, and then gets them with size limits. A message is not a tool. |
 | 4 | Text | The final answer appears once, and the completion holds it. Reasoning is kept separate. Events have a size limit. |
 | 5 | Result | A run is a success only when it succeeded and nothing was lost. The completion comes after the last event. |
@@ -63,8 +63,9 @@ A row may be left out only when the CLI has no such feature, or a maintainer agr
 ## Known traps when fixing
 
 - **Codex 0.156.1 prints two `id` keys in a web search item**, such as `"id":"item_0"` and then
-  `"id":"ws_uaa_0_0"`. The first is the item's id, in the same form as every other item. A parser
-  that keeps the last one gets the wrong id, and a strict one refuses the line. See
+  `"id":"ws_uaa_0_0"`. The started and the completed line hold the same two, on Linux and on a Mac. A
+  parser that keeps the last one therefore still pairs them, though its id has another form than that of
+  other items. A strict parser refuses the line. See
   `crates/xtask/tests/recordings/codex/0.156.1/run-web-search.jsonl`.
 
 ## Not checked yet
