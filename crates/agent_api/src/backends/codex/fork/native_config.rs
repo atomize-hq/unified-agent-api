@@ -9,19 +9,23 @@ use std::{
 fn invalid() -> CodexBackendError {
     CodexBackendError::AppServer(McpError::Server("invalid native configuration".into()))
 }
-pub(super) async fn workspace_roots(
+/// What Codex itself says applies in a folder.
+pub(super) struct NativeConfig {
+    config: Value,
+    requirements: Value,
+}
+pub(super) async fn read(
     server: &CodexAppServer,
     cwd: &Path,
-    add_dirs: &[PathBuf],
-) -> Result<Option<Vec<PathBuf>>, CodexBackendError> {
-    let config = super::lifecycle::reply(
-        server
-            .config_read(cwd.to_path_buf())
-            .await
-            .map_err(CodexBackendError::AppServer)?,
-        super::SETUP_LIMIT,
-    )
-    .await?;
+    with_sources: bool,
+) -> Result<NativeConfig, CodexBackendError> {
+    let call = if with_sources {
+        server.config_read_with_layers(cwd.to_path_buf()).await
+    } else {
+        server.config_read(cwd.to_path_buf()).await
+    };
+    let call = call.map_err(CodexBackendError::AppServer)?;
+    let config = super::lifecycle::reply(call, super::SETUP_LIMIT).await?;
     let requirements = super::lifecycle::reply(
         server
             .config_requirements_read()
@@ -30,7 +34,24 @@ pub(super) async fn workspace_roots(
         super::SETUP_LIMIT,
     )
     .await?;
-    merge(cwd, add_dirs, &config, &requirements).map(Some)
+    Ok(NativeConfig {
+        config,
+        requirements,
+    })
+}
+impl NativeConfig {
+    pub(super) fn workspace_roots(
+        &self,
+        cwd: &Path,
+        add_dirs: &[PathBuf],
+    ) -> Result<Vec<PathBuf>, CodexBackendError> {
+        merge(cwd, add_dirs, &self.config, &self.requirements)
+    }
+
+    /// See `default_approval`. Only for a configuration that was read with its sources.
+    pub(super) fn default_approval(&self, cwd: &Path) -> Option<Value> {
+        super::default_approval::default_approval(&self.config, &self.requirements, cwd)
+    }
 }
 fn merge(
     cwd: &Path,

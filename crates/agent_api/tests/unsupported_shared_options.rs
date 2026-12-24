@@ -21,7 +21,13 @@ async fn claude_code_refuses_options_it_does_not_have_before_launch() {
         claude_home: Some(home.path().join("claude")),
         ..Default::default()
     });
-    for (key, value) in [("agent_api.tools.contents.v1", json!(true))] {
+    for (key, value) in [
+        ("agent_api.tools.contents.v1", json!(true)),
+        ("agent_api.config.effort.v1", json!("high")),
+        ("agent_api.exec.safety_level.v1", json!("workspace_write")),
+        ("agent_api.exec.project_settings.v1", json!(false)),
+        ("backend.codex.config.v1", json!({})),
+    ] {
         assert!(!backend.capabilities().contains(key), "{key}");
         let request = AgentWrapperRunRequest {
             prompt: "hello".into(),

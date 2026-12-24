@@ -21,6 +21,8 @@ pub struct Turn {
 #[derive(Clone, Debug)]
 pub enum Call {
     Shell(String),
+    /// A command the agent asks to run outside its sandbox.
+    Escalate(String),
     /// A new file, by name inside the working folder. It holds `WRITTEN`.
     WriteFile(String),
     WebSearch(String),
@@ -57,6 +59,9 @@ pub const SECRET_IN_ERROR: &str = "sk-uaa-check-secret-in-error";
 #[derive(Clone, Debug, Default)]
 pub struct ModelRequest {
     pub model: Option<String>,
+    pub effort: Option<String>,
+    /// All text the CLI sent, its instructions included.
+    pub text: String,
     pub items: Vec<Item>,
 }
 
@@ -188,7 +193,10 @@ mod tests {
     }
 
     fn said(scripts: &[Script], items: Vec<Item>) -> String {
-        let request = ModelRequest { model: None, items };
+        let request = ModelRequest {
+            items,
+            ..ModelRequest::default()
+        };
         match next_reply(scripts, &request).0 {
             Reply::Turn(turn) => turn.say.unwrap_or_default(),
             other => format!("{other:?}"),

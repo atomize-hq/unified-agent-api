@@ -25,7 +25,11 @@ use super::{
     Agent, BackendOptions, KEY_ENV,
 };
 
+mod settings;
+
 pub struct Codex;
+
+const CUSTOM_SETTINGS: &str = "backend.codex.config.v1";
 
 impl Agent for Codex {
     fn id(&self) -> &'static str {
@@ -95,6 +99,15 @@ url = "{url}/mcp"
         format!("model = \"{model}\"\n")
     }
 
+    fn instructions_file(&self) -> &'static str {
+        "AGENTS.md"
+    }
+
+    fn custom_settings(&self) -> (&'static str, Value, &'static str) {
+        let settings = json!({"model_reasoning_summary": "detailed"});
+        (CUSTOM_SETTINGS, settings, "detailed")
+    }
+
     fn settings_file_in(&self, folder: &Path) -> PathBuf {
         folder.join(".codex/config.toml")
     }
@@ -142,6 +155,8 @@ url = "{url}/mcp"
         });
         Some(ModelRequest {
             model: body["model"].as_str().map(str::to_string),
+            effort: body["reasoning"]["effort"].as_str().map(str::to_string),
+            text: all_text(body),
             items: items.collect(),
         })
     }
@@ -204,7 +219,10 @@ url = "{url}/mcp"
 
     fn own_checks(&self, bench: &Bench, report: &mut Report) -> Result<(), String> {
         sandbox_command(bench, report)?;
-        full_auto(bench, report)
+        full_auto(bench, report)?;
+        settings::started_programs(bench, report)?;
+        settings::approvals(bench, report)?;
+        settings::project_and_approvals(bench, report)
     }
 }
 
@@ -322,6 +340,12 @@ fn call_item(call: &Call, id: &str) -> Value {
     };
     match call {
         Call::Shell(command) => function("exec_command", None, json!({"cmd": command})),
+        Call::Escalate(command) => function(
+            "exec_command",
+            None,
+            json!({"cmd": command, "sandbox_permissions": "require_escalated",
+                   "justification": "the check asks for it"}),
+        ),
         Call::WriteFile(name) => json!({
             "type": "custom_tool_call", "id": format!("ctc_{id}"), "call_id": id,
             "name": "apply_patch",

@@ -1,5 +1,6 @@
 use serde_json::Value;
 
+use crate::backends::run_options::{EXT_EFFORT_V1, EXT_PROJECT_SETTINGS_V1, EXT_SAFETY_LEVEL_V1};
 use crate::{AgentWrapperError, AgentWrapperRunRequest, EXT_AGENT_API_CONFIG_MODEL_V1};
 
 pub(super) const EXT_ADD_DIRS_V1: &str = "agent_api.exec.add_dirs.v1";
@@ -17,6 +18,10 @@ pub(super) const SUPPORTED_EXTENSION_KEYS_DEFAULT: &[&str] = &[
     super::EXT_SESSION_RESUME_V1,
     super::EXT_SESSION_FORK_V1,
     super::tool_contents::EXT_TOOLS_CONTENTS_V1,
+    EXT_EFFORT_V1,
+    EXT_SAFETY_LEVEL_V1,
+    EXT_PROJECT_SETTINGS_V1,
+    super::custom_settings::EXT_CODEX_CONFIG_V1,
 ];
 
 pub(super) const SUPPORTED_EXTENSION_KEYS_EXTERNAL_SANDBOX_OPT_IN: &[&str] = &[
@@ -28,6 +33,10 @@ pub(super) const SUPPORTED_EXTENSION_KEYS_EXTERNAL_SANDBOX_OPT_IN: &[&str] = &[
     super::EXT_SESSION_RESUME_V1,
     super::EXT_SESSION_FORK_V1,
     super::tool_contents::EXT_TOOLS_CONTENTS_V1,
+    EXT_EFFORT_V1,
+    EXT_SAFETY_LEVEL_V1,
+    EXT_PROJECT_SETTINGS_V1,
+    super::custom_settings::EXT_CODEX_CONFIG_V1,
     EXT_EXTERNAL_SANDBOX_V1,
 ];
 
@@ -132,6 +141,7 @@ pub(super) struct CodexExecPolicy {
     pub(super) sandbox_mode: CodexSandboxMode,
     pub(super) resume: Option<super::SessionSelectorV1>,
     pub(super) fork: Option<super::SessionSelectorV1>,
+    pub(super) launch: super::launch_settings::LaunchSettings,
 }
 
 pub(super) fn validate_and_extract_exec_policy(
@@ -207,5 +217,6 @@ pub(super) fn validate_and_extract_exec_policy(
         sandbox_mode,
         resume: None,
         fork: None,
+        launch: Default::default(),
     })
 }

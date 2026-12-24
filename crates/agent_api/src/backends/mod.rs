@@ -15,3 +15,7 @@ pub mod codex;
 
 #[cfg(feature = "claude_code")]
 pub mod claude_code;
+
+// Codex only until Claude Code has these options too.
+#[cfg(feature = "codex")]
+mod run_options;

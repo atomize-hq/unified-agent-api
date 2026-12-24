@@ -285,7 +285,13 @@ async fn native_initial_resume_fork_policy_matrix_and_model_precedence() {
                 json!({"granular":{"sandbox_approval":false,"rules":true,"mcp_elicitations":false}}),
             ),
         ] {
-            let expected = policy.clone().unwrap_or(serde_json::Value::Null);
+            // Without one, a new session gets what Codex uses when nobody marked the folder. A resumed or
+            // forked session keeps its own.
+            let expected = match (&policy, begin) {
+                (Some(policy), _) => policy.clone(),
+                (None, Begin::Initial) => json!("on-request"),
+                (None, _) => serde_json::Value::Null,
+            };
             let mut config = config(begin, "");
             config
                 .env
@@ -306,8 +312,12 @@ async fn native_initial_resume_fork_policy_matrix_and_model_precedence() {
             assert_eq!(completion.final_text.as_deref(), Some("native final"));
         }
     }
-    for begin in [Begin::Initial, Begin::ResumeLast, Begin::ResumeId] {
+    for begin in Begin::ALL {
         for request_model in [None, Some("gpt-5.1-request")] {
+            // Without a model in the request a fork is sent none, see `limits.rs`.
+            if begin.is_fork() && request_model.is_none() {
+                continue;
+            }
             let mut config = config(begin, "");
             config.model = Some("gpt-5-backend".into());
             config.env.insert(
@@ -361,7 +371,7 @@ async fn exact_combined_delivery_and_context_count_bounds() {
 }
 #[tokio::test]
 async fn native_roots_cwd_home_env_sandbox_preserve_existing_settings() {
-    for begin in [Begin::Initial, Begin::ResumeLast, Begin::ResumeId] {
+    for begin in Begin::ALL {
         for profile in ["legacy", "default", "requirement"] {
             for sandbox in ["workspace-write", "read-only", "danger-full-access"] {
                 let dir = tempfile::tempdir().unwrap();
@@ -374,6 +384,7 @@ async fn native_roots_cwd_home_env_sandbox_preserve_existing_settings() {
                     roots.push("/ambient".into());
                 }
                 let mut config = config(begin, "");
+                config.allow_external_sandbox_exec = true;
                 config.codex_home = Some(home.clone());
                 config.default_working_dir = Some(cwd.clone());
                 config.env.extend([
@@ -422,7 +433,7 @@ async fn current_roots_are_supplied_without_add_dirs_and_request_home_wins() {
         let mut config = config(begin, "");
         config.codex_home = Some(cwd.join("configured-home"));
         config.default_working_dir = Some(cwd.clone());
-        // A fork keeps its source's folders, so none are sent for it.
+        // A fork that asks for no folders keeps its source's, so none are sent for it.
         let roots = if begin.is_fork() {
             serde_json::Value::Null
         } else {
@@ -684,6 +695,8 @@ mod queued_reply;
 
 #[path = "codex_native_bridge/connection.rs"]
 mod connection;
+#[path = "codex_native_bridge/default_approval.rs"]
+mod default_approval;
 #[path = "codex_native_bridge/identity.rs"]
 mod identity;
 #[path = "codex_native_bridge/limits.rs"]

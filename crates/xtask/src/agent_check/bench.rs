@@ -37,6 +37,9 @@ pub const MODEL: &str = "agent_api.config.model.v1";
 pub const ADD_DIRS: &str = "agent_api.exec.add_dirs.v1";
 pub const RESUME: &str = "agent_api.session.resume.v1";
 pub const FORK: &str = "agent_api.session.fork.v1";
+pub const EFFORT: &str = "agent_api.config.effort.v1";
+pub const SAFETY_LEVEL: &str = "agent_api.exec.safety_level.v1";
+pub const PROJECT_SETTINGS: &str = "agent_api.exec.project_settings.v1";
 
 /// The two ways a caller can start a run. A fork is an extension on the first.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -434,17 +437,22 @@ impl<'a> World<'a> {
 
     /// Asks the real CLI directly, without the wrapper.
     pub fn cli(&self, arguments: &[&str]) -> Result<String, String> {
-        let output = Command::new(&self.bench.binary)
-            .args(arguments)
-            .envs(self.env())
-            .envs([self.bench.agent.settings_env(&self.place)])
-            .current_dir(&self.place.work)
-            .output()
-            .map_err(|error| error.to_string())?;
+        let output = self.cli_command().args(arguments).output();
+        let output = output.map_err(|error| error.to_string())?;
         if !output.status.success() {
             return Err(format!("{arguments:?} ended with {}", output.status));
         }
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
+    /// The real CLI as this scenario runs it, without the wrapper.
+    pub fn cli_command(&self) -> Command {
+        let mut command = Command::new(&self.bench.binary);
+        command
+            .envs(self.env())
+            .envs([self.bench.agent.settings_env(&self.place)])
+            .current_dir(&self.place.work);
+        command
     }
 
     pub fn launches(&self) -> Vec<Launch> {

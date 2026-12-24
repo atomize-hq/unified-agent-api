@@ -57,7 +57,8 @@ fn main() -> io::Result<()> {
         return Ok(());
     }
 
-    if args.get(1).is_some_and(|arg| arg == "app-server") {
+    // Settings come before the command.
+    if args.iter().any(|arg| arg == "app-server") {
         if !assert_current_dir(&mut out)? || !assert_env_overrides(&mut out)? {
             std::process::exit(1);
         }

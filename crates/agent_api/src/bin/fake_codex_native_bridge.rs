@@ -4,6 +4,11 @@ use std::{
     env,
     io::{self, BufRead, Read, Write},
 };
+
+#[path = "fake_codex_native_bridge/parts.rs"]
+mod parts;
+use parts::{deaf, gate, oversized, queued_completion};
+
 fn emit(out: &mut impl Write, value: Value) {
     writeln!(out, "{value}").unwrap();
     out.flush().unwrap();
@@ -70,6 +75,10 @@ fn main() {
         env::args().any(|arg| arg == "app-server"),
         "native route required"
     );
+    if let Ok(log) = env::var("NATIVE_ARGS_LOG") {
+        let args: Vec<_> = env::args().skip(1).collect();
+        std::fs::write(log, json!(args).to_string()).unwrap();
+    }
     let scenario = env::var("NATIVE_SCENARIO").unwrap_or_default();
     let mut out = io::stdout().lock();
     let mut turn_ack = None;
@@ -146,7 +155,16 @@ fn main() {
         match method {
             "initialize" => emit(&mut out, json!({"id":id,"result":{"ready":true}})),
             "config/read" => {
-                assert_eq!(params["includeLayers"], false);
+                // Asked for only when the run has no approval policy of its own.
+                let layers = match (&params["includeLayers"], env::var("NATIVE_LAYERS")) {
+                    (Value::Bool(true), Ok(layers)) => serde_json::from_str(&layers).unwrap(),
+                    (Value::Bool(true), Err(_)) => json!([]),
+                    (asked, layers) => {
+                        assert!(asked == false && layers.is_err(), "{asked}");
+                        Value::Null
+                    }
+                };
+                let policy = env::var("NATIVE_CONFIGURED_POLICY").ok();
                 if let Ok(expected) = env::var("NATIVE_CWD") {
                     assert_eq!(params["cwd"], expected);
                     assert_eq!(
@@ -157,12 +175,12 @@ fn main() {
                 let profile = env::var("NATIVE_PROFILE").ok();
                 emit(
                     &mut out,
-                    json!({"id":id,"result":{"config":{"default_permissions":profile,"sandbox_workspace_write":{"writable_roots":["/ambient"]}},"origins":{}}}),
+                    json!({"id":id,"result":{"config":{"approval_policy":policy,"default_permissions":profile,"sandbox_workspace_write":{"writable_roots":["/ambient"]}},"origins":{},"layers":layers}}),
                 );
             }
             "configRequirements/read" => emit(
                 &mut out,
-                json!({"id":id,"result":{"requirements":if env::var("NATIVE_ALLOWED_PROFILE").is_ok(){json!({"allowedPermissionProfiles":{"workspace":true}})}else{Value::Null}}}),
+                json!({"id":id,"result":{"requirements":parts::requirements()}}),
             ),
             "thread/list" => emit(
                 &mut out,
@@ -205,6 +223,13 @@ fn main() {
                     assert_eq!(env::var("ENV_PROBE").unwrap(), expected);
                 }
                 assert!(params.get("approvalsReviewer").is_none());
+                // Settings sent here would beat the caller's own, which come with the launch.
+                assert_eq!(
+                    params["config"]
+                        .as_object()
+                        .map_or(0, |config| config.len()),
+                    0
+                );
                 if let Ok(path) = env::var("NATIVE_POLICY_LOG") {
                     std::fs::write(path, params["approvalPolicy"].to_string()).unwrap();
                 }
@@ -218,7 +243,6 @@ fn main() {
                 check_policy(params);
                 if let Ok(model) = env::var("NATIVE_MODEL") {
                     assert_eq!(params["model"], model);
-                    assert_eq!(params["config"]["model_reasoning_effort"], "medium");
                 }
                 if scenario.contains("mcp_early") {
                     request(
@@ -245,6 +269,8 @@ fn main() {
             "turn/start" => {
                 assert_eq!(params["threadId"], child());
                 check_policy(params);
+                let effort = env::var("NATIVE_EFFORT").ok().map(Value::from);
+                assert_eq!(params.get("effort"), effort.as_ref());
                 let ack = json!({"id":id,"result":{"turn":{"id":"turn","status":"inProgress","items":[]}}});
                 if scenario.contains("mcp") {
                     turn_ack = Some(ack);
@@ -598,116 +624,4 @@ fn main() {
     if let Ok(status) = env::var("NATIVE_EXIT_STATUS") {
         std::process::exit(status.parse().unwrap());
     }
-}
-/// One value over every published limit, in each place native may put one.
-fn oversized(out: &mut impl Write) {
-    let own = |extra: Value| {
-        let mut params = json!({"threadId":"owned","turnId":"turn"});
-        let fields = extra.as_object().unwrap().clone();
-        params.as_object_mut().unwrap().extend(fields);
-        params
-    };
-    let text = "é".repeat(70_000);
-    notification(out, "item/agentMessage/delta", own(json!({"delta":text})));
-    let command = json!({"id":"i".repeat(70_000),"type":"commandExecution"});
-    notification(out, "item/started", own(json!({"item":command})));
-    let message = "SECRET".repeat(2_000);
-    notification(
-        out,
-        "error",
-        own(json!({"error":{"message":message},"willRetry":true})),
-    );
-    let answer = json!({"id":"answer","type":"agentMessage","phase":"final_answer","text":text});
-    notification(out, "item/completed", own(json!({"item":answer})));
-    complete(out);
-}
-/// Says one more thing and no longer listens, so whatever it is told fails to arrive.
-#[cfg(unix)]
-fn deaf(line: &str) {
-    use std::{os::unix::process::CommandExt, process::Command};
-    let script = r#"printf '%s\n' "$1"; exec sleep 1"#;
-    let mut shell = Command::new("/bin/sh");
-    shell.args(["-c", script, "deaf", line]);
-    panic!("{}", shell.stdin(std::process::Stdio::null()).exec());
-}
-#[cfg(not(unix))]
-fn deaf(_: &str) {
-    panic!("unix-only process fixture");
-}
-#[cfg(unix)]
-fn gate() {
-    use std::{io::Read, os::unix::net::UnixStream};
-    let mut stream = UnixStream::connect(env::var("NATIVE_GATE").unwrap()).unwrap();
-    stream.write_all(b"ready").unwrap();
-    let mut byte = [0];
-    stream.read_exact(&mut byte).unwrap();
-}
-#[cfg(not(unix))]
-fn gate() {
-    panic!("gate fixtures require Unix");
-}
-
-#[cfg(unix)]
-fn queued_completion(out: &mut impl Write, input: &mut impl BufRead) {
-    use std::os::unix::net::UnixStream;
-    request(
-        out,
-        json!("large"),
-        "mcpServer/elicitation/request",
-        mcp(""),
-    );
-    let mut prefix = [0];
-    // A >700KiB result has begun writing. Stop consuming stdin, so the one writer
-    // cannot reach the subsequent file decision until the two socket gates open.
-    input.read_exact(&mut prefix).unwrap();
-    assert_eq!(prefix[0], b'{');
-    notification(
-        out,
-        "item/started",
-        json!({"threadId":"owned","turnId":"turn","item":context("file")}),
-    );
-    request(
-        out,
-        json!(7),
-        "item/fileChange/requestApproval",
-        json!({"threadId":"owned","turnId":"turn","itemId":"file","startedAtMs":0}),
-    );
-    let mut gate = UnixStream::connect(env::var("NATIVE_GATE").unwrap()).unwrap();
-    gate.write_all(b"ready").unwrap();
-    let mut release = [0];
-    gate.read_exact(&mut release).unwrap();
-    notification(
-        out,
-        "item/completed",
-        json!({"threadId":"owned","turnId":"turn","item":context("file")}),
-    );
-    request(
-        out,
-        json!("processed"),
-        "mcpServer/elicitation/request",
-        mcp(""),
-    );
-    gate.read_exact(&mut release).unwrap();
-    let mut rest = String::new();
-    input.read_line(&mut rest).unwrap();
-    let large: Value = serde_json::from_str(&format!("{{{rest}")).unwrap();
-    assert_eq!(large["id"], "large");
-    assert_eq!(
-        large["result"]["content"]["opaque"].as_str().unwrap().len(),
-        720_000
-    );
-    rest.clear();
-    input.read_line(&mut rest).unwrap();
-    let next: Value = serde_json::from_str(&rest).unwrap();
-    std::fs::write(env::var("NATIVE_REPLY_LOG").unwrap(), next.to_string()).unwrap();
-    if next.get("method").is_some() {
-        emit(out, json!({"id":next["id"],"result":{}}));
-    } else {
-        assert!(next["id"] == json!(7) || next["id"] == json!("processed"));
-        complete(out);
-    }
-}
-#[cfg(not(unix))]
-fn queued_completion(_: &mut impl Write, _: &mut impl BufRead) {
-    panic!("unix-only synchronization fixture")
 }

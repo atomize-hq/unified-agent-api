@@ -3,7 +3,6 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs,
     sync::{
         atomic::{AtomicUsize, Ordering},
         Mutex,
@@ -29,6 +28,7 @@ use super::{
     },
     report::{Report, Row},
     script::{call, say, Call, Script, SECRET_IN_ERROR},
+    settings::{custom_settings, effort, fork_requests, project_settings, safety_levels},
     BackendOptions, SECRET_KEY,
 };
 
@@ -52,7 +52,11 @@ const ON_EACH_ROUTE: [Section; 9] = [
     slow_caller,
     project_settings,
 ];
-const ONCE: [Section; 5] = [
+const ONCE: [Section; 9] = [
+    |bench, report, _| effort(bench, report),
+    |bench, report, _| safety_levels(bench, report),
+    |bench, report, _| custom_settings(bench, report),
+    |bench, report, _| fork_requests(bench, report),
     |bench, report, _| unknown_events(bench, report),
     |bench, report, _| broken_line(bench, report),
     |bench, report, _| fork(bench, report),
@@ -389,26 +393,6 @@ fn fork(bench: &Bench, report: &mut Report) -> Result<(), String> {
             format!("{} launches; the run {}", seen.launched, seen.ending())
         }),
     );
-    let model = bench.agent.models()[1];
-    for (what, key, value) in [
-        ("the model reaches the CLI", MODEL, json!(model)),
-        (
-            "extra folders reach the CLI",
-            ADD_DIRS,
-            json!({"dirs": [world.place.extra]}),
-        ),
-    ] {
-        let ask = Ask::new(Route::Run, "and then").with(FORK, by_id.clone());
-        let seen = world.run(ask.with(key, value));
-        report.check(
-            Row::Requests,
-            "fork",
-            what,
-            ensure(seen.succeeded(), || {
-                format!("{} launches; the run {}", seen.launched, seen.ending())
-            }),
-        );
-    }
     Ok(())
 }
 
@@ -472,47 +456,8 @@ fn safety(bench: &Bench, report: &mut Report, route: Route) -> Result<(), String
     Ok(())
 }
 
-fn project_settings(bench: &Bench, report: &mut Report, route: Route) -> Result<(), String> {
-    let name = route.name();
-    let world = bench.world(&format!("{name}-project-settings"), Vec::new())?;
-    let file = bench.agent.settings_file_in(&world.place.work);
-    let written = file
-        .parent()
-        .map_or(Ok(()), fs::create_dir_all)
-        .and_then(|()| fs::write(&file, bench.agent.settings_with_model("projects-own-model")));
-    written.map_err(|error| format!("write project settings: {error}"))?;
-    // An agent may read them only in a folder it has worked in before.
-    world.run(Ask::new(route, "hi"));
-    let seen = world.run(Ask::new(route, "hi"));
-    let wanted = bench.agent.models()[0];
-    let used: BTreeSet<_> = seen.requests.iter().map(|r| r.model.clone()).collect();
-    report.check(
-        Row::SideEffects,
-        name,
-        "a project's own settings do not change the run",
-        ensure(used == BTreeSet::from([Some(wanted.to_string())]), || {
-            format!("the settings say {wanted}, a second run in the folder used {used:?}")
-        }),
-    );
-    Ok(())
-}
-
-/// Requests the shared API has no word for yet.
+/// What every run gets without asking.
 fn limits(bench: &Bench, report: &mut Report) {
-    let missing = |what: &str| Err(format!("missing: the shared API has no request for {what}"));
-    // These need a real check as soon as the shared API has the request.
-    report.check(
-        Row::Requests,
-        "all",
-        "effort reaches the CLI",
-        missing("effort"),
-    );
-    report.check(
-        Row::SafetyLevel,
-        "all",
-        "the caller can choose the same safety level on every agent",
-        missing("a safety level"),
-    );
     let limit = bench.agent.default_time_limit();
     report.check(
         Row::Process,

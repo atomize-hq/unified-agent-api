@@ -261,6 +261,8 @@ async fn sandbox_mode_extension_overrides_codex_sandbox() {
         ]
         .into_iter()
         .collect(),
+        // Full access is the host's decision, whichever key asks for it.
+        allow_external_sandbox_exec: true,
         ..Default::default()
     });
 
@@ -294,7 +296,8 @@ async fn sandbox_mode_extension_overrides_codex_sandbox() {
 async fn non_interactive_false_preserves_native_approval_default() {
     let backend = CodexBackend::new(CodexBackendConfig {
         binary: Some(env!("CARGO_BIN_EXE_fake_codex_native_bridge").into()),
-        env: [("NATIVE_POLICY".into(), "null".into())]
+        // What Codex uses when nobody marked the folder.
+        env: [("NATIVE_POLICY".into(), "\"on-request\"".into())]
             .into_iter()
             .collect(),
         ..Default::default()

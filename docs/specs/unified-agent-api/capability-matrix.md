@@ -27,6 +27,8 @@ Do not edit by hand.
 |---|---|---|
 | `agent_api.exec.add_dirs.v1` | ✅ | ✅ |
 | `agent_api.exec.non_interactive` | ✅ | ✅ |
+| `agent_api.exec.project_settings.v1` | — | ✅ |
+| `agent_api.exec.safety_level.v1` | — | ✅ |
 
 ## `agent_api.session`
 
@@ -62,6 +64,7 @@ Do not edit by hand.
 
 | capability id | `claude_code` | `codex` |
 |---|---|---|
+| `agent_api.config.effort.v1` | — | ✅ |
 | `agent_api.config.model.v1` | ✅ | ✅ |
 
 ## `backend.claude_code`
@@ -74,6 +77,7 @@ Do not edit by hand.
 
 | capability id | `claude_code` | `codex` |
 |---|---|---|
+| `backend.codex.config.v1` | — | ✅ |
 | `backend.codex.exec.approval_policy` | — | ✅ |
 | `backend.codex.exec.sandbox_mode` | — | ✅ |
 | `backend.codex.exec_stream` | — | ✅ |

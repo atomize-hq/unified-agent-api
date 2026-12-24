@@ -369,6 +369,10 @@ impl Broker {
         if !ours {
             return Ok(false);
         }
+        if method == notifications::HOOK_ENDED {
+            events.push(notice(method, params))?;
+            return Ok(false);
+        }
         if method == "thread/closed" {
             return Err(failure());
         }

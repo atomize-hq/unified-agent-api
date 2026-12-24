@@ -487,7 +487,8 @@ pub(super) fn note_program(args: &[String]) -> io::Result<()> {
         "cwd": env::current_dir()?,
         "home": variable("CODEX_HOME"),
         "own": variable("FAKE_CODEX_PROBE_VALUE"),
-        "asked": args.get(1),
+        "asked": args.iter().find(|arg| *arg == "app-server").or(args.get(1)),
+        "args": args[1..],
     });
     let mut log = std::fs::OpenOptions::new()
         .create(true)

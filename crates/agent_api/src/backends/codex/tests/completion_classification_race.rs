@@ -124,6 +124,7 @@ async fn assert_buffered_add_dirs_runtime_rejection(
                 sandbox_mode: CodexSandboxMode::WorkspaceWrite,
                 resume: Some(selector),
                 fork: None,
+                launch: Default::default(),
             },
         })
         .await
@@ -225,6 +226,7 @@ async fn assert_buffered_selection_failure(
                 sandbox_mode: CodexSandboxMode::WorkspaceWrite,
                 resume: Some(selector),
                 fork: None,
+                launch: Default::default(),
             },
         })
         .await
@@ -310,6 +312,7 @@ async fn assert_dropping_events_waits_for_add_dirs_classification(
                 sandbox_mode: CodexSandboxMode::WorkspaceWrite,
                 resume: Some(selector),
                 fork: None,
+                launch: Default::default(),
             },
         })
         .await

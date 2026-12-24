@@ -125,6 +125,7 @@ Validation rules:
 - If this key is `true` and `agent_api.exec.non_interactive` is explicitly set to `false` in the
   same request (and both keys are supported per R0), the backend MUST fail before spawn with
   `AgentWrapperError::InvalidRequest` (contradictory intent).
+- It MUST NOT be combined with `agent_api.exec.safety_level.v1`, whatever either value is.
 - If this key is `true`, the request MUST NOT include any backend-scoped exec-policy keys under
   `backend.<agent_kind>.exec.*` (ambiguous precedence). If such a key is present (and supported per
   R0), the backend MUST fail before spawn with `AgentWrapperError::InvalidRequest`.
@@ -161,6 +162,58 @@ Backend mapping requirements:
 - Concrete backend mapping contracts:
   - Codex: `docs/specs/codex-external-sandbox-mapping-contract.md`
   - Claude Code: `docs/specs/claude-code-session-mapping-contract.md`
+
+### `agent_api.exec.safety_level.v1` (string)
+
+Owner: this spec (`extensions-spec.md`).
+
+What the agent's own tools may change on this computer. The same word means the same on every agent.
+
+| Value | Write in the working folder | Write outside it |
+|---|---|---|
+| `"read_only"` | No | No |
+| `"workspace_write"` | Yes | Only in the folders of `agent_api.exec.add_dirs.v1` and the temporary folder |
+| `"full_access"` | Yes | Yes |
+
+- Absent: `workspace_write` protection. A backend that cannot give that protection MUST NOT advertise
+  this key.
+- With this key no run waits for a person. What the level does not allow is refused to the agent. A
+  request that also asks for approval prompts MUST fail before spawn.
+- `"full_access"` MUST fail before spawn unless the host allowed it in the backend's configuration, with
+  the setting that `contract.md` names for the external sandbox.
+- **The level covers only what the model does with the agent's own tools.** Programs that come from
+  settings, such as MCP servers, notifiers and hooks, can run outside it at every level, `read_only`
+  included. The backend's contract MUST say which.
+- It MUST NOT be combined with `agent_api.exec.external_sandbox.v1` or with a backend key for the same
+  thing. Any other value, and each conflict, MUST fail before spawn with
+  `AgentWrapperError::InvalidRequest`, without the value that was sent.
+- The key works with new, resumed and forked sessions.
+
+### `agent_api.exec.project_settings.v1` (boolean)
+
+Owner: this spec (`extensions-spec.md`).
+
+Whether the project in the working folder may change the run with settings and instructions of its own,
+for example a settings file or `AGENTS.md` in the repository.
+
+- Absent or `false`: they MUST NOT change the run. The user's own settings and instructions still apply.
+- `true`: both apply. **The caller then trusts the project.** Its settings can add writable folders and
+  network access to the safety level, and can start programs.
+- The choice is for one run. It MUST NOT be saved for a later one.
+- Any other value MUST fail before spawn with `AgentWrapperError::InvalidRequest`.
+- What the switch cannot stop MUST be in the backend's contract.
+
+### `agent_api.config.effort.v1` (string)
+
+Owner: this spec (`extensions-spec.md`).
+
+How hard the model should think, in the agent's own word, such as `"high"`.
+
+- The value MUST be 1 to 32 ASCII letters, digits, `-` or `_`. Anything else MUST fail before spawn with
+  `AgentWrapperError::InvalidRequest`, without the value that was sent.
+- The backend MUST pass the word on unchanged, for new, resumed and forked sessions. It does not know
+  which words a model takes. A wrong one fails later, as an ordinary failure of the run.
+- Absent: the backend MUST NOT send an effort of its own.
 
 ### `agent_api.config.model.v1` (string)
 
@@ -210,10 +263,8 @@ Mapping requirements:
   CLI/backend mapping.
 - Built-in backends that advertise this key MUST map it as follows:
   - Codex exec/resume: emit `--model <trimmed-id>`.
-  - Codex fork: the current pinned app-server v1 subset has no model-selection transport field on
-    `thread/fork` or `turn/start`; the backend contract in
-    `docs/specs/codex-app-server-jsonrpc-contract.md` therefore owns a deterministic pre-handle
-    safe rejection path for accepted model-selection inputs on fork flows.
+  - Codex fork and interactive runs: send it as `model`, per
+    `docs/specs/codex-app-server-jsonrpc-contract.md`.
   - Claude Code: emit exactly one `--model <trimmed-id>` pair in the root-flags region, before any
     `--add-dir` group, session-selector flags, `--fallback-model`, and the final prompt token per
     `docs/specs/claude-code-session-mapping-contract.md`.
@@ -321,10 +372,8 @@ Mapping requirements:
   CLI/backend mapping.
 - Built-in backends that advertise this key MUST map it as follows:
   - Codex exec/resume: emit one repeated `--add-dir <dir>` pair per normalized unique directory.
-  - Codex fork: the current pinned app-server v1 subset has no add-dir transport field on
-    `thread/fork` or `turn/start`; the backend contract in
-    `docs/specs/codex-app-server-jsonrpc-contract.md` therefore owns a deterministic pre-handle
-    safe rejection path for accepted add-dir inputs on fork flows.
+  - Codex fork and interactive runs: send them in `runtimeWorkspaceRoots`, per
+    `docs/specs/codex-app-server-jsonrpc-contract.md`.
   - Claude Code: emit one variadic `--add-dir <dir...>` argument group containing the normalized
     unique directories in order, placed before session-selector flags and before the final prompt
     token per `docs/specs/claude-code-session-mapping-contract.md`.
@@ -526,6 +575,20 @@ Backend mapping requirements:
    - advertise the key in `capabilities()`
    - implement validation and mapping deterministically
    - add C2-style fake-binary tests if the key affects spawn behavior or safety.
+
+### Settings in an agent's own format (`backend.<agent_kind>.config.v1`)
+
+A backend that takes them MUST use this name and these rules. Its own contract defines the key and lists the
+refused settings.
+
+- The value is one JSON object with the agent's own names. It applies to one run and is never saved.
+- The order, from the strongest: shared options, this object, the project's settings when
+  `agent_api.exec.project_settings.v1` is on, the user's settings.
+- What a shared option decides, and what would answer an approval question for the caller, MUST be refused
+  before spawn, also when the run does not use that option.
+- A refusal names the setting, and MUST NOT repeat a value or an unknown name.
+- Settings MAY start programs. The contract MUST say which ones run outside the safety level.
+- An agent MUST refuse another agent's key.
 
 ### Adding a backend key (`backend.<agent_kind>.*`)
 

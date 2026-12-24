@@ -36,25 +36,16 @@ pub(super) async fn run(
     };
     let startup = async {
         let config = super::app_server_config(&req.config, &req.env, &cwd)?;
-        CodexAppServer::spawn_with_interactions_and_custody(
-            config,
-            [(
-                "sandbox_mode".into(),
-                serde_json::Value::String(
-                    map_sandbox_mode(if req.external_sandbox {
-                        &CodexSandboxMode::DangerFullAccess
-                    } else {
-                        &req.sandbox_mode
-                    })
-                    .into(),
-                ),
-            )]
-            .into_iter()
-            .collect(),
-            req.custody.clone(),
-        )
-        .await
-        .map_err(CodexBackendError::AppServer)
+        let mut overrides = req.launch.overrides(&cwd);
+        let sandbox = map_sandbox_mode(if req.external_sandbox {
+            &CodexSandboxMode::DangerFullAccess
+        } else {
+            &req.sandbox_mode
+        });
+        overrides.insert("sandbox_mode".into(), sandbox.into());
+        CodexAppServer::spawn_with_interactions_and_custody(config, overrides, req.custody.clone())
+            .await
+            .map_err(CodexBackendError::AppServer)
     };
     // The spawn future has no suspension after the child is created. Cancelling a
     // busy-executable retry has no child; otherwise we retain the returned owner.
@@ -101,33 +92,33 @@ pub(super) async fn run(
                 (req.approval_policy, req.sandbox_mode)
             };
             let approval = effective_approval_policy(req.non_interactive, approval.as_ref());
-            let roots = if req.is_fork {
+            // A fork without extra folders keeps those of the session it comes from.
+            // Codex takes a missing policy from whether the project is trusted, and this backend says so.
+            // A resumed or forked session keeps its own policy.
+            let hides_trust =
+                approval.is_none() && source.is_none() && !req.launch.trusts_project();
+            let native = if req.is_fork && req.add_dirs.is_empty() {
                 None
             } else {
-                super::native_config::workspace_roots(&server, &cwd, &req.add_dirs).await?
+                Some(super::native_config::read(&server, &cwd, hides_trust).await?)
             };
-            let model = if req.is_fork {
-                None
-            } else {
-                req.model_id
-                    .or(req.config.model)
-                    .filter(|model| !model.trim().is_empty())
+            let roots = native
+                .as_ref()
+                .map(|native| native.workspace_roots(&cwd, &req.add_dirs))
+                .transpose()?;
+            let approval = match &native {
+                Some(native) if hides_trust => native.default_approval(&cwd),
+                _ => approval,
             };
-            let settings = if model
-                .as_deref()
-                .is_some_and(|model| model.to_ascii_lowercase().starts_with("gpt-5"))
-            {
-                [
-                    ("model_reasoning_effort", "medium"),
-                    ("model_reasoning_summary", "auto"),
-                    ("model_verbosity", "low"),
-                ]
-                .into_iter()
-                .map(|(key, value)| (key.into(), serde_json::Value::String(value.into())))
-                .collect()
-            } else {
-                std::collections::BTreeMap::new()
-            };
+            // The host's own model is for new and resumed sessions. A fork gets one only from the
+            // request, and otherwise Codex takes it from the settings, not from the session.
+            let model = match req.model_id {
+                None if !req.is_fork => req.config.model,
+                asked => asked,
+            }
+            .filter(|model| !model.trim().is_empty());
+            // It beats what the server was started with, so the caller's settings would be lost.
+            let settings = std::collections::BTreeMap::new();
             let asked = source.clone();
             let call = if req.is_fork {
                 server
@@ -220,6 +211,7 @@ pub(super) async fn run(
                     approval_policy: approval.clone(),
                     cwd: Some(cwd),
                     model,
+                    effort: req.launch.effort,
                     ..Default::default()
                 })
                 .await

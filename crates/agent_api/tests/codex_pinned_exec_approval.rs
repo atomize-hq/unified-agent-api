@@ -29,10 +29,11 @@ async fn never_intent_overrides_auto_review_config_for_initial_and_resume() {
                 env: [
                     (
                         "NATIVE_POLICY".into(),
-                        if mode == "absent" {
-                            "null"
-                        } else {
-                            "\"never\""
+                        match (mode, &selector) {
+                            // What Codex uses when nobody marked the folder.
+                            ("absent", None) => "\"on-request\"",
+                            ("absent", Some(_)) => "null",
+                            _ => "\"never\"",
                         }
                         .into(),
                     ),

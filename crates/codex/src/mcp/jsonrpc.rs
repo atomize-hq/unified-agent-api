@@ -93,14 +93,14 @@ impl JsonRpcTransport {
 
     pub(super) async fn spawn_app(
         config: StdioServerConfig,
+        overrides: BTreeMap<String, Value>,
         custody: McpProcessCustody,
     ) -> Result<Self, McpError> {
         let hook = NotificationHook::App {
             sinks: Arc::new(Mutex::new(Vec::new())),
             interactions: None,
         };
-        Self::spawn_with_subcommand(config, "app-server", hook, None, BTreeMap::new(), custody)
-            .await
+        Self::spawn_with_subcommand(config, "app-server", hook, None, overrides, custody).await
     }
 
     pub(super) async fn spawn_app_with_interactions(
@@ -154,7 +154,7 @@ impl JsonRpcTransport {
         let diagnostic_owner = crate::native_context::new_owner();
         let mut command = Command::new(&config.binary);
         for (key, value) in overrides {
-            let native = toml::Value::try_from(value).map_err(|_| {
+            let native = crate::config_value(&value).ok_or_else(|| {
                 McpError::Transport(
                     "native startup configuration cannot be represented in TOML".into(),
                 )

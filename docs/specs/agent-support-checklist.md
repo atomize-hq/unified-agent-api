@@ -26,7 +26,7 @@ A row may be left out only when the CLI has no such feature, or a maintainer agr
 | 8 | Sessions | Resume by id, resume last and fork work, and return the session's id. A missing session gives a clear error, never a new session. |
 | 9 | Safety level | The same request gives the same protection on every agent. The default is protected and never waits for a person. Running unprotected needs the host's opt-in. |
 | 10 | Process | Time limits, cancel and cleanup work. No process is left behind. A run has a time limit when the caller sets none. |
-| 11 | Side effects | An agent can run without touching the user's normal settings, and a project's settings do not change the run (addition, not agreed yet: see below). No secret appears in events or errors. |
+| 11 | Side effects | An agent can run without touching the user's normal settings, and neither a project's settings nor its instructions change the run unless the caller turns them on. No secret appears in events or errors. |
 | 12 | MCP | List, get, add and remove work where the CLI has them. Changes need the host's opt-in. |
 | 13 | Shared API only | All of the above works by naming the agent, without code for that agent. |
 
@@ -55,12 +55,6 @@ A row may be left out only when the CLI has no such feature, or a maintainer agr
   [`agent_api.tools.contents.v1`](unified-agent-api/extensions-spec.md). Row 3 looks for contents with
   the request and checks that they are absent without it.
 
-## Waiting for a decision
-
-- **Row 11, project settings.** "A project's settings do not change the run" was added while the
-  check was written. The agreed plan asks only that an agent can run without touching the user's
-  normal settings. The check runs and counts until a maintainer keeps or drops this part.
-
 ## Known traps when fixing
 
 - **Codex 0.156.1 prints two `id` keys in a web search item**, such as `"id":"item_0"` and then
@@ -71,5 +65,5 @@ A row may be left out only when the CLI has no such feature, or a maintainer agr
 
 ## Not checked yet
 
-- Row 9 compares agents. It needs a shared safety level and a second agent in the check.
+- Row 9 compares agents. It needs a second agent in the check.
 - Only the computer that runs the check is covered. Its first line names the system.

@@ -11,7 +11,13 @@ pub fn expected(agent: &str, os: &str, arch: &str, write: bool, sandbox: bool) -
     ]);
     // Added on purpose after that revision.
     if agent == "codex" {
-        ids.insert("agent_api.tools.contents.v1");
+        ids.extend([
+            "agent_api.tools.contents.v1",
+            "agent_api.config.effort.v1",
+            "agent_api.exec.safety_level.v1",
+            "agent_api.exec.project_settings.v1",
+            "backend.codex.config.v1",
+        ]);
     }
     if matches!(agent, "codex" | "claude_code") {
         ids.extend([

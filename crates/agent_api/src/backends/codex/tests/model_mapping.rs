@@ -80,6 +80,7 @@ async fn spawn_and_drain(
                 sandbox_mode: CodexSandboxMode::WorkspaceWrite,
                 resume,
                 fork: None,
+                launch: Default::default(),
             },
         })
         .await

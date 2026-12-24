@@ -89,7 +89,7 @@ async fn every_selector_refuses_invalid_policy_sandbox_and_fork_overrides_before
                 Regime::External => format!("{EXTERNAL}=true must not be combined with"),
                 _ => format!("{POLICY} invalid granular policy"),
             };
-            let mut invalid = vec![
+            let invalid = vec![
                 (POLICY, json!(SECRET), one_of(POLICY, policies)),
                 (SANDBOX, json!(SECRET), one_of(SANDBOX, sandboxes)),
                 (
@@ -134,9 +134,13 @@ async fn every_selector_refuses_invalid_policy_sandbox_and_fork_overrides_before
                 ),
             ];
             if begin.is_fork() {
-                let unsupported = |what: &str| format!("{what} unsupported for codex fork");
-                invalid.push((MODEL, json!("gpt-5"), unsupported("model override")));
-                invalid.push((DIRS, json!({"dirs":["."]}), unsupported("add_dirs")));
+                // Valid values are no longer refused for a fork.
+                for (key, value) in [(MODEL, json!("gpt-5")), (DIRS, json!({"dirs":["."]}))] {
+                    let mut request = valid(begin, regime);
+                    request.extensions.insert(key.into(), value);
+                    let (refusal, spawned) = submit(true, request).await;
+                    assert!(refusal.is_none() && spawned, "{}: {refusal:?}", what(key));
+                }
             }
             for (key, value, expected) in invalid {
                 let mut request = valid(begin, regime);

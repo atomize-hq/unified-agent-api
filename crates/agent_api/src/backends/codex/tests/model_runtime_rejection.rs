@@ -96,6 +96,7 @@ async fn assert_codex_runtime_model_rejection(
                 sandbox_mode: CodexSandboxMode::WorkspaceWrite,
                 resume: None,
                 fork: None,
+                launch: Default::default(),
             },
         })
         .await

@@ -414,6 +414,52 @@ async fn warnings_reach_the_caller_without_their_words() {
     }
 }
 
+/// A hook that did its work is no news. One that did not can be why the run went another way.
+#[tokio::test]
+async fn a_hook_is_mentioned_only_when_something_went_wrong() {
+    for begin in Begin::EACH_OPERATION {
+        let hook = |thread: &str, status: &str| {
+            let entries = json!([{"kind":"error","text":"SECRET"}]);
+            let run =
+                json!({"id":"SECRET","status":status,"statusMessage":"SECRET","entries":entries});
+            json!({"threadId":thread,"turnId":null,"run":run})
+        };
+        let script = [
+            ("hook/started", hook("owned", "running")),
+            ("hook/completed", hook("owned", "completed")),
+            ("hook/completed", hook("owned", "failed")),
+            ("hook/completed", hook("owned", "blocked")),
+            ("hook/completed", hook("other", "stopped")),
+            ("hook/completed", hook("owned", "stopped")),
+            ("hook/completed", hook("owned", "SECRET")),
+            ("item/completed", answer("own text")),
+            ("turn/completed", ended("owned", "turn")),
+        ];
+        let run = CodexBackend::new(scripted(begin, &script))
+            .run(request(begin))
+            .await
+            .unwrap();
+        let (events, completion) = tokio::join!(run.events.collect::<Vec<_>>(), run.completion);
+        completion.unwrap();
+        assert!(!format!("{events:?}").contains("SECRET"));
+        let said: Vec<_> = events
+            .iter()
+            .filter_map(|event| event.message.as_deref())
+            .filter(|message| message.contains("hook"))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                "codex hook failed (details redacted)",
+                "codex hook blocked (details redacted)",
+                "codex hook stopped (details redacted)",
+                "codex event with an unexpected shape: hook/completed",
+            ],
+            "{begin:?}"
+        );
+    }
+}
+
 /// Codex sends the whole list again each time, without an id and without saying which one is the last.
 #[tokio::test]
 async fn a_to_do_list_is_one_tool_call_for_each_turn() {

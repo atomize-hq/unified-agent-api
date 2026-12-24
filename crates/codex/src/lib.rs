@@ -79,6 +79,7 @@ mod client_core;
 mod process_custody;
 pub use process_custody::{ExecProcessCustody, ExecSettlementError, ProcessTerminationObservation};
 mod commands;
+mod config_value;
 mod defaults;
 mod error;
 mod events;
@@ -121,6 +122,7 @@ pub use cli::{
     ResponsesApiProxyRequest, ResumeSessionRequest, ReviewCommandRequest, SandboxCommandRequest,
     SandboxPlatform, SandboxRun, StdioToUdsRequest, UpdateCommandRequest,
 };
+pub use config_value::config_value;
 pub use events::{
     CollabAgentState, CollabToolCallState, CommandExecutionDelta, CommandExecutionState,
     EventError, FileChangeDelta, FileChangeKind, FileChangeState, FileUpdate, FileUpdateKind,

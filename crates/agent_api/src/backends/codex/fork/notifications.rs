@@ -11,6 +11,9 @@ use super::{error_event, status_event, AgentWrapperEvent, AgentWrapperEventKind,
 const KNOWN_DEPRECATION: &str = "Full-history hydration is deprecated for paginated threads; use \
      `excludeTurns: true`, then page with `thread/turns/list` and `thread/items/list`.";
 
+/// A hook is a program from the settings, and no tool of the model. It can end before the turn begins.
+pub(super) const HOOK_ENDED: &str = "hook/completed";
+
 /// The key the broker adds to its own copy of a plan, because Codex has no item for it.
 pub(super) const PLAN_PHASE: &str = "phase";
 
@@ -18,14 +21,17 @@ pub(super) const PLAN_PHASE: &str = "phase";
 pub(super) fn is_housekeeping(method: &str, params: &Value) -> bool {
     match method {
         "account/rateLimits/updated"
+        | "hook/started"
         | "item/reasoning/summaryPartAdded"
         | "mcpServer/startupStatus/updated"
         | "remoteControl/status/changed"
         | "thread/goal/cleared"
+        | "thread/settings/updated"
         | "thread/started"
         | "thread/status/changed"
         | "turn/diff/updated" => true,
         "deprecationNotice" => params["summary"] == KNOWN_DEPRECATION,
+        HOOK_ENDED => params["run"]["status"] == "completed",
         _ => false,
     }
 }
@@ -37,6 +43,7 @@ pub(super) fn is_known(method: &str) -> bool {
         "agentMessage/delta"
             | "configWarning"
             | "error"
+            | HOOK_ENDED
             | "item/agentMessage/delta"
             | "item/commandExecution/outputDelta"
             | "item/completed"
@@ -98,6 +105,12 @@ pub(in crate::backends::codex) fn map_app_server_notification(
         "warning" => Some(status_event(Some(
             "codex warning (details redacted)".into(),
         ))),
+        HOOK_ENDED => match params["run"]["status"].as_str() {
+            Some(status @ ("blocked" | "failed" | "stopped")) => Some(status_event(Some(format!(
+                "codex hook {status} (details redacted)"
+            )))),
+            _ => None,
+        },
         "item/started" | "item/completed"
             if params["item"]["type"].as_str().is_some_and(is_message) =>
         {

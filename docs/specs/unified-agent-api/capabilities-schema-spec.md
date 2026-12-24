@@ -260,12 +260,15 @@ This section defines stable universal capability ids and their minimum semantics
     run flows MUST either stop advertising this capability entirely or narrow its exposed flow set;
     it MUST NOT keep advertising while leaving that flow ambiguous.
   - Built-in backend posture for v1:
-    - `codex` MAY advertise globally once exec/resume apply `--model <trimmed-id>` and fork keeps
-      the pinned pre-handle safe rejection path from
-      `docs/specs/codex-app-server-jsonrpc-contract.md`.
+    - `codex` MAY advertise globally once exec/resume apply `--model <trimmed-id>` and fork sends the
+      id as `docs/specs/codex-app-server-jsonrpc-contract.md` says.
     - `claude_code` MAY advertise globally once its print exec/resume/fork flows all emit exactly
       one `--model <trimmed-id>` pair per
       `docs/specs/claude-code-session-mapping-contract.md`.
+- `agent_api.config.effort.v1`, `agent_api.exec.safety_level.v1` and `agent_api.exec.project_settings.v1`:
+  - The stable capability ids and R0 gates for the options of the same names.
+    `docs/specs/unified-agent-api/extensions-spec.md` owns them.
+  - A backend MUST advertise one only when it does what that document says on every way to start a run.
 - `agent_api.exec.add_dirs.v1`:
   - Bucket: `agent_api.exec.*`.
   - This is the stable capability id and R0 gate for the universal add-dirs extension key.

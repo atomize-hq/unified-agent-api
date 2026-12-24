@@ -195,8 +195,20 @@ impl CodexAppServer {
         capabilities: Value,
         custody: super::McpProcessCustody,
     ) -> Result<Self, McpError> {
+        Self::with_overrides_and_custody(config, Default::default(), client, capabilities, custody)
+            .await
+    }
+
+    /// The same with settings for this server, each passed as `--config <name>=<TOML value>`.
+    pub async fn with_overrides_and_custody(
+        config: StdioServerConfig,
+        overrides: std::collections::BTreeMap<String, Value>,
+        client: ClientInfo,
+        capabilities: Value,
+        custody: super::McpProcessCustody,
+    ) -> Result<Self, McpError> {
         let server = Self {
-            transport: Arc::new(JsonRpcTransport::spawn_app(config, custody).await?),
+            transport: Arc::new(JsonRpcTransport::spawn_app(config, overrides, custody).await?),
         };
         if let Err(err) = server.initialize(client, capabilities).await {
             server.transport.terminate_and_settle().await?;
@@ -210,7 +222,9 @@ impl CodexAppServer {
     /// while retaining the process handle for shutdown and reaping.
     pub async fn spawn_uninitialized(config: StdioServerConfig) -> Result<Self, McpError> {
         Ok(Self {
-            transport: Arc::new(JsonRpcTransport::spawn_app(config, Default::default()).await?),
+            transport: Arc::new(
+                JsonRpcTransport::spawn_app(config, Default::default(), Default::default()).await?,
+            ),
         })
     }
 
@@ -251,6 +265,13 @@ impl CodexAppServer {
     /// Read native effective configuration without configuration layer payloads.
     pub async fn config_read(&self, cwd: PathBuf) -> Result<AppCallHandle, McpError> {
         self.invoke_app_call("config/read", json!({"cwd":cwd,"includeLayers":false}))
+            .await
+    }
+
+    /// The same, with what each source says. A setting of `--config` hides the user's own only in the
+    /// effective configuration.
+    pub async fn config_read_with_layers(&self, cwd: PathBuf) -> Result<AppCallHandle, McpError> {
+        self.invoke_app_call("config/read", json!({"cwd":cwd,"includeLayers":true}))
             .await
     }
 

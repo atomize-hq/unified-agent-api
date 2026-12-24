@@ -70,6 +70,15 @@ Runtime rejection parity (pinned):
   `docs/specs/unified-agent-api/extensions-spec.md`
   (`agent_api.config.model.v1`, "Runtime rejection behavior (v1, normative)").
 
+## Effort, safety level, project switch and custom settings (pinned)
+
+- `agent_api.config.effort.v1` is passed as `--config model_reasoning_effort="<word>"`. Through the shared
+  API the wrapper MUST NOT add an effort, reasoning summary or verbosity of its own.
+- `agent_api.exec.safety_level.v1` is passed as `--sandbox` with `read-only`, `workspace-write` or
+  `danger-full-access`, and the approval policy is `never`.
+- `docs/specs/codex-custom-settings-contract.md` owns the rest. The lookup of the last session MUST get the
+  same settings as the run that follows it.
+
 ## Failures Codex reports itself (pinned)
 
 - A stream `error`, an error item (started, updated or completed) and a failed item of no known tool
@@ -239,15 +248,34 @@ or substitutes another approval policy. Handler registration alone does not chan
 
 Explicit `never`, `on-request`, `untrusted` and the pinned granular object are forwarded unchanged
 at thread and turn start. Absent policy remains absent, preserving native defaults and reviewer
-selection through the existing home/configuration environment. Granular policy requires boolean
+selection through the existing home/configuration environment, with one exception.
+
+**The exception.** Codex takes an absent policy from the project's trust: `untrusted`, which asks before most
+commands, or `on-request`. While `agent_api.exec.project_settings.v1` is off, this backend marks the project as
+untrusted. That is a choice about settings and MUST NOT change approvals. So the adapter MUST send `on-request`
+at thread and turn start when all of these hold, and otherwise nothing:
+
+- the run is interactive, starts a new session, and names no approval policy and no safety level. A resumed
+  or forked session keeps the policy saved with it;
+- the project switch is off, so the mark is this backend's;
+- Codex reports no `approval_policy` from any setting. The project's own does not count, because its settings
+  are off;
+- no source but this backend marked as untrusted the working folder or, when that has no mark, the
+  repository's root (in a git worktree the main checkout's). Such a mark counts in every spelling of the
+  folder. `config/read` with `includeLayers` lists the marks by source;
+- `configRequirements/read` does not exclude `on-request`.
+
+When one of these cannot be read for certain, nothing is sent and Codex's stricter rule stays. The reviewer
+is not changed (tested with `approvals_reviewer`).
+
+Granular policy requires boolean
 `sandbox_approval`, `rules`, and `mcp_elicitations`; optional boolean `request_permissions` and
 `skill_approval` preserve native false defaults, including explicit false. Unknown/malformed fields
 are rejected. Noninteractive true still rejects any explicit policy other than Never. Historical
 `on-failure` remains accepted by validation but returns a truthful redacted native unsupported-policy
 error on this pinned runtime. It is never aliased to another policy.
 
-The native route preserves request-over-backend model precedence, wrapper GPT-5 reasoning defaults,
-working directory and environment/home precedence, deterministic last/id selection, session handles,
+The native route preserves request-over-backend model precedence, working directory and environment/home precedence, deterministic last/id selection, session handles,
 actual completed assistant final text, event bounds and completion after cleanup. Explicit zero
 timeout disables the deadline. The one run deadline includes initialization, config reads, selection,
 thread/turn acceptance, callbacks and execution. Cancellation and process cleanup do not depend on

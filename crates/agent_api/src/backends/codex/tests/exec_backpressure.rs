@@ -91,6 +91,7 @@ async fn exec_completion_stays_pending_until_buffered_events_are_drained() {
                 sandbox_mode: CodexSandboxMode::WorkspaceWrite,
                 resume: None,
                 fork: None,
+                launch: Default::default(),
             },
         })
         .await

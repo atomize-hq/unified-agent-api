@@ -121,6 +121,7 @@ async fn external_sandbox_spawn_failure_emits_warning_before_terminal_error() {
                 sandbox_mode: CodexSandboxMode::WorkspaceWrite,
                 resume: None,
                 fork: None,
+                launch: Default::default(),
             },
         })
         .await
@@ -190,6 +191,7 @@ async fn exec_cross_drive_drive_relative_working_dir_fails_before_spawn() {
                 sandbox_mode: CodexSandboxMode::WorkspaceWrite,
                 resume: None,
                 fork: None,
+                launch: Default::default(),
             },
         })
         .await

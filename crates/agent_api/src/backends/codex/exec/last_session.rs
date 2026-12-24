@@ -101,12 +101,15 @@ fn unanswered(
     with_cleanup_error(unready.unwrap_or_else(|| budget.exhausted()), settled)
 }
 
+/// `overrides` are those of the run, so that both read the same settings.
+///
 /// Dropping this future stops the server, and `custody` still reports it. Every other end, running
 /// out of time included, waits until the server is gone.
 pub(super) async fn find(
     config: &CodexBackendConfig,
     env: &BTreeMap<String, String>,
     cwd: &Path,
+    overrides: BTreeMap<String, serde_json::Value>,
     custody: McpProcessCustody,
     budget: Budget,
 ) -> Result<String, CodexBackendError> {
@@ -117,8 +120,9 @@ pub(super) async fn find(
         settled.map_err(|error| McpError::Transport(error.to_string()))
     };
     let lookup = async {
-        let started = CodexAppServer::with_capabilities_and_custody(
+        let started = CodexAppServer::with_overrides_and_custody(
             server,
+            overrides,
             ClientInfo {
                 name: "agent_api".into(),
                 version: env!("CARGO_PKG_VERSION").into(),

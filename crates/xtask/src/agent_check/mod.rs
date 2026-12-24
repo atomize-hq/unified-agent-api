@@ -12,6 +12,7 @@ mod recordings;
 mod report;
 mod script;
 mod server;
+mod settings;
 
 use std::{
     fs, io,
@@ -67,6 +68,11 @@ trait Agent: Sync {
     fn models(&self) -> [&'static str; 2];
     fn write_settings(&self, place: &Place) -> io::Result<()>;
     fn settings_with_model(&self, model: &str) -> String;
+    /// The file with a project's instructions to the agent.
+    fn instructions_file(&self) -> &'static str;
+    /// The option for settings in the agent's own format, a harmless setting, and the value that the
+    /// model's server then gets and does not get otherwise.
+    fn custom_settings(&self) -> (&'static str, Value, &'static str);
     /// The settings file below a home or project folder.
     fn settings_file_in(&self, folder: &Path) -> PathBuf;
     /// What makes the bare CLI use the scenario's settings folder.

@@ -372,28 +372,32 @@ async fn fork_id_not_found_translates_to_session_not_found_and_never_leaks_backe
     }
 }
 
+/// Forks used to refuse extra folders. The name is kept because the paused depth lists name this test.
 #[tokio::test]
 async fn fork_id_with_accepted_add_dirs_rejects_before_app_server_startup() {
     let temp = tempdir().expect("tempdir");
     let working_dir = temp.path().join("working-dir");
     let extra_dir = working_dir.join("docs");
     std::fs::create_dir_all(&extra_dir).expect("create add-dir target");
-    let request_log = request_log_file();
+    let folders = [&working_dir, &extra_dir].map(|dir| dir.display().to_string());
+    let methods = request_log_file();
 
-    let err = CodexBackend::new(CodexBackendConfig {
-        binary: Some(fake_codex_app_server_binary()),
+    // The stand-in checks the folders that come with `thread/fork`.
+    let run = CodexBackend::new(CodexBackendConfig {
+        binary: Some(env!("CARGO_BIN_EXE_fake_codex_native_bridge").into()),
         env: [
+            ("NATIVE_BEGIN".into(), "thread/fork".into()),
+            ("NATIVE_POLICY".into(), json!("never").to_string()),
             (
-                "FAKE_CODEX_APP_SERVER_SCENARIO".to_string(),
-                "fork_id_not_found".to_string(),
+                "NATIVE_ROOTS".into(),
+                json!([folders[0], folders[1], "/ambient"]).to_string(),
             ),
             (
-                "FAKE_CODEX_APP_SERVER_REQUEST_LOG".to_string(),
-                request_log.path().display().to_string(),
+                "NATIVE_METHOD_LOG".into(),
+                methods.path().display().to_string(),
             ),
         ]
-        .into_iter()
-        .collect(),
+        .into(),
         ..Default::default()
     })
     .run(AgentWrapperRunRequest {
@@ -402,31 +406,26 @@ async fn fork_id_with_accepted_add_dirs_rejects_before_app_server_startup() {
         extensions: [
             (
                 "agent_api.session.fork.v1".to_string(),
-                json!({"selector":"id","id":"thread-123"}),
+                json!({"selector":"id","id":"source"}),
             ),
             (
                 "agent_api.exec.add_dirs.v1".to_string(),
                 add_dirs_payload(&["docs"]),
             ),
         ]
-        .into_iter()
-        .collect(),
+        .into(),
         ..Default::default()
     })
     .await
-    .expect_err("accepted add-dirs on fork should reject before startup");
-
-    match err {
-        AgentWrapperError::Backend { message, .. } => {
-            assert_eq!(message, "add_dirs unsupported for codex fork")
-        }
-        other => panic!("expected Backend error, got: {other:?}"),
-    }
-
-    assert!(
-        read_logged_request_methods(&request_log).is_empty(),
-        "expected no app-server JSON-RPC traffic on accepted-input rejection path"
-    );
+    .expect("a fork accepts extra folders");
+    drop(run.events);
+    assert!(run
+        .completion
+        .await
+        .expect("the fork runs")
+        .status
+        .success());
+    assert!(read_logged_request_methods(&methods).contains(&"thread/fork".to_string()));
 }
 
 #[tokio::test]

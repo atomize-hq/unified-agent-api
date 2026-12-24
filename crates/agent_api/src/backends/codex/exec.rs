@@ -37,6 +37,7 @@ pub(super) struct ExecFlowRequest {
     pub(super) external_sandbox: bool,
     pub(super) approval_policy: Option<super::CodexApprovalPolicy>,
     pub(super) sandbox_mode: super::CodexSandboxMode,
+    pub(super) launch: super::launch_settings::LaunchSettings,
     pub(super) resume: Option<super::SessionSelectorV1>,
     pub(super) prompt: String,
     pub(super) model_id: Option<String>,
@@ -193,6 +194,7 @@ pub(super) async fn spawn_exec_or_resume_flow(
         external_sandbox,
         approval_policy,
         sandbox_mode,
+        launch,
         resume,
         prompt,
         model_id,
@@ -209,6 +211,8 @@ pub(super) async fn spawn_exec_or_resume_flow(
         .mirror_stdout(false)
         .quiet(true)
         .color_mode(codex::ColorMode::Never)
+        // Otherwise the wrapper picks the effort itself, over the settings of the user and the caller.
+        .auto_reasoning_defaults(false)
         .sandbox_mode(map_sandbox_mode(&sandbox_mode));
 
     if external_sandbox {
@@ -248,6 +252,16 @@ pub(super) async fn spawn_exec_or_resume_flow(
     )
     .ok_or(super::CodexBackendError::WorkingDirectoryUnresolved)?;
     builder = builder.working_dir(working_dir.clone());
+    let mut overrides = launch.overrides(&working_dir);
+    if let Some(effort) = &launch.effort {
+        overrides.insert("model_reasoning_effort".into(), effort.as_str().into());
+    }
+    for (name, value) in &overrides {
+        // Only values that TOML can hold were let in.
+        if let Some(value) = codex::config_value(value) {
+            builder = builder.config_override(name, value);
+        }
+    }
 
     // A run that a lookup comes before is several programs, and one limit covers all of them, from the
     // caller's request on.
@@ -285,7 +299,14 @@ pub(super) async fn spawn_exec_or_resume_flow(
         }
         Some(super::SessionSelectorV1::Id { id }) => Some(codex::ResumeRequest::with_id(id)),
         Some(super::SessionSelectorV1::Last) => {
-            let id = last_session::find(&config, &env, &working_dir, lookup_custody, budget);
+            let id = last_session::find(
+                &config,
+                &env,
+                &working_dir,
+                overrides,
+                lookup_custody,
+                budget,
+            );
             let id = id.await?;
             run_timeout = Duration::ZERO;
             found_id = Some(id.clone());

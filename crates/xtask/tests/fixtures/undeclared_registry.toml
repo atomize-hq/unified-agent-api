@@ -25,10 +25,14 @@ always_on = [
   "agent_api.session.fork.v1",
   "agent_api.session.resume.v1",
   "agent_api.config.model.v1",
+  "agent_api.config.effort.v1",
   "agent_api.exec.add_dirs.v1",
   "agent_api.exec.non_interactive",
+  "agent_api.exec.safety_level.v1",
+  "agent_api.exec.project_settings.v1",
 ]
 backend_extensions = [
+  "backend.codex.config.v1",
   "backend.codex.exec.approval_policy",
   "backend.codex.exec.sandbox_mode",
   "backend.codex.exec_stream",

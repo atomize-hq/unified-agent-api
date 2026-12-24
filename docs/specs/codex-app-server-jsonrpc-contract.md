@@ -207,59 +207,29 @@ timeout adds no whole-run deadline. Timeout starts termination; completion still
 owned-process cleanup. Process failure during shutdown MUST fail the run. A forked thread may already have
 been persisted when turn start or completion fails; this operation promises no rollback or retry.
 
-## Interaction with `agent_api.exec.add_dirs.v1` (pinned current truth)
+## What a run may set (pinned)
 
-The add-dir extension key is owned by:
+`docs/specs/unified-agent-api/extensions-spec.md` owns these options, and
+`docs/specs/codex-custom-settings-contract.md` the last two rows and their order.
 
-- `docs/specs/unified-agent-api/extensions-spec.md`
+| Option | Where it goes |
+|---|---|
+| `agent_api.config.model.v1` | `model` of `thread/start`, `thread/resume` or `thread/fork`, and of `turn/start` |
+| `agent_api.config.effort.v1` | `effort` of `turn/start` |
+| `agent_api.exec.add_dirs.v1` | `runtimeWorkspaceRoots` of the same `thread/*` request: the working folder, the extra folders in order, and the writable folders of the user's settings |
+| `agent_api.exec.safety_level.v1` | `sandbox` of the same `thread/*` request, with `approvalPolicy = "never"` |
+| `agent_api.exec.project_settings.v1`, `backend.codex.config.v1` | `--config` when the server starts |
 
-Current wire truth for the pinned fork subset:
-
-- `ThreadForkParams` has no field that can carry accepted add-dir inputs.
-- `TurnStartParamsV2` has no field that can carry accepted add-dir inputs.
-- Therefore this v1 app-server contract cannot honor an accepted add-dir list on Codex fork flows.
-
-Required backend behavior (pinned):
-
-- If a run selects `agent_api.session.fork.v1` and also includes an accepted
-  `agent_api.exec.add_dirs.v1` payload, the Codex backend MUST fail the run before sending
-  `thread/list`, `thread/fork`, or `turn/start`.
-- The failure MUST be returned directly as:
-  - `AgentWrapperError::Backend { message: "add_dirs unsupported for codex fork", reason: NotStarted }`
-- If the add-dir payload is malformed, out of bounds, missing, or resolves to a missing or
-  non-directory path, the run MUST fail earlier as the exact AD-C03 `InvalidRequest` template
-  (`invalid agent_api.exec.add_dirs.v1`, `invalid agent_api.exec.add_dirs.v1.dirs`, or
-  `invalid agent_api.exec.add_dirs.v1.dirs[<i>]`) instead of the fork-specific backend rejection.
-- Neither the earlier invalid-input path nor the accepted-input fork rejection path may send
-  `thread/list`, `thread/fork`, or `turn/start`.
-- Because no run handle is returned on this path, the backend MUST NOT emit any user-visible event
-  stream item for this rejection.
-- Future support for add-dir-on-fork requires a new pinned contract revision that names the exact
-  wire field(s) carrying the normalized directory list.
-
-## Interaction with `agent_api.config.model.v1` (pinned current truth)
-
-The model-selection extension key is owned by:
-
-- `docs/specs/unified-agent-api/extensions-spec.md`
-
-Current wire truth for the pinned fork subset:
-
-- `ThreadForkParams` has no field that can carry an accepted model-selection input.
-- `TurnStartParamsV2` has no field that can carry an accepted model-selection input.
-- Therefore this v1 app-server contract cannot honor an accepted model id on Codex fork flows.
-
-Required backend behavior (pinned):
-
-- If a run selects `agent_api.session.fork.v1` and also includes an accepted
-  `agent_api.config.model.v1` payload, the Codex backend MUST fail the run before sending
-  `thread/list`, `thread/fork`, or `turn/start`.
-- The failure MUST be returned directly as:
-  - `AgentWrapperError::Backend { message: "model override unsupported for codex fork", reason: NotStarted }`
-- Because no run handle is returned on this path, the backend MUST NOT emit any user-visible event
-  stream item for this rejection.
-- Future support for model-selection-on-fork requires a new pinned contract revision that names
-  the exact wire field(s) carrying the effective trimmed model id.
+- **Forks.** Without extra folders a fork MUST NOT get `runtimeWorkspaceRoots`, so it keeps those of its
+  session. The model of the host's configuration is for new and resumed sessions: a fork MUST get a model
+  only when the request names one. Otherwise Codex gives it the model and effort of the settings, not those
+  of its session. A resumed session keeps its own.
+- Nothing that a caller can set may go into `config` of a `thread/*` request. It would beat `--config`.
+- The backend MUST NOT add an effort, reasoning summary or verbosity of its own.
+- **Approval policy.** An absent policy stays absent, with the one exception in
+  `docs/specs/codex-streaming-exec-contract.md` ("The exception").
+- An invalid model or folder MUST fail before any program starts, with the messages of
+  `extensions-spec.md`.
 
 ## Notifications → Unified Agent API events (pinned minimum)
 
@@ -303,14 +273,18 @@ Notification methods (wire) that MUST be handled:
 - `configWarning`, and `warning` for this thread or for none → `AgentWrapperEventKind::Status` with the
   fixed messages `"codex configuration warning (details redacted)"` and
   `"codex warning (details redacted)"`. A warning is no error, and its words are never passed on.
+- `hook/completed` of this thread with the status `failed`, `blocked` or `stopped` →
+  `AgentWrapperEventKind::Status` with the fixed message `"codex hook <status> (details redacted)"`. It
+  is no error of the run. A hook that ended well stays silent.
 - Non-retrying `error` → terminal `AgentWrapperEventKind::Error` with safe backend failure text.
   The standalone mapper uses `"codex app-server error (details redacted)"` for non-retrying forms.
   - Neither form may copy `params.error.message`, `additionalDetails` or other raw diagnostics into
     public message, text or data. Retry messages can contain credentials too.
 
 Known messages that tell a caller nothing stay silent: `account/rateLimits/updated`,
-`item/reasoning/summaryPartAdded`, `mcpServer/startupStatus/updated`, `remoteControl/status/changed`,
-`thread/goal/cleared`, `thread/started`, `thread/status/changed`, `turn/diff/updated`, and
+`hook/started`, `item/reasoning/summaryPartAdded`, `mcpServer/startupStatus/updated`,
+`remoteControl/status/changed`, `thread/goal/cleared`, `thread/settings/updated`, `thread/started`,
+`thread/status/changed`, `turn/diff/updated`, and
 `deprecationNotice` only with the one text that Codex 0.156.1 sends because this client still asks for the
 whole history. So do `item/fileChange/patchUpdated`, `serverRequest/resolved` and
 `thread/tokenUsage/updated`, which the backend reads itself, and known messages of other threads, such as a

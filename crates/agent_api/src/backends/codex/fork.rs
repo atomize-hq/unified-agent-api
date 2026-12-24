@@ -47,6 +47,7 @@ pub(super) struct ForkFlowRequest {
     pub(super) external_sandbox: bool,
     pub(super) approval_policy: Option<CodexApprovalPolicy>,
     pub(super) sandbox_mode: CodexSandboxMode,
+    pub(super) launch: super::launch_settings::LaunchSettings,
     pub(super) handle_state: Arc<std::sync::Mutex<CodexHandleFacetState>>,
 }
 
@@ -153,6 +154,7 @@ fn install_thread_id(handle_state: &Arc<std::sync::Mutex<CodexHandleFacetState>>
 }
 
 mod broker;
+mod default_approval;
 mod lifecycle;
 mod native_config;
 mod notifications;

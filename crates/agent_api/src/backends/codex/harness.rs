@@ -14,10 +14,9 @@ use super::{
     custody,
     mapping::{error_event, map_thread_event, status_event},
     validate_and_extract_exec_policy, CodexBackendConfig, CAP_SESSION_HANDLE_V1, EXT_ADD_DIRS_V1,
-    PINNED_ADD_DIRS_UNSUPPORTED_FOR_FORK, PINNED_EXTERNAL_SANDBOX_WARNING, PINNED_NO_SESSION_FOUND,
-    PINNED_SESSION_NOT_FOUND, PINNED_TIMEOUT, SESSION_HANDLE_ID_BOUND_BYTES,
-    SESSION_HANDLE_OVERSIZE_WARNING_MARKER, SUPPORTED_EXTENSION_KEYS_DEFAULT,
-    SUPPORTED_EXTENSION_KEYS_EXTERNAL_SANDBOX_OPT_IN,
+    PINNED_EXTERNAL_SANDBOX_WARNING, PINNED_NO_SESSION_FOUND, PINNED_SESSION_NOT_FOUND,
+    PINNED_TIMEOUT, SESSION_HANDLE_ID_BOUND_BYTES, SESSION_HANDLE_OVERSIZE_WARNING_MARKER,
+    SUPPORTED_EXTENSION_KEYS_DEFAULT, SUPPORTED_EXTENSION_KEYS_EXTERNAL_SANDBOX_OPT_IN,
 };
 use crate::{
     backend_harness::{
@@ -336,6 +335,13 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
     ) -> Result<Self::Policy, AgentWrapperError> {
         let mut exec_policy = validate_and_extract_exec_policy(request)?;
         super::tool_contents::requested(request)?;
+        accepted_model_override_v1(request)?;
+        super::launch_settings::apply_safety_level(
+            request,
+            &mut exec_policy,
+            self.config.allow_external_sandbox_exec,
+        )?;
+        exec_policy.launch = super::launch_settings::LaunchSettings::requested(request)?;
 
         let effective_working_dir =
             effective_working_dir_for_add_dirs(&self.config, self.run_start_cwd.as_ref(), request)?;
@@ -353,20 +359,6 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
         let fork = super::fork::extract_fork_selector_v1(request)?;
 
         validate_resume_fork_mutual_exclusion(&request.extensions)?;
-
-        if fork.is_some() && accepted_model_override_v1(request)? {
-            return Err(AgentWrapperError::Backend {
-                message: super::PINNED_MODEL_OVERRIDE_UNSUPPORTED_FOR_FORK.to_string(),
-                reason: crate::AgentWrapperErrorReason::NotStarted,
-            });
-        }
-
-        if fork.is_some() && !exec_policy.add_dirs.is_empty() {
-            return Err(AgentWrapperError::Backend {
-                message: PINNED_ADD_DIRS_UNSUPPORTED_FOR_FORK.to_string(),
-                reason: crate::AgentWrapperErrorReason::NotStarted,
-            });
-        }
 
         Ok(super::CodexExecPolicy {
             resume,
@@ -439,6 +431,7 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
             sandbox_mode,
             resume,
             fork,
+            launch,
         } = req.policy;
         let prompt = req.prompt;
         let model_id = req.model_id;
@@ -467,6 +460,7 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
                     external_sandbox,
                     approval_policy,
                     sandbox_mode,
+                    launch,
                     handle_state,
                 })
                 .await
@@ -483,6 +477,7 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
                     external_sandbox,
                     approval_policy,
                     sandbox_mode,
+                    launch,
                     resume,
                     prompt,
                     model_id,
