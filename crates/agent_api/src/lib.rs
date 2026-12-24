@@ -79,12 +79,17 @@ impl AgentWrapperCapabilities {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum AgentWrapperEventKind {
+    /// Text of the answer.
     TextOutput,
+    /// What the agent thought on its way to the answer. Never part of the answer.
+    Reasoning,
     ToolCall,
     ToolResult,
     Status,
     Error,
+    /// An event nobody here knows, kept. It says nothing about success or completion.
     Unknown,
 }
 
@@ -93,7 +98,7 @@ pub struct AgentWrapperEvent {
     pub agent_kind: AgentWrapperKind,
     pub kind: AgentWrapperEventKind,
     pub channel: Option<String>,
-    /// Stable payload for `TextOutput` events.
+    /// Stable payload for `TextOutput` and `Reasoning` events.
     pub text: Option<String>,
     /// Stable payload for `Status` and `Error` events.
     pub message: Option<String>,

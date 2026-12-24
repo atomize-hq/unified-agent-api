@@ -13,8 +13,7 @@ use tokio::sync::{mpsc, oneshot};
 use crate::{
     backend_harness::{BackendSpawn, DynBackendCompletionFuture, DynBackendEventStream},
     backends::spawn_path::resolve_effective_working_dir,
-    AgentWrapperError, AgentWrapperEvent, AgentWrapperEventKind, AgentWrapperKind,
-    AgentWrapperRunRequest,
+    AgentWrapperError, AgentWrapperEvent, AgentWrapperEventKind, AgentWrapperRunRequest,
 };
 
 use super::{

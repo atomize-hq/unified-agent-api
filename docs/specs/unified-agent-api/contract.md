@@ -94,6 +94,7 @@ impl AgentWrapperCapabilities {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum AgentWrapperEventKind {
     TextOutput,
+    Reasoning,
     ToolCall,
     ToolResult,
     Status,
@@ -106,7 +107,7 @@ pub struct AgentWrapperEvent {
     pub agent_kind: AgentWrapperKind,
     pub kind: AgentWrapperEventKind,
     pub channel: Option<String>,
-    /// Stable payload for `TextOutput` events.
+    /// Stable payload for `TextOutput` and `Reasoning` events.
     pub text: Option<String>,
     /// Stable payload for `Status` and `Error` events.
     pub message: Option<String>,
@@ -280,9 +281,11 @@ impl AgentWrapperGateway {
 
 For each emitted `AgentWrapperEvent`:
 
-- `AgentWrapperEventKind::TextOutput`
+- `AgentWrapperEventKind::{TextOutput, Reasoning}`
   - `text` MUST be `Some`.
   - `message` MUST be `None`.
+  - `TextOutput` is text of the answer. `Reasoning` is what the agent thought before it, and MUST NOT
+    arrive as `TextOutput` or in `final_text`.
 - `AgentWrapperEventKind::Status`
   - `message` SHOULD be `Some`.
   - `text` MUST be `None`.

@@ -3,6 +3,7 @@ use super::super::{
     interaction::{CodexInteractionReply, CodexInteractionRequest, Handler},
     CodexBackendError, CodexBackendEvent, PINNED_APPROVAL_REQUIRED,
 };
+use super::notifications;
 use codex::mcp::{
     AppNotification, AppServerMessage, AppServerMessageStream, AppServerReplyOwnership,
     AppServerRequest, AppServerRetention, McpError,
@@ -10,7 +11,7 @@ use codex::mcp::{
 use futures_util::{stream::FuturesUnordered, FutureExt, StreamExt};
 use serde_json::Value;
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     future::Future,
     panic::AssertUnwindSafe,
     pin::Pin,
@@ -141,6 +142,14 @@ impl Output {
         }
     }
 }
+fn notice(method: String, params: Value) -> CodexBackendEvent {
+    CodexBackendEvent::AppServerNotification(AppNotification::Raw { method, params })
+}
+/// Codex sends a new list each time and never says that it is the last one.
+fn plan_notice(mut plan: Value, phase: &str) -> CodexBackendEvent {
+    plan[notifications::PLAN_PHASE] = phase.into();
+    notice("turn/plan/updated".into(), plan)
+}
 struct PendingReply {
     item_id: Option<String>,
     owner: AppServerReplyOwnership,
@@ -155,6 +164,10 @@ struct Broker {
     callbacks: FuturesUnordered<ReplyFuture>,
     serial: usize,
     final_text: Option<String>,
+    /// Items whose text already came in pieces.
+    streamed: BTreeSet<String>,
+    /// The latest to-do list of this turn.
+    plan: Option<Value>,
 }
 impl Broker {
     fn queue(
@@ -308,7 +321,29 @@ impl Broker {
         events: &mut Output,
         stream: &AppServerMessageStream,
     ) -> Result<bool, CodexBackendError> {
-        if identity(&params, "threadId") != self.thread.as_deref() {
+        // Before the session is looked at: some messages name none, and a new one must be noticed.
+        if notifications::is_housekeeping(&method, &params) {
+            return Ok(false);
+        }
+        let ours = identity(&params, "threadId") == self.thread.as_deref();
+        if !notifications::is_known(&method) {
+            if ours
+                && identity(&params, "turnId") == self.turn.as_deref()
+                && super::is_approval_request_notification(&method, &params)
+            {
+                return Err(failure());
+            }
+            // Its content may be private, and nobody here can read it.
+            events.push(notice(method, Value::Null))?;
+            return Ok(false);
+        }
+        if notifications::is_warning(&method) {
+            if ours || params.get("threadId").map_or(true, Value::is_null) {
+                events.push(notice(method, Value::Null))?;
+            }
+            return Ok(false);
+        }
+        if !ours {
             return Ok(false);
         }
         if method == "thread/closed" {
@@ -338,9 +373,10 @@ impl Broker {
                 }
                 _ => return Err(protocol()),
             }
-            events.push(CodexBackendEvent::AppServerNotification(
-                AppNotification::Raw { method, params },
-            ))?;
+            if let Some(plan) = self.plan.take() {
+                events.push(plan_notice(plan, "complete"))?;
+            }
+            events.push(notice(method, params))?;
             return Ok(true);
         }
         let turn = if method == "turn/started" {
@@ -410,6 +446,20 @@ impl Broker {
                 }
             }
         }
+        if notifications::is_text_piece(&method) {
+            if let Some(id) = identity(&params, "itemId") {
+                self.streamed.insert(id.to_string());
+            }
+        }
+        if method == "item/completed" {
+            let came = identity(&params["item"], "id").is_some_and(|id| self.streamed.remove(id));
+            // The finished item repeats its text, which is news only when no piece of it came.
+            if let Some((method, text)) = notifications::whole_text(&params["item"]) {
+                if !came {
+                    events.push(notice(method.into(), serde_json::json!({ "delta": text })))?;
+                }
+            }
+        }
         if method == "item/fileChange/patchUpdated" {
             if let Some(context) = identity(&params, "itemId").and_then(|id| self.contexts.get(id))
             {
@@ -432,9 +482,20 @@ impl Broker {
         } else {
             params
         };
-        events.push(CodexBackendEvent::AppServerNotification(
-            AppNotification::Raw { method, params },
-        ))?;
+        if method == "turn/plan/updated" && params["plan"].is_array() {
+            let plan = serde_json::json!({
+                "threadId": params["threadId"], "turnId": params["turnId"], "plan": params["plan"]
+            });
+            let phase = if self.plan.is_some() {
+                "delta"
+            } else {
+                "start"
+            };
+            self.plan = Some(plan.clone());
+            events.push(plan_notice(plan, phase))?;
+            return Ok(false);
+        }
+        events.push(notice(method, params))?;
         Ok(false)
     }
     fn process(
@@ -470,6 +531,8 @@ pub(super) async fn run(
         callbacks: FuturesUnordered::new(),
         serial: 0,
         final_text: None,
+        streamed: BTreeSet::new(),
+        plan: None,
     };
     loop {
         // Callback completion is not response completion. Keep item revocation

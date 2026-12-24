@@ -3,7 +3,7 @@ use codex::mcp::{AppServerMessage, AppServerMessageStream, CodexAppServer, Stdio
 use futures_util::stream::FuturesUnordered;
 use serde_json::Value;
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     os::unix::fs::PermissionsExt,
     time::Duration,
 };
@@ -37,6 +37,8 @@ async fn idle() -> (CodexAppServer, AppServerMessageStream, Broker) {
         callbacks: FuturesUnordered::new(),
         serial: 0,
         final_text: None,
+        streamed: BTreeSet::new(),
+        plan: None,
     };
     (server, stream, broker)
 }

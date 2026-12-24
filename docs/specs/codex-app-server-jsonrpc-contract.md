@@ -264,7 +264,15 @@ Notification methods (wire) that MUST be handled:
 - `item/agentMessage/delta` with object `params.delta: string` → `AgentWrapperEventKind::TextOutput`
   - `event.channel = Some("assistant")`
   - `event.text = Some(delta)` (bounded per `event-envelope-schema-spec.md`; split if needed)
-- `item/reasoning/textDelta` with object `params.delta: string` → `AgentWrapperEventKind::TextOutput` (same bounds as above)
+- `item/reasoning/summaryTextDelta` and `item/reasoning/textDelta` with object `params.delta: string` →
+  `AgentWrapperEventKind::Reasoning` (same bounds as above)
+  - A completed `reasoning` item repeats the text. It MUST be passed on only when no piece of that item
+    came before, so that the caller gets the reasoning exactly once.
+- `item/commandExecution/outputDelta` → `AgentWrapperEventKind::ToolCall` with phase `delta` and only the
+  number of bytes
+- `turn/plan/updated` → one tool call of kind `todo_list` for each turn: `ToolCall` with phase `start` for
+  the first list and `delta` for later ones, then `ToolResult` right before `turn/completed` is passed on.
+  Codex sends no id for it, so the id is `<turn id>:todo_list`.
 - `item/started` → `AgentWrapperEventKind::ToolCall` (metadata-only; do not include raw params)
 - `item/completed` → `AgentWrapperEventKind::ToolResult` (metadata-only; do not include raw params)
   - Read item identity/type from `params.item.id` / `params.item.type`, and scope from
@@ -273,14 +281,27 @@ Notification methods (wire) that MUST be handled:
 - `turn/completed` → `AgentWrapperEventKind::Status` (safe `message`, optional)
 - `error` with `willRetry=true` → `AgentWrapperEventKind::Status`, using the fixed message
   `"codex app-server retrying after error (details redacted)"`; the turn remains active.
+- `configWarning`, and `warning` for this thread or for none → `AgentWrapperEventKind::Status` with the
+  fixed messages `"codex configuration warning (details redacted)"` and
+  `"codex warning (details redacted)"`. A warning is no error, and its words are never passed on.
 - Non-retrying `error` → terminal `AgentWrapperEventKind::Error` with safe backend failure text.
   The standalone mapper uses `"codex app-server error (details redacted)"` for non-retrying forms.
   - Neither form may copy `params.error.message`, `additionalDetails` or other raw diagnostics into
     public message, text or data. Retry messages can contain credentials too.
 
-All other notification methods:
-- MAY be ignored or mapped to `AgentWrapperEventKind::Unknown` / `Status`,
-- but MUST NOT include raw backend payloads in `AgentWrapperEvent.data`.
+Known messages that tell a caller nothing stay silent: `account/rateLimits/updated`,
+`item/reasoning/summaryPartAdded`, `mcpServer/startupStatus/updated`, `remoteControl/status/changed`,
+`thread/goal/cleared`, `thread/started`, `thread/status/changed`, `turn/diff/updated`, and
+`deprecationNotice` only with the one text that Codex 0.156.1 sends because this client still asks for the
+whole history. So do `item/fileChange/patchUpdated`, `serverRequest/resolved` and
+`thread/tokenUsage/updated`, which the backend reads itself, and known messages of other threads, such as a
+sub-agent's.
+
+Every other notification method MUST be kept as `AgentWrapperEventKind::Unknown`:
+- whichever thread it names, and when it names none, so the method is looked at before the thread;
+- also a known method in a shape the backend cannot read, and an item of an unknown type;
+- with at most the plain name of the method or item type, and without its payload;
+- without ending the run, and never as a sign that the turn ended.
 
 ## Non-interactive safety (`agent_api.exec.non_interactive`) (pinned)
 

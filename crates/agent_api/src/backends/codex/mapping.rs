@@ -58,7 +58,7 @@ fn stream_error() -> AgentWrapperEvent {
 }
 
 #[derive(Copy, Clone, Debug)]
-enum ToolPhase {
+pub(super) enum ToolPhase {
     Start,
     Delta,
     Complete,
@@ -66,11 +66,11 @@ enum ToolPhase {
 }
 
 #[derive(Copy, Clone, Debug, Default)]
-struct ToolBytes {
-    stdout: usize,
-    stderr: usize,
-    diff: usize,
-    result: usize,
+pub(super) struct ToolBytes {
+    pub(super) stdout: usize,
+    pub(super) stderr: usize,
+    pub(super) diff: usize,
+    pub(super) result: usize,
 }
 
 fn is_toolish_item_type(item_type: &str) -> bool {
@@ -86,18 +86,18 @@ fn is_toolish_item_type(item_type: &str) -> bool {
 }
 
 /// What one event says about one tool call.
-struct ToolEvent<'a> {
-    item_id: &'a str,
-    thread_id: &'a str,
-    turn_id: &'a str,
-    kind: &'a str,
-    phase: ToolPhase,
-    exit_code: Option<i32>,
-    bytes: ToolBytes,
+pub(super) struct ToolEvent<'a> {
+    pub(super) item_id: &'a str,
+    pub(super) thread_id: &'a str,
+    pub(super) turn_id: &'a str,
+    pub(super) kind: &'a str,
+    pub(super) phase: ToolPhase,
+    pub(super) exit_code: Option<i32>,
+    pub(super) bytes: ToolBytes,
 }
 
 impl ToolEvent<'_> {
-    fn into_event(self) -> AgentWrapperEvent {
+    pub(super) fn into_event(self) -> AgentWrapperEvent {
         let kind = match self.phase {
             ToolPhase::Start | ToolPhase::Delta => AgentWrapperEventKind::ToolCall,
             ToolPhase::Complete | ToolPhase::Fail => AgentWrapperEventKind::ToolResult,
@@ -180,10 +180,14 @@ pub(super) fn unknown_event(type_name: &str, known: bool) -> AgentWrapperEvent {
     }
 }
 
-fn text_event(text: &str, data: Option<Value>) -> AgentWrapperEvent {
+pub(super) fn text_event(
+    kind: AgentWrapperEventKind,
+    text: &str,
+    data: Option<Value>,
+) -> AgentWrapperEvent {
     AgentWrapperEvent {
         agent_kind: AgentWrapperKind("codex".to_string()),
-        kind: AgentWrapperEventKind::TextOutput,
+        kind,
         channel: Some("assistant".to_string()),
         text: Some(text.to_string()),
         message: None,
@@ -239,9 +243,11 @@ fn map_item_snapshot_event(
         ItemPayload::AgentMessage(content) => {
             let data = matches!(phase, ToolPhase::Complete)
                 .then(|| world_lane_completed_message_facet_v1(envelope, &content.text));
-            return text_event(&content.text, data);
+            return text_event(AgentWrapperEventKind::TextOutput, &content.text, data);
         }
-        ItemPayload::Reasoning(content) => return text_event(&content.text, None),
+        ItemPayload::Reasoning(content) => {
+            return text_event(AgentWrapperEventKind::Reasoning, &content.text, None);
+        }
         ItemPayload::Error(_) => return stream_error(),
         ItemPayload::Unknown { item_type, .. } => {
             return unknown_event(item_type, ItemPayload::is_known_type(item_type));
@@ -295,8 +301,11 @@ fn result_only(value: &Option<Value>) -> ToolBytes {
 fn map_item_delta_event(delta: &codex::ItemDelta) -> AgentWrapperEvent {
     use codex::ItemDeltaPayload;
     let (kind, exit_code, bytes) = match &delta.delta {
-        ItemDeltaPayload::AgentMessage(content) | ItemDeltaPayload::Reasoning(content) => {
-            return text_event(&content.text_delta, None);
+        ItemDeltaPayload::AgentMessage(content) => {
+            return text_event(AgentWrapperEventKind::TextOutput, &content.text_delta, None);
+        }
+        ItemDeltaPayload::Reasoning(content) => {
+            return text_event(AgentWrapperEventKind::Reasoning, &content.text_delta, None);
         }
         ItemDeltaPayload::Error(_) => return stream_error(),
         ItemDeltaPayload::Unknown { item_type, .. } => {

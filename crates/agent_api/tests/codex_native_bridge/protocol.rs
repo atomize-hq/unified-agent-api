@@ -52,6 +52,12 @@ async fn items_keep_their_order_and_identity_and_only_the_own_turn_counts() {
             ),
             // Nobody knows what these say. What they are part of goes on, and they are not it.
             ("future/notification", item("owned", "turn", "new", "new")),
+            // Whoever they belong to, and even when they name nobody.
+            ("future/elsewhere", item("other", "turn", "new", "new")),
+            ("future/nowhere", json!({"text":"SECRET"})),
+            // Known, looked at, and of no use to a caller.
+            ("thread/status/changed", json!({"threadId":"owned"})),
+            ("account/rateLimits/updated", json!({"rateLimits":{}})),
             (
                 "item/agentMessage/delta",
                 json!({"threadId":"owned","turnId":"turn","delta":["none"]}),
@@ -96,6 +102,10 @@ async fn items_keep_their_order_and_identity_and_only_the_own_turn_counts() {
                 AgentWrapperEventKind::TextOutput => {
                     seen.push(event.text.clone().unwrap());
                 }
+                AgentWrapperEventKind::Unknown => {
+                    assert_eq!((&event.text, &event.data), (&None, &None));
+                    seen.push(event.message.clone().unwrap());
+                }
                 _ => (),
             }
         }
@@ -103,6 +113,10 @@ async fn items_keep_their_order_and_identity_and_only_the_own_turn_counts() {
             seen,
             [
                 r#"ToolCall commandExecution command ("start", "running")"#,
+                "unknown codex event: future/notification",
+                "unknown codex event: future/elsewhere",
+                "unknown codex event: future/nowhere",
+                "codex event with an unexpected shape: item/agentMessage/delta",
                 r#"ToolResult commandExecution command ("complete", "completed")"#,
                 r#"ToolCall agentMessage answer ("start", "running")"#,
                 "own text",
@@ -112,6 +126,141 @@ async fn items_keep_their_order_and_identity_and_only_the_own_turn_counts() {
         );
         let last = events.last().unwrap();
         assert_eq!(last.kind, AgentWrapperEventKind::Status);
+    }
+}
+
+/// A finished item repeats its text. The caller gets it once, whether pieces of it came or not.
+#[tokio::test]
+async fn reasoning_reaches_the_caller_exactly_once() {
+    let done = |id: &str, summary: Value, content: Value| {
+        let item = json!({"id":id,"type":"reasoning","summary":summary,"content":content});
+        (
+            "item/completed",
+            json!({"threadId":"owned","turnId":"turn","item":item}),
+        )
+    };
+    let piece = |id: &str, text: &str| {
+        (
+            "item/reasoning/summaryTextDelta",
+            json!({"threadId":"owned","turnId":"turn","itemId":id,"delta":text,"summaryIndex":0}),
+        )
+    };
+    for begin in Begin::EACH_OPERATION {
+        let script = [
+            piece("a", "in "),
+            piece("a", "pieces"),
+            done("a", json!(["in pieces"]), json!([])),
+            done("b", json!(["whole", "summary"]), json!(["not this too"])),
+            done("c", json!([]), json!(["raw"])),
+            done("d", json!([]), json!([])),
+            ("item/completed", answer("own text")),
+            ("turn/completed", ended("owned", "turn")),
+        ];
+        let run = CodexBackend::new(scripted(begin, &script))
+            .run(request(begin))
+            .await
+            .unwrap();
+        let (events, completion) = tokio::join!(run.events.collect::<Vec<_>>(), run.completion);
+        completion.unwrap();
+        let thoughts = events
+            .iter()
+            .filter(|event| event.kind == AgentWrapperEventKind::Reasoning)
+            .map(|event| event.text.as_deref().unwrap());
+        assert_eq!(
+            thoughts.collect::<Vec<_>>(),
+            ["in ", "pieces", "whole\nsummary", "raw"],
+            "{begin:?}"
+        );
+    }
+}
+
+/// Warnings name no turn, and one of them no session either.
+#[tokio::test]
+async fn warnings_reach_the_caller_without_their_words() {
+    for begin in Begin::EACH_OPERATION {
+        let script = [
+            (
+                "configWarning",
+                json!({"summary":"SECRET","details":"SECRET"}),
+            ),
+            ("warning", json!({"threadId":"owned","message":"SECRET"})),
+            ("warning", json!({"threadId":"other","message":"SECRET"})),
+            ("item/completed", answer("own text")),
+            ("turn/completed", ended("owned", "turn")),
+        ];
+        let run = CodexBackend::new(scripted(begin, &script))
+            .run(request(begin))
+            .await
+            .unwrap();
+        let (events, completion) = tokio::join!(run.events.collect::<Vec<_>>(), run.completion);
+        completion.unwrap();
+        assert!(!format!("{events:?}").contains("SECRET"));
+        let said = events.iter().filter(|event| {
+            let message = event.message.as_deref();
+            message.is_some_and(|message| message.contains("warning"))
+        });
+        let said: Vec<_> = said
+            .map(|event| (event.kind.clone(), event.message.as_deref().unwrap()))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                (
+                    AgentWrapperEventKind::Status,
+                    "codex configuration warning (details redacted)"
+                ),
+                (
+                    AgentWrapperEventKind::Status,
+                    "codex warning (details redacted)"
+                ),
+            ],
+            "{begin:?}"
+        );
+    }
+}
+
+/// Codex sends the whole list again each time, without an id and without saying which one is the last.
+#[tokio::test]
+async fn a_to_do_list_is_one_tool_call_for_each_turn() {
+    let plan = |thread: &str, step: &str| {
+        let plan = json!([{"step":step,"status":"pending"}]);
+        (
+            "turn/plan/updated",
+            json!({"threadId":thread,"turnId":"turn","explanation":null,"plan":plan}),
+        )
+    };
+    for begin in Begin::EACH_OPERATION {
+        let script = [
+            plan("owned", "SECRET one"),
+            plan("other", "SECRET foreign"),
+            plan("owned", "SECRET two"),
+            ("item/completed", answer("own text")),
+            ("turn/completed", ended("owned", "turn")),
+        ];
+        let run = CodexBackend::new(scripted(begin, &script))
+            .run(request(begin))
+            .await
+            .unwrap();
+        let (events, completion) = tokio::join!(run.events.collect::<Vec<_>>(), run.completion);
+        completion.unwrap();
+        assert!(!format!("{events:?}").contains("SECRET"));
+        let tools = events.iter().filter_map(|event| {
+            let tool = &event.data.as_ref()?["tool"];
+            (tool["kind"] == "todo_list").then(|| {
+                let field = |name: &str| tool[name].as_str().unwrap().to_owned();
+                (event.kind.clone(), field("phase"), field("backend_item_id"))
+            })
+        });
+        let step = |kind, phase: &str| (kind, phase.to_owned(), "turn:todo_list".to_owned());
+        assert_eq!(
+            tools.collect::<Vec<_>>(),
+            [
+                step(AgentWrapperEventKind::ToolCall, "start"),
+                step(AgentWrapperEventKind::ToolCall, "delta"),
+                step(AgentWrapperEventKind::ToolResult, "complete"),
+            ],
+            "{begin:?}"
+        );
     }
 }
 

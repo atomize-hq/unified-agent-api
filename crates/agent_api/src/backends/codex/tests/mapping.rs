@@ -113,11 +113,11 @@ fn agent_message_delta_maps_to_text_output_and_uses_text_field() {
 }
 
 #[test]
-fn reasoning_item_maps_to_text_output_and_uses_text_field() {
+fn reasoning_item_maps_to_reasoning_and_uses_text_field() {
     let mapped = map(
         r#"{"type":"item.completed","thread_id":"thread-1","turn_id":"turn-1","item_id":"item-2","item_type":"reasoning","content":{"text":"thinking"}}"#,
     );
-    assert_eq!(mapped.kind, AgentWrapperEventKind::TextOutput);
+    assert_eq!(mapped.kind, AgentWrapperEventKind::Reasoning);
     assert_eq!(mapped.text.as_deref(), Some("thinking"));
     assert_eq!(mapped.message, None);
 }

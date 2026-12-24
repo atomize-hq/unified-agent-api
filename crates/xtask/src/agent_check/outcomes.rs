@@ -47,6 +47,7 @@ fn text(bench: &Bench, report: &mut Report, route: Route) -> Result<BTreeSet<Str
             format!("it holds {final_text:?}")
         }),
     );
+    let thoughts = seen.joined(Kind::Reasoning);
     let mixed = text.contains("THOUGHT-MARK");
     report.check(
         Row::Text,
@@ -58,8 +59,8 @@ fn text(bench: &Bench, report: &mut Report, route: Route) -> Result<BTreeSet<Str
         Row::Events,
         name,
         "reasoning reaches the caller",
-        ensure(seen.everything().contains("THOUGHT-MARK"), || {
-            "no event has it, and nothing says it was left out".into()
+        ensure(thoughts.matches("THOUGHT-MARK").count() == 1, || {
+            format!("the reasoning events say {thoughts:?}, and it belongs there once")
         }),
     );
     report.check(

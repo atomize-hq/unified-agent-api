@@ -16,7 +16,10 @@ pub(crate) fn enforce_event_bounds(event: AgentWrapperEvent) -> Vec<AgentWrapper
     event.message = event.message.map(enforce_message_bound);
     event.data = event.data.map(enforce_data_bound);
 
-    if event.kind != AgentWrapperEventKind::TextOutput {
+    if !matches!(
+        event.kind,
+        AgentWrapperEventKind::TextOutput | AgentWrapperEventKind::Reasoning
+    ) {
         return vec![event];
     }
 

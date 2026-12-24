@@ -16,7 +16,7 @@ Definition (v1):
 - `agent_kind` (string-backed `AgentWrapperKind`)
 - `kind` (`AgentWrapperEventKind`)
 - `channel` (optional string)
-- `text` (optional string; stable for `TextOutput`)
+- `text` (optional string; stable for `TextOutput` and `Reasoning`)
 - `message` (optional string; stable for `Status` and `Error`)
 - `data` (optional JSON value)
 

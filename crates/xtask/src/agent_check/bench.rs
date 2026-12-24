@@ -198,7 +198,12 @@ impl Seen {
     }
 
     pub fn text(&self) -> String {
-        self.of(AgentWrapperEventKind::TextOutput)
+        self.joined(AgentWrapperEventKind::TextOutput)
+    }
+
+    /// Streamed text comes in pieces, cut anywhere.
+    pub fn joined(&self, kind: AgentWrapperEventKind) -> String {
+        self.of(kind)
             .filter_map(|event| event.text.as_deref())
             .collect()
     }
