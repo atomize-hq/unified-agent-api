@@ -268,6 +268,11 @@ Notification methods (wire) that MUST be handled:
   `AgentWrapperEventKind::Reasoning` (same bounds as above)
   - A completed `reasoning` or `agentMessage` item repeats the text. It MUST be passed on only when no
     piece of that item came before, so that the caller gets the text exactly once.
+  - Codex can stream a summary and the raw reasoning of one item. The kind whose piece comes first is the
+    only one passed on for that item, so the caller never gets a mix. An item that streamed nothing gives
+    its summary, or its raw reasoning when it has no summary.
+  - Text of another part (`summaryIndex` or `contentIndex`) starts with a newline, the same separator that
+    joins the parts of a finished item.
 - `item/commandExecution/outputDelta` → `AgentWrapperEventKind::ToolCall` with phase `delta` and only the
   number of bytes
 - `turn/plan/updated` → one tool call of kind `todo_list` for each turn: `ToolCall` with phase `start` for

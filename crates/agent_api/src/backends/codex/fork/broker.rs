@@ -4,6 +4,7 @@ use super::super::{
     CodexBackendError, CodexBackendEvent, PINNED_APPROVAL_REQUIRED,
 };
 use super::notifications;
+use super::text_pieces::TextPieces;
 use codex::mcp::{
     AppNotification, AppServerMessage, AppServerMessageStream, AppServerReplyOwnership,
     AppServerRequest, AppServerRetention, McpError,
@@ -11,7 +12,7 @@ use codex::mcp::{
 use futures_util::{stream::FuturesUnordered, FutureExt, StreamExt};
 use serde_json::Value;
 use std::{
-    collections::{BTreeMap, BTreeSet, VecDeque},
+    collections::{BTreeMap, VecDeque},
     future::Future,
     panic::AssertUnwindSafe,
     pin::Pin,
@@ -173,8 +174,7 @@ struct Broker {
     callbacks: FuturesUnordered<ReplyFuture>,
     serial: usize,
     final_text: Option<String>,
-    /// Items whose text already came in pieces.
-    streamed: BTreeSet<String>,
+    text: TextPieces,
     /// The latest to-do list of this turn.
     plan: Option<Value>,
 }
@@ -326,7 +326,7 @@ impl Broker {
     fn notification(
         &mut self,
         method: String,
-        params: Value,
+        mut params: Value,
         events: &mut Output,
         stream: &AppServerMessageStream,
     ) -> Result<bool, CodexBackendError> {
@@ -455,21 +455,12 @@ impl Broker {
                 }
             }
         }
-        let readable = params["delta"].is_string();
-        if let Some(item_type) = notifications::type_of_text_piece(&method).filter(|_| readable) {
-            // Without an id, a piece counts for the next finished text of its type.
-            let id = identity(&params, "itemId").unwrap_or(item_type);
-            self.streamed.insert(id.to_string());
+        if !self.text.take(&method, &mut params) {
+            return Ok(false);
         }
         if method == "item/completed" {
-            let item = &params["item"];
-            let mut came = identity(item, "id").is_some_and(|id| self.streamed.remove(id));
-            came |= identity(item, "type").is_some_and(|kind| self.streamed.remove(kind));
-            // The finished item repeats its text, which is news only when no piece of it came.
-            if let Some((method, text)) = notifications::whole_text(&params["item"]) {
-                if !came {
-                    events.push(notice(method.into(), serde_json::json!({ "delta": text })))?;
-                }
+            if let Some((method, text)) = self.text.finish(&params["item"]) {
+                events.push(notice(method.into(), serde_json::json!({ "delta": text })))?;
             }
         }
         if method == "item/fileChange/patchUpdated" {
@@ -532,7 +523,7 @@ pub(super) async fn run(
         callbacks: FuturesUnordered::new(),
         serial: 0,
         final_text: None,
-        streamed: BTreeSet::new(),
+        text: TextPieces::default(),
         plan: None,
     };
     // Whether a message that waited for its session or turn may be ready now. Those come first.

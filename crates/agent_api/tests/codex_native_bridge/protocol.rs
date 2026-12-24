@@ -138,10 +138,17 @@ async fn reasoning_reaches_the_caller_exactly_once() {
             json!({"threadId":"owned","turnId":"turn","item":item}),
         )
     };
-    let piece = |id: &str, text: &str| {
+    let part = |id: &str, part: u8, text: &str| {
         (
             "item/reasoning/summaryTextDelta",
-            json!({"threadId":"owned","turnId":"turn","itemId":id,"delta":text,"summaryIndex":0}),
+            json!({"threadId":"owned","turnId":"turn","itemId":id,"delta":text,"summaryIndex":part}),
+        )
+    };
+    let piece = |id: &str, text: &str| part(id, 0, text);
+    let raw = |id: &str, part: u8, text: &str| {
+        (
+            "item/reasoning/textDelta",
+            json!({"threadId":"owned","turnId":"turn","itemId":id,"delta":text,"contentIndex":part}),
         )
     };
     for begin in Begin::EACH_OPERATION {
@@ -157,6 +164,22 @@ async fn reasoning_reaches_the_caller_exactly_once() {
             done("b", json!(["whole", "summary"]), json!(["not this too"])),
             done("c", json!([]), json!(["raw"])),
             done("d", json!([]), json!([])),
+            // Parts are apart, as in a finished item. Codex 0.156.1 streams both kinds of one item like
+            // this. The kind that comes first is the one the caller gets.
+            part("e", 0, "first "),
+            part("e", 0, "part"),
+            part("e", 1, "second part"),
+            raw("e", 0, "not this"),
+            raw("e", 1, "nor this"),
+            done(
+                "e",
+                json!(["first part", "second part"]),
+                json!(["not this", "nor this"]),
+            ),
+            raw("f", 0, "raw one"),
+            raw("f", 1, "raw two"),
+            piece("f", "not this"),
+            done("f", json!(["not this"]), json!(["raw one", "raw two"])),
             ("item/completed", answer("own text")),
             ("turn/completed", ended("owned", "turn")),
         ];
@@ -172,7 +195,17 @@ async fn reasoning_reaches_the_caller_exactly_once() {
             .map(|event| event.text.as_deref().unwrap());
         assert_eq!(
             thoughts.collect::<Vec<_>>(),
-            ["in ", "pieces", "whole\nsummary", "raw"],
+            [
+                "in ",
+                "pieces",
+                "whole\nsummary",
+                "raw",
+                "first ",
+                "part",
+                "\nsecond part",
+                "raw one",
+                "\nraw two",
+            ],
             "{begin:?}"
         );
     }

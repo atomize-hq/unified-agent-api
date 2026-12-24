@@ -157,6 +157,7 @@ mod lifecycle;
 mod native_config;
 mod notifications;
 mod sessions;
+mod text_pieces;
 mod turn;
 pub(super) use notifications::{is_approval_request_notification, map_app_server_notification};
 pub(super) use sessions::{same_thread, thread_digits};

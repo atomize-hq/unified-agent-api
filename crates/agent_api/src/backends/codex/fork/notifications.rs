@@ -60,33 +60,6 @@ pub(super) fn is_warning(method: &str) -> bool {
     matches!(method, "configWarning" | "warning")
 }
 
-/// The type of the item that a piece of text belongs to.
-pub(super) fn type_of_text_piece(method: &str) -> Option<&'static str> {
-    match method {
-        "item/agentMessage/delta" => Some("agentMessage"),
-        "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta" => Some("reasoning"),
-        _ => None,
-    }
-}
-
-/// The whole text of a finished item, with the method its pieces have.
-pub(super) fn whole_text(item: &Value) -> Option<(&'static str, String)> {
-    if item["type"] == "agentMessage" {
-        let text = item["text"].as_str().filter(|text| !text.is_empty())?;
-        return Some(("item/agentMessage/delta", text.to_string()));
-    }
-    if item["type"] != "reasoning" {
-        return None;
-    }
-    let joined = |field: &str| {
-        let parts = item[field].as_array()?.iter().filter_map(Value::as_str);
-        let text = parts.collect::<Vec<_>>().join("\n");
-        (!text.is_empty()).then_some(text)
-    };
-    let text = joined("summary").or_else(|| joined("content"))?;
-    Some(("item/reasoning/summaryTextDelta", text))
-}
-
 /// Items that are messages. The caller gets their text, and they are no tools.
 fn is_message(item_type: &str) -> bool {
     matches!(item_type, "agentMessage" | "reasoning" | "userMessage")
