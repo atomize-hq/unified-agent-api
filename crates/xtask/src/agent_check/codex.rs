@@ -19,7 +19,7 @@ use super::{
     report::{Report, Row},
     script::{
         all_text, call_id, say, Call, Failure, Item, ModelRequest, Reply, Script, Turn,
-        INPUT_TOKENS, OUTPUT_TOKENS, SECRET_IN_ERROR,
+        INPUT_TOKENS, OUTPUT_TOKENS, SECRET_IN_ERROR, WRITTEN,
     },
     server::HttpReply,
     Agent, BackendOptions, KEY_ENV,
@@ -316,7 +316,7 @@ fn call_item(call: &Call, id: &str) -> Value {
         Call::WriteFile(name) => json!({
             "type": "custom_tool_call", "id": format!("ctc_{id}"), "call_id": id,
             "name": "apply_patch",
-            "input": format!("*** Begin Patch\n*** Add File: {name}\n+written by the check\n*** End Patch"),
+            "input": format!("*** Begin Patch\n*** Add File: {name}\n+{WRITTEN}\n*** End Patch"),
         }),
         Call::WebSearch(query) => json!({
             "type": "web_search_call", "id": format!("ws_{id}"), "status": "completed",

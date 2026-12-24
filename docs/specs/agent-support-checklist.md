@@ -17,7 +17,7 @@ A row may be left out only when the CLI has no such feature, or a maintainer agr
 |---|---|---|
 | 1 | Requests | Prompt, folder, model, effort, environment and extra folders reach the CLI, on every way to start a run. Unknown, empty and conflicting requests are refused before launch. The CLI is sent only commands and flags that its version has. |
 | 2 | Events | Every event the CLI prints is read, while the run is under way. An unknown event is kept and never breaks a run. |
-| 3 | Tools | Every tool call has a name, input, result and outcome, paired by id. A message is not a tool. |
+| 3 | Tools | The caller always gets every tool call's name and outcome, with call and result paired by id. Inputs and results are off by default. A caller can turn them on for a run, and then gets them with size limits. A message is not a tool. |
 | 4 | Text | The final answer appears once, and the completion holds it. Reasoning is kept separate. Events have a size limit. |
 | 5 | Result | A run is a success only when it succeeded and nothing was lost. The completion comes after the last event. |
 | 6 | Errors | The caller can tell apart sign-in, usage limit, rejected model, timeout, cancel and crash. |
@@ -49,8 +49,10 @@ A row may be left out only when the CLI has no such feature, or a maintainer agr
   the capability matrix and the `agent_api` tests already check these.
 - **Wrapper crate layout, offline parser and test-double rules** of the charter. They describe how a
   wrapper is built, not what a caller gets.
-- **Raw tool text.** The shared API's tool events carry sizes only, on purpose. Row 3 asks for input
-  and result, so that rule has to change, with size limits and without secrets, before row 3 passes.
+- **Tool contents in an ordinary run.** A maintainer decided that inputs and results are opt-in for
+  each run. Today's shared API has no such request, and its
+  [event rules](unified-agent-api/event-envelope-schema-spec.md) forbid contents in every event. Those
+  rules have to allow the opt-in before row 3 can pass.
 
 ## Waiting for a decision
 

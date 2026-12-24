@@ -9,7 +9,7 @@ use super::{
     bench::{event_text, Ask, Bench, Interrupt, Route, Seen, When, UNKNOWN_NAME},
     checks::{ensure, Found},
     report::{Report, Row},
-    script::{call, say, Call, Failure, Reply, Script, Turn, INPUT_TOKENS, OUTPUT_TOKENS},
+    script::{call, say, Call, Failure, Reply, Script, Turn, INPUT_TOKENS, OUTPUT_TOKENS, WRITTEN},
     server::MCP_RESULT,
 };
 
@@ -162,8 +162,9 @@ pub fn tool_events<'a>(
 struct ToolCase {
     name: &'static str,
     call: Call,
+    /// Text of the call.
     input: &'static str,
-    /// What the tool gives back, when that is text the check can know.
+    /// Text the tool gives back or writes, when the check can know it.
     result: Option<&'static str>,
 }
 
@@ -187,7 +188,7 @@ fn tool_cases() -> [ToolCase; 6] {
             "file edit",
             Call::WriteFile(text("edited.txt")),
             "edited.txt",
-            None,
+            Some(WRITTEN),
         ),
         case(
             "web search",
@@ -205,7 +206,7 @@ fn tool_cases() -> [ToolCase; 6] {
             "sub-agent",
             Call::SubAgent(text("CHILD-MARK")),
             "CHILD-MARK",
-            None,
+            Some("child done"),
         ),
         case(
             "MCP tool",
@@ -267,10 +268,7 @@ pub fn tools(bench: &Bench, report: &mut Report, route: Route) -> Result<(), Str
             Row::Events,
             name,
             &what("the caller can see it"),
-            ensure(
-                !all.is_empty() || seen.everything().contains(case.input),
-                || "no event shows it".into(),
-            ),
+            ensure(!all.is_empty(), || "no event shows it".into()),
         );
         let named = !all.is_empty()
             && all.iter().all(|event| {
@@ -284,20 +282,29 @@ pub fn tools(bench: &Bench, report: &mut Report, route: Route) -> Result<(), Str
             &what("name"),
             present(&all, named, "no name"),
         );
-        let has = |mark: &str| all.iter().any(|event| event_text(event).contains(mark));
+        let given = seen.everything();
+        let mut contents = vec![case.input];
+        contents.extend(case.result);
+        contents.retain(|text| given.contains(text));
         report.check(
             Row::Tools,
             name,
-            &what("input"),
-            present(&all, has(case.input), "no input"),
+            &what("an ordinary run does not give its input or result"),
+            if !contents.is_empty() {
+                Err(format!("the caller was given {contents:?}"))
+            } else {
+                ensure(!all.is_empty(), || {
+                    "cannot tell: no tool event at all".into()
+                })
+            },
         );
-        if let Some(result) = case.result {
-            report.check(
-                Row::Tools,
-                name,
-                &what("result"),
-                present(&all, has(result), "no result, only sizes at most"),
-            );
+        // These need a run with contents on as soon as the shared API has that request. The case
+        // holds the texts to look for.
+        let missing = "missing: the shared API has no request to turn tool contents on";
+        let mut wanted = vec!["with contents on: input"];
+        wanted.extend(case.result.map(|_| "with contents on: result"));
+        for part in wanted {
+            report.check(Row::Tools, name, &what(part), Err(missing.into()));
         }
         report.check(
             Row::Tools,

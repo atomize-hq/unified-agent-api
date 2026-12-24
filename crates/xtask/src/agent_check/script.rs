@@ -21,7 +21,7 @@ pub struct Turn {
 #[derive(Clone, Debug)]
 pub enum Call {
     Shell(String),
-    /// A new file, by name inside the working folder.
+    /// A new file, by name inside the working folder. It holds `WRITTEN`.
     WriteFile(String),
     WebSearch(String),
     ToDo(String),
@@ -37,6 +37,9 @@ pub enum Failure {
     RejectedModel,
     Server,
 }
+
+/// What `Call::WriteFile` puts in the file.
+pub const WRITTEN: &str = "written by the check";
 
 /// Token counts no other number in a run is likely to equal.
 pub const INPUT_TOKENS: u64 = 48_611;
