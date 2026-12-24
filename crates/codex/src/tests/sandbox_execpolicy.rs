@@ -23,7 +23,6 @@ printf "%s\n" "$@"
         SandboxPlatform::Linux,
         [OsString::from("echo"), OsString::from("hello world")],
     )
-    .full_auto(true)
     .log_denials(true)
     .config_override("foo", "bar")
     .enable_feature("alpha")
@@ -40,8 +39,6 @@ printf "%s\n" "$@"
         args,
         vec![
             "sandbox",
-            "linux",
-            "--full-auto",
             "--config",
             "foo=bar",
             "--enable",
@@ -75,13 +72,29 @@ printf "%s\n" "$@"
         .build();
 
     let run = client
-        .run_sandbox(SandboxCommandRequest::new(SandboxPlatform::Macos, ["ls"]).log_denials(true))
+        .run_sandbox(
+            SandboxCommandRequest::new(SandboxPlatform::Macos, ["ls"])
+                .log_denials(true)
+                .allow_unix_socket("/run/one")
+                .permissions_profile("careful"),
+        )
         .await
         .unwrap();
     let args: Vec<_> = run.stdout.lines().collect();
-    assert!(args.contains(&"--log-denials"));
-    assert_eq!(args[0], "sandbox");
-    assert_eq!(args[1], "macos");
+    // The CLI would run a platform name as the command.
+    assert_eq!(
+        args,
+        [
+            "sandbox",
+            "--log-denials",
+            "--allow-unix-socket",
+            "/run/one",
+            "--permission-profile",
+            "careful",
+            "--",
+            "ls"
+        ]
+    );
 }
 
 #[cfg(unix)]

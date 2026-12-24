@@ -342,9 +342,10 @@ async fn sandbox_runs_echo_command() -> Result<(), Box<dyn std::error::Error>> {
 
     let run = cli
         .client
-        .run_sandbox(
-            SandboxCommandRequest::new(SandboxPlatform::Linux, ["echo", "hello"]).full_auto(true),
-        )
+        .run_sandbox(SandboxCommandRequest::new(
+            SandboxPlatform::Linux,
+            ["echo", "hello"],
+        ))
         .await?;
 
     if !run.status.success() {

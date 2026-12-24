@@ -572,15 +572,12 @@ async fn new_0129_surfaces_spawn_expected_subcommands() -> Result<(), Box<dyn st
     assert!(
         invocations.iter().any(|inv| {
             inv.argv.first().map(|value| value.as_str()) == Some("sandbox")
-                && inv.argv.get(1).map(|value| value.as_str()) == Some("linux")
+                && inv.argv.last().map(|value| value.as_str()) == Some("linux")
                 && inv
                     .argv
                     .iter()
                     .any(|value| value == "--include-managed-config")
-                && inv
-                    .argv
-                    .iter()
-                    .any(|value| value == "--permissions-profile")
+                && inv.argv.iter().any(|value| value == "--permission-profile")
         }),
         "missing sandbox linux 0.129 invocation: {:?}",
         argv_sets
@@ -588,15 +585,12 @@ async fn new_0129_surfaces_spawn_expected_subcommands() -> Result<(), Box<dyn st
     assert!(
         invocations.iter().any(|inv| {
             inv.argv.first().map(|value| value.as_str()) == Some("sandbox")
-                && inv.argv.get(1).map(|value| value.as_str()) == Some("macos")
+                && inv.argv.last().map(|value| value.as_str()) == Some("macos")
                 && inv
                     .argv
                     .iter()
                     .any(|value| value == "--include-managed-config")
-                && inv
-                    .argv
-                    .iter()
-                    .any(|value| value == "--permissions-profile")
+                && inv.argv.iter().any(|value| value == "--permission-profile")
         }),
         "missing sandbox macos 0.129 invocation: {:?}",
         argv_sets
@@ -604,15 +598,12 @@ async fn new_0129_surfaces_spawn_expected_subcommands() -> Result<(), Box<dyn st
     assert!(
         invocations.iter().any(|inv| {
             inv.argv.first().map(|value| value.as_str()) == Some("sandbox")
-                && inv.argv.get(1).map(|value| value.as_str()) == Some("windows")
+                && inv.argv.last().map(|value| value.as_str()) == Some("windows")
                 && inv
                     .argv
                     .iter()
                     .any(|value| value == "--include-managed-config")
-                && inv
-                    .argv
-                    .iter()
-                    .any(|value| value == "--permissions-profile")
+                && inv.argv.iter().any(|value| value == "--permission-profile")
         }),
         "missing sandbox windows 0.129 invocation: {:?}",
         argv_sets

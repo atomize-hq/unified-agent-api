@@ -298,7 +298,8 @@ impl CodexClientBuilder {
         self
     }
 
-    /// Applies the `--full-auto` safety override unless explicit sandbox/approval options are set.
+    /// Lets Codex write in the working folder (`--sandbox workspace-write`) unless sandbox or approval
+    /// options are set. It is named after a flag that Codex 0.156.1 no longer has.
     pub fn full_auto(mut self, enable: bool) -> Self {
         self.cli_overrides.safety_override = if enable {
             SafetyOverride::FullAuto

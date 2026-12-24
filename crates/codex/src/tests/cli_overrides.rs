@@ -265,9 +265,7 @@ fn cli_override_args_apply_safety_precedence() {
         .iter()
         .map(|value| value.to_string_lossy().into_owned())
         .collect();
-    assert!(args.contains(&"--full-auto".to_string()));
-    assert!(args.contains(&"--search".to_string()));
-    assert!(!args.contains(&"--ask-for-approval".to_string()));
+    assert_eq!(args, ["--sandbox", "workspace-write", "--search"]);
 
     resolved.approval_policy = Some(ApprovalPolicy::OnRequest);
     let args_with_policy = cli_override_args(&resolved, true);
@@ -275,7 +273,7 @@ fn cli_override_args_apply_safety_precedence() {
         .iter()
         .map(|value| value.to_string_lossy().into_owned())
         .collect();
-    assert!(!args_with_policy.contains(&"--full-auto".to_string()));
+    assert!(!args_with_policy.contains(&"--sandbox".to_string()));
     assert!(args_with_policy.contains(&"--ask-for-approval".to_string()));
 
     let resolved = ResolvedCliOverrides {

@@ -194,7 +194,8 @@ pub(super) fn cli_override_args(
             } else if resolved.approval_policy.is_none()
                 && matches!(other, SafetyOverride::FullAuto)
             {
-                args.push(OsString::from("--full-auto"));
+                args.push(OsString::from("--sandbox"));
+                args.push(OsString::from(SandboxMode::WorkspaceWrite.as_str()));
             }
         }
     }
