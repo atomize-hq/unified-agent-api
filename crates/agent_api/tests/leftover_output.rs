@@ -1,4 +1,4 @@
-#![cfg(unix)]
+#![cfg(all(unix, feature = "codex", feature = "claude_code"))]
 //! A process that the agent leaves behind can hold the agent's output open after the agent is gone.
 //! The run ends anyway, and the caller still gets all that the agent said.
 use std::{

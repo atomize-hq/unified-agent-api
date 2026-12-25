@@ -299,6 +299,19 @@ pub trait AgentWrapperBackend: Send + Sync {
     }
 }
 
+/// What every agent can be set up with. An agent's own configuration type may know more.
+#[derive(Clone, Debug, Default)]
+pub struct AgentWrapperBackendOptions {
+    pub binary: Option<PathBuf>,
+    /// The folder with the agent's settings, sign-in and sessions: `codex_home`, `claude_home`.
+    pub home: Option<PathBuf>,
+    pub default_working_dir: Option<PathBuf>,
+    pub default_timeout: Option<Duration>,
+    pub env: BTreeMap<String, String>,
+    pub allow_mcp_write: bool,
+    pub allow_external_sandbox_exec: bool,
+}
+
 #[derive(Clone, Default)]
 pub struct AgentWrapperGateway {
     // private
@@ -311,6 +324,12 @@ impl AgentWrapperGateway {
     ///
     /// If a backend with the same `AgentWrapperKind` is already registered, this MUST return an error.
     pub fn register(&mut self, backend: Arc<dyn AgentWrapperBackend>) -> Result<(), AgentWrapperError>;
+
+    /// Registers the agent of this name, set up with `options`. Starts nothing.
+    ///
+    /// This MUST return `AgentWrapperError::UnknownBackend { agent_kind }` when this build has no such agent,
+    /// and the same error as `register` when the name is taken.
+    pub fn register_by_name(&mut self, agent_kind: &AgentWrapperKind, options: AgentWrapperBackendOptions) -> Result<(), AgentWrapperError>;
 
     /// Resolves a backend by `AgentWrapperKind`.
     pub fn backend(&self, agent_kind: &AgentWrapperKind) -> Option<Arc<dyn AgentWrapperBackend>>;
@@ -454,6 +473,14 @@ pub mod backends {
     }
 }
 ```
+
+### Agents by name (v1, normative)
+
+Every built-in agent MUST be available through `register_by_name`, under the name its backend's `kind()`
+returns, when its feature is enabled. Each field of `AgentWrapperBackendOptions` MUST have the effect of the
+field for the same thing in the agent's own configuration type, with the same default. A caller that uses only
+these options needs no agent's own types. As with those types, a backend without `binary` and `home` uses the
+program installed on the computer and the user's own settings and sign-in.
 
 ### Dangerous capability opt-in (external sandbox exec policy) (v1, normative)
 

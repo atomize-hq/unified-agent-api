@@ -11,6 +11,7 @@ use std::time::Duration;
 use futures_core::Stream;
 
 mod agent_kind;
+mod backend_options;
 mod cancel_settlement;
 mod outcome;
 #[allow(dead_code)]
@@ -41,6 +42,7 @@ mod backend_harness;
 
 pub mod backends;
 pub mod mcp;
+pub use backend_options::AgentWrapperBackendOptions;
 pub use outcome::{AgentWrapperErrorReason, AgentWrapperUsage, AgentWrapperUsageScope};
 pub use runtime_support::{list_runtime_support, resolve_runtime_support, RuntimeSupportRecord};
 

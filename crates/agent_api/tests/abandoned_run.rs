@@ -1,4 +1,4 @@
-#![cfg(unix)]
+#![cfg(all(unix, feature = "codex", feature = "claude_code"))]
 //! A run is stopped when its caller has dropped the events, the completion and every clone of the cancel
 //! handle, and not before.
 use std::{

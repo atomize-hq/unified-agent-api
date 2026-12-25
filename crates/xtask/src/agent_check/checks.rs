@@ -16,7 +16,7 @@ use agent_api::{
         AgentWrapperMcpCommandOutput, AgentWrapperMcpGetRequest, AgentWrapperMcpListRequest,
         AgentWrapperMcpRemoveRequest,
     },
-    AgentWrapperError, AgentWrapperGateway, AgentWrapperKind, AgentWrapperRunRequest,
+    AgentWrapperError, AgentWrapperGateway, AgentWrapperKind,
 };
 use serde_json::json;
 
@@ -89,7 +89,7 @@ pub fn run(bench: &Bench, report: &mut Report) -> Result<(), String> {
         report.add(part?);
     }
     limits(report);
-    by_name(bench, report);
+    by_name(bench, report)?;
     Ok(())
 }
 
@@ -571,21 +571,28 @@ fn mcp(bench: &Bench, report: &mut Report) -> Result<(), String> {
     Ok(())
 }
 
-fn by_name(bench: &Bench, report: &mut Report) {
-    let found = AgentWrapperKind::new(bench.agent.id()).and_then(|kind| {
-        let request = AgentWrapperRunRequest {
-            prompt: "hi".into(),
-            ..AgentWrapperRunRequest::default()
-        };
-        let gateway = AgentWrapperGateway::new();
-        bench.block_on(gateway.run(&kind, request)).map(drop)
-    });
+fn by_name(bench: &Bench, report: &mut Report) -> Result<(), String> {
+    let script = Script::new("hi", vec![say("named")]);
+    let seen = bench.one(
+        "by-name",
+        vec![script],
+        Ask::new(Route::Run, "hi").by_name(),
+    )?;
+    // Through the launcher, so it was this scenario's program and no other.
+    let own = seen.launched > 0 && seen.requests.len() == 1;
+    let good = seen.succeeded() && own && seen.text() == "named";
     report.check(
         Row::SharedApiOnly,
         "all",
         "an agent can be created by naming it",
-        found.map_err(|error| {
-            format!("missing: a caller has to build the agent's own backend type first ({error})")
+        ensure(good, || {
+            format!(
+                "{} launches, {} model requests; the run {}",
+                seen.launched,
+                seen.requests.len(),
+                seen.ending()
+            )
         }),
     );
+    Ok(())
 }

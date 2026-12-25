@@ -16,11 +16,25 @@ Code backends while keeping backend-specific types out of the public API.
 ## Quickstart
 
 ```rust,no_run
-use agent_api::{AgentWrapperGateway, AgentWrapperKind};
+use agent_api::{
+    AgentWrapperBackendOptions, AgentWrapperError, AgentWrapperGateway, AgentWrapperKind,
+    AgentWrapperRunRequest,
+};
 
-let gateway = AgentWrapperGateway::new();
-let codex = AgentWrapperKind::new("codex").unwrap();
-assert!(gateway.backend(&codex).is_none());
+async fn ask() -> Result<Option<String>, AgentWrapperError> {
+    let codex = AgentWrapperKind::new("codex")?;
+    let mut gateway = AgentWrapperGateway::new();
+    // The program, settings and sign-in of this computer's user, unless the options name others.
+    gateway.register_by_name(&codex, AgentWrapperBackendOptions::default())?;
+    let request = AgentWrapperRunRequest {
+        prompt: "What does this project do?".into(),
+        ..Default::default()
+    };
+    let run = gateway.run(&codex, request).await?;
+    // Drop the events to get the answer alone. Without a time limit, a run ends after an hour.
+    drop(run.events);
+    Ok(run.completion.await?.final_text)
+}
 ```
 
 See the repository contracts under `docs/specs/unified-agent-api/` for the

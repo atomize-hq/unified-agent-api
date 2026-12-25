@@ -12,9 +12,9 @@ use std::{
 };
 
 use agent_api::{
-    AgentWrapperCompletion, AgentWrapperError, AgentWrapperErrorReason, AgentWrapperEvent,
-    AgentWrapperEventKind, AgentWrapperGateway, AgentWrapperKind, AgentWrapperRunRequest,
-    AgentWrapperUsage,
+    AgentWrapperBackendOptions, AgentWrapperCompletion, AgentWrapperError, AgentWrapperErrorReason,
+    AgentWrapperEvent, AgentWrapperEventKind, AgentWrapperGateway, AgentWrapperKind,
+    AgentWrapperRunRequest, AgentWrapperUsage,
 };
 use futures_util::StreamExt;
 use serde_json::{json, Value};
@@ -119,6 +119,8 @@ pub struct Ask {
     interrupt: Option<(Interrupt, When)>,
     /// How long the caller waits before it reads the first event.
     read_after: Duration,
+    /// Has the shared API create the agent from its name alone.
+    by_name: bool,
 }
 
 impl Ask {
@@ -132,7 +134,13 @@ impl Ask {
             options: BackendOptions::default(),
             interrupt: None,
             read_after: Duration::ZERO,
+            by_name: false,
         }
+    }
+
+    pub fn by_name(mut self) -> Self {
+        self.by_name = true;
+        self
     }
 
     pub fn with(mut self, key: &str, value: Value) -> Self {
@@ -359,6 +367,12 @@ impl Bench {
     }
 }
 
+enum Create {
+    /// With the agent's own backend type.
+    Own(BackendOptions),
+    Named(AgentWrapperBackendOptions),
+}
+
 pub struct World<'a> {
     bench: &'a Bench,
     name: String,
@@ -473,6 +487,17 @@ impl<'a> World<'a> {
         self.bench.agent.backend(&self.place, options)
     }
 
+    /// This scenario in the words of the shared API: its program and its own settings folder.
+    fn shared_options(&self) -> AgentWrapperBackendOptions {
+        AgentWrapperBackendOptions {
+            binary: Some(self.place.launcher.clone()),
+            home: Some(self.place.settings.clone()),
+            default_working_dir: Some(self.place.work.clone()),
+            env: self.env(),
+            ..AgentWrapperBackendOptions::default()
+        }
+    }
+
     pub fn run(&self, ask: Ask) -> Seen {
         let launches_before = self.launches().len();
         let requests_before = self.server.requests().len();
@@ -482,6 +507,7 @@ impl<'a> World<'a> {
             options,
             interrupt,
             read_after,
+            by_name,
         } = ask;
         request.working_dir = Some(self.place.work.clone());
         for (key, value) in self.env() {
@@ -492,11 +518,21 @@ impl<'a> World<'a> {
                 .extensions
                 .insert(NON_INTERACTIVE.into(), json!(false));
         }
+        let backend = if by_name {
+            Create::Named(self.shared_options())
+        } else {
+            Create::Own(options)
+        };
+        if by_name {
+            // Holds even if the shared API ignored the options: never the user's own settings and sign-in.
+            let (key, folder) = self.bench.agent.settings_env(&self.place);
+            request.env.insert(key.into(), folder.display().to_string());
+        }
         let fork = request.extensions.contains_key(FORK);
         let started = Instant::now();
         let mut seen = Seen::default();
         self.bench
-            .block_on(self.follow(request, options, interrupt, read_after, &mut seen));
+            .block_on(self.follow(request, backend, interrupt, read_after, &mut seen));
         seen.took = started.elapsed();
         let launches = self.launches().split_off(launches_before);
         seen.leftovers = self.settle(&launches);
@@ -519,7 +555,7 @@ impl<'a> World<'a> {
     async fn follow(
         &self,
         request: AgentWrapperRunRequest,
-        options: BackendOptions,
+        backend: Create,
         interrupt: Option<(Interrupt, When)>,
         read_after: Duration,
         seen: &mut Seen,
@@ -530,7 +566,11 @@ impl<'a> World<'a> {
             Err(error) => return seen.completion = Some(Err(error)),
         };
         let mut gateway = AgentWrapperGateway::new();
-        if let Err(error) = gateway.register(self.backend(options)) {
+        let registered = match backend {
+            Create::Own(options) => gateway.register(self.backend(options)),
+            Create::Named(options) => gateway.register_by_name(&kind, options),
+        };
+        if let Err(error) = registered {
             return seen.completion = Some(Err(error));
         }
         // Cancelling needs the control entry point. Everything else uses the plain one.
