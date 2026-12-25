@@ -101,6 +101,7 @@ mod exec;
 mod failure;
 mod harness;
 mod launch_settings;
+pub use launch_settings::projects_setting;
 mod mapping;
 mod mcp_management;
 mod policy;

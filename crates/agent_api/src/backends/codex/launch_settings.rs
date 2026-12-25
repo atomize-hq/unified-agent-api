@@ -39,20 +39,33 @@ impl LaunchSettings {
     /// The project's folders are always in it. Without them Codex saves a folder it doesn't know as
     /// trusted, and then uses the project's settings from the second run on.
     pub(super) fn overrides(&self, working_dir: &Path) -> BTreeMap<String, Value> {
-        let level = if self.trust_project {
-            "trusted"
-        } else {
-            "untrusted"
-        };
-        let folders = project_folders(working_dir, self.trust_project);
-        let folders = folders.into_iter().map(|folder| {
-            let name = folder.to_string_lossy().into_owned();
-            (name, serde_json::json!({ "trust_level": level }))
-        });
         let mut overrides = self.custom.clone();
-        overrides.insert("projects".into(), Value::Object(folders.collect()));
+        overrides.insert(PROJECTS.into(), projects(working_dir, self.trust_project));
         overrides
     }
+}
+
+const PROJECTS: &str = "projects";
+
+fn projects(working_dir: &Path, trusted: bool) -> Value {
+    let level = if trusted { "trusted" } else { "untrusted" };
+    let folders = project_folders(working_dir, trusted).into_iter();
+    let folders = folders.map(|folder| {
+        let name = folder.to_string_lossy().into_owned();
+        (name, serde_json::json!({ "trust_level": level }))
+    });
+    Value::Object(folders.collect())
+}
+
+/// The `projects={...}` that every run hands Codex after a `--config`, for a launcher that allows only exact
+/// command lines.
+///
+/// `working_dir` is the run's working folder as an absolute path, and `project_settings` what the run says for
+/// `agent_api.exec.project_settings.v1` (`false` when it says nothing). The text depends on the folders as
+/// they are at this moment: a link or a `.git` that changes before the run changes the text too.
+pub fn projects_setting(working_dir: &Path, project_settings: bool) -> String {
+    let value = codex::config_value(&projects(working_dir, project_settings));
+    format!("{PROJECTS}={}", value.expect("TOML can hold text"))
 }
 
 /// Every folder whose trust can decide about project settings, by the name it was given and by its

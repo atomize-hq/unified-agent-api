@@ -110,6 +110,11 @@ settings from the second run on.
 - Each folder is named as it was given and by its real path.
 - These entries beat the user's own `trust_level` for the same folders, in both directions.
 
+A launcher that allows only exact command lines can ask for this text. `agent_api::backends::codex::projects_setting`
+MUST give the `projects={...}` that a run passes after `--config`, from its working folder as an absolute path and
+the switch. **The text depends on the folders as they are at that moment.** When a link or a `.git` on the way up
+changes before the run starts, the run passes another text, and such a launcher refuses it.
+
 What a caller should know:
 
 - **On means that the caller trusts the project.** Its settings can add writable folders and network access

@@ -246,7 +246,7 @@ codex [--config <name>=<value>]... <safety> exec --color never --skip-git-repo-c
 
 - `--config` comes in this order: `approval_policy="never"` (not with external sandbox), then
   `model_reasoning_effort`, `projects` and the caller's own settings, sorted by name, then the two of the safety
-  level. `projects` is always there.
+  level. `projects` is always there, and `projects_setting` gives its text, see `codex-custom-settings-contract.md`.
 - The prompt goes to stdin with one line break after it.
 - A new run is the same command without `fork <session id> -`. A resumed one has `resume` for `fork`.
 

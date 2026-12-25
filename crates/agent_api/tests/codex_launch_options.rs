@@ -2,7 +2,7 @@
 //! What a caller may set for one run, as the started program receives it: for every way a run begins, and
 //! for the program that only looks up the last session.
 use agent_api::{
-    backends::codex::{CodexBackend, CodexBackendConfig},
+    backends::codex::{projects_setting, CodexBackend, CodexBackendConfig},
     AgentWrapperBackend, AgentWrapperRunRequest,
 };
 use serde_json::{json, Value};
@@ -139,6 +139,8 @@ async fn the_project_is_trusted_only_when_the_caller_says_so() {
                 let projects = projects.unwrap_or_else(|| panic!("{way:?}: {program:?}"));
                 assert_eq!(projects.contains(r#""trusted""#), trusted, "{projects}");
                 assert_eq!(projects.contains(r#""untrusted""#), !trusted, "{projects}");
+                // A launcher can know it before the run.
+                assert_eq!(**projects, projects_setting(dir.path(), trusted));
             }
         }
     }
