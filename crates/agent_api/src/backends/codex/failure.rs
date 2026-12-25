@@ -62,7 +62,7 @@ pub(super) fn reason(err: &CodexBackendError) -> Reason {
         CodexBackendError::AppServer(err) => match err {
             McpError::Spawn { .. } | McpError::Handshake(_) => Reason::NotStarted,
             McpError::Timeout(_) => Reason::TimedOut,
-            McpError::Disconnected | McpError::ChannelClosed => Reason::Crashed,
+            McpError::ChannelClosed => Reason::Crashed,
             McpError::Server(what) if what == EXIT_FAILED => Reason::Crashed,
             McpError::Rpc { message, .. } => reported(message, None),
             _ => Reason::Other,
@@ -143,8 +143,8 @@ mod tests {
     #[test]
     fn a_failed_cleanup_keeps_the_reason() {
         let stuck = CodexBackendError::AppServerCleanup {
-            original: Box::new(CodexBackendError::AppServer(McpError::Disconnected)),
-            cleanup: McpError::ChannelClosed,
+            original: Box::new(CodexBackendError::AppServer(McpError::ChannelClosed)),
+            cleanup: McpError::Transport("stuck".into()),
         };
         assert_eq!(reason(&stuck), Reason::Crashed);
         // The client gave the connection up itself, so nothing crashed.

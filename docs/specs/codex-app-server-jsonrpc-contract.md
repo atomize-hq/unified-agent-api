@@ -143,90 +143,17 @@ authorize anything.
 ## The client API of the codex crate
 
 `agent_api` uses three parts of `CodexAppServer`: `with_overrides_and_custody`, `thread_list` and
-`shutdown_and_wait`. Hosts can use the rest, which is described here. **None of it is a way to run Codex
-through the shared API**, and an answer to an approval question can be given only by a host that drives an app
-server itself.
+`shutdown_and_wait`. Hosts can use the rest. **None of it is a way to run Codex through the shared API.**
 
-### Requests from Codex, answered by the host
-
-The wrapper constructor
-`CodexAppServer::spawn_uninitialized_with_interactions(config)` returns an owned server and an
-`AppServerMessageStream` installed before stdout is read. The owner MUST initialize the server,
-poll this ordered stream, handle terminal transport errors, and shut down/reap the owned process.
-`AppServerMessage::Notification { method, params }` retains the complete original native method
-and decoded JSON parameters. `AppServerMessage::Request` retains the corresponding native request.
-Notifications and requests MUST arrive in stdout order. In this opt-in mode the ordered stream
-owns notification delivery; per-call `AppCallHandle.events` is closed to avoid unbounded duplicate
-retention. The complete raw call response remains available through `AppCallHandle.response`.
-
-Supported server requests are:
-
-- `item/commandExecution/requestApproval`
-- `item/fileChange/requestApproval`
-- `item/permissions/requestApproval`
-- `item/tool/requestUserInput`
-- `mcpServer/elicitation/request`
-
-`AppServerRequest` exposes the original method/params and consumes response ownership through
-`reply(native_result)` or `unsupported()`. The originating connection and exact native signed
-integer-or-string RPC ID MUST remain private and separate from client call IDs. Native result
-objects MUST be preserved, including session decisions, command/network policy amendments,
-permission profiles/scopes, structured user answers and opaque MCP content/metadata. Shapes are
-validated against the ten checked-in pinned generated request/response schemas in
-`crates/codex/src/mcp/interaction_schemas/`; native `additionalProperties` behavior is retained.
-This validation MUST NOT evaluate approval policy or synthesize consent.
-
-Unknown/malformed requests and invalid replies MUST fail safely with redacted errors. Dropping
-an unanswered request sends an explicit unsupported RPC error when its ownership is still active.
-`is_active()`, `cancelled()` and `invalidate()` expose ownership observation/invalidation without
-exposing the RPC ID. `reply_ownership()` returns an opaque `AppServerReplyOwnership` with
-`is_pending()` and `invalidate()`, allowing a host to retain revocation authority after a
-callback has returned and its result is queued. Ownership becomes inactive at invalidation or the
-first actual response I/O; callback completion alone MUST NOT end item invalidation authority.
-A matching `serverRequest/resolved` (same connection, typed native request ID
-and thread) invalidates the request. Stream drop, cancellation, shutdown, transport failure and EOF
-invalidate pending ownership. The writer MUST recheck ownership at the first actual response I/O
-poll, including after time spent queued or waiting for pipe readiness. No user callback runs inside
-the transport reader/writer or under their locks. Owners remain responsible for thread/turn/item
-association and for invalidating replies when their application scope ends.
-
-App-server stdout frames and complete outgoing native interaction replies (including the JSON-RPC
-envelope and native ID) MUST be limited to 1 MiB; stdout allocation MUST NOT grow beyond that bound;
-exactly 1 MiB of UTF-8 payload (excluding the terminating LF) is permitted. There MUST be at most
-16 outstanding native server requests. Ordered delivery uses bounded backpressure for notification
-bursts; it MUST NOT silently drop/truncate notifications. Retained transport request/notification
-JSON shares a 16 MiB budget with the host's own retention through
-`AppServerMessageStream::retain_json(bytes) -> AppServerRetention`. Additional owned JSON retained
-by a host MUST hold a lease; one shared immutable allocation needs only one lease. Moving an
-allocation requires no second lease. While delivered messages still wait for the consumer, the reader
-MUST wait for room in that budget. Exhaustion with nothing left to deliver fails explicitly. These serialized-byte bounds do
-not claim to measure Rust allocator overhead. App-server stdout/stderr payloads MUST NOT be mirrored
-into ordinary transport logs. Existing constructors retain prompt refusal when no interaction
-consumer is installed. Ordinary MCP approval methods/semantics remain unchanged.
-
-### Native thread and turn requests
-
-The Rust construction APIs `ThreadStartParamsV2`, `ThreadResumeParamsV2`,
-`ThreadForkParamsV2` and `TurnStartParamsV3` preserve the legacy public structs/methods. Their
-`approval_policy: Option<serde_json::Value>` forwards native strings/granular objects unchanged.
-The corresponding `thread_start_v2`, `thread_resume_v2`, `thread_fork_v2` and `turn_start_v3`
-methods use the existing wire methods and return `AppCallHandle`, preserving effective native
-settings in the full response. Thread types support cwd/model/sandbox/config overrides and extended
-history; turn overrides support cwd/model/effort/summary/sandboxPolicy. All four new types carry native
-`runtimeWorkspaceRoots` without inferring its meaning from other path options. Omitted overrides preserve
-native configuration, including the configured reviewer. Rust suffix versions do not change the
-native v2 wire protocol. These source-bound transport fixtures do not establish successful native
-model execution, approval execution or pilot qualification.
-
-`spawn_uninitialized_with_interactions_and_config(config, overrides)` additionally accepts explicit
-root CLI config overrides as a `BTreeMap<String, serde_json::Value>`. Each value MUST be representable
-as a TOML value and is supplied directly as `--config key=<TOML value>` before the subcommand,
-without a shell. The constructor without overrides remains an empty-map wrapper. The additive
-`config_read(cwd)` and `config_requirements_read()` methods return complete `AppCallHandle` responses
-for `config/read { cwd, includeLayers: false }` and `configRequirements/read {}` respectively.
-These calls only read. The transport does not derive or replace native permissions.
-
-`StdioServerConfig::for_codex_command(binary, code_home)` prepares the wrapper's existing exec
-binary/home/environment defaults without changing legacy spawn constructors. Explicit binary wins
-ambient `CODEX_BINARY`; a configured home is materialized through the canonical command environment.
-Per-call environment overrides may be appended afterward.
+- `start`, `with_capabilities`, `with_capabilities_and_custody` and `with_overrides_and_custody` start the
+  server and wait for its handshake. The last one passes each setting as `--config <name>=<TOML value>` before
+  the subcommand, without a shell. A value that TOML cannot hold is an error.
+- `thread_start`, `thread_resume`, `turn_start` and `turn_interrupt` send the call of that name and return an
+  `AppCallHandle` with the notifications and the whole answer. No client method answers a request from Codex:
+  each one is refused as above, and the calls that wait for an answer fail.
+- A line from the server MUST NOT be longer than 1 MiB without its line end. The client MUST NOT collect more
+  than that. A longer line, or one that is no JSON-RPC message, ends the connection and every call that waits.
+  The error names the kind of problem and never the content.
+- What the server writes MUST NOT be copied into ordinary logs.
+- `StdioServerConfig::for_codex_command(binary, code_home)` prepares the binary, home and environment that the
+  exec route uses. An explicit binary wins over `CODEX_BINARY`. Environment entries added later win.

@@ -312,10 +312,6 @@ for line in sys.stdin:
             send({"jsonrpc": "2.0", "id": msg.get("id"), "result": {"data": data, "nextCursor": None}})
         else:
             send({"jsonrpc": "2.0", "id": msg.get("id"), "result": {"data": [], "nextCursor": None}})
-    elif method == "thread/fork":
-        params = msg.get("params") or {}
-        thread_id = params.get("threadId") or ""
-        send({"jsonrpc": "2.0", "id": msg.get("id"), "result": {"thread": {"id": "forked-" + thread_id}}})
     elif method == "turn/start":
         handle_turn_start(msg.get("id"), msg.get("params") or {})
     elif method == "$/cancelRequest":
@@ -416,7 +412,8 @@ pub(super) async fn start_fake_app_server_fork_v1() -> (tempfile::TempDir, Codex
         OsString::from(rpc_log.as_os_str()),
     ));
     let client = test_client();
-    let server = CodexAppServer::start_experimental(config, client)
+    let capabilities = serde_json::json!({ "experimentalApi": true });
+    let server = CodexAppServer::with_capabilities(config, client, capabilities)
         .await
         .expect("spawn app server");
     (dir, server, rpc_log)

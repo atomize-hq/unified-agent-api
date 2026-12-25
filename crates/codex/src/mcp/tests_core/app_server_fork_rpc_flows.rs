@@ -53,142 +53,51 @@ async fn fork_v1_initialize_sets_experimental_api_capability() {
 }
 
 #[tokio::test]
-async fn thread_list_paging_and_last_selection_is_deterministic() {
+async fn thread_list_sends_its_filters_and_reads_every_page() {
     let (_dir, server, rpc_log) = start_fake_app_server_fork_v1().await;
+    let params = |cursor: Option<String>| ThreadListParams {
+        cwd: Some(PathBuf::from("/tmp/codex-wrapper-test-cwd")),
+        cursor,
+        limit: Some(100),
+        sort_key: Some(ThreadListSortKey::UpdatedAt),
+        archived: Some(false),
+        model_providers: Some(Vec::new()),
+        source_kinds: Some(vec!["exec".into(), "appServer".into()]),
+    };
 
-    let cwd = PathBuf::from("/tmp/codex-wrapper-test-cwd");
-    let selected = server
-        .select_last_thread_id(cwd.clone())
+    let first = server.thread_list(params(None)).await.expect("first page");
+    let ids: Vec<_> = first.data.iter().map(|thread| &thread.id).collect();
+    assert_eq!(ids, ["t-a", "t-b"]);
+    assert_eq!(
+        (first.data[0].updated_at, first.data[0].created_at),
+        (200, 100)
+    );
+    assert_eq!(first.next_cursor.as_deref(), Some("cursor-1"));
+    let last = server
+        .thread_list(params(first.next_cursor))
         .await
-        .expect("select last thread id");
-    assert_eq!(selected.as_deref(), Some("t-c"));
+        .expect("last page");
+    let ids: Vec<_> = last.data.iter().map(|thread| &thread.id).collect();
+    assert_eq!(ids, ["t-c", "t-x"]);
+    assert_eq!(last.next_cursor, None);
 
     let messages = wait_for_method_count(&rpc_log, METHOD_THREAD_LIST, 2).await;
     let calls = requests_by_method(&messages, METHOD_THREAD_LIST);
     assert_eq!(calls.len(), 2);
-
-    let cwd_str = cwd.to_str().expect("cwd should be valid utf-8");
-
-    let first_params = calls[0].get("params").expect("thread/list params");
-    assert_eq!(
-        first_params.get("cwd").and_then(Value::as_str),
-        Some(cwd_str)
-    );
-    assert_eq!(
-        first_params.get("sortKey").and_then(Value::as_str),
-        Some("updated_at")
-    );
-    assert_eq!(first_params.get("limit").and_then(Value::as_i64), Some(100));
-    assert!(
-        first_params
-            .get("cursor")
-            .map(|value| value.is_null())
-            .unwrap_or(false),
-        "first thread/list call must include cursor=null"
-    );
-
-    // Without the kinds Codex leaves out the sessions of exec.
-    for call in &calls {
-        let params = &call["params"];
-        assert_eq!(params["archived"], false);
-        assert_eq!(params["modelProviders"], serde_json::json!([]));
+    for (call, cursor) in calls.iter().zip([Value::Null, "cursor-1".into()]) {
         assert_eq!(
-            params["sourceKinds"],
-            serde_json::json!([
-                "cli",
-                "vscode",
-                "exec",
-                "appServer",
-                "subAgent",
-                "subAgentReview",
-                "subAgentCompact",
-                "subAgentThreadSpawn",
-                "subAgentOther",
-                "unknown"
-            ])
+            call["params"],
+            serde_json::json!({
+                "cwd": "/tmp/codex-wrapper-test-cwd",
+                "cursor": cursor,
+                "limit": 100,
+                "sortKey": "updated_at",
+                "archived": false,
+                "modelProviders": [],
+                "sourceKinds": ["exec", "appServer"]
+            })
         );
     }
-
-    let second_params = calls[1].get("params").expect("thread/list params");
-    assert_eq!(
-        second_params.get("cursor").and_then(Value::as_str),
-        Some("cursor-1")
-    );
-
-    let _ = server.shutdown().await;
-}
-
-#[tokio::test]
-async fn thread_fork_parses_result_thread_id() {
-    let (_dir, server, rpc_log) = start_fake_app_server_fork_v1().await;
-
-    let response = server
-        .thread_fork(ThreadForkParams {
-            thread_id: "t-c".to_string(),
-            cwd: None,
-            approval_policy: None,
-            sandbox: None,
-            persist_extended_history: None,
-        })
-        .await
-        .expect("thread fork");
-    assert_eq!(response.thread.id, "forked-t-c");
-
-    let messages = wait_for_method_count(&rpc_log, METHOD_THREAD_FORK, 1).await;
-    let call = requests_by_method(&messages, METHOD_THREAD_FORK)
-        .first()
-        .copied()
-        .expect("thread/fork request should be logged");
-
-    let params = call.get("params").expect("thread/fork params");
-    assert_eq!(params.get("threadId").and_then(Value::as_str), Some("t-c"));
-
-    let _ = server.shutdown().await;
-}
-
-#[tokio::test]
-async fn turn_start_v2_maps_prompt_to_pinned_input_shape() {
-    let (_dir, server, rpc_log) = start_fake_app_server_fork_v1().await;
-
-    let forked_id = "forked-t-c".to_string();
-    let prompt = "hello fork";
-
-    let handle = server
-        .turn_start_v2(TurnStartParamsV2 {
-            thread_id: forked_id.clone(),
-            input: vec![UserInputV2::text(prompt)],
-            approval_policy: Some("never".to_string()),
-            cwd: None,
-        })
-        .await
-        .expect("turn/start");
-
-    let response = time::timeout(Duration::from_secs(2), handle.response)
-        .await
-        .expect("turn/start response timeout")
-        .expect("turn/start response recv");
-    let _ = response.expect("turn/start response ok");
-
-    let messages = wait_for_method_count(&rpc_log, METHOD_TURN_START, 1).await;
-    let call = requests_by_method(&messages, METHOD_TURN_START)
-        .first()
-        .copied()
-        .expect("turn/start request should be logged");
-
-    let params = call.get("params").expect("turn/start params");
-    assert_eq!(
-        params.get("threadId").and_then(Value::as_str),
-        Some(forked_id.as_str())
-    );
-    assert_eq!(
-        params.get("approvalPolicy").and_then(Value::as_str),
-        Some("never")
-    );
-
-    let expected_input = serde_json::json!([
-        {"type":"text","text": prompt,"text_elements":[]}
-    ]);
-    assert_eq!(params.get("input"), Some(&expected_input));
 
     let _ = server.shutdown().await;
 }
@@ -198,11 +107,14 @@ async fn cancel_sends_cancel_request_and_maps_cancelled_error() {
     let (_dir, server, rpc_log) = start_fake_app_server_fork_v1().await;
 
     let handle = server
-        .turn_start_v2(TurnStartParamsV2 {
+        .turn_start(TurnStartParams {
             thread_id: "t-c".to_string(),
-            input: vec![UserInputV2::text("cancel me")],
-            approval_policy: None,
-            cwd: None,
+            input: vec![TurnInput {
+                kind: "text".to_string(),
+                text: Some("cancel me".to_string()),
+            }],
+            model: None,
+            config: BTreeMap::new(),
         })
         .await
         .expect("turn/start");

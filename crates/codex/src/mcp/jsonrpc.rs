@@ -2,7 +2,6 @@ use super::custody::{self, McpProcessCustody};
 use std::{
     collections::{BTreeMap, HashMap},
     ffi::OsString,
-    future::poll_fn,
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc,
@@ -13,26 +12,19 @@ use std::{
 use serde::Deserialize;
 use serde_json::Value;
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader},
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     process::{ChildStderr, ChildStdin, Command},
     sync::{mpsc, oneshot, watch, Mutex},
     time,
 };
 use tracing::debug;
 mod reader;
-use super::interactions::{AppServerMessageStream, InteractionState};
 use reader::reader_task;
 
 pub(super) enum WriteMessage {
     Line(String),
     Exit(String),
     Close,
-    Reply {
-        state: Arc<InteractionState>,
-        token: u64,
-        line: String,
-        _bytes: super::interactions::AppServerRetention,
-    },
 }
 
 use super::{
@@ -47,14 +39,7 @@ enum NotificationHook {
     },
     App {
         sinks: Arc<Mutex<Vec<mpsc::UnboundedSender<AppNotification>>>>,
-        interactions: Option<InteractionDelivery>,
     },
-}
-
-#[derive(Clone)]
-struct InteractionDelivery {
-    state: Arc<InteractionState>,
-    messages: mpsc::Sender<super::interactions::Delivery>,
 }
 
 type PendingRequests = Arc<Mutex<HashMap<RequestId, oneshot::Sender<Result<Value, McpError>>>>>;
@@ -84,7 +69,6 @@ impl JsonRpcTransport {
             config,
             "mcp-server",
             hook,
-            None,
             BTreeMap::new(),
             Default::default(),
         )
@@ -98,56 +82,14 @@ impl JsonRpcTransport {
     ) -> Result<Self, McpError> {
         let hook = NotificationHook::App {
             sinks: Arc::new(Mutex::new(Vec::new())),
-            interactions: None,
         };
-        Self::spawn_with_subcommand(config, "app-server", hook, None, overrides, custody).await
-    }
-
-    pub(super) async fn spawn_app_with_interactions(
-        config: StdioServerConfig,
-        overrides: BTreeMap<String, Value>,
-        custody: McpProcessCustody,
-    ) -> Result<(Self, AppServerMessageStream), McpError> {
-        let (writer, rx) = mpsc::unbounded_channel();
-        let (errors, error_rx) = mpsc::unbounded_channel();
-        let state = InteractionState::new(writer.clone(), errors);
-        // Backpressure is bounded independently of the 16 outstanding native request limit.
-        let (messages, message_rx) = mpsc::channel(16);
-        let hook = NotificationHook::App {
-            sinks: Arc::new(Mutex::new(Vec::new())),
-            interactions: Some(InteractionDelivery {
-                state: state.clone(),
-                messages,
-            }),
-        };
-        let transport = Self::spawn_with_subcommand(
-            config,
-            "app-server",
-            hook,
-            Some((writer, rx)),
-            overrides,
-            custody,
-        )
-        .await?;
-        Ok((
-            transport,
-            AppServerMessageStream {
-                rx: message_rx,
-                errors: error_rx,
-                state,
-                terminal: false,
-            },
-        ))
+        Self::spawn_with_subcommand(config, "app-server", hook, overrides, custody).await
     }
 
     async fn spawn_with_subcommand(
         config: StdioServerConfig,
         subcommand: &str,
         notification_hook: NotificationHook,
-        writer_channel: Option<(
-            mpsc::UnboundedSender<WriteMessage>,
-            mpsc::UnboundedReceiver<WriteMessage>,
-        )>,
         overrides: BTreeMap<String, Value>,
         custody: McpProcessCustody,
     ) -> Result<Self, McpError> {
@@ -244,7 +186,7 @@ impl JsonRpcTransport {
         let stdin = child.stdin.take();
         let stderr = child.stderr.take();
         let pending = Arc::new(Mutex::new(HashMap::new()));
-        let (writer_tx, writer_rx) = writer_channel.unwrap_or_else(mpsc::unbounded_channel);
+        let (writer_tx, writer_rx) = mpsc::unbounded_channel();
         let (stop_tx, stop_rx) = watch::channel(false);
         let (writer_stop_tx, writer_stop_rx) = watch::channel(false);
         let mut tasks = Vec::new();
@@ -252,10 +194,7 @@ impl JsonRpcTransport {
         if let Some(stdin) = stdin {
             tasks.push(custody::pipe_task(
                 custody::stdin_category(),
-                run_pipe(
-                    writer_stop_rx,
-                    writer_task(stdin, writer_rx, notification_hook.clone(), child_pid),
-                ),
+                run_pipe(writer_stop_rx, writer_task(stdin, writer_rx, child_pid)),
                 custody.clone(),
             ));
         } else {
@@ -367,15 +306,7 @@ impl JsonRpcTransport {
 
     pub(super) async fn register_app_listener(&self) -> EventStream<AppNotification> {
         match &self.notification_hook {
-            NotificationHook::App {
-                interactions: Some(_),
-                ..
-            } => {
-                // The ordered consumer owns notifications; do not retain unbounded duplicates.
-                let (_tx, rx) = mpsc::unbounded_channel();
-                rx
-            }
-            NotificationHook::App { sinks, .. } => {
+            NotificationHook::App { sinks } => {
                 let (tx, rx) = mpsc::unbounded_channel();
                 let mut guard = sinks.lock().await;
                 guard.push(tx);
@@ -389,7 +320,6 @@ impl JsonRpcTransport {
     }
 
     pub(super) fn cancel(&self, request_id: RequestId) -> Result<(), McpError> {
-        self.invalidate_interactions();
         let message = serde_json::json!({
             "jsonrpc": "2.0",
             "method": METHOD_CANCEL,
@@ -429,8 +359,7 @@ impl JsonRpcTransport {
 
     pub(super) async fn shutdown_app(&self) -> Result<std::process::ExitStatus, McpError> {
         debug_assert!(self.is_app);
-        self.invalidate_interactions();
-        // EOF drains queued replies and turn/interrupt. The independent owner
+        // EOF drains what is queued. The independent owner
         // keeps the child and all three pipes even if this future is dropped.
         let _ = self.writer.send(WriteMessage::Close);
         match time::timeout(Duration::from_secs(2), self.custody.settle()).await {
@@ -445,16 +374,6 @@ impl JsonRpcTransport {
             .ok_or_else(|| McpError::Transport("app-server process wait failed".into()))
     }
 
-    fn invalidate_interactions(&self) {
-        if let NotificationHook::App {
-            interactions: Some(delivery),
-            ..
-        } = &self.notification_hook
-        {
-            delivery.state.close();
-        }
-    }
-
     pub(super) fn startup_timeout(&self) -> Duration {
         self.startup_timeout
     }
@@ -462,7 +381,6 @@ impl JsonRpcTransport {
 
 impl Drop for JsonRpcTransport {
     fn drop(&mut self) {
-        self.invalidate_interactions();
         self.custody.request_termination();
     }
 }
@@ -481,44 +399,17 @@ async fn run_pipe(
 async fn writer_task(
     mut stdin: ChildStdin,
     mut rx: mpsc::UnboundedReceiver<WriteMessage>,
-    hook: NotificationHook,
     child_pid: Option<u32>,
 ) -> std::io::Result<()> {
     let mut first_write = true;
     while let Some(command) = rx.recv().await {
         let exiting = matches!(command, WriteMessage::Exit(_));
-        let (message, offset, _retention) = match command {
-            WriteMessage::Line(line) | WriteMessage::Exit(line) => (line, 0, None),
+        let message = match command {
+            WriteMessage::Line(line) | WriteMessage::Exit(line) => line,
             WriteMessage::Close => break,
-            WriteMessage::Reply {
-                state,
-                token,
-                line,
-                _bytes,
-            } => {
-                let Some(line) = state.render_reply(token, line) else {
-                    continue;
-                };
-                let Some(mut active) = state.reply_watch(token) else {
-                    continue;
-                };
-                let first = tokio::select! {
-                    biased;
-                    first = poll_fn(|cx| state.poll_reply(token, || std::pin::Pin::new(&mut stdin).poll_write(cx,line.as_bytes()))) => first,
-                    _ = active.changed() => continue,
-                };
-                match first {
-                    Ok(Some(n)) if n > 0 => (line, n, Some(_bytes)),
-                    Ok(None) => continue,
-                    _ => {
-                        state.fail("app-server write failed");
-                        return Err(std::io::Error::other("app-server write failed"));
-                    }
-                }
-            }
         };
         let result = async {
-            stdin.write_all(&message.as_bytes()[offset..]).await?;
+            stdin.write_all(message.as_bytes()).await?;
             stdin.write_all(b"\n").await?;
             stdin.flush().await
         }
@@ -531,22 +422,8 @@ async fn writer_task(
             if error.kind() == std::io::ErrorKind::BrokenPipe && exiting {
                 return Ok(());
             }
-            if let NotificationHook::App {
-                interactions: Some(delivery),
-                ..
-            } = &hook
-            {
-                delivery.state.fail("app-server write failed");
-            }
             return Err(error);
         }
-    }
-    if let NotificationHook::App {
-        interactions: Some(delivery),
-        ..
-    } = hook
-    {
-        delivery.state.close();
     }
     stdin.shutdown().await
 }
@@ -582,12 +459,9 @@ pub(super) fn map_app_response(
     roles: Option<crate::native_context::ReplyRoles>,
 ) -> oneshot::Receiver<Result<Value, McpError>> {
     let read = match method {
-        "config/read" => 1,
-        "configRequirements/read" => 2,
-        "thread/start" => 3,
-        "thread/resume" => 4,
-        "thread/fork" => 5,
-        "turn/start" => 6,
+        "thread/start" => 1,
+        "thread/resume" => 2,
+        "turn/start" => 3,
         _ => 0,
     };
     let (tx, mapped) = oneshot::channel();
@@ -595,18 +469,15 @@ pub(super) fn map_app_response(
         let result = rx.await.unwrap_or(Err(McpError::ChannelClosed));
         if let Ok(value) = &result {
             match read {
-                1 => crate::native_context::config_reply(value, owner),
-                2 => crate::native_context::requirements_reply(value, owner),
-                3..=5 => {
+                1 | 2 => {
                     use crate::native_context::ThreadOperation;
                     let operation = match read {
-                        3 => ThreadOperation::Start,
-                        4 => ThreadOperation::Resume,
-                        _ => ThreadOperation::Fork,
+                        1 => ThreadOperation::Start,
+                        _ => ThreadOperation::Resume,
                     };
                     crate::native_context::thread_reply(value, operation, roles.as_ref(), owner);
                 }
-                6 => crate::native_context::turn_reply(value, owner),
+                3 => crate::native_context::turn_reply(value, owner),
                 _ => (),
             }
         }

@@ -129,6 +129,30 @@ async fn a_failed_codex_run_says_why() {
     }
 }
 
+/// The client itself gives up on output it cannot read. That is no crash of Codex.
+#[tokio::test]
+async fn a_session_list_that_nobody_can_read_is_no_crash_but_a_closed_connection_is() {
+    for (list, expected) in [
+        ("echo 'SECRET {'\ncat >/dev/null", Reason::Other),
+        ("exit 0", Reason::Crashed),
+    ] {
+        let body = format!(
+            "[[ \"$*\" == *app-server* ]] || exit 9\nread -r _\necho '{{\"id\":1,\"result\":{{}}}}'\nread -r _\n{list}"
+        );
+        let home = tempfile::tempdir().unwrap();
+        let binary = program(home.path(), "");
+        std::fs::write(&binary, format!("#!/bin/bash\n{body}\n")).unwrap();
+        let backend = codex(home.path(), binary);
+        let mut request = request(home.path());
+        let last = serde_json::json!({"selector": "last"});
+        let resume = "agent_api.session.resume.v1".to_string();
+        request.extensions.insert(resume, last);
+        let (reason, message) = why(&run(&backend, request).await);
+        assert_eq!(reason, expected, "{list}");
+        assert_eq!(message, "codex app-server rpc error");
+    }
+}
+
 #[tokio::test]
 async fn both_agents_tell_a_failed_start_a_timeout_a_cancel_and_a_kill_apart() {
     for (body, expected) in [

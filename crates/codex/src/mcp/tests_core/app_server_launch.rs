@@ -26,7 +26,7 @@ fn app_pool_fixtures_preserve_python_lookup_under_hostile_ambient_path() {
 }
 
 #[tokio::test]
-async fn app_server_launch_can_enable_analytics_flag() {
+async fn app_server_launch_takes_settings_and_the_analytics_flag() {
     let (dir, script) = write_fake_app_server();
     let log_path = dir.path().join("argv.json");
 
@@ -38,9 +38,18 @@ async fn app_server_launch_can_enable_analytics_flag() {
     ));
 
     let client = test_client();
-    let server = CodexAppServer::start(config, client)
-        .await
-        .expect("spawn app server");
+    let server = CodexAppServer::with_overrides_and_custody(
+        config,
+        BTreeMap::from([
+            ("sandbox_mode".into(), "workspace-write".into()),
+            ("web".into(), serde_json::json!({"search": true})),
+        ]),
+        client,
+        Value::Null,
+        McpProcessCustody::new(),
+    )
+    .await
+    .expect("spawn app server");
 
     let mut argv_line = None;
     for _ in 0..50 {
@@ -53,7 +62,17 @@ async fn app_server_launch_can_enable_analytics_flag() {
 
     let argv_line = argv_line.expect("argv log should be written");
     let argv: Vec<String> = serde_json::from_str(&argv_line).expect("argv json");
-    assert_eq!(argv, vec!["app-server", "--analytics-default-enabled"]);
+    assert_eq!(
+        argv,
+        [
+            "--config",
+            "sandbox_mode=\"workspace-write\"",
+            "--config",
+            "web={ search = true }",
+            "app-server",
+            "--analytics-default-enabled"
+        ]
+    );
 
     server.shutdown().await.expect("shutdown server");
 }

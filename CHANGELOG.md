@@ -58,6 +58,17 @@ revisions may have already encountered some of them.
   that destructure them need `..`.
 - App-server transport: the JSON-RPC reader stops at malformed JSON and rejects
   app-server frames over 1 MiB, and raw app-server stdio is no longer mirrored.
+- `CodexAppServer` loses `start_experimental`, `thread_fork`, `turn_start_v2` and
+  `select_last_thread_id`, with `ThreadForkParams`, `ThreadForkResponse`,
+  `ForkedThread`, `TurnStartParamsV2`, `UserInputV2` and `METHOD_THREAD_FORK`.
+  Nothing used them any more. `with_capabilities` with
+  `{"experimentalApi": true}` replaces the first, and `codex exec fork` forks a
+  session.
+- Users of intermediate Git revisions: the interactive app-server connection is
+  gone, with `AppServerMessage`, `AppServerMessageStream`, `AppServerRequest`
+  and what belongs to them, and so are the `spawn_*` constructors, the
+  `config_read*` calls and the `*_v2` and `*_v3` thread and turn calls.
+  `initialize` is private, because every constructor calls it.
 - `CodexAppServer` shutdown closes stdin and waits for the process to exit,
   forcing cleanup after a two-second grace period.
 - Ordinary MCP server shutdown still sends the shutdown request and queues the

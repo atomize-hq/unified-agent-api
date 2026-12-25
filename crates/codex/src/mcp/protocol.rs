@@ -28,8 +28,6 @@ pub const METHOD_THREAD_START: &str = "thread/start";
 pub const METHOD_THREAD_RESUME: &str = "thread/resume";
 /// List threads (paged).
 pub const METHOD_THREAD_LIST: &str = "thread/list";
-/// Fork an existing thread.
-pub const METHOD_THREAD_FORK: &str = "thread/fork";
 /// Start a new turn on a thread.
 pub const METHOD_TURN_START: &str = "turn/start";
 /// Interrupt an active turn.
@@ -260,33 +258,6 @@ pub struct ThreadSummary {
     pub extra: BTreeMap<String, Value>,
 }
 
-/// Parameters for `thread/fork`.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ThreadForkParams {
-    pub thread_id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cwd: Option<PathBuf>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub approval_policy: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sandbox: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub persist_extended_history: Option<bool>,
-}
-
-/// Response payload for `thread/fork`.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct ThreadForkResponse {
-    pub thread: ForkedThread,
-}
-
-/// Forked thread metadata returned by `thread/fork`.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct ForkedThread {
-    pub id: String,
-}
-
 /// Parameters for `turn/start`.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -305,38 +276,6 @@ pub struct TurnInput {
     pub kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
-}
-
-/// Parameters for `turn/start` (fork-focused pinned v2 subset).
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TurnStartParamsV2 {
-    pub thread_id: String,
-    pub input: Vec<UserInputV2>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub approval_policy: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cwd: Option<PathBuf>,
-}
-
-/// User input shape pinned for fork flows.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum UserInputV2 {
-    Text {
-        text: String,
-        #[serde(default)]
-        text_elements: Vec<Value>,
-    },
-}
-
-impl UserInputV2 {
-    pub fn text(text: impl Into<String>) -> Self {
-        Self::Text {
-            text: text.into(),
-            text_elements: Vec::new(),
-        }
-    }
 }
 
 /// Parameters for `turn/interrupt`.
