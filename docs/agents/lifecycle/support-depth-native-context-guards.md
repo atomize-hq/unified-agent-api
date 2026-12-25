@@ -1,5 +1,9 @@
 # Native context guards and finite observations
 
+> **Removed on 2026-12-24.** The code this page describes, its three `depth-native-*` commands, its case
+> table and its examples are gone. Codex is now checked with `xtask agent check codex`. The last commit that
+> has them is `7671393b`. This page stays as history until the old depth system is removed.
+
 This implements the first context slice of the approved
 [NC-P1/NC-P2 closure plan](support-depth-native-context-coverage.md). The
 [v2 contract](../../specs/support-depth-native-evidence-v2.md#finite-native-context-observations)

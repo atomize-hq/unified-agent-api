@@ -1,10 +1,6 @@
-//! What a live attempt's runtime context must refuse, and that it keeps no secret. A program of its
-//! own, so that a reviewed attempt can run it. The collector's own tests come with it.
+//! What a live run's recorded context must refuse, and that it keeps no secret.
 #[path = "codex_context_checks/admission.rs"]
 mod admission;
-#[allow(dead_code)]
-#[path = "../examples/codex_native_results.rs"]
-mod codex_native_results;
 #[path = "codex_context_checks/guards.rs"]
 mod guards;
 #[path = "codex_context_checks/turn_log.rs"]

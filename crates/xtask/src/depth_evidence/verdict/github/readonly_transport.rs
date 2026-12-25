@@ -1,6 +1,5 @@
 //! CP-P3 restricts the existing host adapter to caller-owned immutable objects during view
 //! evaluation. Outside that private scope the original transport and acquisition are unchanged.
-pub(in crate::depth_evidence::verdict) use super::transport_impl::capture;
 #[cfg(test)]
 pub(crate) use super::transport_impl::test_reader;
 pub(super) use super::transport_impl::{list, required_string, sha, Api, Isolated, CANONICAL};

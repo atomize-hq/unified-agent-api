@@ -1,5 +1,9 @@
 # Portable native Codex results
 
+> **Removed on 2026-12-24.** The code this page describes, its three `depth-native-*` commands, its case
+> table and its examples are gone. Codex is now checked with `xtask agent check codex`. The last commit that
+> has them is `7671393b`. This page stays as history until the old depth system is removed.
+
 This opt-in command runs Codex through the public UAA backend and exports the existing
 [`Cases` format](../../specs/support-depth-evidence-v1.md#receipt). It replaces the ad-hoc
 local smoke harness with repository-owned, credential-free test logic. It does not install

@@ -1,5 +1,9 @@
 # Packet-bound native evidence integration
 
+> **Removed on 2026-12-24.** The code this page describes, its three `depth-native-*` commands, its case
+> table and its examples are gone. Codex is now checked with `xtask agent check codex`. The last commit that
+> has them is `7671393b`. This page stays as history until the old depth system is removed.
+
 > Under approved [MP-P2](support-depth-machinery-proof-rescope.md), NE-P1/NE-P2 are Codex
 > qualification work, not prerequisites of the isolated machinery proof.
 
@@ -230,8 +234,8 @@ merely to review or implement this proposal.
 
 ## Source references
 
-- [Current exporter and limits](support-depth-native-results.md),
-  [`codex_native_results.rs`](../../../crates/xtask/examples/codex_native_results.rs).
+- [Former exporter and limits](support-depth-native-results.md),
+  `crates/xtask/examples/codex_native_results.rs`.
 - [Current strict receipt/producer types](../../../crates/xtask/src/depth_evidence.rs),
   [private population/evaluator](../../../crates/xtask/src/depth_evidence/verdict.rs),
   [record-sealed results](../../../crates/xtask/src/depth_evidence/results.rs).

@@ -6,7 +6,6 @@ use crate::{
 use std::{collections::BTreeSet, path::Path};
 
 mod production;
-pub(crate) use production::published_results;
 
 type Qualification = (String, String, String, String);
 pub(super) fn qualifications(source: &Source) -> Result<BTreeSet<Qualification>, String> {

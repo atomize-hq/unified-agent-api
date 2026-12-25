@@ -1,7 +1,6 @@
 //! Untrusted revision-2 native forms. Parsing never establishes host or execution authority.
 use super::*;
 use serde::{Deserialize, Serialize};
-pub mod cases;
 pub mod context;
 mod validate;
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -133,33 +132,6 @@ macro_rules! parsed {
 }
 parsed!(Start=>start, Finish=>finish, Plan=>plan, Bundle=>bundle, Claim=>claim);
 
-/// Explicit foreground invocation options. None of these values selects an admission profile.
-#[derive(Debug, clap::Args)]
-pub struct CollectArgs {
-    /// Acknowledge use of the caller's native authentication and usage allowance.
-    #[arg(long, required = true)]
-    pub live: bool,
-    /// Authorize exactly one pre-execution start-registration POST; no finish is posted.
-    #[arg(long, required = true)]
-    pub register: bool,
-    #[arg(long)]
-    pub binary: std::path::PathBuf,
-    /// Disposable native project, separate from this source checkout.
-    #[arg(long)]
-    pub working_dir: std::path::PathBuf,
-    /// Forward an existing native home without reading or copying credentials.
-    #[arg(long)]
-    pub codex_home: Option<std::path::PathBuf>,
-    /// Fresh storage leaf, chosen before registration; never used to select trust.
-    #[arg(long)]
-    pub attempt: String,
-}
-/// Run the standalone compiled producer. An absent profile refuses before any host or native I/O.
-/// An active invocation installs process-lifetime SIGINT/SIGTERM handlers; use the xtask command.
-pub fn collect(workspace: &std::path::Path, args: CollectArgs) -> Result<(), String> {
-    super::verdict::collect_native(workspace, args)
-}
-
 /// Finite diagnostic journal shared by the existing runner and the packet producer.
 /// These are observations, never authenticated execution or adequacy facts.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -269,36 +241,4 @@ pub fn native_session_id(id: &str) -> bool {
         })
         && id != "11111111-1111-4111-8111-111111111111"
         && id != "00000000-0000-0000-0000-000000000000"
-}
-
-/// Build the native profile and write its reviewed data files. Runs nothing natively.
-#[derive(Debug, clap::Args)]
-pub struct ProfileArgs {
-    /// GitHub login that will post the start registration and run the attempt.
-    #[arg(long)]
-    pub executor_login: String,
-    /// Numeric GitHub account id of that login.
-    #[arg(long)]
-    pub executor_id: u64,
-    /// Who reviewed what each case proves. Never the executor.
-    #[arg(long)]
-    pub reviewer: String,
-}
-pub fn propose_profile(workspace: &std::path::Path, args: ProfileArgs) -> Result<String, String> {
-    super::verdict::propose_native_profile(workspace, args)
-}
-
-/// Prepare an unposted template from committed proof. All human attestations start false.
-#[derive(Debug, clap::Args)]
-pub struct PrepareFinishArgs {
-    #[arg(long)]
-    pub attempt: String,
-    #[arg(long)]
-    pub evidence_commit: String,
-}
-pub fn prepare_finish(
-    workspace: &std::path::Path,
-    args: PrepareFinishArgs,
-) -> Result<String, String> {
-    super::verdict::prepare_native_finish(workspace, args)
 }

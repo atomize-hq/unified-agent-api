@@ -18,7 +18,6 @@ mod runtime;
 use crate::runtime_advertising::source::Source;
 use input::View;
 pub(crate) use neutral::check_neutral_reporting;
-pub(crate) use publication::published_results;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,

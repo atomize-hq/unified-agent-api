@@ -1,9 +1,6 @@
 use serde_json::{json, Value};
-use std::{collections::BTreeMap, fs, path::Path, process::Command};
-use xtask::support_depth::{
-    codex_pilot::{decode_route, readiness, PilotTransport},
-    plan_freeze, FreezeRequest,
-};
+use std::{fs, path::Path, process::Command};
+use xtask::support_depth::{codex_pilot::readiness, plan_freeze, FreezeRequest};
 
 #[allow(dead_code)]
 #[path = "support_depth_freeze/fixture.rs"]
@@ -114,110 +111,6 @@ fn workspace() -> tempfile::TempDir {
     );
     policy(root.path(), |d| *d = declaration());
     root
-}
-
-#[test]
-fn five_selectors_have_exact_transport_branches_and_preserve_id_bytes() {
-    for (key, session, selector) in [
-        (None, None, "initial-json"),
-        (
-            Some("agent_api.session.resume.v1"),
-            Some(json!({"selector":"last"})),
-            "resume-last-json",
-        ),
-        (
-            Some("agent_api.session.resume.v1"),
-            Some(json!({"selector":"id","id":"  original  "})),
-            "resume-id-json",
-        ),
-        (
-            Some("agent_api.session.fork.v1"),
-            Some(json!({"selector":"last"})),
-            "fork-last-stdio",
-        ),
-        (
-            Some("agent_api.session.fork.v1"),
-            Some(json!({"selector":"id","id":"  original  "})),
-            "fork-id-stdio",
-        ),
-    ] {
-        for (interactive, external) in [(false, false), (true, false), (false, true)] {
-            let mut ext = BTreeMap::new();
-            if let (Some(key), Some(session)) = (key, session.clone()) {
-                ext.insert(key.into(), session);
-            }
-            ext.insert("agent_api.exec.non_interactive".into(), json!(!interactive));
-            if external {
-                ext.insert("agent_api.exec.external_sandbox.v1".into(), json!(true));
-            }
-            let route = decode_route(&ext, external).unwrap();
-            assert_eq!(route.selector, selector);
-            assert_eq!(
-                route.transport,
-                if interactive || selector.starts_with("fork") {
-                    PilotTransport::AppServer
-                } else {
-                    PilotTransport::Exec
-                }
-            );
-            assert_eq!(
-                route.session_id.as_deref(),
-                selector.contains("-id-").then_some("  original  ")
-            );
-        }
-    }
-}
-
-#[test]
-fn malformed_or_conflicting_context_never_falls_back_to_initial() {
-    for value in [
-        json!(false),
-        json!(null),
-        json!({}),
-        json!({"selector":"last","id":null}),
-        json!({"selector":"last","extra":true}),
-        json!({"selector":"id","id":" "}),
-        json!({"selector":"id","id":"ok","extra":true}),
-    ] {
-        let ext = BTreeMap::from([("agent_api.session.resume.v1".into(), value)]);
-        assert!(decode_route(&ext, false).is_err());
-    }
-    for ext in [
-        json!({"agent_api.session.resume.v1":{"selector":"last"},"agent_api.session.fork.v1":{"selector":"last"}}),
-        json!({"agent_api.exec.non_interactive":null}),
-        json!({"agent_api.exec.non_interactive":false,"agent_api.exec.external_sandbox.v1":true}),
-        json!({"backend.codex.exec.approval_policy":"on-request"}),
-        json!({"backend.codex.exec.sandbox_mode":"unknown"}),
-        json!({"backend.codex.exec.unknown":true}),
-    ] {
-        assert!(decode_route(&serde_json::from_value(ext).unwrap(), true).is_err());
-    }
-}
-
-#[test]
-fn native_policy_and_sandbox_variants_keep_the_managed_route() {
-    for policy in [
-        json!("never"),
-        json!("on-request"),
-        json!("on-failure"),
-        json!("untrusted"),
-        json!({"granular":{"sandbox_approval":false,"rules":true,"mcp_elicitations":false}}),
-        json!({"granular":{"sandbox_approval":true,"rules":true,"mcp_elicitations":true,
-            "skill_approval":false,"request_permissions":true}}),
-    ] {
-        for sandbox in ["read-only", "workspace-write", "danger-full-access"] {
-            let extensions = serde_json::from_value(json!({
-                "agent_api.exec.non_interactive":false,
-                "backend.codex.exec.approval_policy":policy,
-                "backend.codex.exec.sandbox_mode":sandbox
-            }))
-            .unwrap();
-            assert_eq!(
-                decode_route(&extensions, false).unwrap().transport,
-                PilotTransport::AppServer
-            );
-        }
-    }
 }
 
 #[test]
@@ -378,14 +271,10 @@ fn real_acquisition_binds_all_routes_ancestry_protocol_source_and_carried_work()
         .iter()
         .map(|b| b.sha256.clone())
         .collect();
-    let source = "crates/agent_api/src/backends/codex/fork/native_config.rs";
+    let source = "crates/agent_api/src/backends/codex/exec.rs";
     let path = root.path().join(source);
     let bytes = fs::read_to_string(&path).unwrap();
-    fs::write(
-        &path,
-        format!("{bytes}\n// Changed effective configuration reader\n"),
-    )
-    .unwrap();
+    fs::write(&path, format!("{bytes}\n// Changed adapter source\n")).unwrap();
     git(root.path(), &["add", source]);
     let changed = readiness(root.path(), &request()).unwrap().unwrap();
     assert!(changed

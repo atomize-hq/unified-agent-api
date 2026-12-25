@@ -33,20 +33,6 @@ impl BuildEnv {
         let target = tempfile::tempdir().map_err(|e| e.to_string())?;
         Self::with_target(root, profile, target)
     }
-    /// A fresh target at one fixed path. Integration tests embed the absolute path of the programs
-    /// they drive, so a random path would give every build a different executable identity.
-    pub(super) fn fixed(root: &Path, profile: profile::Profile) -> Result<Self, String> {
-        let parent = root.join("target");
-        fs::create_dir_all(&parent).map_err(|e| e.to_string())?;
-        let target = tempfile::Builder::new()
-            .prefix("depth-native-build")
-            .rand_bytes(0)
-            .tempdir_in(&parent)
-            .map_err(|_| {
-                "target/depth-native-build already exists; another native build is running, or an interrupted one left it to delete"
-            })?;
-        Self::with_target(root, profile, target)
-    }
     fn with_target(
         root: &Path,
         profile: profile::Profile,

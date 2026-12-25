@@ -121,7 +121,7 @@ mapping digest; checking that body, author authority and independent review is l
 
 Only recognized existing repository GitHub Actions producers may qualify execution evidence in
 the initial revision-1 profile. The approved NE-P1/NE-P2 [native revision-2 mechanism](support-depth-native-evidence-v2.md)
-adds a separately governed isolated maintainer-attested producer; its live profile remains absent.
+added a separately governed maintainer-attested producer, which was removed on 2026-12-24.
 Ordinary local relay/gate and unregistered native output remains diagnostic. The profile MUST identify the
 approved collector/workflow implementation revision and existing maintainer change authority,
 rooted in reviewed integration code. Observing a code hash or authenticated artifact does not
@@ -1121,8 +1121,7 @@ registry never lists `depth_fixture`. `production_results` stays unverified.
    evidence steps succeeded still counts. The population recheck compares run identities (id, attempt, head, path, repository,
    event), not unrelated progress. Channel and CORE keep the canonical repository and whole-workflow
    completion. It ships positive and negative evaluation tests in the shape of the CORE bridge. The
-   NE/NC native producer (`depth_evidence/verdict/native*`) is Codex qualification under MP-P2 and
-   is not used.
+   NE/NC native producer was Codex qualification under MP-P2. It is not used and was removed.
 
 ## Synthetic onboarding proof selection
 

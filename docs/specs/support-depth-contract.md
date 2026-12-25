@@ -995,20 +995,9 @@ Three distinctions apply throughout this inventory:
   installed guards. Within one generation IN1 also refuses a candidate that no longer binds a native
   host record its parent binds, whatever it publishes and also when only the receipt file is gone: a
   failed attempt would disappear that way.
-- **Who needs the evidence host:** closeout, promotion and final integration need its answer, so
-  without access to it they refuse. Everyone else who writes or checks the shared publications asks
-  it when they can, and an answer against the evidence counts for them too. Without an answer, what
-  the last commit published for a record stands
-  (`xtask/depth_evidence/verdict/native/kept.rs`), as long as that commit holds exactly this record,
-  its receipts and everything the attempt retained still match it, and every file they cover is
-  unchanged, with none added beside them. A file's mode is compared where this clone holds the
-  commit the evidence was built from. Anything else reads unverified. Part of an answer is no
-  answer, unless that part already contradicts the evidence: an obligation whose own attempts could
-  be read is not kept once another attempt failed it. Final integration also refuses to let a
-  candidate withdraw an accepted record's result while nobody answers; with an answer, or where the
-  checkout itself no longer matches the evidence, the result may be reported as unverified. This keeps another agent's work independent of access to this
-  agent's evidence. It establishes nothing: a candidate that states a result nobody proved passes
-  those checks, and final integration refuses it.
+- **No production evidence:** the live Codex proof was removed on 2026-12-24, and it was the only production
+  producer. Every production obligation reads `unverified`, so closeout and promotion of an enrolled version
+  refuse. The shared publications show `unverified` too, without asking any host.
 
 ### A.1 Routes
 
