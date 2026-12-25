@@ -1,10 +1,9 @@
 //! The session lookup belongs to the run: its time limit, its cancellation and its processes.
 use std::{sync::Arc, time::Duration};
 
-use agent_api::{
-    AgentWrapperBackend, AgentWrapperError, AgentWrapperGateway, AgentWrapperKind,
-    AgentWrapperRunControl,
-};
+#[cfg(target_os = "linux")]
+use agent_api::AgentWrapperBackend;
+use agent_api::{AgentWrapperError, AgentWrapperGateway, AgentWrapperKind, AgentWrapperRunControl};
 use futures_util::StreamExt;
 use serde_json::json;
 

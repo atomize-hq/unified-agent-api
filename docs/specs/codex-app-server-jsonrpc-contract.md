@@ -202,7 +202,7 @@ The adapter MUST forward all preceding selected output before stream finality an
 actual owned-process exit before resolving completion. A successful RPC response or synthetic exit
 status cannot substitute for either requirement. Acceptance is bounded by three seconds. One configured nonzero run deadline is captured
 before the public run handle returns and covers process launch, initialize, every list page,
-fork, acceptance and the subsequent turn, independently of polling completion. Zero or absent run
+fork, acceptance and the subsequent turn, independently of polling completion. A zero run
 timeout adds no whole-run deadline. Timeout starts termination; completion still awaits bounded
 owned-process cleanup. Process failure during shutdown MUST fail the run. A forked thread may already have
 been persisted when turn start or completion fails; this operation promises no rollback or retry.
@@ -360,7 +360,8 @@ across initialize, thread selection, fork, turn acceptance and the active turn.
 Timeout input (pinned):
 - The effective timeout is defined by `docs/specs/unified-agent-api/contract.md`:
   - if `AgentWrapperRunRequest.timeout` is present, it applies,
-  - otherwise the backend default timeout applies.
+  - otherwise the backend default timeout applies,
+  - and without one `agent_api::DEFAULT_RUN_TIMEOUT`.
 - `Some(Duration::ZERO)` is an explicit “no timeout” request and MUST disable timeout enforcement.
 
 Countdown semantics (pinned):

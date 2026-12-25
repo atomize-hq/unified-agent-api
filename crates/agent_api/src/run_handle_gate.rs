@@ -19,17 +19,15 @@ use std::task::{Context, Poll};
 use futures_core::Stream;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::{
-    AgentWrapperCompletion, AgentWrapperError, AgentWrapperEvent, AgentWrapperRunHandle,
-    DynAgentWrapperCompletion,
-};
+use crate::{AgentWrapperCompletion, AgentWrapperError, DynAgentWrapperCompletion};
 
+#[cfg(test)]
 pub(crate) fn build_gated_run_handle(
-    rx: mpsc::Receiver<AgentWrapperEvent>,
+    rx: mpsc::Receiver<crate::AgentWrapperEvent>,
     completion_rx: oneshot::Receiver<Result<AgentWrapperCompletion, AgentWrapperError>>,
-) -> AgentWrapperRunHandle {
+) -> crate::AgentWrapperRunHandle {
     let (events, completion) = gated_run_parts(rx, completion_rx);
-    AgentWrapperRunHandle { events, completion }
+    crate::AgentWrapperRunHandle { events, completion }
 }
 
 pub(crate) type EventStream<E> = Pin<Box<dyn Stream<Item = E> + Send>>;

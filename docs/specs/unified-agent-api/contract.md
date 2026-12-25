@@ -114,10 +114,14 @@ pub struct AgentWrapperEvent {
     pub data: Option<serde_json::Value>,
 }
 
+/// How long a run may take when neither the request nor the backend says so.
+pub const DEFAULT_RUN_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+
 #[derive(Clone, Debug, Default)]
 pub struct AgentWrapperRunRequest {
     pub prompt: String,
     pub working_dir: Option<PathBuf>,
+    /// Zero is no limit. Without one the backend's own applies, or `DEFAULT_RUN_TIMEOUT`.
     pub timeout: Option<Duration>,
     pub env: BTreeMap<String, String>,
     /// Extension options are namespaced keys with JSON values.
@@ -128,6 +132,8 @@ pub type DynAgentWrapperEventStream = Pin<Box<dyn Stream<Item = AgentWrapperEven
 pub type DynAgentWrapperCompletion =
     Pin<Box<dyn Future<Output = Result<AgentWrapperCompletion, AgentWrapperError>> + Send>>;
 
+/// The run goes on as long as the caller holds the events, the completion or a clone of its cancel handle.
+/// When the last of them is dropped, the run is stopped. See `run-protocol-spec.md`.
 #[derive(Debug)]
 pub struct AgentWrapperRunHandle {
     pub events: DynAgentWrapperEventStream,
@@ -565,7 +571,10 @@ All error messages MUST be safe-by-default and MUST NOT include raw backend outp
 
 ## Absence semantics (normative)
 
-- If `AgentWrapperRunRequest.timeout` is absent: backend-specific default applies (the universal API MUST NOT invent a global default).
+- If `AgentWrapperRunRequest.timeout` is absent, the backend's configured default applies. If there is none
+  either, the run MUST end after `agent_api::DEFAULT_RUN_TIMEOUT`, which is one hour. `Duration::ZERO`, in the
+  request or in the backend's configuration, means no limit. This holds for runs only: MCP management commands
+  keep their own rule, and so do the crates of the wrappers when they are used directly.
 - If `AgentWrapperRunRequest.working_dir` is absent: backend-specific default applies (wrappers may use temp dirs). See "Working directory resolution (effective working directory)" for how the effective working directory is derived.
 - The universal API MUST NOT mutate the parent process environment; `AgentWrapperRunRequest.env` applies only to spawned backend processes.
 - If `AgentWrapperRunRequest.extensions` contains any key that the backend does not recognize, the backend MUST fail-closed with `AgentWrapperError::UnsupportedCapability` per the 1:1 mapping rule above.

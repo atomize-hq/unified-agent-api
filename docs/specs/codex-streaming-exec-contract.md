@@ -193,6 +193,12 @@ Concretely:
 If the timeout triggers, the wrapper MUST request best-effort termination of the underlying child
 process (e.g., via kill-on-drop and/or an explicit kill request).
 
+### Output held open by others (pinned)
+
+A process that Codex started and left behind can keep Codex's stdout or stderr open. Once Codex has exited,
+the wrapper MUST read what is in the pipes and then wait at most one second for their end. It MUST NOT cut
+off anything Codex wrote, however slowly the consumer reads.
+
 ### Explicit termination semantics (pinned)
 
 For streaming entrypoints that expose a termination handle (e.g., `ExecStreamControl`):
@@ -279,7 +285,7 @@ The native route preserves request-over-backend model precedence, working direct
 actual completed assistant final text, event bounds and completion after cleanup. Explicit zero
 timeout disables the deadline. The one run deadline includes initialization, config reads, selection,
 thread/turn acceptance, callbacks and execution. Cancellation and process cleanup do not depend on
-consumer event polling. Fork's model/add-dir refusals remain unchanged.
+consumer event polling. Forks take a model and extra folders, see `codex-app-server-jsonrpc-contract.md`.
 
 For initial/resume, the native process receives the selected `sandbox_mode` as a startup config
 override. `config/read` for the effective absolute cwd and `configRequirements/read` supply the

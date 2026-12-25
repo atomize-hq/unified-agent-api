@@ -77,6 +77,7 @@ mod bundled_binary;
 mod cli;
 mod client_core;
 mod process_custody;
+mod until_exit;
 pub use process_custody::{ExecProcessCustody, ExecSettlementError, ProcessTerminationObservation};
 mod commands;
 mod config_value;

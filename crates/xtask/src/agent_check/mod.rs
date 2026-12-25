@@ -19,7 +19,6 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
     sync::Arc,
-    time::Duration,
 };
 
 use agent_api::AgentWrapperBackend;
@@ -78,7 +77,6 @@ trait Agent: Sync {
     /// What makes the bare CLI use the scenario's settings folder.
     fn settings_env(&self, place: &Place) -> (&'static str, PathBuf);
     fn backend(&self, place: &Place, options: BackendOptions) -> Arc<dyn AgentWrapperBackend>;
-    fn default_time_limit(&self) -> Option<Duration>;
     /// Whether a launch with these arguments is a run, not a version or feature question.
     fn is_run(&self, arguments: &str) -> bool;
     fn mcp_list_arguments(&self) -> &'static [&'static str];

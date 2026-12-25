@@ -55,7 +55,9 @@ fn derive_effective_timeout(
     request_timeout: Option<Duration>,
     default_timeout: Option<Duration>,
 ) -> Option<Duration> {
-    request_timeout.or(default_timeout)
+    request_timeout
+        .or(default_timeout)
+        .or(Some(crate::DEFAULT_RUN_TIMEOUT))
 }
 
 fn normalize_model_id_v1(raw: Option<&Value>) -> Result<Option<String>, AgentWrapperError> {

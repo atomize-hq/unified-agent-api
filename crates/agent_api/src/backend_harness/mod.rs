@@ -9,6 +9,7 @@
 pub(crate) const DEFAULT_EVENT_CHANNEL_CAPACITY: usize = 32;
 
 mod contract;
+mod lease;
 mod normalize;
 mod runtime;
 mod settlement;

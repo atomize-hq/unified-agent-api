@@ -24,6 +24,7 @@ mod error;
 mod home;
 mod process;
 mod process_custody;
+mod until_exit;
 pub use process_custody::{
     ClaudeProcessCustody, ClaudeSettlementError, ProcessTerminationObservation,
 };

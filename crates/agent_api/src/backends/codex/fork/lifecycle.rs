@@ -92,11 +92,11 @@ pub(super) async fn run(
                 (req.approval_policy, req.sandbox_mode)
             };
             let approval = effective_approval_policy(req.non_interactive, approval.as_ref());
-            // A fork without extra folders keeps those of the session it comes from.
             // Codex takes a missing policy from whether the project is trusted, and this backend says so.
             // A resumed or forked session keeps its own policy.
             let hides_trust =
                 approval.is_none() && source.is_none() && !req.launch.trusts_project();
+            // A fork without extra folders keeps those of the session it comes from.
             let native = if req.is_fork && req.add_dirs.is_empty() {
                 None
             } else {

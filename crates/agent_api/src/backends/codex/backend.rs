@@ -165,7 +165,9 @@ impl AgentWrapperBackend for CodexBackend {
         let run_start_cwd = std::env::current_dir().ok();
         let interaction_handler = self.interaction_handler.clone();
         Box::pin(async move {
-            let mut adapter = new_harness_adapter(config.clone(), run_start_cwd, None);
+            // An abandoned interactive run is interrupted through this before its server is stopped.
+            let termination = Arc::new(super::super::termination::TerminationState::new());
+            let mut adapter = new_harness_adapter(config.clone(), run_start_cwd, Some(termination));
             adapter.interaction_handler = interaction_handler;
             adapter.tool_contents = contents(&request, None);
             let adapter = Arc::new(adapter);

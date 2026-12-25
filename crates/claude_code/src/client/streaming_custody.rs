@@ -1,6 +1,6 @@
 use crate::{
-    ClaudeCodeError, ClaudeProcessCustody, ClaudeStreamJsonEvent, ClaudeStreamJsonParseError,
-    ClaudeStreamJsonParser,
+    until_exit::UntilExit, ClaudeCodeError, ClaudeProcessCustody, ClaudeStreamJsonEvent,
+    ClaudeStreamJsonParseError, ClaudeStreamJsonParser,
 };
 use std::{io, time::Duration};
 use tokio::{
@@ -10,7 +10,7 @@ use tokio::{
 };
 
 pub(super) async fn forward_events(
-    stdout: ChildStdout,
+    stdout: UntilExit<ChildStdout>,
     tx: mpsc::Sender<Result<ClaudeStreamJsonEvent, ClaudeStreamJsonParseError>>,
     mirror: bool,
     custody: ClaudeProcessCustody,

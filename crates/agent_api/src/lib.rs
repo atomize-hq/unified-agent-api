@@ -107,10 +107,14 @@ pub struct AgentWrapperEvent {
     pub data: Option<serde_json::Value>,
 }
 
+/// How long a run may take when neither the request nor the backend says so.
+pub const DEFAULT_RUN_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+
 #[derive(Clone, Debug, Default)]
 pub struct AgentWrapperRunRequest {
     pub prompt: String,
     pub working_dir: Option<PathBuf>,
+    /// Zero is no limit. Without one the backend's own applies, or [`DEFAULT_RUN_TIMEOUT`].
     pub timeout: Option<Duration>,
     pub env: BTreeMap<String, String>,
     /// Extension options are namespaced keys with JSON values.
@@ -121,6 +125,8 @@ pub type DynAgentWrapperEventStream = Pin<Box<dyn Stream<Item = AgentWrapperEven
 pub type DynAgentWrapperCompletion =
     Pin<Box<dyn Future<Output = Result<AgentWrapperCompletion, AgentWrapperError>> + Send>>;
 
+/// The run goes on as long as the caller holds the events, the completion or a clone of its cancel handle.
+/// When the last of them is dropped, the run is stopped.
 pub struct AgentWrapperRunHandle {
     pub events: DynAgentWrapperEventStream,
     pub completion: DynAgentWrapperCompletion,
@@ -135,6 +141,7 @@ impl std::fmt::Debug for AgentWrapperRunHandle {
     }
 }
 
+/// Every clone keeps the run alive, see [`AgentWrapperRunHandle`]. The futures it gives out only watch.
 #[derive(Clone)]
 pub struct AgentWrapperCancelHandle {
     inner: Arc<AgentWrapperCancelInner>,

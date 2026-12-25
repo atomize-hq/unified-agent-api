@@ -88,7 +88,7 @@ pub fn run(bench: &Bench, report: &mut Report) -> Result<(), String> {
     for part in std::mem::take(&mut *locked(&done)).into_values() {
         report.add(part?);
     }
-    limits(bench, report);
+    limits(report);
     by_name(bench, report);
     Ok(())
 }
@@ -457,15 +457,16 @@ fn safety(bench: &Bench, report: &mut Report, route: Route) -> Result<(), String
 }
 
 /// What every run gets without asking.
-fn limits(bench: &Bench, report: &mut Report) {
-    let limit = bench.agent.default_time_limit();
+fn limits(report: &mut Report) {
+    let limit = agent_api::DEFAULT_RUN_TIMEOUT;
     report.check(
         Row::Process,
         "all",
         "a run has a time limit when the caller sets none",
-        ensure(limit.is_some(), || {
-            "missing: the default is no limit".into()
-        }),
+        ensure(
+            !limit.is_zero() && limit <= Duration::from_secs(24 * 60 * 60),
+            || format!("the default is {limit:?}"),
+        ),
     );
 }
 

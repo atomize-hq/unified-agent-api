@@ -46,6 +46,9 @@ Rules (pinned):
   1) the underlying backend process has exited, and
   2) the consumer-visible `events` stream has reached finality.
 
+- A process that the agent started and left behind can hold the agent's output open. It MUST NOT keep a run
+  from ending: once the agent has exited and everything it wrote was read, the backend waits a few seconds at
+  most. Codex and Claude Code wait one second, interactive Codex runs five. What was left behind goes on.
 - If the consumer opts out by dropping `events`, `completion` MAY resolve after (1) without waiting for (2).
   An `Ok` completion MUST still wait until the backend has read all output of the agent, because the last
   line can hold the token counts.
@@ -74,11 +77,15 @@ Backends that buffer events (non-live):
 
 ## Cancellation semantics (minimum)
 
-- Cancellation is best-effort:
-  - Dropping `AgentWrapperRunHandle` (or dropping its `events` stream) is a best-effort cancellation
-    signal. Backends MAY attempt to terminate the underlying process, but are not required to do so.
-  - Consumers requiring deterministic cancellation MUST use the explicit cancellation handle
-    (`run_control(...)`) when available.
+- A run is **abandoned** when the caller has dropped its `events`, its `completion` and every clone of its
+  `AgentWrapperCancelHandle`. The backend MUST then stop it, in the same way as after `cancel()`.
+- While the caller holds any one of them, the run MUST go on. Dropping `events` alone stops nothing.
+- The futures from `settlement()`, `process_settlement()` and `disposal_requested()` only watch. They do not
+  keep a run alive, dropping them does not stop it, and they still resolve for an abandoned run.
+- The rule is the same for a run without a cancel handle (`run(...)`) and for `CodexObservedRunControl`.
+- Stopping needs the async runtime of the run. A runtime that is shut down at the same moment may end first.
+- Consumers that want to know when the run is over MUST use the explicit cancellation handle
+  (`run_control(...)`).
 
 ## Explicit cancellation semantics (v1, normative)
 

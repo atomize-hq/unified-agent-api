@@ -12,10 +12,12 @@ use std::{
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    process::{Child, ChildStdout, Command},
+    process::{Child, ChildStderr, ChildStdout, Command},
     sync::{oneshot, Notify},
     time,
 };
+
+use crate::until_exit::UntilExit;
 
 const WAIT_FAILED: u8 = 1;
 const STDIN_FAILED: u8 = 2;
@@ -494,7 +496,7 @@ pub(crate) struct ChildOutcome<T> {
     pub(crate) timed_out: bool,
     pub(crate) settlement_failed: bool,
 }
-async fn read_stderr(mut reader: tokio::process::ChildStderr, mirror: bool) -> io::Result<Vec<u8>> {
+async fn read_stderr(mut reader: UntilExit<ChildStderr>, mirror: bool) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     let mut chunk = [0; 4096];
     let mut console = tokio::io::stderr();
@@ -533,7 +535,7 @@ pub(crate) async fn drive_child<T, F, Fut>(
 ) -> ChildOutcome<T>
 where
     T: Send + 'static,
-    F: FnOnce(ChildStdout) -> Fut + Send + 'static,
+    F: FnOnce(UntilExit<ChildStdout>) -> Fut + Send + 'static,
     Fut: Future<Output = io::Result<T>> + Send + 'static,
 {
     let stop = Arc::new(Stop::default());
@@ -552,8 +554,7 @@ where
         0
     });
     let stdin = child.stdin.take();
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
+    let (exited, stdout, stderr) = crate::until_exit::take_output(&mut child);
     let mut stdin_task = Some(tokio::spawn({
         let stop = Arc::clone(&stop);
         async move {
@@ -719,6 +720,7 @@ where
                 }
             }
         }
+        exited.send_replace(status.is_some());
     }
     let stdin = input_outcome.expect("stdin owner joined");
     let status = status.expect("child wait attempted");

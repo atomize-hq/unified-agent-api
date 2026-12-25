@@ -9,6 +9,7 @@ use tokio::{
     task::JoinHandle,
 };
 
+use super::lease::{Lease, Leased};
 use super::normalize_request;
 use super::settlement::{
     settle_attempt, BackendAttemptCustody, SettlementObservation, SettlementPublisher,
@@ -95,24 +96,6 @@ fn request_termination_best_effort(request_termination: Option<&RequestTerminati
             (request_termination)();
         }));
     }
-}
-
-async fn surface_spawn_failure(
-    agent_kind: crate::AgentWrapperKind,
-    message: String,
-    reason: AgentWrapperErrorReason,
-    tx: mpsc::Sender<AgentWrapperEvent>,
-    completion_tx: oneshot::Sender<Result<AgentWrapperCompletion, AgentWrapperError>>,
-) {
-    for bounded in
-        crate::bounds::enforce_event_bounds(pump_error_event(agent_kind, message.clone()))
-    {
-        if tx.send(bounded).await.is_err() {
-            break;
-        }
-    }
-    drop(tx);
-    let _ = completion_tx.send(Err(AgentWrapperError::Backend { message, reason }));
 }
 
 /// The default path never retains native content. An opt-in backend can pair
@@ -255,45 +238,6 @@ async fn drive_control_backend_startup<A: BackendHarnessAdapter, E: ControlEvent
     }
 }
 
-fn start_backend_runtime<A: BackendHarnessAdapter>(
-    adapter: Arc<A>,
-    spawned: BackendSpawn<A::BackendEvent, A::BackendCompletion, A::BackendError>,
-    tx: mpsc::Sender<AgentWrapperEvent>,
-    completion_tx: oneshot::Sender<Result<AgentWrapperCompletion, AgentWrapperError>>,
-) {
-    let BackendSpawn {
-        events,
-        completion,
-        events_observability,
-    } = spawned;
-
-    let events_read = tokio::spawn(pump_backend_events(
-        adapter.clone(),
-        events,
-        tx,
-        events_observability,
-    ));
-
-    tokio::spawn({
-        async move {
-            let completion_outcome = completion.await;
-            let completion_outcome: Result<AgentWrapperCompletion, AgentWrapperError> =
-                match completion_outcome {
-                    Ok(typed) => all_read(events_read)
-                        .await
-                        .and_then(|lost| complete(&*adapter, typed, lost)),
-                    Err(err) => Err(AgentWrapperError::Backend {
-                        message: adapter.redact_error(BackendHarnessErrorPhase::Completion, &err),
-                        reason: adapter.error_reason(&err),
-                    }),
-                }
-                .map(crate::bounds::enforce_completion_bounds);
-
-            let _ = completion_tx.send(completion_outcome);
-        }
-    });
-}
-
 /// A run can say what it cost, or that something went wrong, in its very last line. So its result is
 /// made only once all its output has been read, also when the caller stopped listening.
 /// Gives how many events were lost.
@@ -314,57 +258,6 @@ fn complete<A: BackendHarnessAdapter>(
         lost_events,
         ..completion
     })
-}
-
-async fn pump_backend_events<A: BackendHarnessAdapter>(
-    adapter: Arc<A>,
-    mut events: DynBackendEventStream<A::BackendEvent, A::BackendError>,
-    tx: mpsc::Sender<AgentWrapperEvent>,
-    events_observability: Option<super::EventObservabilitySignal>,
-) -> u64 {
-    // Lost events count until the end, also when nobody listens any more.
-    let mut lost = 0;
-    // BH-C04 (SEAM-3) pinned semantics:
-    // - Forward mapped + bounds-enforced universal events while the receiver is alive.
-    // - Receiver drop MUST be detected only via `tx.send(...).await` returning `Err(_)`.
-    // - After the first send failure, stop forwarding entirely (no further mapping/bounds/sends),
-    //   but keep draining the typed backend stream until it ends.
-    // - Finality signal for DR-0012 gating is the drop of this `Sender`; the sender MUST be
-    //   dropped only once the backend stream has ended (receiver drop is not finality).
-    let mut forward = true;
-    while let Some(outcome) = events.next().await {
-        lost += u64::from(outcome.is_err());
-        if !forward {
-            continue;
-        }
-
-        let mapped: Vec<AgentWrapperEvent> = match outcome {
-            Ok(ev) => adapter.map_event(ev),
-            Err(err) => vec![pump_error_event(
-                adapter.kind(),
-                adapter.redact_error(BackendHarnessErrorPhase::Stream, &err),
-            )],
-        };
-
-        for event in mapped {
-            for bounded in crate::bounds::enforce_event_bounds(event) {
-                if tx.send(bounded).await.is_err() {
-                    forward = false;
-                    if let Some(signal) = events_observability.as_ref() {
-                        signal.signal();
-                    }
-                    break;
-                }
-            }
-            if !forward {
-                break;
-            }
-        }
-    }
-
-    // Finality signal (BH-C04): drop the sender only after the backend stream ends.
-    drop(tx);
-    lost
 }
 
 #[allow(dead_code)]
@@ -582,6 +475,15 @@ pub(crate) async fn run_harnessed_backend_control<A: BackendHarnessAdapter, E: C
             signal.cancel();
         }
     };
+    // The handle's own closure holds the lease, so it lives as long as any clone of the handle.
+    let lease = Lease::new(signal_cancel.clone());
+    let signal_cancel = {
+        let lease = Arc::clone(&lease);
+        move || {
+            let _lease = &lease;
+            signal_cancel();
+        }
+    };
     let cancel = match observation {
         Some(observation) => AgentWrapperCancelHandle::new_with_settlement_and_process_observation(
             signal_cancel,
@@ -605,45 +507,22 @@ pub(crate) async fn run_harnessed_backend_control<A: BackendHarnessAdapter, E: C
     ));
 
     let (events, completion) = crate::run_handle_gate::gated_run_parts(rx, completion_rx);
-    Ok(E::control(events, completion, cancel))
+    Ok(E::control(
+        Box::pin(Leased::new(events, &lease)),
+        Box::pin(Leased::new(completion, &lease)),
+        cancel,
+    ))
 }
 
+/// The same run without a cancel handle. Its events and completion alone keep it alive.
 pub(crate) async fn run_harnessed_backend<A: BackendHarnessAdapter>(
     adapter: Arc<A>,
     defaults: BackendDefaults,
     request: AgentWrapperRunRequest,
 ) -> Result<AgentWrapperRunHandle, AgentWrapperError> {
-    let normalized = normalize_request(adapter.as_ref(), &defaults, request)?;
-    let agent_kind = normalized.agent_kind.clone();
-    let (tx, rx) = mpsc::channel::<AgentWrapperEvent>(super::DEFAULT_EVENT_CHANNEL_CAPACITY);
-    let (completion_tx, completion_rx) =
-        oneshot::channel::<Result<AgentWrapperCompletion, AgentWrapperError>>();
-
-    tokio::spawn(async move {
-        let spawn_outcome = adapter.spawn(normalized).await;
-        let spawned = match spawn_outcome {
-            Ok(spawned) => spawned,
-            Err(err) => {
-                let message = adapter.redact_error(BackendHarnessErrorPhase::Spawn, &err);
-                surface_spawn_failure(
-                    agent_kind,
-                    message,
-                    adapter.error_reason(&err),
-                    tx,
-                    completion_tx,
-                )
-                .await;
-                return;
-            }
-        };
-
-        start_backend_runtime(adapter, spawned, tx, completion_tx);
-    });
-
-    Ok(crate::run_handle_gate::build_gated_run_handle(
-        rx,
-        completion_rx,
-    ))
+    run_harnessed_backend_control::<A, AgentWrapperEvent>(adapter, defaults, request, None)
+        .await
+        .map(|control| control.handle)
 }
 
 #[cfg(test)]

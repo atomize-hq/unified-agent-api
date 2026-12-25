@@ -12,10 +12,12 @@ use std::{
 };
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
-    process::{Child, ChildStdout, Command},
+    process::{Child, ChildStderr, ChildStdout, Command},
     sync::{oneshot, Notify},
     time,
 };
+
+use crate::until_exit::UntilExit;
 
 const WAIT_FAILED: u8 = 1;
 const STDIN_FAILED: u8 = 2;
@@ -510,7 +512,7 @@ impl StderrMode {
         matches!(self, Self::Capture { .. })
     }
 }
-async fn read_stderr(reader: tokio::process::ChildStderr, mode: StderrMode) -> io::Result<Vec<u8>> {
+async fn read_stderr(reader: UntilExit<ChildStderr>, mode: StderrMode) -> io::Result<Vec<u8>> {
     read_stderr_to(reader, tokio::io::stderr(), mode).await
 }
 async fn read_stderr_to<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
@@ -556,7 +558,7 @@ pub(crate) async fn drive_child<T, F, Fut>(
 ) -> ChildOutcome<T>
 where
     T: Send + 'static,
-    F: FnOnce(ChildStdout) -> Fut + Send + 'static,
+    F: FnOnce(UntilExit<ChildStdout>) -> Fut + Send + 'static,
     Fut: Future<Output = io::Result<T>> + Send + 'static,
 {
     let requires_stderr = stderr_mode.requires_pipe();
@@ -576,8 +578,7 @@ where
         0
     });
     let stdin = child.stdin.take();
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
+    let (exited, stdout, stderr) = crate::until_exit::take_output(&mut child);
     let mut stdin_task = Some(tokio::spawn({
         let stop = Arc::clone(&stop);
         async move {
@@ -743,6 +744,7 @@ where
                 }
             }
         }
+        exited.send_replace(status.is_some());
     }
     let stdin = input_outcome.expect("stdin owner joined");
     let status = status.expect("child wait attempted");

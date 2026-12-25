@@ -699,6 +699,8 @@ mod connection;
 mod default_approval;
 #[path = "codex_native_bridge/identity.rs"]
 mod identity;
+#[path = "codex_native_bridge/left_behind.rs"]
+mod left_behind;
 #[path = "codex_native_bridge/limits.rs"]
 mod limits;
 #[path = "codex_native_bridge/policy_validation.rs"]

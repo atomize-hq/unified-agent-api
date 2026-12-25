@@ -126,10 +126,6 @@ url = "{url}/mcp"
         }))
     }
 
-    fn default_time_limit(&self) -> Option<Duration> {
-        CodexBackendConfig::default().default_timeout
-    }
-
     fn is_run(&self, arguments: &str) -> bool {
         arguments
             .split_whitespace()
