@@ -271,6 +271,8 @@ pub struct CliOverrides {
     pub reasoning: ReasoningOverrides,
     pub approval_policy: Option<ApprovalPolicy>,
     pub sandbox_mode: Option<SandboxMode>,
+    /// See [`crate::CodexClientBuilder::enforce_sandbox`].
+    pub enforce_sandbox: bool,
     pub safety_override: SafetyOverride,
     pub profile: Option<String>,
     pub cd: Option<PathBuf>,
@@ -293,6 +295,7 @@ impl Default for CliOverrides {
             reasoning: ReasoningOverrides::default(),
             approval_policy: None,
             sandbox_mode: None,
+            enforce_sandbox: false,
             safety_override: SafetyOverride::Inherit,
             profile: None,
             cd: None,

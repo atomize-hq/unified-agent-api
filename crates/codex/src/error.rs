@@ -66,6 +66,9 @@ pub enum CodexError {
         #[source]
         source: serde_json::Error,
     },
+    /// The run was not started. `reason` is a fixed text without any setting's value.
+    #[error("the sandbox cannot be enforced: {reason}")]
+    SandboxNotEnforced { reason: &'static str },
     #[error("prompt must not be empty")]
     EmptyPrompt,
     #[error("sandbox command must not be empty")]

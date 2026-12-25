@@ -78,6 +78,7 @@ async fn spawn_and_drain(
                 external_sandbox: false,
                 approval_policy: None,
                 sandbox_mode: CodexSandboxMode::WorkspaceWrite,
+                enforce_sandbox: false,
                 resume,
                 fork: None,
                 launch: Default::default(),

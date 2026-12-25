@@ -147,7 +147,8 @@ async fn a_fork_is_one_exec_with_every_option_before_the_word_fork() {
     let sandboxed = |mode: &'static str| [never.as_slice(), &["--sandbox", mode]].concat();
     for (options, before, after) in [
         (vec![], sandboxed("workspace-write"), vec![]),
-        (vec![level("read_only")], sandboxed("read-only"), vec![]),
+        // Its sandbox is in the settings, see `codex_enforced_sandbox.rs`.
+        (vec![level("read_only")], never.to_vec(), vec![]),
         (
             vec![level("full_access")],
             sandboxed("danger-full-access"),

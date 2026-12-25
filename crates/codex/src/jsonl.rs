@@ -165,6 +165,7 @@ fn clone_codex_error(err: &CodexError) -> CodexError {
                 source: <serde_json::Error as serde::de::Error>::custom(source.to_string()),
             }
         }
+        CodexError::SandboxNotEnforced { reason } => CodexError::SandboxNotEnforced { reason },
         CodexError::EmptyPrompt => CodexError::EmptyPrompt,
         CodexError::EmptySandboxCommand => CodexError::EmptySandboxCommand,
         CodexError::EmptyExecPolicyCommand => CodexError::EmptyExecPolicyCommand,

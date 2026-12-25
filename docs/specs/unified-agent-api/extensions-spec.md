@@ -175,8 +175,11 @@ What the agent's own tools may change on this computer. The same word means the 
 | `"workspace_write"` | Yes | Only in the folders of `agent_api.exec.add_dirs.v1` and the temporary folder |
 | `"full_access"` | Yes | Yes |
 
-- Absent: `workspace_write` protection. A backend that cannot give that protection MUST NOT advertise
-  this key.
+- Absent: `workspace_write` protection, except for commands that the user's saved rules allow. A backend that
+  cannot give that protection MUST NOT advertise this key.
+- **`"read_only"` and `"workspace_write"` beat what the user once allowed.** A saved rule that allows a command
+  MUST NOT let it do more than the table says. A rule that forbids a command still holds. A backend that can tell
+  that the level would not hold MUST fail the run before it starts, and MUST NOT run it with less protection.
 - With this key no run waits for a person. What the level does not allow is refused to the agent. A
   request that also asks for approval prompts MUST fail before spawn.
 - `"full_access"` MUST fail before spawn unless the host allowed it in the backend's configuration, with

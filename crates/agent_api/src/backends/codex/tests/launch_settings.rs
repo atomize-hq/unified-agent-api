@@ -37,12 +37,15 @@ fn a_safety_level_sets_the_sandbox_and_asks_nobody() {
             let route = (EXT_NON_INTERACTIVE, json!(non_interactive));
             let policy = policy([level, route], true).unwrap();
             assert_eq!(policy.sandbox_mode, sandbox);
+            let has_sandbox = sandbox != CodexSandboxMode::DangerFullAccess;
+            assert_eq!(policy.enforce_sandbox, has_sandbox);
             assert_eq!(policy.approval_policy, Some(CodexApprovalPolicy::Never));
             assert_eq!(policy.non_interactive, non_interactive);
         }
     }
     let without = policy([], false).unwrap();
     assert_eq!(without.sandbox_mode, CodexSandboxMode::WorkspaceWrite);
+    assert!(!without.enforce_sandbox);
     assert_eq!(without.approval_policy, None);
 }
 

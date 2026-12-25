@@ -1,0 +1,339 @@
+use std::path::PathBuf;
+
+use futures_util::StreamExt;
+use serde_json::{json, Value};
+
+use super::*;
+use crate::{ExecProcessCustody, ExecStreamError, ExecStreamRequest, ForkRequest, ResumeRequest};
+
+const NAME: &str = "unified_agent_api";
+
+/// Logs every command line, answers the question with `answers` and runs like Codex.
+struct Fake {
+    dir: tempfile::TempDir,
+    binary: PathBuf,
+}
+
+impl Fake {
+    fn new(settings: Value, limits: Value) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let answers = [
+            json!({"id": 0, "result": {}}),
+            json!({"method": "some/notice", "params": {}}),
+            json!({"id": 2, "result": {"requirements": limits}}),
+            json!({"id": 1, "result": {"config": settings}}),
+        ];
+        let answers = answers.map(|answer| format!("{answer}\n")).concat();
+        std_fs::write(dir.path().join("answers"), answers).unwrap();
+        let script = r#"#!/bin/bash
+here=$(dirname "$0")
+printf '%s\n' "$PWD|$MARK|$*" >> "$here/log"
+if [ "${@: -1}" = app-server ]; then
+  for _ in 1 2 3 4; do read -r line; echo "$line" >> "$here/asked"; done
+  [ -e "$here/hangs" ] && sleep 60
+  cat "$here/answers"
+  cat > /dev/null
+  exit 0
+fi
+cat > /dev/null
+echo '{"type":"thread.started","thread_id":"thread-1"}'
+"#;
+        let binary = write_fake_codex(dir.path(), script);
+        Self { dir, binary }
+    }
+
+    fn client(&self, mode: SandboxMode) -> crate::CodexClientBuilder {
+        CodexClient::builder()
+            .binary(&self.binary)
+            .working_dir(self.dir.path())
+            .timeout(Duration::from_secs(20))
+            .mirror_stdout(false)
+            .quiet(true)
+            .auto_reasoning_defaults(false)
+            .approval_policy(ApprovalPolicy::Never)
+            .sandbox_mode(mode)
+            .enforce_sandbox(true)
+    }
+
+    /// The command lines so far, without folder and environment.
+    fn runs(&self) -> Vec<String> {
+        let log = std_fs::read_to_string(self.dir.path().join("log")).unwrap_or_default();
+        log.lines().map(String::from).collect()
+    }
+}
+
+/// What Codex 0.156.1 answers when nothing interferes. It fills in what was not set with `null`.
+fn effective(base: &str, more: Value) -> Value {
+    let mut settings = json!({
+        "model": null,
+        "default_permissions": NAME,
+        "permissions": {NAME: {
+            "description": null, "extends": base, "workspace_roots": null, "network": null,
+            "filesystem": {"glob_scan_max_depth": null, "/unified-agent-api/no-such-path": "deny"},
+        }},
+        "sandbox_workspace_write": null,
+    });
+    let entries = more.as_object().unwrap().clone();
+    settings.as_object_mut().unwrap().extend(entries);
+    settings
+}
+
+fn request() -> ExecStreamRequest {
+    ExecStreamRequest {
+        prompt: "go".into(),
+        ephemeral: false,
+        ignore_rules: false,
+        ignore_user_config: false,
+        idle_timeout: None,
+        output_last_message: None,
+        output_schema: None,
+        json_event_log: None,
+    }
+}
+
+async fn start(client: &CodexClient, custody: &ExecProcessCustody) -> Result<(), ExecStreamError> {
+    let env = std::collections::BTreeMap::new();
+    let run = client.stream_exec_with_env_overrides_custody(request(), &env, custody);
+    let mut run = run.await?;
+    while run.events.next().await.is_some() {}
+    run.completion.await.map(drop)
+}
+
+fn reason(error: ExecStreamError) -> &'static str {
+    match error {
+        ExecStreamError::Codex(CodexError::SandboxNotEnforced { reason }) => reason,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn every_kind_of_run_gets_the_profile_in_place_of_the_sandbox_option() {
+    let _guard = env_guard_async().await;
+    for (mode, base) in [
+        (SandboxMode::ReadOnly, ":read-only"),
+        (SandboxMode::WorkspaceWrite, ":workspace"),
+    ] {
+        let fake = Fake::new(effective(base, json!({})), Value::Null);
+        let client = fake.client(mode).config_override("a", "1").build();
+        let env = [("MARK".to_string(), "mine".to_string())].into();
+        let custody = ExecProcessCustody::new();
+        let new = client.stream_exec_with_env_overrides_custody(request(), &env, &custody);
+        new.await.unwrap().completion.await.unwrap();
+        let resume = ResumeRequest::with_id("old").prompt("go");
+        let resume = client.stream_resume_with_env_overrides_custody(resume, &env, &custody);
+        resume.await.unwrap().completion.await.unwrap();
+        let fork = ForkRequest::new("old").prompt("go");
+        let fork = client.stream_fork_with_env_overrides_custody(fork, &env, &custody);
+        fork.await.unwrap().completion.await.unwrap();
+
+        // The questions are programs of the run.
+        custody.settle().await.unwrap();
+        assert_eq!(custody.observed_process_terminations().len(), 6);
+
+        let start = format!("{}|mine|", fake.dir.path().display());
+        let profile = format!(
+            "--config a=1 --config default_permissions=\"{NAME}\" --config permissions.{NAME}="
+        );
+        let runs = fake.runs();
+        assert_eq!(runs.len(), 6);
+        for (index, end) in ["", " resume old -", " fork old -"].iter().enumerate() {
+            let (asked, run) = (&runs[index * 2], &runs[index * 2 + 1]);
+            let settings = asked.strip_suffix(" app-server").expect(asked);
+            assert!(settings.starts_with(&(start.clone() + &profile)), "{asked}");
+            assert!(settings.contains(base), "{asked}");
+            let run = run.strip_prefix(settings).expect(run);
+            let options =
+                " --ask-for-approval never exec --color never --skip-git-repo-check --json";
+            assert!(run.starts_with(options), "{run}");
+            assert!(run.ends_with(&format!(".txt{end}")), "{run}");
+        }
+        let asked = std_fs::read_to_string(fake.dir.path().join("asked")).unwrap();
+        let folder = json!({"cwd": fake.dir.path()}).to_string();
+        assert_eq!(asked.matches(&folder).count(), 3, "{asked}");
+    }
+}
+
+#[tokio::test]
+async fn the_users_own_workspace_settings_still_count() {
+    let _guard = env_guard_async().await;
+    let own = json!({"sandbox_workspace_write": {
+        "network_access": true, "writable_roots": ["/a \"b\""],
+        "exclude_slash_tmp": true, "exclude_tmpdir_env_var": false,
+    }});
+    for (mode, base, kept) in [
+        (SandboxMode::WorkspaceWrite, ":workspace", true),
+        // They never opened a read-only sandbox.
+        (SandboxMode::ReadOnly, ":read-only", false),
+    ] {
+        let fake = Fake::new(effective(base, own.clone()), Value::Null);
+        let client = fake.client(mode).build();
+        start(&client, &ExecProcessCustody::new()).await.unwrap();
+        let run = fake.runs().pop().unwrap();
+        let after = run.split(&format!("permissions.{NAME}=")).nth(1).unwrap();
+        let profile = after.split(" --ask-for-approval").next().unwrap();
+        let profile: toml::Table = format!("x = {profile}").parse().unwrap();
+        let mut expected = json!({
+            "extends": base, "filesystem": {"/unified-agent-api/no-such-path": "deny"},
+        });
+        if kept {
+            expected["network"] = json!({"enabled": true});
+            expected["filesystem"]["/a \"b\""] = json!("write");
+            expected["filesystem"][":slash_tmp"] = json!("read");
+        }
+        assert_eq!(serde_json::to_value(&profile["x"]).unwrap(), expected);
+    }
+}
+
+#[tokio::test]
+async fn a_run_whose_sandbox_would_not_hold_is_never_started() {
+    let _guard = env_guard_async().await;
+    let base = ":workspace";
+    let fine = effective(base, json!({}));
+    let mut opened = fine.clone();
+    opened["permissions"][NAME]["filesystem"]["/more"] = json!("write");
+    let mut network = fine.clone();
+    network["permissions"][NAME]["network"] = json!({"enabled": true});
+    let settings = "another setting changes or replaces the permission profile";
+    let profiles =
+        "an administrator limits permission profiles and does not allow unified_agent_api";
+    let mode = "an administrator does not allow this sandbox mode";
+    let silent = "Codex did not say which settings and limits would apply";
+    let unknown = "sandbox_workspace_write has a setting that is not known here";
+    let own = |own: Value| effective(base, json!({"sandbox_workspace_write": own}));
+    for (settings, limits, expected) in [
+        (
+            effective(base, json!({"default_permissions": ":workspace"})),
+            Value::Null,
+            settings,
+        ),
+        (opened, Value::Null, settings),
+        (network, Value::Null, settings),
+        // A Codex that does not know profiles.
+        (json!({"model": "m"}), Value::Null, settings),
+        (
+            fine.clone(),
+            json!({"allowedSandboxModes": ["read-only", "danger-full-access"]}),
+            mode,
+        ),
+        (fine.clone(), json!({"allowedSandboxModes": "?"}), mode),
+        (
+            fine.clone(),
+            json!({"allowedPermissionProfiles": {":workspace": true}}),
+            profiles,
+        ),
+        (
+            fine.clone(),
+            json!({"allowedPermissionProfiles": {NAME: false}}),
+            profiles,
+        ),
+        (own(json!({"new_setting": true})), Value::Null, unknown),
+        (own(json!({"writable_roots": [1]})), Value::Null, unknown),
+    ] {
+        let fake = Fake::new(settings, limits);
+        let client = fake.client(SandboxMode::WorkspaceWrite).build();
+        let error = start(&client, &ExecProcessCustody::new())
+            .await
+            .unwrap_err();
+        assert_eq!(reason(error), expected);
+        assert_eq!(fake.runs().len(), 1, "only the question");
+    }
+
+    for answers in [
+        "",
+        "not json\n",
+        "{\"id\":1,\"error\":{}}\n{\"id\":2,\"error\":{}}\n",
+    ] {
+        let fake = Fake::new(fine.clone(), Value::Null);
+        // Without an answer the server has to end by itself.
+        let script = "#!/bin/bash\nhere=$(dirname \"$0\"); echo \"$*\" >> \"$here/log\"\nfor _ in 1 2 3 4; do read -r _; done; cat \"$here/answers\"\n";
+        write_fake_codex(fake.dir.path(), script);
+        std_fs::write(fake.dir.path().join("answers"), answers).unwrap();
+        let client = fake.client(SandboxMode::WorkspaceWrite).build();
+        let error = start(&client, &ExecProcessCustody::new())
+            .await
+            .unwrap_err();
+        assert_eq!(reason(error), silent);
+        assert_eq!(fake.runs().len(), 1, "only the question");
+    }
+
+    // An administrator who allows the profile by name.
+    let limits = json!({
+        "allowedSandboxModes": ["workspace-write"],
+        "allowedPermissionProfiles": {":workspace": true, NAME: true},
+    });
+    let fake = Fake::new(fine, limits);
+    let client = fake.client(SandboxMode::WorkspaceWrite).build();
+    start(&client, &ExecProcessCustody::new()).await.unwrap();
+}
+
+#[tokio::test]
+async fn options_that_go_against_it_are_refused_before_any_program() {
+    let _guard = env_guard_async().await;
+    let fake = Fake::new(effective(":workspace", json!({})), Value::Null);
+    let write = || fake.client(SandboxMode::WorkspaceWrite);
+    let mut clients = vec![
+        fake.client(SandboxMode::DangerFullAccess),
+        write().approval_policy(ApprovalPolicy::OnRequest),
+        write().approve_for_me(true),
+        write().full_auto(true),
+        write().dangerously_bypass_approvals_and_sandbox(true),
+        write().profile("p"),
+        write().remote("ws://localhost:1"),
+        write().worktree(true),
+    ];
+    for name in [
+        "default_permissions",
+        "permissions.mine.extends",
+        "sandbox_mode",
+        " \"sandbox_mode\" ",
+        "sandbox_workspace_write.network_access",
+        "profile",
+    ] {
+        clients.push(write().config_override(name, "\"x\""));
+    }
+    for client in clients {
+        let custody = ExecProcessCustody::new();
+        reason(start(&client.build(), &custody).await.unwrap_err());
+        custody.settle().await.unwrap();
+        assert!(custody.observed_closed_before_any_spawn());
+    }
+
+    let client = write().build();
+    let mut without_settings = request();
+    without_settings.ignore_user_config = true;
+    reason(client.stream_exec(without_settings).await.err().unwrap());
+    let blocking = client.send_prompt("go").await.unwrap_err();
+    assert!(matches!(blocking, CodexError::SandboxNotEnforced { .. }));
+    assert!(fake.runs().is_empty());
+}
+
+#[tokio::test]
+async fn the_question_ends_with_the_run() {
+    let _guard = env_guard_async().await;
+    let fake = Fake::new(effective(":workspace", json!({})), Value::Null);
+    std_fs::write(fake.dir.path().join("hangs"), "").unwrap();
+
+    let client = fake.client(SandboxMode::WorkspaceWrite);
+    let client = client.timeout(Duration::from_millis(500)).build();
+    let custody = ExecProcessCustody::new();
+    let error = start(&client, &custody).await.unwrap_err();
+    assert!(matches!(
+        error,
+        ExecStreamError::Codex(CodexError::Timeout { .. })
+    ));
+    custody.settle().await.unwrap();
+
+    let client = fake.client(SandboxMode::WorkspaceWrite).build();
+    let custody = ExecProcessCustody::new();
+    let stop = async {
+        while fake.runs().len() < 2 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        custody.request_termination();
+    };
+    let (ended, ()) = tokio::join!(start(&client, &custody), stop);
+    assert!(ended.is_err());
+    custody.settle().await.unwrap();
+    assert_eq!(custody.observed_process_terminations().len(), 1);
+    assert_eq!(fake.runs().len(), 2, "no run after either question");
+}

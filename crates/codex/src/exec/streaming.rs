@@ -1,7 +1,7 @@
 use super::{
-    read_last_message, unique_temp_path, ExecCompletion, ExecStream, ExecStreamControl,
-    ExecStreamError, ExecStreamRequest, ExecTerminationHandle, ForkRequest, ResumeRequest,
-    ResumeSelector,
+    enforced_sandbox, read_last_message, unique_temp_path, ExecCompletion, ExecStream,
+    ExecStreamControl, ExecStreamError, ExecStreamRequest, ExecTerminationHandle, ForkRequest,
+    ResumeRequest, ResumeSelector,
 };
 use crate::{
     builder::{apply_cli_overrides, resolve_cli_overrides},
@@ -251,8 +251,19 @@ async fn start(
     } else {
         None
     };
-    let resolved_overrides =
+    let mut resolved_overrides =
         resolve_cli_overrides(&client.cli_overrides, &overrides, client.model.as_deref());
+    if client.cli_overrides.enforce_sandbox {
+        enforced_sandbox::enforce(
+            client,
+            &mut resolved_overrides,
+            ignore_user_config,
+            env_overrides,
+            &dir_path,
+            custody,
+        )
+        .await?;
+    }
 
     let mut command = Command::new(client.command_env.binary_path());
     command

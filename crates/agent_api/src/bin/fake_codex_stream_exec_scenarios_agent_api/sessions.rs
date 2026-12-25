@@ -1,4 +1,5 @@
-//! `codex app-server` as an unattended resume uses it: initialize, list the sessions, leave.
+//! `codex app-server` as a run uses it before it starts: to list the sessions, or to ask which settings and
+//! administrator limits apply.
 use std::{
     env,
     io::{self, BufRead, Write},
@@ -7,6 +8,25 @@ use std::{
 
 /// The most recently updated session the list reports.
 pub(super) const LAST_SESSION_ID: &str = "last-session";
+
+/// The settings of the command line, with the profile that a run with a safety level asks for.
+fn effective() -> serde_json::Value {
+    let asked: Vec<String> = env::args().collect();
+    let base = |base: &str| {
+        asked
+            .iter()
+            .any(|arg| arg.contains(base))
+            .then(|| base.to_string())
+    };
+    let base = base(":read-only").or_else(|| base(":workspace"));
+    serde_json::json!({
+        "default_permissions": "unified_agent_api",
+        "permissions": {"unified_agent_api": {
+            "extends": base, "network": null,
+            "filesystem": {"/unified-agent-api/no-such-path": "deny"},
+        }},
+    })
+}
 
 pub(super) fn serve(out: &mut impl Write) -> io::Result<()> {
     let scenario = env::var("FAKE_CODEX_SCENARIO").unwrap_or_default();
@@ -62,6 +82,15 @@ pub(super) fn serve(out: &mut impl Write) -> io::Result<()> {
                         {"id": LAST_SESSION_ID, "cwd": cwd, "createdAt": 1, "updatedAt": 3},
                     ], "nextCursor": null}}),
                 }
+            }
+            Some("config/read") => serde_json::json!({"result": {"config": effective()}}),
+            Some("configRequirements/read") => {
+                if scenario == "question_hangs" {
+                    std::thread::sleep(Duration::from_secs(60));
+                }
+                let limits = env::var("FAKE_CODEX_LIMITS").unwrap_or_else(|_| "null".into());
+                let limits: serde_json::Value = serde_json::from_str(&limits)?;
+                serde_json::json!({"result": {"requirements": limits}})
             }
             Some("shutdown") => serde_json::json!({"result": {}}),
             other => panic!("an unattended lookup must not send {other:?}"),

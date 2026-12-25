@@ -26,6 +26,7 @@ use super::{
 };
 
 mod forks;
+mod rules;
 mod settings;
 
 pub struct Codex;
@@ -218,6 +219,7 @@ url = "{url}/mcp"
         sandbox_command(bench, report)?;
         full_auto(bench, report)?;
         forks::all(bench, report)?;
+        rules::all(bench, report)?;
         settings::started_programs(bench, report)?;
         settings::approvals(bench, report)?;
         settings::project_and_approvals(bench, report)

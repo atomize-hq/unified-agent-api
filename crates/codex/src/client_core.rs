@@ -44,6 +44,7 @@ impl CodexClient {
         args: Vec<OsString>,
         overrides: CliOverridesPatch,
     ) -> Result<ApplyDiffArtifacts, CodexError> {
+        self.refuse_enforced_sandbox()?;
         let dir_ctx = self.directory_context()?;
         let resolved_overrides =
             resolve_cli_overrides(&self.cli_overrides, &overrides, self.model.as_deref());

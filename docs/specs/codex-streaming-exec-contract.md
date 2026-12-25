@@ -74,10 +74,70 @@ Runtime rejection parity (pinned):
 
 - `agent_api.config.effort.v1` is passed as `--config model_reasoning_effort="<word>"`. Through the shared
   API the wrapper MUST NOT add an effort, reasoning summary or verbosity of its own.
-- `agent_api.exec.safety_level.v1` is passed as `--sandbox` with `read-only`, `workspace-write` or
-  `danger-full-access`, and the approval policy is `never`.
+- `agent_api.exec.safety_level.v1` sets the approval policy to `never`. `full_access` is passed as
+  `--sandbox danger-full-access`. The other two are passed as a permission profile, see "Safety levels and
+  saved rules".
 - `docs/specs/codex-custom-settings-contract.md` owns the rest. The lookup of the last session MUST get the
   same settings as the run that follows it.
+
+## Safety levels and saved rules (pinned)
+
+Codex saves rules in `rules/*.rules` in its home, in a trusted project and in `/etc/codex`. With `--sandbox`, a
+command whose every part an allow rule matches runs **outside** the sandbox, also with `read-only`.
+
+The safety levels `read_only` and `workspace_write` MUST keep such a command inside, on new, resumed and forked
+runs. In the codex crate `CodexClientBuilder::enforce_sandbox(true)` does this for `stream_exec*`,
+`stream_resume*` and `stream_fork*`, the custody methods included. Other methods of a client with this option
+that could run the model MUST fail.
+
+**What the run gets**, in place of `--sandbox`, as the last two `--config`:
+
+```text
+--config default_permissions="unified_agent_api"
+--config permissions.unified_agent_api={ extends = ":read-only", filesystem = { "/unified-agent-api/no-such-path" = "deny" } }
+```
+
+- `workspace_write` extends `:workspace`. Codex keeps a command inside when the profile denies some path. That
+  path does not exist, so nothing else changes. Codex does not document this effect.
+- Extra folders stay `--add-dir`. With `read_only` they are not writable, as before.
+- For `workspace_write` the user's own `sandbox_workspace_write` still counts. Its `writable_roots`,
+  `network_access`, `exclude_slash_tmp` and `exclude_tmpdir_env_var` go into the profile, as Codex reads them
+  only for `--sandbox`.
+- Commands see `CODEX_PERMISSION_PROFILE` in their environment. Access is otherwise the same as with
+  `--sandbox`: working folder, `.git`, `.codex`, `.agents`, `/tmp`, `$TMPDIR`, home and network.
+
+**The question before the run.** One `codex app-server`, a process of the run with the same settings, folder and
+environment, is sent `config/read` and `configRequirements/read`. It opens no session. The run MUST fail with
+`the sandbox cannot be enforced: <reason>` (`NotStarted`), and MUST NOT fall back to `--sandbox`, when:
+
+- an administrator's `allowed_sandbox_modes` lacks the mode, or `allowed_permission_profiles` is set and does not
+  allow `unified_agent_api`. Codex would put a profile that rules can open in its place. An administrator can
+  allow the profile by that name;
+- the effective profile is not exactly the one above, because a managed setting, the user or a trusted project
+  sets `default_permissions` or a profile of the same name;
+- `sandbox_workspace_write` has a setting that is not named above, or Codex does not answer.
+
+The crate also refuses, before any program: a sandbox mode other than these two, an approval policy other than
+`never`, `approve_for_me`, `full_auto`, the bypass option, `--profile`, `--remote`, `--worktree`,
+`ignore_user_config`, and a caller's own `default_permissions`, `permissions`, `profile`, `sandbox_mode` or
+`sandbox_workspace_write`. The shared API refuses these settings already, see `codex-custom-settings-contract.md`.
+
+A time limit of the shared API covers the question and the run together. In the crate each gets the client's own.
+
+**What is covered:** commands the model runs with Codex's `exec_command` tool, those of its sub-agents
+included. `apply_patch` never took an allow rule into account, and stays inside too.
+
+**What is not:**
+
+- MCP servers, `notify`, hooks and sign-in commands. They run outside the sandbox at every level.
+- Runs without a safety level, with `backend.codex.exec.sandbox_mode`, with `full_access` or with external
+  sandbox. They ask nothing and are started as before, so allow rules count for the first two.
+- Runs with noninteractive false.
+- A setting that changes between the question and the run.
+
+Rules that forbid a command hold everywhere. `agent check codex` tests allow and forbid rules on all three kinds
+of run, and the access. The limits of an administrator were tested by hand with 0.156.1 on Linux, from files in
+`/etc/codex`. Limits from a cloud account or from macOS device management were not tested.
 
 ## Failures Codex reports itself (pinned)
 
@@ -163,19 +223,21 @@ codex [--config <name>=<value>]... <safety> exec --color never --skip-git-repo-c
 
 | What was asked for | `<safety>` |
 |---|---|
-| nothing, or `workspace_write` | `--ask-for-approval never --sandbox workspace-write` |
-| `read_only` | `--ask-for-approval never --sandbox read-only` |
+| nothing | `--ask-for-approval never --sandbox workspace-write` |
+| `read_only`, `workspace_write` | `--ask-for-approval never`, and two more `--config`, see "Safety levels and saved rules" |
 | `full_access` | `--ask-for-approval never --sandbox danger-full-access` |
 | external sandbox | `--dangerously-bypass-approvals-and-sandbox` |
 
 - `--config` comes in this order: `approval_policy="never"` (not with external sandbox), then
-  `model_reasoning_effort`, `projects` and the caller's own settings, sorted by name. `projects` is always there.
+  `model_reasoning_effort`, `projects` and the caller's own settings, sorted by name, then the two of the safety
+  level. `projects` is always there.
 - The prompt goes to stdin with one line break after it.
-- A new run is the same command without `fork <session id>` and `-`. A resumed one has `resume` for `fork`.
+- A new run is the same command without `fork <session id> -`. A resumed one has `resume` for `fork`.
 
 **Before the run.** Extra folders make the wrapper ask what this Codex can do: `--version`,
 `features list --json`, `features list` and `--help`, each a process of the run. For the last session one
-`codex app-server` lists the sessions, as described below for resume. Nothing else is started.
+`codex app-server` lists the sessions, as described below for resume. The safety levels `read_only` and
+`workspace_write` make it ask one `codex app-server` what applies. Nothing else is started.
 
 **Environment and files.** The process gets the environment of the caller's process, the host's and the
 request's values, `CODEX_HOME` when the host set one, and `CODEX_BINARY`. Its working folder is the request's.
@@ -296,7 +358,8 @@ which could read it as an option. A Codex without `thread/list`
 therefore cannot resume `last`. One time limit covers the whole run, counted from the caller's
 request: the checks that extra folders need, the lookup, the start of exec and exec itself. Nothing
 begins once it has passed, and whatever was running is gone before the timeout is reported. Every
-other streaming run counts its timeout from the start of exec's process. Cancellation stops the
+other streaming run counts its timeout from the start of exec's process, except that with the safety levels
+`read_only` and `workspace_write` it counts from the caller's request too. Cancellation stops the
 lookup, and process observations report its process before the run's own. An id that names no
 session, including one that disappears after the lookup, is recognised by Codex's `no rollout found`
 as well as by its earlier wording.

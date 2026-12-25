@@ -61,6 +61,7 @@ pub(super) struct ExecFlowRequest {
     pub(super) external_sandbox: bool,
     pub(super) approval_policy: Option<super::CodexApprovalPolicy>,
     pub(super) sandbox_mode: super::CodexSandboxMode,
+    pub(super) enforce_sandbox: bool,
     pub(super) launch: super::launch_settings::LaunchSettings,
     pub(super) continued: Option<Continued>,
     pub(super) prompt: String,
@@ -218,6 +219,7 @@ pub(super) async fn spawn_exec_flow(
         external_sandbox,
         approval_policy,
         sandbox_mode,
+        enforce_sandbox,
         launch,
         continued,
         prompt,
@@ -237,7 +239,8 @@ pub(super) async fn spawn_exec_flow(
         .color_mode(codex::ColorMode::Never)
         // Otherwise the wrapper picks the effort itself, over the settings of the user and the caller.
         .auto_reasoning_defaults(false)
-        .sandbox_mode(map_sandbox_mode(&sandbox_mode));
+        .sandbox_mode(map_sandbox_mode(&sandbox_mode))
+        .enforce_sandbox(enforce_sandbox);
 
     if external_sandbox {
         builder = builder.dangerously_bypass_approvals_and_sandbox(true);
@@ -287,8 +290,8 @@ pub(super) async fn spawn_exec_flow(
         }
     }
 
-    // A run that a lookup comes before is several programs, and one limit covers all of them, from the
-    // caller's request on.
+    // A run that a lookup or a question about its sandbox comes before is several programs, and one limit
+    // covers all of them, from the caller's request on.
     let budget = last_session::Budget::new(effective_timeout, started_at);
     let has_add_dirs = !add_dirs.is_empty();
     if has_add_dirs {
@@ -313,8 +316,7 @@ pub(super) async fn spawn_exec_flow(
     }
 
     // Codex crate treats `Duration::ZERO` as “no timeout”. It counts from the moment the program
-    // exists, so a run that a lookup comes before leaves the limit to the budget.
-    let mut run_timeout = effective_timeout.unwrap_or(Duration::ZERO);
+    // exists, so a run of several programs leaves the limit to the budget.
     let mut looked_up = false;
     let source = match continued.as_ref().map(Continued::selector) {
         None => None,
@@ -332,12 +334,15 @@ pub(super) async fn spawn_exec_flow(
                 budget,
             );
             let id = id.await?;
-            run_timeout = Duration::ZERO;
             looked_up = true;
             Some(id)
         }
     };
-    builder = builder.timeout(run_timeout);
+    let budgeted = looked_up || enforce_sandbox;
+    builder = builder.timeout(match effective_timeout {
+        Some(limit) if !budgeted => limit,
+        _ => Duration::ZERO,
+    });
     builder = builder.add_dirs(add_dirs);
 
     let client = builder.build();
@@ -381,7 +386,7 @@ pub(super) async fn spawn_exec_flow(
             }
         }
     };
-    let handle = if looked_up {
+    let handle = if budgeted {
         budget.bounds(&custody, run).await?
     } else {
         run.await
@@ -410,7 +415,7 @@ pub(super) async fn spawn_exec_flow(
     let events_observability = waits_on_event_classification.then(EventObservabilitySignal::new);
     tokio::spawn(async move {
         let mut events_done_rx = Some(events_done_rx);
-        let outcome = if looked_up {
+        let outcome = if budgeted {
             budget.bounds(&custody, completion).await
         } else {
             Ok(completion.await)

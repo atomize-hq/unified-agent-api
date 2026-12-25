@@ -139,6 +139,8 @@ pub(super) struct CodexExecPolicy {
     pub(super) external_sandbox: bool,
     pub(super) approval_policy: Option<CodexApprovalPolicy>,
     pub(super) sandbox_mode: CodexSandboxMode,
+    /// Saved allow rules must not open the sandbox. Only a safety level asks for this.
+    pub(super) enforce_sandbox: bool,
     pub(super) resume: Option<super::SessionSelectorV1>,
     pub(super) fork: Option<super::SessionSelectorV1>,
     pub(super) launch: super::launch_settings::LaunchSettings,
@@ -215,6 +217,7 @@ pub(super) fn validate_and_extract_exec_policy(
         external_sandbox,
         approval_policy,
         sandbox_mode,
+        enforce_sandbox: false,
         resume: None,
         fork: None,
         launch: Default::default(),

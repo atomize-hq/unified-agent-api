@@ -141,6 +141,7 @@ pub(super) fn apply_safety_level(
             SafetyLevel::WorkspaceWrite => CodexSandboxMode::WorkspaceWrite,
             SafetyLevel::FullAccess => CodexSandboxMode::DangerFullAccess,
         };
+        policy.enforce_sandbox = level != SafetyLevel::FullAccess;
     }
     if policy.sandbox_mode == CodexSandboxMode::DangerFullAccess && !host_allows_full_access {
         let what = match level {

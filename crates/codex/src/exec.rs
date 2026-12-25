@@ -26,6 +26,7 @@ use crate::{
     FlagState, ResumeSessionRequest, ThreadEvent,
 };
 
+mod enforced_sandbox;
 mod fork;
 mod streaming;
 pub use fork::ForkRequest;
@@ -290,6 +291,7 @@ impl CodexClient {
             ignore_user_config,
             overrides,
         } = request;
+        self.refuse_enforced_sandbox()?;
         let dir_ctx = self.directory_context()?;
         let dir_path = dir_ctx.path().to_path_buf();
         let needs_capabilities = self.output_schema || !self.add_dirs.is_empty();

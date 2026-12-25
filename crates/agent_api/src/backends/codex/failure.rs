@@ -101,6 +101,7 @@ fn of_exec(err: &ExecStreamError) -> Reason {
             | CodexError::WorkingDirectory { .. }
             | CodexError::PrepareOutputDirectory { .. }
             | CodexError::PrepareCodexHome { .. }
+            | CodexError::SandboxNotEnforced { .. }
             | CodexError::EmptyPrompt => Reason::NotStarted,
             _ => Reason::Other,
         },

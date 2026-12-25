@@ -5,8 +5,10 @@ Scope: `codex app-server` stdio JSON-RPC (fork flow primitives + streaming notif
 
 This document pins a **testable, zero-ambiguity** contract for the subset of the Codex app-server
 protocol, verified against Codex `0.156.1` (upstream commit
-`b412ff32c417f855c2b2d1581b77058eed87c84b`), that the Codex backend uses. It uses the app server in two cases:
+`b412ff32c417f855c2b2d1581b77058eed87c84b`), that the Codex backend uses. It uses the app server in three cases:
 
+- to ask which settings and limits apply, before a run with a safety level (`config/read` and
+  `configRequirements/read`, see `codex-streaming-exec-contract.md`, "Safety levels and saved rules");
 - to find the last session of a folder, before a resume or a fork (`thread/list`). `codex exec` then does the run;
 - to do the run itself, only when the request says `agent_api.exec.non_interactive=false`. Everything below
   about forks, turns and approvals is about these runs. Any other fork follows
@@ -221,7 +223,7 @@ been persisted when turn start or completion fails; this operation promises no r
 | `agent_api.config.model.v1` | `model` of `thread/start`, `thread/resume` or `thread/fork`, and of `turn/start` |
 | `agent_api.config.effort.v1` | `effort` of `turn/start` |
 | `agent_api.exec.add_dirs.v1` | `runtimeWorkspaceRoots` of the same `thread/*` request: the working folder, the extra folders in order, and the writable folders of the user's settings |
-| `agent_api.exec.safety_level.v1` | `sandbox` of the same `thread/*` request, with `approvalPolicy = "never"` |
+| `agent_api.exec.safety_level.v1` | `sandbox` of the same `thread/*` request, with `approvalPolicy = "never"`. Saved allow rules still open it on this route |
 | `agent_api.exec.project_settings.v1`, `backend.codex.config.v1` | `--config` when the server starts |
 
 - **Forks.** Without extra folders a fork MUST NOT get `runtimeWorkspaceRoots`, so it keeps those of its

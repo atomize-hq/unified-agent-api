@@ -222,6 +222,10 @@ pub(super) fn redact_exec_stream_error(err: &ExecStreamError) -> String {
         ExecStreamError::Codex(CodexError::NonZeroExit { status, .. }) => {
             format!("codex exited non-zero: {status:?} (stderr redacted)")
         }
+        // Its reason is a fixed text.
+        ExecStreamError::Codex(err @ CodexError::SandboxNotEnforced { .. }) => {
+            format!("codex backend error: {err}")
+        }
         ExecStreamError::Codex(err) => format!(
             "codex backend error: {} (details redacted when unsafe)",
             codex_error_kind(err)
@@ -430,6 +434,7 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
             external_sandbox,
             approval_policy,
             sandbox_mode,
+            enforce_sandbox,
             resume,
             fork,
             launch,
@@ -480,6 +485,7 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
                     external_sandbox,
                     approval_policy,
                     sandbox_mode,
+                    enforce_sandbox,
                     launch,
                     continued: resume.or(fork),
                     prompt,
