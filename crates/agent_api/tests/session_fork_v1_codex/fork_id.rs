@@ -46,10 +46,17 @@ async fn fork_id_does_not_list_and_starts_turn_on_forked_thread() {
     let handle = backend
         .run(AgentWrapperRunRequest {
             prompt: prompt.to_string(),
-            extensions: [(
-                "agent_api.session.fork.v1".to_string(),
-                json!({"selector":"id","id": source_thread_id}),
-            )]
+            extensions: [
+                ("agent_api.exec.non_interactive".to_string(), json!(false)),
+                (
+                    "backend.codex.exec.approval_policy".to_string(),
+                    json!("never"),
+                ),
+                (
+                    "agent_api.session.fork.v1".to_string(),
+                    json!({"selector":"id","id": source_thread_id}),
+                ),
+            ]
             .into_iter()
             .collect(),
             ..Default::default()
@@ -146,10 +153,17 @@ async fn fork_id_oversize_forked_thread_id_refuses_before_child_input() {
     let handle = backend
         .run(AgentWrapperRunRequest {
             prompt: prompt.to_string(),
-            extensions: [(
-                "agent_api.session.fork.v1".to_string(),
-                json!({"selector":"id","id": source_thread_id}),
-            )]
+            extensions: [
+                ("agent_api.exec.non_interactive".to_string(), json!(false)),
+                (
+                    "backend.codex.exec.approval_policy".to_string(),
+                    json!("never"),
+                ),
+                (
+                    "agent_api.session.fork.v1".to_string(),
+                    json!({"selector":"id","id": source_thread_id}),
+                ),
+            ]
             .into_iter()
             .collect(),
             ..Default::default()
@@ -231,10 +245,17 @@ async fn fork_id_forked_thread_id_len_1024_emits_handle_facet_and_does_not_warn(
     let handle = backend
         .run(AgentWrapperRunRequest {
             prompt: prompt.to_string(),
-            extensions: [(
-                "agent_api.session.fork.v1".to_string(),
-                json!({"selector":"id","id": source_thread_id}),
-            )]
+            extensions: [
+                ("agent_api.exec.non_interactive".to_string(), json!(false)),
+                (
+                    "backend.codex.exec.approval_policy".to_string(),
+                    json!("never"),
+                ),
+                (
+                    "agent_api.session.fork.v1".to_string(),
+                    json!({"selector":"id","id": source_thread_id}),
+                ),
+            ]
             .into_iter()
             .collect(),
             ..Default::default()
@@ -328,10 +349,17 @@ async fn fork_id_not_found_translates_to_session_not_found_and_never_leaks_backe
     let handle = backend
         .run(AgentWrapperRunRequest {
             prompt: prompt.to_string(),
-            extensions: [(
-                "agent_api.session.fork.v1".to_string(),
-                json!({"selector":"id","id": source_thread_id}),
-            )]
+            extensions: [
+                ("agent_api.exec.non_interactive".to_string(), json!(false)),
+                (
+                    "backend.codex.exec.approval_policy".to_string(),
+                    json!("never"),
+                ),
+                (
+                    "agent_api.session.fork.v1".to_string(),
+                    json!({"selector":"id","id": source_thread_id}),
+                ),
+            ]
             .into_iter()
             .collect(),
             ..Default::default()
@@ -404,6 +432,11 @@ async fn fork_id_with_accepted_add_dirs_rejects_before_app_server_startup() {
         prompt: "hello world".to_string(),
         working_dir: Some(working_dir),
         extensions: [
+            ("agent_api.exec.non_interactive".to_string(), json!(false)),
+            (
+                "backend.codex.exec.approval_policy".to_string(),
+                json!("never"),
+            ),
             (
                 "agent_api.session.fork.v1".to_string(),
                 json!({"selector":"id","id":"source"}),
@@ -457,6 +490,11 @@ async fn fork_id_non_directory_add_dirs_beats_fork_rejection() {
         prompt: "hello world".to_string(),
         working_dir: Some(working_dir),
         extensions: [
+            ("agent_api.exec.non_interactive".to_string(), json!(false)),
+            (
+                "backend.codex.exec.approval_policy".to_string(),
+                json!("never"),
+            ),
             (
                 "agent_api.session.fork.v1".to_string(),
                 json!({"selector":"id","id":"thread-123"}),

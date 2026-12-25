@@ -1,5 +1,5 @@
 #![cfg(unix)]
-use codex::{CodexClient, ExecProcessCustody, ExecStreamRequest, ResumeRequest};
+use codex::{CodexClient, ExecProcessCustody, ExecStreamRequest, ForkRequest, ResumeRequest};
 use futures_util::StreamExt;
 use std::{
     collections::BTreeMap,
@@ -125,6 +125,39 @@ async fn test_resume_completion_drop_keeps_owned_wait_and_stdio_cleanup_alive() 
         .await
         .unwrap()
         .unwrap();
+}
+
+/// The same process owner as for the other two: dropping every handle does not lose the child.
+#[tokio::test]
+async fn test_fork_completion_drop_keeps_owned_wait_and_stdio_cleanup_alive() {
+    let dir = tempfile::tempdir().unwrap();
+    let marker = dir.path().join("fork");
+    let env = BTreeMap::from([("READY".to_string(), marker.display().to_string())]);
+    let client = CodexClient::builder()
+        .binary(fixture(dir.path()))
+        .working_dir(dir.path())
+        .quiet(true)
+        .mirror_stdout(false)
+        .build();
+    let custody = ExecProcessCustody::new();
+    let control = client
+        .stream_fork_with_env_overrides_custody(ForkRequest::new("session"), &env, &custody)
+        .await
+        .unwrap();
+    admitted(&marker).await;
+    assert!(std::fs::read_to_string(&marker)
+        .unwrap()
+        .ends_with("fork session"));
+    drop(control.completion);
+    drop(control.events);
+    tokio::time::timeout(Duration::from_secs(3), custody.settle())
+        .await
+        .unwrap()
+        .unwrap();
+    let refused = client
+        .stream_fork_with_env_overrides_custody(ForkRequest::new("session"), &env, &custody)
+        .await;
+    assert!(refused.is_err(), "a settled owner starts nothing more");
 }
 
 #[tokio::test]

@@ -5,8 +5,12 @@ Scope: `codex app-server` stdio JSON-RPC (fork flow primitives + streaming notif
 
 This document pins a **testable, zero-ambiguity** contract for the subset of the Codex app-server
 protocol, verified against Codex `0.156.1` (upstream commit
-`b412ff32c417f855c2b2d1581b77058eed87c84b`), that is required to implement Unified Agent API session fork semantics for the Codex
-backend (`agent_api.session.fork.v1`).
+`b412ff32c417f855c2b2d1581b77058eed87c84b`), that the Codex backend uses. It uses the app server in two cases:
+
+- to find the last session of a folder, before a resume or a fork (`thread/list`). `codex exec` then does the run;
+- to do the run itself, only when the request says `agent_api.exec.non_interactive=false`. Everything below
+  about forks, turns and approvals is about these runs. Any other fork follows
+  `codex-streaming-exec-contract.md` ("Forks").
 
 This is a wrapper-facing contract (what `crates/codex` + `crates/agent_api` must implement and
 test). It does not attempt to document every app-server method.
@@ -60,7 +64,7 @@ Notes:
 - The wrapper currently sends `protocolVersion="2024-11-05"` (see `crates/codex/src/mcp/client.rs`);
   app-server MUST tolerate unknown/extra fields in `initialize` params.
 
-## Methods used by `agent_api.session.fork.v1` (pinned)
+## Methods a fork uses when noninteractive is false (pinned)
 
 This repo’s Codex fork mapping MUST use the following app-server methods:
 

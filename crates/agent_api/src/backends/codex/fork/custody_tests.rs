@@ -44,10 +44,20 @@ for line in sys.stdin:
             env: [("MCP_TURN_MARKER".into(), entered.display().to_string())]
                 .into_iter()
                 .collect(),
-            extensions: [(
-                "agent_api.session.fork.v1".into(),
-                serde_json::json!({"selector":"id","id":"component-source"}),
-            )]
+            extensions: [
+                (
+                    "agent_api.session.fork.v1".into(),
+                    serde_json::json!({"selector":"id","id":"component-source"}),
+                ),
+                (
+                    "agent_api.exec.non_interactive".to_string(),
+                    serde_json::json!(false),
+                ),
+                (
+                    "backend.codex.exec.approval_policy".to_string(),
+                    serde_json::json!("never"),
+                ),
+            ]
             .into_iter()
             .collect(),
             ..Default::default()
@@ -137,10 +147,20 @@ for line in sys.stdin:
                 ]
                 .into_iter()
                 .collect(),
-                extensions: [(
-                    "agent_api.session.fork.v1".into(),
-                    serde_json::json!({"selector":"id","id":"component-source"}),
-                )]
+                extensions: [
+                    (
+                        "agent_api.session.fork.v1".into(),
+                        serde_json::json!({"selector":"id","id":"component-source"}),
+                    ),
+                    (
+                        "agent_api.exec.non_interactive".to_string(),
+                        serde_json::json!(false),
+                    ),
+                    (
+                        "backend.codex.exec.approval_policy".to_string(),
+                        serde_json::json!("never"),
+                    ),
+                ]
                 .into_iter()
                 .collect(),
                 ..Default::default()
@@ -328,10 +348,20 @@ if os.environ['FORK_CHILD']=='component-child':
                     ]
                     .into_iter()
                     .collect(),
-                    extensions: [(
-                        "agent_api.session.fork.v1".into(),
-                        serde_json::json!({"selector":"id","id":"component-source"}),
-                    )]
+                    extensions: [
+                        (
+                            "agent_api.session.fork.v1".into(),
+                            serde_json::json!({"selector":"id","id":"component-source"}),
+                        ),
+                        (
+                            "agent_api.exec.non_interactive".to_string(),
+                            serde_json::json!(false),
+                        ),
+                        (
+                            "backend.codex.exec.approval_policy".to_string(),
+                            serde_json::json!("never"),
+                        ),
+                    ]
                     .into_iter()
                     .collect(),
                     ..Default::default()

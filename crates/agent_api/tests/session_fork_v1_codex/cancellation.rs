@@ -55,10 +55,17 @@ async fn explicit_cancel_interrupts_turn_and_completion_is_cancelled() {
             &kind,
             AgentWrapperRunRequest {
                 prompt: prompt.to_string(),
-                extensions: [(
-                    "agent_api.session.fork.v1".to_string(),
-                    json!({"selector":"id","id": source_thread_id}),
-                )]
+                extensions: [
+                    ("agent_api.exec.non_interactive".to_string(), json!(false)),
+                    (
+                        "backend.codex.exec.approval_policy".to_string(),
+                        json!("never"),
+                    ),
+                    (
+                        "agent_api.session.fork.v1".to_string(),
+                        json!({"selector":"id","id": source_thread_id}),
+                    ),
+                ]
                 .into_iter()
                 .collect(),
                 ..Default::default()

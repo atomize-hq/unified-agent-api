@@ -22,7 +22,7 @@ use tokio::time::Instant;
 
 use super::{
     recordings::{self, Recording},
-    script::{ModelRequest, Script},
+    script::{say, ModelRequest, Script},
     server::Server,
     Agent, BackendOptions, KEY_ENV, SECRET_KEY,
 };
@@ -41,20 +41,34 @@ pub const EFFORT: &str = "agent_api.config.effort.v1";
 pub const SAFETY_LEVEL: &str = "agent_api.exec.safety_level.v1";
 pub const PROJECT_SETTINGS: &str = "agent_api.exec.project_settings.v1";
 
-/// The two ways a caller can start a run. A fork is an extension on the first.
+/// What the session was told that a fork begins with.
+pub const SOURCE_PROMPT: &str = "remember KIWI";
+
+/// The ways a caller can start a run.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Route {
     Run,
     Interactive,
+    /// A run that begins with everything said in a session that this check made for it.
+    Fork,
 }
 
 impl Route {
-    pub const BOTH: [Self; 2] = [Self::Run, Self::Interactive];
+    pub const ALL: [Self; 3] = [Self::Run, Self::Interactive, Self::Fork];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Run => "run",
             Self::Interactive => "interactive",
+            Self::Fork => "fork",
+        }
+    }
+
+    /// How many runs its first session holds. A fork has that of its source too.
+    pub fn first_runs(self) -> u64 {
+        match self {
+            Self::Run | Self::Interactive => 1,
+            Self::Fork => 2,
         }
     }
 }
@@ -150,6 +164,11 @@ impl Ask {
 
     pub fn env(mut self, key: &str, value: &str) -> Self {
         self.request.env.insert(key.into(), value.into());
+        self
+    }
+
+    pub fn folder(mut self, folder: &Path) -> Self {
+        self.request.working_dir = Some(folder.into());
         self
     }
 
@@ -382,8 +401,12 @@ pub struct World<'a> {
 }
 
 impl<'a> World<'a> {
-    fn new(bench: &'a Bench, name: &str, scripts: Vec<Script>) -> std::io::Result<Self> {
+    fn new(bench: &'a Bench, name: &str, mut scripts: Vec<Script>) -> std::io::Result<Self> {
+        // Otherwise a script for another prompt answers, if a word of it is in the CLI's own instructions.
+        scripts.push(Script::new(SOURCE_PROMPT, vec![say("ok")]));
         let root = bench.root.join(name);
+        // Two scenarios in one folder would see each other's files.
+        fs::create_dir(&root)?;
         let folder = |name: &str| {
             let path = root.join(name);
             fs::create_dir_all(&path).map(|()| path)
@@ -498,7 +521,15 @@ impl<'a> World<'a> {
         }
     }
 
-    pub fn run(&self, ask: Ask) -> Seen {
+    pub fn run(&self, mut ask: Ask) -> Seen {
+        let told = |ask: &Ask, key| ask.request.extensions.contains_key(key);
+        if ask.route == Route::Fork && !told(&ask, FORK) && !told(&ask, RESUME) {
+            let Some(id) = self.run(Ask::new(Route::Run, SOURCE_PROMPT)).session_id() else {
+                // No run at all passes for no kind of result.
+                return Seen::default();
+            };
+            ask = ask.with(FORK, json!({"selector": "id", "id": id}));
+        }
         let launches_before = self.launches().len();
         let requests_before = self.server.requests().len();
         let Ask {
@@ -509,7 +540,8 @@ impl<'a> World<'a> {
             read_after,
             by_name,
         } = ask;
-        request.working_dir = Some(self.place.work.clone());
+        let folder = || self.place.work.clone();
+        request.working_dir.get_or_insert_with(folder);
         for (key, value) in self.env() {
             request.env.entry(key).or_insert(value);
         }
@@ -528,7 +560,6 @@ impl<'a> World<'a> {
             let (key, folder) = self.bench.agent.settings_env(&self.place);
             request.env.insert(key.into(), folder.display().to_string());
         }
-        let fork = request.extensions.contains_key(FORK);
         let started = Instant::now();
         let mut seen = Seen::default();
         self.bench
@@ -541,8 +572,6 @@ impl<'a> World<'a> {
         locked(&self.bench.given).push((self.name.clone(), seen.everything()));
         // A run with a line added on purpose shows that line, and proves nothing about the CLI.
         if !self.unknown_was_added() {
-            // A fork uses the interactive route, whichever way it was asked for.
-            let route = if fork { Route::Interactive } else { route };
             let unknown = seen.of(AgentWrapperEventKind::Unknown).map(|event| {
                 let what = event.message.as_deref().unwrap_or("without a name");
                 (route.name(), format!("{what} (in {})", self.name))

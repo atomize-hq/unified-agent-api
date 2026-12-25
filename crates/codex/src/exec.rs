@@ -26,7 +26,9 @@ use crate::{
     FlagState, ResumeSessionRequest, ThreadEvent,
 };
 
+mod fork;
 mod streaming;
+pub use fork::ForkRequest;
 
 #[derive(Clone)]
 pub struct ExecTerminationHandle {

@@ -42,15 +42,16 @@ impl Tokens {
     }
 }
 
-/// The run route tells the total only once, at the end. What a resumed session used before is not known.
-pub(super) fn of_exec(turn: &codex::TurnCompleted, resumed: bool) -> Option<AgentWrapperUsage> {
+/// `codex exec` tells the total only once, at the end. When the run began with a recorded session, what that
+/// one used before is in it and is not known.
+pub(super) fn of_exec(turn: &codex::TurnCompleted, has_source: bool) -> Option<AgentWrapperUsage> {
     let names = [
         "input_tokens",
         "cached_input_tokens",
         "output_tokens",
         "reasoning_output_tokens",
     ];
-    let covers = if resumed {
+    let covers = if has_source {
         AgentWrapperUsageScope::Session
     } else {
         AgentWrapperUsageScope::Run

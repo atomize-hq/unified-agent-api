@@ -12,39 +12,22 @@ use agent_api::{
 };
 use serde_json::{json, Value};
 
-use crate::support::{drain_to_none, fake_codex_app_server_binary};
+use crate::support::drain_to_none;
 
 const PINNED_EXTERNAL_SANDBOX_WARNING: &str =
     "DANGEROUS: external sandbox exec policy enabled (agent_api.exec.external_sandbox.v1=true)";
 
 #[tokio::test]
 async fn fork_id_external_sandbox_pins_jsonrpc_params_and_emits_warning_before_handle_facet() {
-    let prompt = "hello world";
+    // Once a check of what the app server was asked. `codex exec` runs every such fork now, and the full
+    // command line is in `codex_exec_fork.rs`.
+    let prompt = "hello";
     let source_thread_id = "thread-123";
 
     let backend = CodexBackend::new(CodexBackendConfig {
-        binary: Some(fake_codex_app_server_binary()),
+        binary: Some(env!("CARGO_BIN_EXE_fake_codex_stream_exec_scenarios_agent_api").into()),
         allow_external_sandbox_exec: true,
-        env: [
-            (
-                "FAKE_CODEX_APP_SERVER_SCENARIO".to_string(),
-                "fork_id_success".to_string(),
-            ),
-            (
-                "FAKE_CODEX_APP_SERVER_EXPECT_PROMPT".to_string(),
-                prompt.to_string(),
-            ),
-            (
-                "FAKE_CODEX_APP_SERVER_EXPECT_SOURCE_THREAD_ID".to_string(),
-                source_thread_id.to_string(),
-            ),
-            (
-                "FAKE_CODEX_APP_SERVER_EXPECT_THREAD_FORK_SANDBOX".to_string(),
-                "danger-full-access".to_string(),
-            ),
-        ]
-        .into_iter()
-        .collect(),
+        env: [("FAKE_CODEX_SCENARIO".to_string(), "fork".to_string())].into(),
         ..Default::default()
     });
 

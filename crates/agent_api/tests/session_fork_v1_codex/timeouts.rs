@@ -56,10 +56,17 @@ async fn fork_id_request_timeout_is_honored_and_emits_terminal_error() {
         .run_control(AgentWrapperRunRequest {
             prompt: prompt.to_string(),
             timeout: Some(Duration::from_millis(500)),
-            extensions: [(
-                "agent_api.session.fork.v1".to_string(),
-                json!({"selector":"id","id": source_thread_id}),
-            )]
+            extensions: [
+                ("agent_api.exec.non_interactive".to_string(), json!(false)),
+                (
+                    "backend.codex.exec.approval_policy".to_string(),
+                    json!("never"),
+                ),
+                (
+                    "agent_api.session.fork.v1".to_string(),
+                    json!({"selector":"id","id": source_thread_id}),
+                ),
+            ]
             .into_iter()
             .collect(),
             ..Default::default()
@@ -130,10 +137,17 @@ async fn fork_id_default_timeout_is_honored_when_request_timeout_absent() {
     let run = backend
         .run_control(AgentWrapperRunRequest {
             prompt: prompt.to_string(),
-            extensions: [(
-                "agent_api.session.fork.v1".to_string(),
-                json!({"selector":"id","id": source_thread_id}),
-            )]
+            extensions: [
+                ("agent_api.exec.non_interactive".to_string(), json!(false)),
+                (
+                    "backend.codex.exec.approval_policy".to_string(),
+                    json!("never"),
+                ),
+                (
+                    "agent_api.session.fork.v1".to_string(),
+                    json!({"selector":"id","id": source_thread_id}),
+                ),
+            ]
             .into_iter()
             .collect(),
             ..Default::default()
@@ -197,10 +211,17 @@ async fn fork_id_timeout_duration_zero_disables_timeout() {
         .run(AgentWrapperRunRequest {
             prompt: prompt.to_string(),
             timeout: Some(Duration::ZERO),
-            extensions: [(
-                "agent_api.session.fork.v1".to_string(),
-                json!({"selector":"id","id": source_thread_id}),
-            )]
+            extensions: [
+                ("agent_api.exec.non_interactive".to_string(), json!(false)),
+                (
+                    "backend.codex.exec.approval_policy".to_string(),
+                    json!("never"),
+                ),
+                (
+                    "agent_api.session.fork.v1".to_string(),
+                    json!({"selector":"id","id": source_thread_id}),
+                ),
+            ]
             .into_iter()
             .collect(),
             ..Default::default()
@@ -255,10 +276,17 @@ async fn fork_id_timeout_counts_down_without_polling_completion() {
         .run(AgentWrapperRunRequest {
             prompt: prompt.to_string(),
             timeout: Some(Duration::from_millis(500)),
-            extensions: [(
-                "agent_api.session.fork.v1".to_string(),
-                json!({"selector":"id","id": source_thread_id}),
-            )]
+            extensions: [
+                ("agent_api.exec.non_interactive".to_string(), json!(false)),
+                (
+                    "backend.codex.exec.approval_policy".to_string(),
+                    json!("never"),
+                ),
+                (
+                    "agent_api.session.fork.v1".to_string(),
+                    json!({"selector":"id","id": source_thread_id}),
+                ),
+            ]
             .into_iter()
             .collect(),
             ..Default::default()

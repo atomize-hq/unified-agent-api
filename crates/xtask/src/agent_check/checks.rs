@@ -28,7 +28,7 @@ use super::{
     },
     report::{Report, Row},
     script::{call, say, Call, Script, SECRET_IN_ERROR},
-    settings::{custom_settings, effort, fork_requests, project_settings, safety_levels},
+    settings::{custom_settings, effort, project_settings, safety_levels},
     BackendOptions, SECRET_KEY,
 };
 
@@ -52,11 +52,10 @@ const ON_EACH_ROUTE: [Section; 9] = [
     slow_caller,
     project_settings,
 ];
-const ONCE: [Section; 9] = [
+const ONCE: [Section; 8] = [
     |bench, report, _| effort(bench, report),
     |bench, report, _| safety_levels(bench, report),
     |bench, report, _| custom_settings(bench, report),
-    |bench, report, _| fork_requests(bench, report),
     |bench, report, _| unknown_events(bench, report),
     |bench, report, _| broken_line(bench, report),
     |bench, report, _| fork(bench, report),
@@ -65,7 +64,7 @@ const ONCE: [Section; 9] = [
 ];
 
 pub fn run(bench: &Bench, report: &mut Report) -> Result<(), String> {
-    let each = Route::BOTH.map(|route| ON_EACH_ROUTE.map(|section| (section, route)));
+    let each = Route::ALL.map(|route| ON_EACH_ROUTE.map(|section| (section, route)));
     let once = ONCE.map(|section| (section, Route::Run));
     let sections = [each.concat(), once.to_vec()].concat();
 
@@ -95,7 +94,7 @@ pub fn run(bench: &Bench, report: &mut Report) -> Result<(), String> {
 
 /// Conclusions over all runs, so these come last.
 pub fn afterwards(bench: &Bench, report: &mut Report) {
-    for route in Route::BOTH {
+    for route in Route::ALL {
         let unknown = bench.unknown(route);
         report.check(
             Row::Events,
@@ -276,8 +275,8 @@ fn sessions(bench: &Bench, report: &mut Report, route: Route) -> Result<(), Stri
     );
     let id = id.unwrap_or_default();
     for (runs, what, selector) in [
-        (2, "resume by id", json!({"selector": "id", "id": id})),
-        (3, "resume the last session", json!({"selector": "last"})),
+        (1, "resume by id", json!({"selector": "id", "id": id})),
+        (2, "resume the last session", json!({"selector": "last"})),
     ] {
         let seen = world.run(Ask::new(route, "and then").with(RESUME, selector));
         let continued = seen
@@ -303,7 +302,7 @@ fn sessions(bench: &Bench, report: &mut Report, route: Route) -> Result<(), Stri
             Row::Usage,
             name,
             &format!("{what}: token counts say whether earlier runs are in them"),
-            counted(&seen, runs),
+            counted(&seen, route.first_runs() + runs),
         );
     }
     missing_session(bench, report, route, RESUME, "resume")

@@ -58,14 +58,21 @@ async fn setup_lifecycle(stage: &str, cancelled: bool) {
                 } else {
                     Duration::from_secs(1)
                 }),
-                extensions: [(
-                    "agent_api.session.fork.v1".into(),
-                    if stage == "thread/list" {
-                        json!({"selector":"last"})
-                    } else {
-                        json!({"selector":"id","id":"source"})
-                    },
-                )]
+                extensions: [
+                    (
+                        "agent_api.session.fork.v1".into(),
+                        if stage == "thread/list" {
+                            json!({"selector":"last"})
+                        } else {
+                            json!({"selector":"id","id":"source"})
+                        },
+                    ),
+                    ("agent_api.exec.non_interactive".to_string(), json!(false)),
+                    (
+                        "backend.codex.exec.approval_policy".to_string(),
+                        json!("never"),
+                    ),
+                ]
                 .into_iter()
                 .collect(),
                 ..Default::default()

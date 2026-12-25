@@ -445,12 +445,29 @@ fi
     let _ = stream_all.events.collect::<Vec<_>>().await;
     stream_all.completion.await.unwrap();
 
+    let mut request_fork = ForkRequest::new("source-id").prompt("and then");
+    request_fork.overrides.cd = Some(request_cd.clone());
+    let stream_fork = client.stream_fork(request_fork).await.unwrap();
+    let _ = stream_fork.events.collect::<Vec<_>>().await;
+    stream_fork.completion.await.unwrap();
+
     let logged: Vec<_> = std_fs::read_to_string(&log_path)
         .unwrap()
         .lines()
         .map(str::to_string)
         .collect();
-    assert!(logged.len() >= 2);
+    assert_eq!(logged.len(), 3);
+
+    assert!(logged[2].ends_with(" fork source-id -"), "{}", logged[2]);
+    for option in [
+        "--search",
+        "resume_hint=enabled",
+        "--ask-for-approval",
+        "--sandbox",
+    ] {
+        assert!(logged[2].contains(option), "{option}: {}", logged[2]);
+    }
+    assert!(logged[2].contains(&request_cd.display().to_string()));
 
     assert!(logged[0].contains("--last"));
     assert!(logged[0].contains("--search"));

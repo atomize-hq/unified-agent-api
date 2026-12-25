@@ -62,10 +62,17 @@ async fn fork_last_pages_thread_list_and_selects_max_tuple() {
         .run(AgentWrapperRunRequest {
             prompt: prompt.to_string(),
             working_dir: Some(working_dir),
-            extensions: [(
-                "agent_api.session.fork.v1".to_string(),
-                json!({"selector":"last"}),
-            )]
+            extensions: [
+                ("agent_api.exec.non_interactive".to_string(), json!(false)),
+                (
+                    "backend.codex.exec.approval_policy".to_string(),
+                    json!("never"),
+                ),
+                (
+                    "agent_api.session.fork.v1".to_string(),
+                    json!({"selector":"last"}),
+                ),
+            ]
             .into_iter()
             .collect(),
             ..Default::default()
@@ -115,10 +122,17 @@ async fn fork_last_empty_list_translates_to_no_session_found_and_emits_terminal_
         .run(AgentWrapperRunRequest {
             prompt: prompt.to_string(),
             working_dir: Some(working_dir),
-            extensions: [(
-                "agent_api.session.fork.v1".to_string(),
-                json!({"selector":"last"}),
-            )]
+            extensions: [
+                ("agent_api.exec.non_interactive".to_string(), json!(false)),
+                (
+                    "backend.codex.exec.approval_policy".to_string(),
+                    json!("never"),
+                ),
+                (
+                    "agent_api.session.fork.v1".to_string(),
+                    json!({"selector":"last"}),
+                ),
+            ]
             .into_iter()
             .collect(),
             ..Default::default()
@@ -186,6 +200,11 @@ async fn fork_last_sends_extra_folders() {
         prompt: "hello world".to_string(),
         working_dir: Some(working_dir),
         extensions: [
+            ("agent_api.exec.non_interactive".to_string(), json!(false)),
+            (
+                "backend.codex.exec.approval_policy".to_string(),
+                json!("never"),
+            ),
             (
                 "agent_api.session.fork.v1".to_string(),
                 json!({"selector":"last"}),
@@ -237,6 +256,11 @@ async fn fork_last_invalid_add_dirs_beats_fork_rejection() {
         prompt: "hello world".to_string(),
         working_dir: Some(working_dir),
         extensions: [
+            ("agent_api.exec.non_interactive".to_string(), json!(false)),
+            (
+                "backend.codex.exec.approval_policy".to_string(),
+                json!("never"),
+            ),
             (
                 "agent_api.session.fork.v1".to_string(),
                 json!({"selector":"last"}),

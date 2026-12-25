@@ -79,11 +79,13 @@ async fn exercise_with_policy(
             json!({"selector":"id","id":"source"})
         },
     )]);
-    if let Some(policy) = policy {
-        extensions.insert("agent_api.exec.non_interactive".into(), json!(false));
-        if let Some(policy) = policy {
-            extensions.insert("backend.codex.exec.approval_policy".into(), json!(policy));
-        }
+    // A fork uses the app server only when the caller may be asked.
+    extensions.insert("agent_api.exec.non_interactive".into(), json!(false));
+    if policy.is_none() {
+        extensions.insert("backend.codex.exec.approval_policy".into(), json!("never"));
+    }
+    if let Some(Some(policy)) = policy {
+        extensions.insert("backend.codex.exec.approval_policy".into(), json!(policy));
     }
     let run = backend
         .run_control(AgentWrapperRunRequest {
@@ -262,10 +264,17 @@ async fn pinned_explicit_cancel_interrupts_the_accepted_turn_and_waits_for_exit(
             &AgentWrapperKind::new("codex").unwrap(),
             AgentWrapperRunRequest {
                 prompt: "hello".into(),
-                extensions: [(
-                    "agent_api.session.fork.v1".into(),
-                    json!({"selector":"id","id":"source"}),
-                )]
+                extensions: [
+                    (
+                        "agent_api.session.fork.v1".into(),
+                        json!({"selector":"id","id":"source"}),
+                    ),
+                    ("agent_api.exec.non_interactive".to_string(), json!(false)),
+                    (
+                        "backend.codex.exec.approval_policy".to_string(),
+                        json!("never"),
+                    ),
+                ]
                 .into_iter()
                 .collect(),
                 ..Default::default()

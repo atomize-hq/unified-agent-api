@@ -87,7 +87,7 @@ fn text(bench: &Bench, report: &mut Report, route: Route) -> Result<BTreeSet<Str
         Row::Usage,
         name,
         "token counts reach the caller",
-        counted(&seen, 1),
+        counted(&seen, route.first_runs()),
     );
     let kinds: BTreeSet<_> = tool_events(&seen, &BTreeSet::new())
         .map(|event| tool(event, "kind").to_string())

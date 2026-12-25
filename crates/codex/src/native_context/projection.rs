@@ -10,6 +10,7 @@ pub const REVIEWED_MODEL: &str = "gpt-6-sol";
 pub enum Route {
     InitialExec,
     ResumeExec,
+    ForkExec,
     AppServer,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

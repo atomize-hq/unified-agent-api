@@ -25,6 +25,7 @@ use super::{
     Agent, BackendOptions, KEY_ENV,
 };
 
+mod forks;
 mod settings;
 
 pub struct Codex;
@@ -216,6 +217,7 @@ url = "{url}/mcp"
     fn own_checks(&self, bench: &Bench, report: &mut Report) -> Result<(), String> {
         sandbox_command(bench, report)?;
         full_auto(bench, report)?;
+        forks::all(bench, report)?;
         settings::started_programs(bench, report)?;
         settings::approvals(bench, report)?;
         settings::project_and_approvals(bench, report)

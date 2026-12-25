@@ -134,7 +134,8 @@ pub use events::{
 };
 pub use exec::{
     DynExecCompletion, DynThreadEventStream, ExecCompletion, ExecStream, ExecStreamControl,
-    ExecStreamError, ExecStreamRequest, ExecTerminationHandle, ResumeRequest, ResumeSelector,
+    ExecStreamError, ExecStreamRequest, ExecTerminationHandle, ForkRequest, ResumeRequest,
+    ResumeSelector,
 };
 pub use execpolicy::{
     ExecPolicyCheckRequest, ExecPolicyCheckResult, ExecPolicyDecision, ExecPolicyEvaluation,

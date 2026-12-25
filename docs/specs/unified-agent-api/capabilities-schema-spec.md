@@ -260,8 +260,8 @@ This section defines stable universal capability ids and their minimum semantics
     run flows MUST either stop advertising this capability entirely or narrow its exposed flow set;
     it MUST NOT keep advertising while leaving that flow ambiguous.
   - Built-in backend posture for v1:
-    - `codex` MAY advertise globally once exec/resume apply `--model <trimmed-id>` and fork sends the
-      id as `docs/specs/codex-app-server-jsonrpc-contract.md` says.
+    - `codex` MAY advertise globally once new, resumed and forked runs all apply
+      `--model <trimmed-id>`.
     - `claude_code` MAY advertise globally once its print exec/resume/fork flows all emit exactly
       one `--model <trimmed-id>` pair per
       `docs/specs/claude-code-session-mapping-contract.md`.

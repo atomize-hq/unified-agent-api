@@ -1,7 +1,7 @@
 # Codex Streaming Exec Contract (v1)
 
 Status: **Normative**  
-Scope: live streaming via `codex::CodexClient::stream_exec*` / `stream_resume`
+Scope: live streaming via `codex::CodexClient::stream_exec*` / `stream_resume*` / `stream_fork*`
 
 ## Normative language
 
@@ -26,8 +26,8 @@ The model-selection extension key is owned by:
 
 - `docs/specs/unified-agent-api/extensions-spec.md`
 
-When `extensions["agent_api.config.model.v1"]` is accepted for a Codex exec/resume run, the Codex
-streaming wrapper MUST:
+When `extensions["agent_api.config.model.v1"]` is accepted for a Codex exec, resume or fork run, the
+Codex streaming wrapper MUST:
 
 - emit exactly one `--model <trimmed-id>` pair,
 - use the effective trimmed model id from the universal extension contract, and
@@ -37,8 +37,8 @@ Placement rules (pinned):
 
 - The pair MUST appear after any wrapper-owned CLI overrides have been applied.
 - The pair MUST appear before capability-guarded `--add-dir` emission.
-- Resume runs MUST preserve the same effective model id that a fresh exec run would emit; the
-  wrapper MUST NOT silently drop an accepted model id on `stream_resume`.
+- Resume and fork runs MUST preserve the same effective model id that a fresh exec run would emit; the
+  wrapper MUST NOT silently drop an accepted model id on `stream_resume` or `stream_fork`.
 
 Verification linkage (pinned):
 
@@ -112,7 +112,8 @@ and `usage` is `None`.
 `turn.completed` carries `usage` with `input_tokens`, `cached_input_tokens`, `output_tokens` and
 `reasoning_output_tokens`. They become `AgentWrapperCompletion.usage`, and it is `None` when one is missing.
 Codex counts the whole session here and says nothing of what it held before. A new session therefore covers
-`Run` and a resumed one covers `Session`. The tokens of sub-agents are not included.
+`Run`, and a resumed or forked one covers `Session`: the counts of a fork include those of the session it
+began with. The tokens of sub-agents are not included.
 
 ## `agent_api.exec.add_dirs.v1` mapping (pinned)
 
@@ -120,8 +121,8 @@ The add-dir extension key is owned by:
 
 - `docs/specs/unified-agent-api/extensions-spec.md`
 
-When `extensions["agent_api.exec.add_dirs.v1"]` is accepted for a Codex exec/resume run, the Codex
-streaming wrapper MUST:
+When `extensions["agent_api.exec.add_dirs.v1"]` is accepted for a Codex exec, resume or fork run, the
+Codex streaming wrapper MUST:
 
 - emit one repeated `--add-dir <dir>` pair per normalized unique directory,
 - preserve the normalized unique directory order from the universal extension contract, and
@@ -129,14 +130,14 @@ streaming wrapper MUST:
 
 Placement rules (pinned):
 
-- For both `stream_exec*` and `stream_resume`, the effective argv layout for accepted model/add-dir
+- For `stream_exec*`, `stream_resume*` and `stream_fork*`, the effective argv layout for accepted model/add-dir
   inputs MUST remain: wrapper-owned CLI overrides first, then exactly one `--model <trimmed-id>`
   pair when present, then repeated `--add-dir <dir>` pairs when present.
 - Any accepted `--model <trimmed-id>` pair MUST appear before the first emitted `--add-dir`.
 - The wrapper MUST NOT reorder the normalized directory list while emitting the repeated pairs.
-- Fresh exec and resume runs MUST emit the same effective repeated `--add-dir <dir>` sequence for
+- Fresh exec, resume and fork runs MUST emit the same effective repeated `--add-dir <dir>` sequence for
   the same normalized directory list; the wrapper MUST NOT silently drop accepted directories on
-  `stream_resume`.
+  `stream_resume` or `stream_fork`.
 
 Exclusion rules (pinned):
 
@@ -145,6 +146,59 @@ Exclusion rules (pinned):
 - Runtime rejection of the accepted directory list remains backend-owned and MUST follow the safe
   `AgentWrapperError::Backend` translation requirements from
   `docs/specs/unified-agent-api/extensions-spec.md`.
+
+## Forks (pinned)
+
+A fork is one `codex exec`, like a new or a resumed run. `CodexClient::stream_fork_with_env_overrides_custody`
+starts it with the same process owner as `stream_exec_with_env_overrides_custody` and
+`stream_resume_with_env_overrides_custody`. The shared API adds the lookup for the last session, and nothing else.
+
+**The command.** `exec fork` itself takes neither `--sandbox` nor `--add-dir`, so every option comes before the
+word `fork`:
+
+```text
+codex [--config <name>=<value>]... <safety> exec --color never --skip-git-repo-check --json
+      [--model <id>] [--add-dir <folder>]... --output-last-message <file> fork <session id> -
+```
+
+| What was asked for | `<safety>` |
+|---|---|
+| nothing, or `workspace_write` | `--ask-for-approval never --sandbox workspace-write` |
+| `read_only` | `--ask-for-approval never --sandbox read-only` |
+| `full_access` | `--ask-for-approval never --sandbox danger-full-access` |
+| external sandbox | `--dangerously-bypass-approvals-and-sandbox` |
+
+- `--config` comes in this order: `approval_policy="never"` (not with external sandbox), then
+  `model_reasoning_effort`, `projects` and the caller's own settings, sorted by name. `projects` is always there.
+- The prompt goes to stdin with one line break after it.
+- A new run is the same command without `fork <session id>` and `-`. A resumed one has `resume` for `fork`.
+
+**Before the run.** Extra folders make the wrapper ask what this Codex can do: `--version`,
+`features list --json`, `features list` and `--help`, each a process of the run. For the last session one
+`codex app-server` lists the sessions, as described below for resume. Nothing else is started.
+
+**Environment and files.** The process gets the environment of the caller's process, the host's and the
+request's values, `CODEX_HOME` when the host set one, and `CODEX_BINARY`. Its working folder is the request's.
+`<file>` is a new name in the temporary folder of the caller's process, not of the request. Codex writes the
+last answer there and the wrapper does not delete it.
+
+**The new session.**
+
+- `thread.started` is the first event. It names the new session, and the caller gets the session handle with
+  it, before the model answers. If Codex reports the session that was to be forked, the run MUST be stopped and
+  fail with `codex continued the session instead of forking it`.
+- The forked session is not changed and can still be resumed or forked, and so can the new one.
+- The fork takes over what was said and nothing else. Folder, safety level and extra folders are those of the
+  request. Model and effort are those of the request, then of the host's configuration, then of Codex's
+  settings, never those of the forked session.
+- An id that names no session fails with `session not found`. One that is blank or starts with `-` MUST NOT
+  reach Codex. Codex also takes the name a user gave a session.
+- When there is no last session the run fails with `no session found`, and no new one is started.
+
+**The end.** Time limit, cancellation, settlement and process observations are those of a new run. With a
+lookup, its process is reported before the run's own.
+
+`agent check codex` runs all its checks of a new run with forks too.
 
 ## Runtime semantics (v1, pinned)
 
@@ -221,20 +275,20 @@ For streaming entrypoints that expose a termination handle (e.g., `ExecStreamCon
 
 ## Unified adapter approval intent on pinned Codex 0.156.1
 
-The unified adapter's initial and resume paths use exec when noninteractive is absent or true,
+The unified adapter's initial, resume and fork paths use exec when noninteractive is absent or true,
 and retain the existing external-sandbox bypass route. Ordinary exec emits root
 `--ask-for-approval never` and explicit `--config 'approval_policy="never"'`. The latter preserves
 Never even when native AutoReview configuration removes exec's headless default. The configured
 reviewer is unchanged. External bypass retains its existing validation, opt-in and warning and
 MUST NOT receive conflicting approval overrides.
 
-A resume on the exec route always names a session id. Codex 0.156.1 answers `exec resume --last`
+A resume or fork on the exec route always names a session id. Codex 0.156.1 answers `exec resume --last`
 with a new session, and reports success, when no session matches. So for selector `last` the adapter
 first runs one owned `codex app-server` with the run's binary, home, environment and working
 directory, selects the last session of that directory as the interactive route does, ends that
-process, and then starts `codex exec --json resume <id> -`. A listed session whose own `cwd` is
-another directory, or missing, is never selected. If exec then reports another session id, the run
-is stopped and fails. The lookup starts no session and changes
+process, and then starts `codex exec --json resume <id> -`, or the same with `fork`. A listed session whose own `cwd` is
+another directory, or missing, is never selected. If a resuming exec then reports another session id, the
+run is stopped and fails. The lookup starts no session and changes
 no setting. Without a match the run fails with `no session found` and exec is never started. If the
 lookup itself fails, which includes exiting badly, so does the run; it MUST NOT fall back to `--last`.
 An id that is blank or starts with `-`, from the lookup or from the caller, MUST NOT reach exec,
@@ -248,8 +302,8 @@ session, including one that disappears after the lookup, is recognised by Codex'
 as well as by its earlier wording.
 
 With `agent_api.exec.non_interactive=false`, initial/resume use one owned native app-server process:
-`thread/start` or `thread/resume`, followed by `turn/start`. Fork uses `thread/fork` followed by
-`turn/start`. No failed native operation falls back to exec, creates a new session on resume failure,
+`thread/start` or `thread/resume`, followed by `turn/start`. A fork then uses `thread/fork` followed by
+`turn/start`, and only then. No failed native operation falls back to exec, creates a new session on resume failure,
 or substitutes another approval policy. Handler registration alone does not change routing.
 
 Explicit `never`, `on-request`, `untrusted` and the pinned granular object are forwarded unchanged
@@ -285,7 +339,7 @@ The native route preserves request-over-backend model precedence, working direct
 actual completed assistant final text, event bounds and completion after cleanup. Explicit zero
 timeout disables the deadline. The one run deadline includes initialization, config reads, selection,
 thread/turn acceptance, callbacks and execution. Cancellation and process cleanup do not depend on
-consumer event polling. Forks take a model and extra folders, see `codex-app-server-jsonrpc-contract.md`.
+consumer event polling.
 
 For initial/resume, the native process receives the selected `sandbox_mode` as a startup config
 override. `config/read` for the effective absolute cwd and `configRequirements/read` supply the
@@ -300,8 +354,8 @@ with an incremental `runtimeWorkspaceRoots` alias. Supplying the current complet
 prevents resume from restoring an obsolete persisted root vector.
 
 See the [native interaction contract](codex-interaction-contract.md) for callback ownership,
-file-change context, structured responses, limits and refusal. Fork's wrapper transport is defined
-by the [app-server contract](codex-app-server-jsonrpc-contract.md).
+file-change context, structured responses, limits and refusal. The transport of a fork
+with noninteractive false is defined by the [app-server contract](codex-app-server-jsonrpc-contract.md).
 
 Migration: callers setting noninteractive false now receive app-server defaults instead of exec's
 implicit Never. Set an explicit supported native policy when that intent matters, and register an

@@ -80,7 +80,7 @@ fn trust(world: &World, hooks: &Value) -> Result<(String, Value), String> {
 
 /// The user decided that custom settings may do this. They run outside the sandbox, at every level.
 pub fn started_programs(bench: &Bench, report: &mut Report) -> Result<(), String> {
-    for route in Route::BOTH {
+    for route in Route::ALL {
         let world = bench.world(&format!("{}-programs", route.name()), Vec::new())?;
         let mut settings = hook(&world, "SessionStart");
         let [shell, arguments @ ..] = &program(&world, "mcp")[..] else {

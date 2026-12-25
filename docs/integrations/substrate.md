@@ -36,7 +36,7 @@ not define Substrate’s envelope. Substrate attaches correlation and routing co
 
 ### 1) Live run (primary UX)
 
-- Use `CodexClient::stream_exec` / `stream_resume`.
+- Use `CodexClient::stream_exec` / `stream_resume` / `stream_fork`.
 - Configure:
   - `.json(true)` + `.mirror_stdout(false)` so Substrate owns rendering.
   - `.quiet(true)` unless debugging.

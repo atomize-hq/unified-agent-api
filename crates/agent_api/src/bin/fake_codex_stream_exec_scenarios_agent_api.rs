@@ -192,6 +192,35 @@ fn main() -> io::Result<()> {
             }
             std::thread::sleep(Duration::from_secs(60));
         }
+        "fork" | "fork_hangs" | "fork_names_the_source" | "fork_not_found" => {
+            let source = args.iter().skip_while(|arg| *arg != "fork").nth(1);
+            let source = source.expect("a fork");
+            assert_eq!(args.last().map(String::as_str), Some("-"));
+            if !assert_stdin_prompt(&mut out, "hello", Duration::from_secs(1))? {
+                std::process::exit(1);
+            }
+            if scenario == "fork_not_found" {
+                let raw = no_rollout_found(source).replace("resume", "fork");
+                eprintln!("{raw} RAW-FORK-SECRET");
+                std::process::exit(1);
+            }
+            let id = match scenario.as_str() {
+                "fork_names_the_source" => source,
+                _ => "child-session",
+            };
+            emit_jsonl(
+                &mut out,
+                &format!(r#"{{"type":"thread.started","thread_id":"{id}"}}"#),
+            )?;
+            if scenario != "fork" {
+                std::thread::sleep(Duration::from_secs(60));
+            }
+            emit_jsonl(&mut out, r#"{"type":"turn.started"}"#)?;
+            emit_jsonl(
+                &mut out,
+                r#"{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":4,"output_tokens":3,"reasoning_output_tokens":1}}"#,
+            )?;
+        }
         "resume_last_other_session" => {
             emit_jsonl(
                 &mut out,

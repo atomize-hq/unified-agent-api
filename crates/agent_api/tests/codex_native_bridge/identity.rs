@@ -56,43 +56,19 @@ async fn finish(
 #[tokio::test]
 async fn the_session_is_named_once_and_before_anything_else_of_the_run() {
     for begin in Begin::ALL {
-        for external in [false, true] {
-            // Only a fork without native's own sandbox is managed.
-            if external && !begin.is_fork() {
-                continue;
-            }
-            let mut config = answers_as(begin, "owned");
-            let mut request = request(begin);
-            if external {
-                config.allow_external_sandbox_exec = true;
-                config = env(
-                    config,
-                    &[
-                        ("NATIVE_POLICY", "\"never\""),
-                        ("NATIVE_SANDBOX", "danger-full-access"),
-                    ],
-                );
-                request
-                    .extensions
-                    .remove("backend.codex.exec.approval_policy");
-                request.extensions.remove("agent_api.exec.non_interactive");
-                let key = "agent_api.exec.external_sandbox.v1";
-                request.extensions.insert(key.into(), json!(true));
-            }
-            let (events, completion) = finish(config, request).await;
-            let completion = completion.unwrap_or_else(|err| panic!("{begin:?} {external}: {err}"));
-            let named = handles(&events);
-            assert_eq!(named.len(), 1, "{begin:?}: {events:?}");
-            // The warning about the missing sandbox stays first.
-            assert_eq!(named[0].0, usize::from(external), "{begin:?}: {events:?}");
-            let event = named[0].1;
-            assert_eq!(event.kind, AgentWrapperEventKind::Status);
-            assert_eq!((&event.text, &event.message), (&None, &None));
-            assert_eq!(event.data, handle("owned"));
-            assert_eq!(completion.data, event.data, "{begin:?}");
-            let text: String = events.iter().filter_map(|e| e.text.as_deref()).collect();
-            assert_eq!(text, "textmore");
-        }
+        let config = answers_as(begin, "owned");
+        let (events, completion) = finish(config, request(begin)).await;
+        let completion = completion.unwrap_or_else(|err| panic!("{begin:?}: {err}"));
+        let named = handles(&events);
+        assert_eq!(named.len(), 1, "{begin:?}: {events:?}");
+        assert_eq!(named[0].0, 0, "{begin:?}: {events:?}");
+        let event = named[0].1;
+        assert_eq!(event.kind, AgentWrapperEventKind::Status);
+        assert_eq!((&event.text, &event.message), (&None, &None));
+        assert_eq!(event.data, handle("owned"));
+        assert_eq!(completion.data, event.data, "{begin:?}");
+        let text: String = events.iter().filter_map(|e| e.text.as_deref()).collect();
+        assert_eq!(text, "textmore");
     }
 }
 

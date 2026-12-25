@@ -386,7 +386,8 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
             }));
         }
         let run = custody::exec(&self.custody);
-        Some(match req.policy.resume {
+        let selected = req.policy.resume.as_ref().or(req.policy.fork.as_ref());
+        Some(match selected {
             Some(super::SessionSelectorV1::Last) => {
                 let lookup = self.mcp_custody.clone();
                 let stop = move || lookup.request_termination();
@@ -465,7 +466,9 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
                 })
                 .await
             } else {
-                super::exec::spawn_exec_or_resume_flow(super::exec::ExecFlowRequest {
+                let resume = resume.map(super::exec::Continued::Resume);
+                let fork = fork.map(super::exec::Continued::Fork);
+                super::exec::spawn_exec_flow(super::exec::ExecFlowRequest {
                     custody,
                     lookup_custody: mcp_custody,
                     started_at,
@@ -478,7 +481,7 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
                     approval_policy,
                     sandbox_mode,
                     launch,
-                    resume,
+                    continued: resume.or(fork),
                     prompt,
                     model_id,
                     working_dir,
@@ -652,6 +655,6 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
 
 impl super::CodexExecPolicy {
     fn uses_app_server(&self) -> bool {
-        self.fork.is_some() || (!self.non_interactive && !self.external_sandbox)
+        !self.non_interactive && !self.external_sandbox
     }
 }

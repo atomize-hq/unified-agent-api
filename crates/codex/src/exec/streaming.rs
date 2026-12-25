@@ -1,11 +1,13 @@
 use super::{
     read_last_message, unique_temp_path, ExecCompletion, ExecStream, ExecStreamControl,
-    ExecStreamError, ExecStreamRequest, ExecTerminationHandle, ResumeRequest, ResumeSelector,
+    ExecStreamError, ExecStreamRequest, ExecTerminationHandle, ForkRequest, ResumeRequest,
+    ResumeSelector,
 };
 use crate::{
     builder::{apply_cli_overrides, resolve_cli_overrides},
     capabilities::{guard_is_supported, log_guard_skip},
     jsonl,
+    native_context::Route,
     process_custody::{drive_child, OwnedCompletion},
     CliOverridesPatch, CodexClient, CodexError, ExecProcessCustody,
 };
@@ -60,11 +62,6 @@ pub(super) async fn stream_exec_with_custody(
     env_overrides: &[(String, String)],
     custody: &ExecProcessCustody,
 ) -> Result<ExecStreamControl, ExecStreamError> {
-    custody.ensure_open()?;
-    if request.prompt.trim().is_empty() {
-        return Err(CodexError::EmptyPrompt.into());
-    }
-
     let ExecStreamRequest {
         prompt,
         ephemeral,
@@ -75,120 +72,19 @@ pub(super) async fn stream_exec_with_custody(
         output_schema,
         json_event_log,
     } = request;
-
-    let dir_ctx = client.directory_context()?;
-    let dir_path = dir_ctx.path().to_path_buf();
-    let last_message_path =
-        output_last_message.unwrap_or_else(|| unique_temp_path("codex_last_message_", "txt"));
-    let needs_capabilities = output_schema.is_some() || !client.add_dirs.is_empty();
-    let capabilities = if needs_capabilities {
-        if env_overrides.is_empty() {
-            Some(
-                client
-                    .probe_capabilities_for_current_dir_with_custody(&dir_path, Some(custody))
-                    .await,
-            )
-        } else {
-            let env_overrides_map: BTreeMap<String, String> =
-                env_overrides.iter().cloned().collect();
-            Some(
-                client
-                    .probe_capabilities_with_env_overrides_for_current_dir_with_custody(
-                        &env_overrides_map,
-                        &dir_path,
-                        Some(custody),
-                    )
-                    .await,
-            )
-        }
-    } else {
-        None
-    };
-    let resolved_overrides =
-        resolve_cli_overrides(&client.cli_overrides, &overrides, client.model.as_deref());
-
-    let mut command = Command::new(client.command_env.binary_path());
-    command
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .stdin(std::process::Stdio::piped())
-        .kill_on_drop(true)
-        .current_dir(&dir_path);
-
-    apply_cli_overrides(&mut command, &resolved_overrides, true);
-    command
-        .arg("exec")
-        .arg("--color")
-        .arg(client.color_mode.as_str())
-        .arg("--skip-git-repo-check")
-        .arg("--json");
-
-    if ephemeral {
-        command.arg("--ephemeral");
-    }
-    if ignore_rules {
-        command.arg("--ignore-rules");
-    }
-    if ignore_user_config {
-        command.arg("--ignore-user-config");
-    }
-
-    if let Some(model) = &client.model {
-        command.arg("--model").arg(model);
-    }
-
-    if let Some(capabilities) = &capabilities {
-        if !client.add_dirs.is_empty() {
-            let guard = capabilities.guard_add_dir();
-            if guard_is_supported(&guard) {
-                for dir in &client.add_dirs {
-                    command.arg("--add-dir").arg(dir);
-                }
-            } else {
-                log_guard_skip(&guard);
-            }
-        }
-    }
-
-    for image in &client.images {
-        command.arg("--image").arg(image);
-    }
-
-    command.arg("--output-last-message").arg(&last_message_path);
-
-    if let Some(schema_path) = &output_schema {
-        if let Some(capabilities) = &capabilities {
-            let guard = capabilities.guard_output_schema();
-            if guard_is_supported(&guard) {
-                command.arg("--output-schema").arg(schema_path);
-            } else {
-                log_guard_skip(&guard);
-            }
-        } else {
-            command.arg("--output-schema").arg(schema_path);
-        }
-    }
-
-    client.command_env.apply(&mut command)?;
-    for (key, value) in env_overrides {
-        command.env(key, value);
-    }
-
-    let mut input = prompt.into_bytes();
-    input.push(b'\n');
-    launch_stream(
-        client,
-        command,
-        dir_ctx,
-        crate::native_context::Route::InitialExec,
-        Some(input),
+    let run = Run {
+        session: Session::New,
+        prompt: Some(prompt),
+        ephemeral,
+        ignore_rules,
+        ignore_user_config,
         idle_timeout,
-        json_event_log,
-        last_message_path,
+        output_last_message,
         output_schema,
-        custody,
-    )
-    .await
+        json_event_log,
+        overrides,
+    };
+    start(client, run, env_overrides, custody).await
 }
 
 pub(super) async fn stream_resume(
@@ -218,13 +114,6 @@ pub(super) async fn stream_resume_with_custody(
     env_overrides: &[(String, String)],
     custody: &ExecProcessCustody,
 ) -> Result<ExecStreamControl, ExecStreamError> {
-    custody.ensure_open()?;
-    if let Some(prompt) = &request.prompt {
-        if prompt.trim().is_empty() {
-            return Err(CodexError::EmptyPrompt.into());
-        }
-    }
-
     let ResumeRequest {
         selector,
         prompt,
@@ -237,6 +126,102 @@ pub(super) async fn stream_resume_with_custody(
         json_event_log,
         overrides,
     } = request;
+    let run = Run {
+        session: Session::Resume(selector),
+        prompt,
+        ephemeral,
+        ignore_rules,
+        ignore_user_config,
+        idle_timeout,
+        output_last_message,
+        output_schema,
+        json_event_log,
+        overrides,
+    };
+    start(client, run, env_overrides, custody).await
+}
+
+pub(super) async fn stream_fork(
+    client: &CodexClient,
+    request: ForkRequest,
+    env_overrides: &[(String, String)],
+    custody: &ExecProcessCustody,
+) -> Result<ExecStreamControl, ExecStreamError> {
+    let ForkRequest {
+        session_id,
+        prompt,
+        ephemeral,
+        ignore_rules,
+        ignore_user_config,
+        idle_timeout,
+        output_last_message,
+        output_schema,
+        json_event_log,
+        overrides,
+    } = request;
+    let run = Run {
+        session: Session::Fork(session_id),
+        prompt,
+        ephemeral,
+        ignore_rules,
+        ignore_user_config,
+        idle_timeout,
+        output_last_message,
+        output_schema,
+        json_event_log,
+        overrides,
+    };
+    start(client, run, env_overrides, custody).await
+}
+
+/// The session a run works in.
+enum Session {
+    New,
+    Resume(ResumeSelector),
+    /// A new session that begins with everything said in this one.
+    Fork(String),
+}
+
+/// One `codex exec --json`, whatever session it works in.
+struct Run {
+    session: Session,
+    prompt: Option<String>,
+    ephemeral: bool,
+    ignore_rules: bool,
+    ignore_user_config: bool,
+    idle_timeout: Option<std::time::Duration>,
+    output_last_message: Option<std::path::PathBuf>,
+    output_schema: Option<std::path::PathBuf>,
+    json_event_log: Option<std::path::PathBuf>,
+    overrides: CliOverridesPatch,
+}
+
+/// Every option comes before `resume` and `fork`, which do not take all of them themselves.
+async fn start(
+    client: &CodexClient,
+    run: Run,
+    env_overrides: &[(String, String)],
+    custody: &ExecProcessCustody,
+) -> Result<ExecStreamControl, ExecStreamError> {
+    custody.ensure_open()?;
+    if let Some(prompt) = &run.prompt {
+        if prompt.trim().is_empty() {
+            return Err(CodexError::EmptyPrompt.into());
+        }
+    }
+
+    let Run {
+        session,
+        prompt,
+        ephemeral,
+        ignore_rules,
+        ignore_user_config,
+        idle_timeout,
+        output_last_message,
+        output_schema,
+        json_event_log,
+        overrides,
+    } = run;
 
     let dir_ctx = client.directory_context()?;
     let dir_path = dir_ctx.path().to_path_buf();
@@ -331,22 +316,24 @@ pub(super) async fn stream_resume_with_custody(
         }
     }
 
-    command.arg("resume");
-
-    match selector {
-        ResumeSelector::Id(id) => {
-            command.arg(id);
+    let (route, continues) = match session {
+        Session::New => (Route::InitialExec, false),
+        Session::Resume(selector) => {
+            command.arg("resume");
+            match selector {
+                ResumeSelector::Id(id) => command.arg(id),
+                ResumeSelector::Last => command.arg("--last"),
+                ResumeSelector::All => command.arg("--all"),
+            };
+            (Route::ResumeExec, true)
         }
-        ResumeSelector::Last => {
-            command.arg("--last");
+        Session::Fork(id) => {
+            command.arg("fork").arg(id);
+            (Route::ForkExec, true)
         }
-        ResumeSelector::All => {
-            command.arg("--all");
-        }
-    }
-
-    if prompt.is_some() {
-        // `codex exec resume` reads the follow-up prompt from stdin when `-` is supplied.
+    };
+    if continues && prompt.is_some() {
+        // `resume` and `fork` read the prompt from stdin only when `-` is supplied.
         command.arg("-");
     }
 
@@ -364,7 +351,7 @@ pub(super) async fn stream_resume_with_custody(
         client,
         command,
         dir_ctx,
-        crate::native_context::Route::ResumeExec,
+        route,
         input,
         idle_timeout,
         json_event_log,
@@ -380,7 +367,7 @@ async fn launch_stream(
     client: &CodexClient,
     mut command: Command,
     dir_ctx: crate::client_core::DirectoryContext,
-    route: crate::native_context::Route,
+    route: Route,
     input: Option<Vec<u8>>,
     idle_timeout: Option<std::time::Duration>,
     json_event_log: Option<std::path::PathBuf>,

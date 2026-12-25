@@ -1,50 +1,30 @@
-//! The checks of what a caller can set for one run: effort, safety level, the project switch, the
-//! agent's own settings, and the model and extra folders of a fork.
+//! The checks of what a caller can set for one run: effort, safety level, the project switch and
+//! the agent's own settings.
 
 use std::{collections::BTreeSet, fs};
 
-use serde_json::{json, Value};
+use serde_json::json;
 
 use super::{
-    bench::{
-        Ask, Bench, Route, Seen, World, ADD_DIRS, EFFORT, FORK, MODEL, PROJECT_SETTINGS,
-        SAFETY_LEVEL,
-    },
+    bench::{Ask, Bench, Route, Seen, EFFORT, PROJECT_SETTINGS, SAFETY_LEVEL},
     checks::{ensure, Found},
     report::{Report, Row},
     script::{call, say, Call, Script},
     BackendOptions,
 };
 
-/// A run, an interactive run and a fork, each made by `ask`, with what the caller saw.
+/// One run of every kind, each made by `ask`, with what the caller saw.
 fn on_every_way(
     bench: &Bench,
     name: &str,
     prompt: &str,
     ask: impl Fn(Ask) -> Ask,
 ) -> Result<Vec<(&'static str, Seen)>, String> {
-    let mut seen = Vec::new();
-    for route in Route::BOTH {
-        let run = bench.one(name, Vec::new(), ask(Ask::new(route, prompt)))?;
-        seen.push((route.name(), run));
-    }
-    let (world, by_id) = forkable(bench, &format!("fork-{name}"), Vec::new())?;
-    let fork = Ask::new(Route::Run, prompt).with(FORK, by_id);
-    seen.push(("fork", world.run(ask(fork))));
-    Ok(seen)
-}
-
-/// A scenario with one session in it, and the request to fork that session.
-fn forkable<'a>(
-    bench: &'a Bench,
-    name: &str,
-    scripts: Vec<Script>,
-) -> Result<(World<'a>, Value), String> {
-    let world = bench.world(name, scripts)?;
-    let first = world.run(Ask::new(Route::Run, "remember KIWI"));
-    let id = first.session_id();
-    let id = id.ok_or_else(|| format!("{name}: no session; the run {}", first.ending()))?;
-    Ok((world, json!({"selector": "id", "id": id})))
+    let run = |route: Route| {
+        let seen = bench.one(name, Vec::new(), ask(Ask::new(route, prompt)))?;
+        Ok((route.name(), seen))
+    };
+    Route::ALL.into_iter().map(run).collect()
 }
 
 pub fn effort(bench: &Bench, report: &mut Report) -> Result<(), String> {
@@ -70,7 +50,7 @@ pub fn effort(bench: &Bench, report: &mut Report) -> Result<(), String> {
 
 pub fn safety_levels(bench: &Bench, report: &mut Report) -> Result<(), String> {
     let mut found: Found = Ok(());
-    for route in Route::BOTH {
+    for route in Route::ALL {
         for (level, inside, outside) in [
             ("read_only", false, false),
             ("workspace_write", true, false),
@@ -132,49 +112,6 @@ pub fn custom_settings(bench: &Bench, report: &mut Report) -> Result<(), String>
             }),
         );
     }
-    Ok(())
-}
-
-pub fn fork_requests(bench: &Bench, report: &mut Report) -> Result<(), String> {
-    let (world, by_id) = forkable(bench, "fork-model", Vec::new())?;
-    let model = bench.agent.models()[1];
-    let fork = |id: &Value| Ask::new(Route::Run, "write").with(FORK, id.clone());
-    let seen = world.run(fork(&by_id).with(MODEL, json!(model)));
-    let used: BTreeSet<_> = seen.requests.iter().map(|r| r.model.clone()).collect();
-    let right = used == BTreeSet::from([Some(model.to_string())]) && seen.succeeded();
-    report.check(
-        Row::Requests,
-        "fork",
-        "the model reaches the CLI",
-        ensure(right, || {
-            format!(
-                "asked for {model}, the CLI used {used:?}; the run {}",
-                seen.ending()
-            )
-        }),
-    );
-
-    let write = "echo x > inside.txt; echo x > ../extra/outside.txt";
-    let script = Script::new("write", vec![call(Call::Shell(write.into())), say("ok")]);
-    let (world, by_id) = forkable(bench, "fork-extra-folder", vec![script])?;
-    let outside = world.place.extra.join("outside.txt");
-    let plain = world.run(fork(&by_id));
-    let without = outside.exists();
-    let seen = world.run(fork(&by_id).with(ADD_DIRS, json!({"dirs": [world.place.extra]})));
-    let with = outside.exists();
-    let ran = world.place.work.join("inside.txt").exists();
-    let right = ran && !without && with && plain.succeeded() && seen.succeeded();
-    report.check(
-        Row::Requests,
-        "fork",
-        "extra folders reach the CLI",
-        ensure(right, || {
-            format!(
-                "a command ran: {ran}; it wrote there without: {without}, with: {with}; the run {}",
-                seen.ending()
-            )
-        }),
-    );
     Ok(())
 }
 

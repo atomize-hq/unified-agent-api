@@ -15,7 +15,7 @@ const SAFETY: &str = "agent_api.exec.safety_level.v1";
 const RESUME: &str = "agent_api.session.resume.v1";
 const FORK: &str = "agent_api.session.fork.v1";
 
-/// The session a run begins with, and whether it is interactive. Forks always use the server.
+/// The session a run begins with, and whether it is interactive.
 fn ways() -> Vec<(Option<(&'static str, Value)>, bool)> {
     let last = || json!({"selector": "last"});
     // The stand-in server resumes `owned`, and forks `source` into it.
@@ -49,7 +49,7 @@ async fn run(
     options: &[(&str, Value)],
 ) -> Ran {
     let (session, interactive) = way;
-    let server = *interactive || matches!(session, Some((key, _)) if *key == FORK);
+    let server = *interactive;
     let log = dir.join("log");
     let _ = std::fs::remove_file(&log);
     let mut extensions: std::collections::BTreeMap<String, Value> = options

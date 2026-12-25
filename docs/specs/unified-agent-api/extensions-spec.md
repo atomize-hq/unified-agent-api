@@ -262,8 +262,7 @@ Mapping requirements:
 - The backend MUST pass the trimmed value, not the raw untrimmed value, to its underlying
   CLI/backend mapping.
 - Built-in backends that advertise this key MUST map it as follows:
-  - Codex exec/resume: emit `--model <trimmed-id>`.
-  - Codex fork and interactive runs: send it as `model`, per
+  - Codex: emit `--model <trimmed-id>`. Runs with `agent_api.exec.non_interactive=false` send it as `model`, per
     `docs/specs/codex-app-server-jsonrpc-contract.md`.
   - Claude Code: emit exactly one `--model <trimmed-id>` pair in the root-flags region, before any
     `--add-dir` group, session-selector flags, `--fallback-model`, and the final prompt token per
@@ -371,8 +370,8 @@ Mapping requirements:
 - The backend MUST pass the normalized unique directory list, in order, to its underlying
   CLI/backend mapping.
 - Built-in backends that advertise this key MUST map it as follows:
-  - Codex exec/resume: emit one repeated `--add-dir <dir>` pair per normalized unique directory.
-  - Codex fork and interactive runs: send them in `runtimeWorkspaceRoots`, per
+  - Codex: emit one repeated `--add-dir <dir>` pair per normalized unique directory. Runs with
+    `agent_api.exec.non_interactive=false` send them in `runtimeWorkspaceRoots`, per
     `docs/specs/codex-app-server-jsonrpc-contract.md`.
   - Claude Code: emit one variadic `--add-dir <dir...>` argument group containing the normalized
     unique directories in order, placed before session-selector flags and before the final prompt
@@ -556,11 +555,9 @@ when a stream exists).
 Backend mapping requirements:
 - Each backend that advertises this key MUST document its concrete mapping in its backend
   contract/spec docs (examples):
-  - Codex: map to the `codex app-server` JSON-RPC surface:
-    - resolve the fork source thread (for `selector == "last"`, via `thread/list` filtered by the
-      effective working directory; see `contract.md`),
-    - fork via `thread/fork`, and
-    - send the follow-up prompt via `turn/start` on the forked thread.
+  - Codex: map to `codex exec --json fork <id> -`, with the prompt on stdin and every option before the word
+    `fork`. For `selector == "last"` the backend finds the id first, as for a resume. See
+    `docs/specs/codex-streaming-exec-contract.md` ("Forks").
   - Claude Code: map to `--fork-session` together with `--continue` / `--resume <id>` (see
     `docs/specs/claude-code-session-mapping-contract.md`).
 
