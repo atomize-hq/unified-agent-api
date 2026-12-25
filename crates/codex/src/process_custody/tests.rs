@@ -582,3 +582,52 @@ async fn test_checked_nonzero_exit_keeps_fallback_admission_open() {
     }
     custody.settle().await.unwrap();
 }
+
+/// Codex gets the time to end its commands, and no more than that.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn test_termination_interrupts_first_and_kills_what_does_not_end() {
+    use std::os::unix::process::ExitStatusExt;
+    use tokio::io::AsyncBufReadExt;
+    for (script, code, signal) in [
+        (
+            "trap 'exit 3' INT; echo ready; /bin/sleep 30 & wait",
+            Some(3),
+            None,
+        ),
+        ("trap '' INT; echo ready; exec /bin/sleep 30", None, Some(9)),
+    ] {
+        let custody = ExecProcessCustody::new();
+        let mut command = Command::new("/bin/sh");
+        command
+            .args(["-c", script])
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true);
+        let (child, owner) = custody.spawn(&mut command, Path::new("/bin/sh")).unwrap();
+        let (ready_tx, _ready_rx) = oneshot::channel();
+        let (trapped_tx, trapped_rx) = oneshot::channel();
+        let driver = tokio::spawn(drive_child(
+            child,
+            owner,
+            None,
+            true,
+            None,
+            false,
+            false,
+            ready_tx,
+            |stdout| async move {
+                let mut lines = tokio::io::BufReader::new(stdout).lines();
+                lines.next_line().await?;
+                trapped_tx.send(()).unwrap();
+                lines.next_line().await
+            },
+        ));
+        trapped_rx.await.unwrap();
+        custody.request_termination();
+        let ended = tokio::time::timeout(INTERRUPT_LIMIT * 3, driver).await;
+        let status = ended.unwrap().unwrap().status.unwrap();
+        assert_eq!((status.code(), status.signal()), (code, signal), "{script}");
+        custody.settle().await.unwrap();
+    }
+}

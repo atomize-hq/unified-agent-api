@@ -40,21 +40,21 @@ backend_extensions = [
 
 [[agents.capability_declaration.target_gated]]
 capability_id = "agent_api.tools.mcp.list.v1"
-targets = ["x86_64-unknown-linux-musl"]
+targets = ["x86_64-unknown-linux-musl", "aarch64-apple-darwin"]
 
 [[agents.capability_declaration.target_gated]]
 capability_id = "agent_api.tools.mcp.get.v1"
-targets = ["x86_64-unknown-linux-musl"]
+targets = ["x86_64-unknown-linux-musl", "aarch64-apple-darwin"]
 
 [[agents.capability_declaration.config_gated]]
 capability_id = "agent_api.tools.mcp.add.v1"
 config_key = "allow_mcp_write"
-targets = ["x86_64-unknown-linux-musl"]
+targets = ["x86_64-unknown-linux-musl", "aarch64-apple-darwin"]
 
 [[agents.capability_declaration.config_gated]]
 capability_id = "agent_api.tools.mcp.remove.v1"
 config_key = "allow_mcp_write"
-targets = ["x86_64-unknown-linux-musl"]
+targets = ["x86_64-unknown-linux-musl", "aarch64-apple-darwin"]
 
 [[agents.capability_declaration.config_gated]]
 capability_id = "agent_api.exec.external_sandbox.v1"

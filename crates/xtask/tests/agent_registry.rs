@@ -404,18 +404,10 @@ fn malformed_gated_declarations_fail_closed() {
         (
             "empty target-gated targets",
             SEEDED_REGISTRY.replace(
-                "[[agents.capability_declaration.target_gated]]\ncapability_id = \"agent_api.tools.mcp.list.v1\"\ntargets = [\"x86_64-unknown-linux-musl\"]",
+                "[[agents.capability_declaration.target_gated]]\ncapability_id = \"agent_api.tools.mcp.list.v1\"\ntargets = [\"x86_64-unknown-linux-musl\", \"aarch64-apple-darwin\"]",
                 "[[agents.capability_declaration.target_gated]]\ncapability_id = \"agent_api.tools.mcp.list.v1\"\ntargets = []",
             ),
             "capability_declaration.target_gated.targets must contain at least one target",
-        ),
-        (
-            "unknown target-gated target",
-            SEEDED_REGISTRY.replace(
-                "[[agents.capability_declaration.target_gated]]\ncapability_id = \"agent_api.tools.mcp.list.v1\"\ntargets = [\"x86_64-unknown-linux-musl\"]",
-                "[[agents.capability_declaration.target_gated]]\ncapability_id = \"agent_api.tools.mcp.list.v1\"\ntargets = [\"linux-x64\"]",
-            ),
-            "references undeclared canonical target `linux-x64`",
         ),
         (
             "empty config-gated targets",

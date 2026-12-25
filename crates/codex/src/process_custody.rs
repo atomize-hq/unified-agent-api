@@ -625,11 +625,14 @@ where
     }
     let mut timed_out = false;
     let deadline = timeout.map(|duration| time::Instant::now() + duration);
+    let mut interrupted = false;
+    let mut kill_at = None;
     while status.is_none() || stdin_task.is_some() || stdout_task.is_some() || stderr_task.is_some()
     {
         tokio::select! {
             biased;
             _ = custody.cancelled(), if !stopping => { stopping = true; stop.stop(); }
+            _ = async { match kill_at { Some(at) => time::sleep_until(at).await, None => std::future::pending().await } }, if kill_at.is_some() => { kill_at = None; }
             _ = async { match deadline { Some(d) => time::sleep_until(d).await, None => std::future::pending().await } }, if !stopping => {
                 // Preserve real process status separately from the run's pipe-disposal deadline.
                 if status.is_none() {
@@ -704,7 +707,11 @@ where
                 status = Some(result);
             }
         }
-        if stopping && status.is_none() {
+        if stopping && status.is_none() && !interrupted {
+            interrupted = true;
+            kill_at = interrupt(&child).then(|| time::Instant::now() + INTERRUPT_LIMIT);
+        }
+        if stopping && status.is_none() && kill_at.is_none() {
             if let Err(error) = child.start_kill() {
                 // A child can exit between the selected branch and the kill request.
                 match child.try_wait() {
@@ -746,6 +753,25 @@ where
         timed_out,
         settlement_failed: failures != 0,
     }
+}
+
+/// How long an interrupted Codex may take to end the commands it runs before it is killed.
+const INTERRUPT_LIMIT: Duration = Duration::from_secs(2);
+
+/// Asks Codex to end, and says whether it was asked. On Linux its commands end when it is killed. On macOS
+/// they would go on without it, and it ends them itself only when it is interrupted.
+#[cfg(target_os = "macos")]
+fn interrupt(child: &Child) -> bool {
+    use rustix::process::{kill_process, Pid, Signal};
+    // There is an id only until the child was waited for, so it cannot name another process.
+    let id = child.id().and_then(|id| i32::try_from(id).ok());
+    let pid = id.and_then(Pid::from_raw);
+    pid.is_some_and(|pid| kill_process(pid, Signal::INT).is_ok())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn interrupt(_: &Child) -> bool {
+    false
 }
 
 pub(crate) struct OwnedCompletion<T> {

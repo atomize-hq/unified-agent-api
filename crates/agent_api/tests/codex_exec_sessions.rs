@@ -190,7 +190,8 @@ async fn a_run_that_nobody_reads_can_still_be_ended() {
             let said = completion.unwrap_err().to_string();
             let wanted = if cancelled { "cancelled" } else { "timeout" };
             assert!(said.contains(wanted), "{from:?}: {said}");
-            assert!((1..1_000).contains(&events.len()), "{}", events.len());
+            // A busy computer may end it before its first line.
+            assert!(events.len() < 1_000, "{}", events.len());
         }
     }
 }

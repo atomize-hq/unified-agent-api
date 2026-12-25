@@ -340,6 +340,10 @@ For streaming entrypoints that expose a termination handle (e.g., `ExecStreamCon
   is polling/awaiting `completion`.
 - Once termination is requested, the wrapper MUST request best-effort termination of the underlying
   child process.
+- On macOS the wrapper MUST interrupt Codex first (`SIGINT`), and kill it when it has not ended two seconds
+  later. This holds for a time limit and a dropped run too. Commands that Codex runs end with it on Linux. On
+  macOS they go on without it, and Codex 0.156.1 ends them itself only when it is interrupted. When Codex
+  crashes or is killed by others there, they are left behind.
 - If the consumer continues polling `events`, the `events` stream SHOULD reach finality (`None`)
   once the underlying process has been terminated and stdout has been fully observed/closed.
 

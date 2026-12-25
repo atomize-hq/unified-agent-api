@@ -1555,6 +1555,7 @@ version = "0.3.7"
 dependencies = [
  "futures-core",
  "futures-util",
+ "rustix",
  "semver",
  "serde",
  "serde_json",

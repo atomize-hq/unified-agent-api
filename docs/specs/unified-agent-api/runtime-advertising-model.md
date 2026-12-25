@@ -35,6 +35,7 @@ Revision 1 interprets target labels as follows:
 | --- | --- | --- |
 | `x86_64-unknown-linux-musl` | `linux` | `x86_64` |
 | `linux-x64` | `linux` | `x86_64` |
+| `aarch64-apple-darwin` | `macos` | `aarch64` |
 | `darwin-arm64` | `macos` | `aarch64` |
 | `win32-x64` | `windows` | `x86_64` |
 

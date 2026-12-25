@@ -22,7 +22,7 @@ pub struct ModelGate {
 pub fn host_for_target(target: &str) -> Result<(&'static str, &'static str), String> {
     match target {
         "x86_64-unknown-linux-musl" | "linux-x64" => Ok(("linux", "x86_64")),
-        "darwin-arm64" => Ok(("macos", "aarch64")),
+        "aarch64-apple-darwin" | "darwin-arm64" => Ok(("macos", "aarch64")),
         "win32-x64" => Ok(("windows", "x86_64")),
         _ => Err(format!("unsupported runtime advertising target: {target}")),
     }

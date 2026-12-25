@@ -82,10 +82,11 @@ fn is_not_found_signal(text: &str) -> bool {
 
 #[cfg(test)]
 fn codex_mcp_supported_on_target() -> bool {
-    // The pinned Codex MCP artifact is the Linux x86_64 musl binary, but it is intended to run
-    // on standard Linux hosts regardless of whether the wrapper itself is built against musl or
-    // glibc.
-    cfg!(all(target_os = "linux", target_arch = "x86_64"))
+    // The targets of `agent_registry.toml`. The musl binary runs on every Linux, however this crate is built.
+    cfg!(any(
+        all(target_os = "linux", target_arch = "x86_64"),
+        all(target_os = "macos", target_arch = "aarch64")
+    ))
 }
 
 mod backend;

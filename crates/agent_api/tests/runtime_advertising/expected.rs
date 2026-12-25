@@ -32,7 +32,7 @@ pub fn expected(agent: &str, os: &str, arch: &str, write: bool, sandbox: bool) -
             "agent_api.exec.non_interactive",
         ]);
         let list = if agent == "codex" {
-            os == "linux" && arch == "x86_64"
+            matches!((os, arch), ("linux", "x86_64") | ("macos", "aarch64"))
         } else {
             matches!(
                 (os, arch),

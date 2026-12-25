@@ -37,6 +37,7 @@ and execution ids. Exact set equality detects both removals and additions.
 
 The old Codex MCP helper is `cfg!(all(target_os = "linux", target_arch = "x86_64"))`.
 Its new label interpretation is exactly Linux/x86_64, including both GNU and musl.
+Since the check with Codex 0.156.1 on a Mac, macOS/aarch64 is added to it.
 Claude's old list predicate is the OR of Linux/x86_64, macOS/aarch64 and Windows/x86_64;
 get and writes require Windows/x86_64. Their new host pairs are identical. Old write gates
 read `allow_mcp_write`; the external sandbox id reads `allow_external_sandbox_exec`.

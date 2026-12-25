@@ -102,34 +102,58 @@ pub(crate) static CODEX: BackendModel<'static> = BackendModel {
         },
         Gate {
             id: "agent_api.tools.mcp.add.v1",
-            hosts: Some(&[HostFacts {
-                os: "linux",
-                arch: "x86_64",
-            }]),
+            hosts: Some(&[
+                HostFacts {
+                    os: "linux",
+                    arch: "x86_64",
+                },
+                HostFacts {
+                    os: "macos",
+                    arch: "aarch64",
+                },
+            ]),
             config: Some(ConfigKey::AllowMcpWrite),
         },
         Gate {
             id: "agent_api.tools.mcp.get.v1",
-            hosts: Some(&[HostFacts {
-                os: "linux",
-                arch: "x86_64",
-            }]),
+            hosts: Some(&[
+                HostFacts {
+                    os: "linux",
+                    arch: "x86_64",
+                },
+                HostFacts {
+                    os: "macos",
+                    arch: "aarch64",
+                },
+            ]),
             config: None,
         },
         Gate {
             id: "agent_api.tools.mcp.list.v1",
-            hosts: Some(&[HostFacts {
-                os: "linux",
-                arch: "x86_64",
-            }]),
+            hosts: Some(&[
+                HostFacts {
+                    os: "linux",
+                    arch: "x86_64",
+                },
+                HostFacts {
+                    os: "macos",
+                    arch: "aarch64",
+                },
+            ]),
             config: None,
         },
         Gate {
             id: "agent_api.tools.mcp.remove.v1",
-            hosts: Some(&[HostFacts {
-                os: "linux",
-                arch: "x86_64",
-            }]),
+            hosts: Some(&[
+                HostFacts {
+                    os: "linux",
+                    arch: "x86_64",
+                },
+                HostFacts {
+                    os: "macos",
+                    arch: "aarch64",
+                },
+            ]),
             config: Some(ConfigKey::AllowMcpWrite),
         },
     ],

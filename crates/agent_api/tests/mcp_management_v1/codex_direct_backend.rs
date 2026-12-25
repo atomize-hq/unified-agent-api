@@ -199,7 +199,10 @@ fn codex_config_env(sandbox: &McpTestSandbox) -> BTreeMap<String, String> {
 }
 
 fn codex_mcp_supported() -> bool {
-    cfg!(all(target_os = "linux", target_arch = "x86_64"))
+    cfg!(any(
+        all(target_os = "linux", target_arch = "x86_64"),
+        all(target_os = "macos", target_arch = "aarch64")
+    ))
 }
 
 fn assert_invalid_request(
