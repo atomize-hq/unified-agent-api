@@ -31,3 +31,4 @@ rustix = { version = "1", features = ["process"] }
 
 [dev-dependencies]
 futures-util = "0.3"
+tokio = { workspace = true, features = ["test-util"] }

@@ -123,7 +123,7 @@ the layer of type `user` out of the answer and join the others itself. The run M
   told whether the run would read it. That is so when nobody has decided about trust in the project: a run that
   may write then trusts it by itself, after the question. It is always so with `ignore_user_config`, as the run
   does not know whom the user trusts. Setting `projects` decides it, except with `ignore_user_config`;
-- `sandbox_workspace_write` has a setting that is not named above, or Codex does not answer.
+- `sandbox_workspace_write` has a setting that is not named above, or Codex does not answer, or not in time.
 
 The crate also refuses, before any program: a sandbox mode other than these two, an approval policy other than
 `never`, `approve_for_me`, `full_auto`, the bypass option, `--profile`, `--remote`, `--worktree`, and a caller's
@@ -131,7 +131,11 @@ own `default_permissions`, `permissions`, `profile`, `sandbox_mode` or `sandbox_
 refuses these settings already, see `codex-custom-settings-contract.md`. It has no `ignore_user_config`, and it
 always says whether the project is trusted.
 
-A time limit of the shared API covers the question and the run together. In the crate each gets the client's own.
+**Time limits.** The question may take 30 seconds. In the crate the client's own limit counts for it when that is
+shorter and not zero, and the run then gets the client's own in full. A question that takes longer is stopped, and
+the run MUST fail as above and not with `Timeout`, so that the caller knows that no run was started. A time limit
+of the shared API covers the question and the run together. When it ends during the question, the run is `TimedOut`
+as always.
 
 **What is covered:** commands the model runs with Codex's `exec_command` tool, those of its sub-agents
 included. `apply_patch` never took an allow rule into account, and stays inside too.

@@ -5,7 +5,7 @@
 //! own that gives the same access and denies a path that does not exist. Codex does not document this;
 //! `agent check codex` tests it. Settings and administrator limits can change or replace the profile, so
 //! Codex is asked first what would apply.
-use std::{path::Path, process::Stdio};
+use std::{path::Path, process::Stdio, time::Duration};
 
 use serde_json::{json, Map, Value};
 use tokio::{
@@ -25,6 +25,9 @@ use crate::{
 const PROFILE: &str = "unified_agent_api";
 const DENIED: &str = "/unified-agent-api/no-such-path";
 const NO_ANSWER: &str = "Codex did not say which settings and limits would apply";
+const NO_ANSWER_IN_TIME: &str = "Codex did not say in time which settings and limits would apply";
+/// The question runs no model. The client's own limit is for the run and can be none at all.
+const QUESTION_LIMIT: Duration = Duration::from_secs(30);
 
 /// What decides about the sandbox. The caller cannot set these next to the profile.
 const CONFLICTS: &[&str] = &[
@@ -276,7 +279,10 @@ async fn ask(
 
     let (mut child, owner) = custody.spawn_admitted(&mut command, binary).await?;
     let stdin = child.stdin.take();
-    let timeout = client.timeout;
+    let limit = match client.timeout {
+        Duration::ZERO => QUESTION_LIMIT,
+        timeout => timeout.min(QUESTION_LIMIT),
+    };
     let dir = dir.to_path_buf();
     let (ready, _) = oneshot::channel();
     let task = tokio::spawn(drive_child(
@@ -284,7 +290,7 @@ async fn ask(
         owner,
         None,
         true,
-        (!timeout.is_zero()).then_some(timeout),
+        Some(limit),
         true,
         false,
         ready,
@@ -294,7 +300,7 @@ async fn ask(
     let outcome = task.await.map_err(CodexError::Join)?;
     dropped.disarm();
     if outcome.timed_out {
-        return Err(CodexError::Timeout { timeout });
+        return refuse(NO_ANSWER_IN_TIME);
     }
     outcome
         .status

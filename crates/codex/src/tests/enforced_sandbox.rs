@@ -65,6 +65,12 @@ echo '{"type":"thread.started","thread_id":"thread-1"}'
         let log = std_fs::read_to_string(self.dir.path().join("log")).unwrap_or_default();
         log.lines().map(String::from).collect()
     }
+
+    async fn wait_for_runs(&self, runs: usize) {
+        while self.runs().len() < runs {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
 }
 
 /// What Codex 0.156.1 answers when nothing interferes. It fills in what was not set with `null`.
@@ -135,7 +141,9 @@ async fn every_kind_of_run_gets_the_profile_in_place_of_the_sandbox_option() {
         custody.settle().await.unwrap();
         assert_eq!(custody.observed_process_terminations().len(), 6);
 
-        let start = format!("{}|mine|", fake.dir.path().display());
+        // The program names its real folder, and the temporary one can be a link.
+        let folder = std_fs::canonicalize(fake.dir.path()).unwrap();
+        let start = format!("{}|mine|", folder.display());
         let profile = format!(
             "--config a=1 --config default_permissions=\"{NAME}\" --config permissions.{NAME}="
         );
@@ -459,27 +467,61 @@ async fn the_question_ends_with_the_run() {
     let fake = Fake::new(effective(":workspace", json!({})), Value::Null);
     std_fs::write(fake.dir.path().join("hangs"), "").unwrap();
 
-    let client = fake.client(SandboxMode::WorkspaceWrite);
-    let client = client.timeout(Duration::from_millis(500)).build();
-    let custody = ExecProcessCustody::new();
-    let error = start(&client, &custody).await.unwrap_err();
-    assert!(matches!(
-        error,
-        ExecStreamError::Codex(CodexError::Timeout { .. })
-    ));
-    custody.settle().await.unwrap();
-
     let client = fake.client(SandboxMode::WorkspaceWrite).build();
     let custody = ExecProcessCustody::new();
     let stop = async {
-        while fake.runs().len() < 2 {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        fake.wait_for_runs(1).await;
         custody.request_termination();
     };
     let (ended, ()) = tokio::join!(start(&client, &custody), stop);
     assert!(ended.is_err());
     custody.settle().await.unwrap();
     assert_eq!(custody.observed_process_terminations().len(), 1);
-    assert_eq!(fake.runs().len(), 2, "no run after either question");
+    assert_eq!(fake.runs().len(), 1, "no run after the question");
+}
+
+/// The error says that no run was started, so it is not the one of a run that took too long.
+#[tokio::test]
+async fn the_question_has_a_time_limit_of_its_own() {
+    let _guard = env_guard_async().await;
+    let fake = Fake::new(effective(":workspace", json!({})), Value::Null);
+    std_fs::write(fake.dir.path().join("hangs"), "").unwrap();
+    let seconds = Duration::from_secs;
+    for (asked, (client_limit, limit)) in [
+        (seconds(0), seconds(30)),
+        (seconds(3600), seconds(30)),
+        (seconds(10), seconds(10)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let client = fake.client(SandboxMode::WorkspaceWrite);
+        let client = client.timeout(client_limit).build();
+        let custody = ExecProcessCustody::new();
+        let ended = start(&client, &custody);
+        tokio::pin!(ended);
+        // Until the question hangs, and then up to a second before the limit, nothing ends.
+        let nearly = async {
+            fake.wait_for_runs(asked + 1).await;
+            pass(limit - seconds(1)).await;
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        };
+        tokio::select! {
+            ended = &mut ended => panic!("{client_limit:?}: {ended:?}"),
+            () = nearly => {}
+        }
+        pass(seconds(1)).await;
+        let said = reason(ended.await.unwrap_err());
+        assert!(said.contains("in time"), "{client_limit:?}: {said}");
+        custody.settle().await.unwrap();
+        assert_eq!(custody.observed_process_terminations().len(), 1);
+        assert_eq!(fake.runs().len(), asked + 1, "no run after the question");
+    }
+}
+
+/// Moves tokio's clock without the wait. It then goes on as before.
+async fn pass(time: Duration) {
+    tokio::time::pause();
+    tokio::time::advance(time).await;
+    tokio::time::resume();
 }
