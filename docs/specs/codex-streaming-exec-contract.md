@@ -265,8 +265,12 @@ last answer there and the wrapper does not delete it.
 - The fork takes over what was said and nothing else. Folder, safety level and extra folders are those of the
   request. Model and effort are those of the request, then of the host's configuration, then of Codex's
   settings, never those of the forked session.
-- An id that names no session fails with `session not found`. One that is blank or starts with `-` MUST NOT
-  reach Codex. Codex also takes the name a user gave a session.
+- An id that names no session fails with `session not found`.
+- The shared API takes session ids and nothing else, as they are in the session handle: a UUID in either case,
+  as `8-4-4-4-12`, as 32 digits, as `{8-4-4-4-12}` or as `urn:uuid:8-4-4-4-12`. Anything else MUST fail with
+  `session not found` before any program starts. Codex takes it for a name a user gave, and `codex exec resume`
+  opens a new session and reports success when no session has that name. `codex exec fork` fails then.
+- The codex crate passes on what it is given.
 - When there is no last session the run fails with `no session found`, and no new one is started.
 
 **The end.** Time limit, cancellation, settlement and process observations are those of a new run. With a

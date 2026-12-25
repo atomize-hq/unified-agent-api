@@ -233,7 +233,7 @@ async fn resume_last_add_dirs_runtime_rejection_emits_handle_before_backend_erro
 
 #[tokio::test]
 async fn resume_id_add_dirs_runtime_rejection_emits_handle_before_backend_error() {
-    let resume_id = "thread-123";
+    let resume_id = "0199bbbb-0000-7000-8000-000000000123";
     assert_runtime_rejection_case(
         "add_dirs_runtime_rejection_resume_id",
         (
@@ -303,7 +303,7 @@ async fn resume_last_add_dirs_preflight_rejects_when_probe_reports_unknown() {
 #[cfg(unix)]
 #[tokio::test]
 async fn resume_id_add_dirs_preflight_rejects_when_probe_reports_unknown() {
-    let resume_id = "thread-123";
+    let resume_id = "0199bbbb-0000-7000-8000-000000000123";
     assert_preflight_rejection_case(
         AddDirProbeMode::Unsupported,
         (
@@ -322,7 +322,7 @@ async fn resume_id_add_dirs_preflight_rejects_when_probe_reports_unknown() {
 #[tokio::test]
 async fn resume_id_add_dirs_env_sensitive_probe_uses_request_env() {
     let fixture = add_dirs_fixture();
-    let resume_id = "thread-123";
+    let resume_id = "0199bbbb-0000-7000-8000-000000000123";
     let fixture_backend = build_probe_only_backend(
         AddDirProbeMode::EnvSensitiveSupported,
         base_env(),

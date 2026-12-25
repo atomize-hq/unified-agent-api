@@ -44,7 +44,7 @@ fn pinned_upstream_grammar_and_applicability() {
 }
 
 /// Exec carries new and resumed sessions. The stand-in refuses the other kind.
-const EXEC_SESSIONS: [Option<&str>; 2] = [None, Some("depth-core-thread")];
+const EXEC_SESSIONS: [Option<&str>; 2] = [None, Some("0199bbbb-0000-7000-8000-000000000001")];
 const RESUME: &str = "agent_api.session.resume.v1";
 const FORK: &str = "agent_api.session.fork.v1";
 
@@ -210,7 +210,7 @@ async fn stdin_prompt_and_unknown_event_are_handled() {
             .any(|e| e.kind == AgentWrapperEventKind::Status));
         assert!(seen
             .iter()
-            .any(|e| format!("{e:?}").contains("depth-core-thread")));
+            .any(|e| format!("{e:?}").contains("0199bbbb-0000-7000-8000-000000000001")));
     }
 }
 #[tokio::test]
@@ -418,7 +418,7 @@ async fn refuses_without_spawning(
     expected: impl Fn(&agent_api::AgentWrapperError) -> bool,
 ) {
     let last = || serde_json::json!({"selector":"last"});
-    let id = || serde_json::json!({"selector":"id","id":"depth-core-thread"});
+    let id = || serde_json::json!({"selector":"id","id":"0199bbbb-0000-7000-8000-000000000001"});
     for session in [
         None,
         Some((RESUME, last())),

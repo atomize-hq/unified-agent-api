@@ -247,7 +247,7 @@ fn main() -> io::Result<()> {
             if !ok {
                 emit_jsonl(
                     &mut out,
-                    r#"{"type":"error","message":"missing argv subsequence: exec --json resume last-session -"}"#,
+                    r#"{"type":"error","message":"missing argv subsequence: exec --json resume 0199bbbb-0000-7000-8000-000000001a57 -"}"#,
                 )?;
                 std::process::exit(1);
             }
@@ -271,7 +271,7 @@ fn main() -> io::Result<()> {
             if !ok {
                 emit_jsonl(
                     &mut out,
-                    r#"{"type":"error","message":"missing argv subsequence: exec --json resume last-session -"}"#,
+                    r#"{"type":"error","message":"missing argv subsequence: exec --json resume 0199bbbb-0000-7000-8000-000000001a57 -"}"#,
                 )?;
                 std::process::exit(1);
             }
@@ -297,7 +297,7 @@ fn main() -> io::Result<()> {
             if !ok {
                 emit_jsonl(
                     &mut out,
-                    r#"{"type":"error","message":"missing argv subsequence: exec --json resume last-session -"}"#,
+                    r#"{"type":"error","message":"missing argv subsequence: exec --json resume 0199bbbb-0000-7000-8000-000000001a57 -"}"#,
                 )?;
                 std::process::exit(1);
             }
@@ -361,7 +361,7 @@ fn main() -> io::Result<()> {
 
             emit_jsonl(
                 &mut out,
-                r#"{"type":"thread.resumed","thread_id":"thread-1"}"#,
+                &format!(r#"{{"type":"thread.resumed","thread_id":"{expected_id}"}}"#),
             )?;
             emit_add_dirs_runtime_rejection(&mut out)?;
             std::process::exit(1);
@@ -388,9 +388,9 @@ fn main() -> io::Result<()> {
 
             emit_jsonl(
                 &mut out,
-                r#"{"type":"thread.resumed","thread_id":"thread-1"}"#,
+                &format!(r#"{{"type":"thread.resumed","thread_id":"{expected_id}"}}"#),
             )?;
-            emit_buffered_turn_events(&mut out, "thread-1")?;
+            emit_buffered_turn_events(&mut out, &expected_id)?;
             emit_add_dirs_runtime_rejection(&mut out)?;
             std::process::exit(1);
         }
@@ -414,7 +414,7 @@ fn main() -> io::Result<()> {
             if !ok {
                 emit_jsonl(
                     &mut out,
-                    r#"{"type":"error","message":"missing argv subsequence: exec --json resume last-session -"}"#,
+                    r#"{"type":"error","message":"missing argv subsequence: exec --json resume 0199bbbb-0000-7000-8000-000000001a57 -"}"#,
                 )?;
                 std::process::exit(1);
             }
@@ -436,7 +436,7 @@ fn main() -> io::Result<()> {
             if !ok {
                 emit_jsonl(
                     &mut out,
-                    r#"{"type":"error","message":"missing argv subsequence: exec --json resume last-session -"}"#,
+                    r#"{"type":"error","message":"missing argv subsequence: exec --json resume 0199bbbb-0000-7000-8000-000000001a57 -"}"#,
                 )?;
                 std::process::exit(1);
             }
@@ -498,7 +498,7 @@ fn main() -> io::Result<()> {
         "block_until_killed" => {
             emit_jsonl(
                 &mut out,
-                r#"{"type":"thread.started","thread_id":"thread-1"}"#,
+                r#"{"type":"thread.started","thread_id":"0199bbbb-0000-7000-8000-000000000001"}"#,
             )?;
             {
                 let mut err = io::stderr().lock();
@@ -517,13 +517,13 @@ fn main() -> io::Result<()> {
 
             emit_jsonl(
                 &mut out,
-                r#"{"type":"thread.started","thread_id":"thread-1"}"#,
+                r#"{"type":"thread.started","thread_id":"0199bbbb-0000-7000-8000-000000000001"}"#,
             )?;
             for idx in 0..MANY_EVENTS_N {
                 emit_jsonl(
                     &mut out,
                     &format!(
-                        r#"{{"type":"turn.started","thread_id":"thread-1","turn_id":"turn-{idx}","padding":"{padding}"}}"#
+                        r#"{{"type":"turn.started","thread_id":"0199bbbb-0000-7000-8000-000000000001","turn_id":"turn-{idx}","padding":"{padding}"}}"#
                     ),
                 )?;
             }
@@ -534,84 +534,84 @@ fn main() -> io::Result<()> {
             }
             emit_jsonl(
                 &mut out,
-                r#"{"type":"thread.started","thread_id":"thread-1"}"#,
+                r#"{"type":"thread.started","thread_id":"0199bbbb-0000-7000-8000-000000000001"}"#,
             )?;
         }
         "tool_lifecycle_ok" => {
             emit_jsonl(
                 &mut out,
-                r#"{"type":"thread.started","thread_id":"thread-1"}"#,
+                r#"{"type":"thread.started","thread_id":"0199bbbb-0000-7000-8000-000000000001"}"#,
             )?;
             emit_jsonl(
                 &mut out,
-                r#"{"type":"turn.started","thread_id":"thread-1","turn_id":"turn-1"}"#,
+                r#"{"type":"turn.started","thread_id":"0199bbbb-0000-7000-8000-000000000001","turn_id":"turn-1"}"#,
             )?;
             emit_jsonl(
                 &mut out,
-                r#"{"type":"item.started","thread_id":"thread-1","turn_id":"turn-1","item_id":"item-tool-1","item_type":"command_execution","content":{"command":"echo hi"}}"#,
+                r#"{"type":"item.started","thread_id":"0199bbbb-0000-7000-8000-000000000001","turn_id":"turn-1","item_id":"item-tool-1","item_type":"command_execution","content":{"command":"echo hi"}}"#,
             )?;
             // Sentinels appear only in tool output fields (stdout/stderr) so leak assertions are meaningful.
             emit_jsonl(
                 &mut out,
-                r#"{"type":"item.delta","thread_id":"thread-1","turn_id":"turn-1","item_id":"item-tool-1","item_type":"command_execution","delta":{"stdout":"STDOUT-SENTINEL-DO-NOT-LEAK","stderr":"STDERR-SENTINEL-DO-NOT-LEAK"}}"#,
+                r#"{"type":"item.delta","thread_id":"0199bbbb-0000-7000-8000-000000000001","turn_id":"turn-1","item_id":"item-tool-1","item_type":"command_execution","delta":{"stdout":"STDOUT-SENTINEL-DO-NOT-LEAK","stderr":"STDERR-SENTINEL-DO-NOT-LEAK"}}"#,
             )?;
             emit_jsonl(
                 &mut out,
-                r#"{"type":"item.completed","thread_id":"thread-1","turn_id":"turn-1","item_id":"item-tool-1","item_type":"command_execution","content":{"command":"echo hi","stdout":"ok","stderr":"warn","exit_code":0}}"#,
+                r#"{"type":"item.completed","thread_id":"0199bbbb-0000-7000-8000-000000000001","turn_id":"turn-1","item_id":"item-tool-1","item_type":"command_execution","content":{"command":"echo hi","stdout":"ok","stderr":"warn","exit_code":0}}"#,
             )?;
             emit_jsonl(
                 &mut out,
-                r#"{"type":"turn.completed","thread_id":"thread-1","turn_id":"turn-1"}"#,
+                r#"{"type":"turn.completed","thread_id":"0199bbbb-0000-7000-8000-000000000001","turn_id":"turn-1"}"#,
             )?;
         }
         "tool_lifecycle_fail_unknown_type" => {
             emit_jsonl(
                 &mut out,
-                r#"{"type":"thread.started","thread_id":"thread-1"}"#,
+                r#"{"type":"thread.started","thread_id":"0199bbbb-0000-7000-8000-000000000001"}"#,
             )?;
             emit_jsonl(
                 &mut out,
-                r#"{"type":"turn.started","thread_id":"thread-1","turn_id":"turn-1"}"#,
+                r#"{"type":"turn.started","thread_id":"0199bbbb-0000-7000-8000-000000000001","turn_id":"turn-1"}"#,
             )?;
             // No top-level item_type, so attribution is not deterministic and should map to Error.
             emit_jsonl(
                 &mut out,
-                r#"{"type":"item.failed","thread_id":"thread-1","turn_id":"turn-1","item_id":"item-tool-1","error":{"message":"benign failure"}}"#,
+                r#"{"type":"item.failed","thread_id":"0199bbbb-0000-7000-8000-000000000001","turn_id":"turn-1","item_id":"item-tool-1","error":{"message":"benign failure"}}"#,
             )?;
             emit_jsonl(
                 &mut out,
-                r#"{"type":"turn.completed","thread_id":"thread-1","turn_id":"turn-1"}"#,
+                r#"{"type":"turn.completed","thread_id":"0199bbbb-0000-7000-8000-000000000001","turn_id":"turn-1"}"#,
             )?;
         }
         "tool_lifecycle_fail_known_type" => {
             emit_jsonl(
                 &mut out,
-                r#"{"type":"thread.started","thread_id":"thread-1"}"#,
+                r#"{"type":"thread.started","thread_id":"0199bbbb-0000-7000-8000-000000000001"}"#,
             )?;
             emit_jsonl(
                 &mut out,
-                r#"{"type":"turn.started","thread_id":"thread-1","turn_id":"turn-1"}"#,
+                r#"{"type":"turn.started","thread_id":"0199bbbb-0000-7000-8000-000000000001","turn_id":"turn-1"}"#,
             )?;
             // IMPORTANT: item_type must be top-level (not nested under an "extra" object) so it
             // lands in ItemFailure.extra["item_type"].
             emit_jsonl(
                 &mut out,
-                r#"{"type":"item.failed","thread_id":"thread-1","turn_id":"turn-1","item_id":"item-tool-1","item_type":"command_execution","error":{"message":"benign failure"}}"#,
+                r#"{"type":"item.failed","thread_id":"0199bbbb-0000-7000-8000-000000000001","turn_id":"turn-1","item_id":"item-tool-1","item_type":"command_execution","error":{"message":"benign failure"}}"#,
             )?;
             emit_jsonl(
                 &mut out,
-                r#"{"type":"turn.completed","thread_id":"thread-1","turn_id":"turn-1"}"#,
+                r#"{"type":"turn.completed","thread_id":"0199bbbb-0000-7000-8000-000000000001","turn_id":"turn-1"}"#,
             )?;
         }
         "parse_error_midstream" => {
             emit_jsonl(
                 &mut out,
-                r#"{"type":"thread.started","thread_id":"thread-1"}"#,
+                r#"{"type":"thread.started","thread_id":"0199bbbb-0000-7000-8000-000000000001"}"#,
             )?;
             write_line(&mut out, "THIS IS NOT JSON RAW-LINE-SECRET-PARSE\n")?;
             emit_jsonl(
                 &mut out,
-                r#"{"type":"turn.started","thread_id":"thread-1","turn_id":"turn-1"}"#,
+                r#"{"type":"turn.started","thread_id":"0199bbbb-0000-7000-8000-000000000001","turn_id":"turn-1"}"#,
             )?;
         }
         "normalize_error_midstream" => {
@@ -621,13 +621,13 @@ fn main() -> io::Result<()> {
             )?;
             emit_jsonl(
                 &mut out,
-                r#"{"type":"thread.started","thread_id":"thread-1"}"#,
+                r#"{"type":"thread.started","thread_id":"0199bbbb-0000-7000-8000-000000000001"}"#,
             )?;
         }
         "nonzero_exit" => {
             emit_jsonl(
                 &mut out,
-                r#"{"type":"thread.started","thread_id":"thread-1"}"#,
+                r#"{"type":"thread.started","thread_id":"0199bbbb-0000-7000-8000-000000000001"}"#,
             )?;
             eprintln!("RAW-STDERR-SECRET");
             std::process::exit(3);
@@ -635,7 +635,7 @@ fn main() -> io::Result<()> {
         "add_dirs_runtime_rejection_exec" => {
             emit_jsonl(
                 &mut out,
-                r#"{"type":"thread.started","thread_id":"thread-1"}"#,
+                r#"{"type":"thread.started","thread_id":"0199bbbb-0000-7000-8000-000000000001"}"#,
             )?;
             emit_add_dirs_runtime_rejection(&mut out)?;
             std::process::exit(runtime_rejection_exit_code()?);
@@ -646,7 +646,7 @@ fn main() -> io::Result<()> {
 
             emit_jsonl(
                 &mut out,
-                r#"{"type":"thread.started","thread_id":"thread-1"}"#,
+                r#"{"type":"thread.started","thread_id":"0199bbbb-0000-7000-8000-000000000001"}"#,
             )?;
             emit_jsonl(
                 &mut out,
@@ -662,9 +662,9 @@ fn main() -> io::Result<()> {
 
             emit_jsonl(
                 &mut out,
-                r#"{"type":"thread.started","thread_id":"thread-1"}"#,
+                r#"{"type":"thread.started","thread_id":"0199bbbb-0000-7000-8000-000000000001"}"#,
             )?;
-            emit_buffered_turn_events(&mut out, "thread-1")?;
+            emit_buffered_turn_events(&mut out, "0199bbbb-0000-7000-8000-000000000001")?;
             emit_jsonl(
                 &mut out,
                 &format!(
@@ -678,7 +678,7 @@ fn main() -> io::Result<()> {
 
             emit_jsonl(
                 &mut out,
-                r#"{"type":"thread.started","thread_id":"thread-1"}"#,
+                r#"{"type":"thread.started","thread_id":"0199bbbb-0000-7000-8000-000000000001"}"#,
             )?;
             emit_jsonl(
                 &mut out,
@@ -690,7 +690,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             let resumed = args.iter().skip_while(|arg| *arg != "resume").nth(1);
-            let id = resumed.map_or("thread-1", String::as_str);
+            let id = resumed.map_or("0199bbbb-0000-7000-8000-000000000001", String::as_str);
             emit_jsonl(
                 &mut out,
                 &format!(r#"{{"type":"thread.started","thread_id":"{id}"}}"#),

@@ -188,11 +188,11 @@ fn main() -> io::Result<()> {
             };
             emit_jsonl(
                 &mut out,
-                r#"{"type":"thread.started","thread_id":"thread-1"}"#,
+                r#"{"type":"thread.started","thread_id":"0199bbbb-0000-7000-8000-000000000001"}"#,
             )?;
             emit_jsonl(
                 &mut out,
-                r#"{"type":"turn.started","thread_id":"thread-1","turn_id":"turn-1"}"#,
+                r#"{"type":"turn.started","thread_id":"0199bbbb-0000-7000-8000-000000000001","turn_id":"turn-1"}"#,
             )?;
             if let Some(stream) = release.as_mut() {
                 stream.read_exact(&mut [0])?;
@@ -211,7 +211,7 @@ fn main() -> io::Result<()> {
             // 3) A valid event so downstream tests can observe continued streaming.
             emit_jsonl(
                 &mut out,
-                r#"{"type":"thread.started","thread_id":"thread-1"}"#,
+                r#"{"type":"thread.started","thread_id":"0199bbbb-0000-7000-8000-000000000001"}"#,
             )?;
         }
         "dump_env_then_exit" => {
@@ -219,7 +219,7 @@ fn main() -> io::Result<()> {
             dump_c2_env_to_path(&path)?;
             emit_jsonl(
                 &mut out,
-                r#"{"type":"thread.started","thread_id":"thread-1"}"#,
+                r#"{"type":"thread.started","thread_id":"0199bbbb-0000-7000-8000-000000000001"}"#,
             )?;
         }
         other => {

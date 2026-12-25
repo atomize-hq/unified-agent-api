@@ -19,7 +19,7 @@ const FORK: &str = "agent_api.session.fork.v1";
 type Way = Option<(&'static str, Value)>;
 fn ways() -> [Way; 5] {
     let last = || json!({"selector": "last"});
-    let id = || json!({"selector": "id", "id": "source"});
+    let id = || json!({"selector": "id", "id": "0199bbbb-0000-7000-8000-000000000050"});
     [
         None,
         Some((RESUME, last())),

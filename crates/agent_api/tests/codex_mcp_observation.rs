@@ -22,7 +22,7 @@ fn fixture(records: &[Value]) -> (tempfile::TempDir, CodexBackend, AgentWrapperR
             r#"#!/bin/sh
 cat >/dev/null
 cat <<'JSONL'
-{{"type":"thread.started","thread_id":"session"}}
+{{"type":"thread.started","thread_id":"0199bbbb-0000-7000-8000-00000000005e"}}
 {{"type":"turn.started"}}
 {body}
 {{"type":"turn.completed","usage":{{"input_tokens":1,"cached_input_tokens":0,"output_tokens":1}}}}
@@ -82,7 +82,7 @@ async fn native_results_stay_paired_and_private_on_exec_and_resume() {
         if resume {
             request.extensions.insert(
                 "agent_api.session.resume.v1".into(),
-                json!({"selector":"id","id":"session"}),
+                json!({"selector":"id","id":"0199bbbb-0000-7000-8000-00000000005e"}),
             );
         }
         let observed = run_control_with_mcp_observations(&backend, "notes", request.clone())
@@ -148,7 +148,7 @@ async fn tool_contents_never_repeat_what_is_observed_privately() {
         if resume {
             request.extensions.insert(
                 "agent_api.session.resume.v1".into(),
-                json!({"selector":"id","id":"session"}),
+                json!({"selector":"id","id":"0199bbbb-0000-7000-8000-00000000005e"}),
             );
         }
         let observed = run_control_with_mcp_observations(&backend, "notes", request.clone())

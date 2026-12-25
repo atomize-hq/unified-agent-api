@@ -21,11 +21,19 @@ const SOURCES: [&str; 10] = [
 ];
 
 /// The 32 digits of a session id. Codex names every session by a UUID and reports it one way, but takes
-/// it in any case, without hyphens, in braces or as a URN. A name a user gave has none.
+/// it in either case, without hyphens, in braces or as a URN. It takes anything else for a name a user
+/// gave, and `codex exec resume` opens a new session when there is none of that name.
 pub(super) fn thread_digits(id: &str) -> Option<String> {
-    let id = id.strip_prefix("urn:uuid:").unwrap_or(id);
-    let bare = id.strip_prefix('{').and_then(|id| id.strip_suffix('}'));
-    let mut digits = bare.unwrap_or(id).replace('-', "");
+    let braced = || id.strip_prefix('{')?.strip_suffix('}');
+    let wrapped = id.strip_prefix("urn:uuid:").or_else(braced);
+    let bare = wrapped.unwrap_or(id);
+    let hyphens = [8, 13, 18, 23]
+        .iter()
+        .all(|at| bare.as_bytes().get(*at) == Some(&b'-'));
+    if !hyphens && (wrapped.is_some() || bare.contains('-')) {
+        return None;
+    }
+    let mut digits = bare.replace('-', "");
     digits.make_ascii_lowercase();
     let whole = digits.len() == 32 && digits.bytes().all(|digit| digit.is_ascii_hexdigit());
     whole.then_some(digits)
@@ -95,5 +103,42 @@ impl Folder {
         other.is_absolute()
             && (self.named == other
                 || self.resolved.is_some() && self.resolved == std::fs::canonicalize(other).ok())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What `codex exec resume` 0.156.1 took for the session, and what it took for a name.
+    #[test]
+    fn only_what_codex_takes_for_an_id_is_one() {
+        let id = "0199aaaa-1111-7111-8111-11111111111f";
+        let bare = id.replace('-', "");
+        let spellings = [id.to_string(), id.to_uppercase(), bare.clone()];
+        let wrapped = [format!("{{{id}}}"), format!("urn:uuid:{id}")];
+        for id in spellings.iter().chain(&wrapped) {
+            assert_eq!(thread_digits(id), Some(bare.clone()), "{id}");
+        }
+        for name in [
+            "",
+            "my session",
+            "--last",
+            &format!("{{{bare}}}"),
+            &format!("urn:uuid:{bare}"),
+            &format!("URN:UUID:{id}"),
+            &format!("urn:uuid:{{{id}}}"),
+            &format!("{{{id}"),
+            &format!(" {id}"),
+            &format!("{id}\n"),
+            &format!("{bare}-"),
+            &format!("{}-{}", &bare[..4], &bare[4..]),
+            "0199aaa-a1111-7111-8111-11111111111f",
+            "0199aaaa-1111-7111-8111-1111111111-f",
+            "0199aaaa-1111-7111-8111-11111111111g",
+            "0199aaaa-1111-7111-8111-11111111111\u{e9}",
+        ] {
+            assert_eq!(thread_digits(name), None, "{name}");
+        }
     }
 }

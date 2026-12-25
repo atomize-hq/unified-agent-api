@@ -7,7 +7,7 @@ use std::{
 };
 
 /// The most recently updated session the list reports.
-pub(super) const LAST_SESSION_ID: &str = "last-session";
+pub(super) const LAST_SESSION_ID: &str = "0199bbbb-0000-7000-8000-000000001a57";
 
 /// The settings of the command line, with the profile that a run with a safety level asks for.
 fn effective() -> serde_json::Value {
@@ -104,13 +104,13 @@ pub(super) fn serve(out: &mut impl Write) -> io::Result<()> {
                         {"id": "elsewhere", "cwd": cwd.join("other"), "createdAt": 1, "updatedAt": 9},
                         {"id": "nowhere", "createdAt": 1, "updatedAt": 8},
                         {"id": "relative", "cwd": ".", "createdAt": 1, "updatedAt": 7},
-                        {"id": "older-session", "cwd": cwd, "createdAt": 1, "updatedAt": 3},
+                        {"id": "0199bbbb-0000-7000-8000-0000000001de", "cwd": cwd, "createdAt": 1, "updatedAt": 3},
                     ], "nextCursor": "second"}}),
                     _ => {
                         assert_eq!(params["cursor"], "second");
                         serde_json::json!({"result": {"data": [
                             {"id": LAST_SESSION_ID, "cwd": cwd, "createdAt": 2, "updatedAt": 3},
-                            {"id": "oldest-session", "cwd": cwd, "createdAt": 3, "updatedAt": 2},
+                            {"id": "0199bbbb-0000-7000-8000-0000000001d0", "cwd": cwd, "createdAt": 3, "updatedAt": 2},
                         ], "nextCursor": null}})
                     }
                 }

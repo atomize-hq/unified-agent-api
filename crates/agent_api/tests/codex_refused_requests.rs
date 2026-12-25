@@ -35,7 +35,7 @@ fn valid(begin: Begin, external: bool) -> AgentWrapperRunRequest {
     };
     if let Some((key, selector)) = begin {
         let selector = match selector {
-            "id" => json!({"selector": "id", "id": "source"}),
+            "id" => json!({"selector": "id", "id": "0199bbbb-0000-7000-8000-000000000050"}),
             _ => json!({"selector": "last"}),
         };
         request.extensions.insert(key.into(), selector);

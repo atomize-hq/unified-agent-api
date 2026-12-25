@@ -150,7 +150,7 @@ async fn external_sandbox_resume_last_without_a_session_warns_and_then_fails() {
 
 #[tokio::test]
 async fn resume_id_selection_failure_is_translated_and_emits_one_terminal_error_event() {
-    let resume_id = "thread-123";
+    let resume_id = "0199bbbb-0000-7000-8000-000000000123";
     assert_selection_failure_case(
         "resume_id_not_found",
         (

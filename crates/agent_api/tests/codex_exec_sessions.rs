@@ -12,6 +12,8 @@ use serde_json::{json, Value};
 
 const RESUME: &str = "agent_api.session.resume.v1";
 const FORK: &str = "agent_api.session.fork.v1";
+const ID: &str = "0199aaaa-1111-7111-8111-11111111111f";
+const OTHER: &str = "0199aaaa-1111-7111-8111-11111111111e";
 const CHILD: &str = "UAA_CODEX_BINARY_CHILD";
 
 /// Codex, which reads its prompt and then does `body`.
@@ -53,7 +55,7 @@ async fn an_id_over_the_limit_is_left_out_with_one_warning() {
     for length in [1024, 1025] {
         let id = "a".repeat(length);
         let kept = length == 1024;
-        for from in [None, Some((RESUME, id.as_str())), Some((FORK, "source"))] {
+        for from in [None, Some((FORK, OTHER))] {
             let backend = CodexBackend::new(program(folder.path(), &in_session(&id)));
             let run = backend.run(request(folder.path(), from)).await.unwrap();
             let (events, completion) = tokio::join!(run.events.collect::<Vec<_>>(), run.completion);
@@ -79,8 +81,7 @@ async fn an_id_over_the_limit_is_left_out_with_one_warning() {
 /// Codex takes a session id in several spellings and reports one. Another id is another session.
 #[tokio::test]
 async fn one_session_is_recognised_in_every_spelling_codex_takes() {
-    let id = "0199aaaa-1111-7111-8111-11111111111f";
-    let other = "0199aaaa-1111-7111-8111-11111111111e";
+    let (id, other) = (ID, OTHER);
     let folder = tempfile::tempdir().unwrap();
     for asked in [
         id.to_string(),
@@ -114,6 +115,47 @@ async fn one_session_is_recognised_in_every_spelling_codex_takes() {
     }
 }
 
+/// `codex exec resume` opens a new session for a name it does not know, and reports success.
+#[tokio::test]
+async fn what_is_no_session_id_starts_nothing() {
+    let folder = tempfile::tempdir().unwrap();
+    let marker = folder.path().join("started");
+    let body = format!("{}\n", in_session(ID));
+    let config = program(folder.path(), &body);
+    // Before anything else the program does, so that a question about its version counts too.
+    let script = format!("#!/bin/sh\ntouch '{}'\n{body}", marker.display());
+    std::fs::write(config.binary.as_ref().unwrap(), script).unwrap();
+    for name in [
+        "my session".to_string(),
+        "--last".into(),
+        "-".into(),
+        format!("{{{}}}", ID.replace('-', "")),
+        format!(" {ID}"),
+        ID[1..].to_string(),
+    ] {
+        for key in [RESUME, FORK] {
+            for more in [
+                None,
+                Some((
+                    "agent_api.exec.add_dirs.v1",
+                    json!({"dirs": [folder.path()]}),
+                )),
+                Some(("agent_api.exec.safety_level.v1", json!("read_only"))),
+            ] {
+                let mut request = request(folder.path(), Some((key, &name)));
+                let more = more.map(|(key, value)| (key.to_string(), value));
+                request.extensions.extend(more);
+                let backend = CodexBackend::new(config.clone());
+                let run = backend.run(request).await.unwrap();
+                let (_, ended) = tokio::join!(run.events.collect::<Vec<_>>(), run.completion);
+                let said = ended.unwrap_err().to_string();
+                assert_eq!(said, "backend error: session not found", "{key} {name}");
+                assert!(!marker.exists(), "{key} {name}: a program was started");
+            }
+        }
+    }
+}
+
 /// The program writes for ever and nobody reads. Cancelling and the time limit both end it before anybody
 /// does, and only a limited number of events was kept.
 #[tokio::test]
@@ -121,8 +163,8 @@ async fn a_run_that_nobody_reads_can_still_be_ended() {
     let folder = tempfile::tempdir().unwrap();
     let item = json!({"type": "item.completed",
         "item": {"id": "m", "type": "agent_message", "text": "x".repeat(1_000)}});
-    let body = format!("{}\nexec yes '{item}'", in_session("s"));
-    for from in [None, Some((RESUME, "s")), Some((FORK, "source"))] {
+    let body = format!("{}\nexec yes '{item}'", in_session(ID));
+    for from in [None, Some((RESUME, ID)), Some((FORK, OTHER))] {
         for cancelled in [true, false] {
             let mut request = request(folder.path(), from);
             if !cancelled {
@@ -160,7 +202,7 @@ async fn the_ambient_program_is_used_only_when_the_host_names_none() {
     let Ok(explicit) = std::env::var(CHILD) else {
         // The variable belongs to a whole process, so another one gets it.
         let folder = tempfile::tempdir().unwrap();
-        let binary = program(folder.path(), &in_session("s")).binary.unwrap();
+        let binary = program(folder.path(), &in_session(ID)).binary.unwrap();
         let binary = binary.to_str().unwrap();
         for (explicit, ambient) in [("", binary), (binary, "/no/ambient/codex")] {
             let test = "the_ambient_program_is_used_only_when_the_host_names_none";
@@ -175,7 +217,7 @@ async fn the_ambient_program_is_used_only_when_the_host_names_none() {
         return;
     };
     let folder = tempfile::tempdir().unwrap();
-    for from in [None, Some((RESUME, "s"))] {
+    for from in [None, Some((RESUME, ID))] {
         let backend = CodexBackend::new(CodexBackendConfig {
             binary: (!explicit.is_empty()).then(|| explicit.clone().into()),
             codex_home: Some(folder.path().into()),

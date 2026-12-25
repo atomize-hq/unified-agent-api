@@ -34,10 +34,58 @@ fn source(world: &World, ask: impl FnOnce(Ask) -> Ask) -> Result<String, String>
 
 pub fn all(bench: &Bench, report: &mut Report) -> Result<(), String> {
     lineage(bench, report)?;
+    only_ids(bench, report)?;
     own_place(bench, report)?;
     own_folders(bench, report)?;
     early_handle(bench, report)?;
     observed(bench, report)
+}
+
+/// Codex takes anything that is no id for a name, and a resume by an unknown name opens a new session.
+fn only_ids(bench: &Bench, report: &mut Report) -> Result<(), String> {
+    let world = bench.world("session-ids", Vec::new())?;
+    let id = source(&world, |ask| ask)?;
+    let bare = id.replace('-', "");
+    let mut found = Ok(());
+    for asked in [
+        id.to_uppercase(),
+        bare.clone(),
+        format!("{{{id}}}"),
+        format!("urn:uuid:{id}"),
+    ] {
+        let seen = world.run(Ask::new(Route::Run, "go on").with(RESUME, by_id(&asked)));
+        let same = seen.session_id().as_ref() == Some(&id);
+        found = found.and(ensure(same && seen.succeeded(), || {
+            format!("{asked}: same session: {same}; the run {}", seen.ending())
+        }));
+    }
+    report.check(
+        Row::Sessions,
+        "run",
+        "a session is found by its id in every spelling the contract names",
+        found,
+    );
+    let mut found = Ok(());
+    for name in ["no such name", &format!("{{{bare}}}"), &format!("{bare}-")] {
+        for key in [RESUME, FORK] {
+            let seen = world.run(Ask::new(Route::Run, "go on").with(key, by_id(name)));
+            let refused = seen.launched == 0 && seen.ending().contains("session not found");
+            found = found.and(ensure(refused, || {
+                format!(
+                    "{key} {name}: {} programs; the run {}",
+                    seen.launched,
+                    seen.ending()
+                )
+            }));
+        }
+    }
+    report.check(
+        Row::Sessions,
+        "all",
+        "what is no session id starts nothing and says \"session not found\"",
+        found,
+    );
+    Ok(())
 }
 
 fn lineage(bench: &Bench, report: &mut Report) -> Result<(), String> {

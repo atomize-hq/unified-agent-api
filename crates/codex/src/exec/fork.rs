@@ -7,7 +7,8 @@ use crate::{CliOverridesPatch, CodexClient, ConfigOverride, ExecProcessCustody};
 /// Options configuring a streaming fork invocation.
 #[derive(Clone, Debug)]
 pub struct ForkRequest {
-    /// The session to begin with, by its id or by the name a user gave it. It stays as it is.
+    /// The session to begin with, by its id or by the name a user gave it. It stays as it is. An unknown
+    /// id or name fails.
     ///
     /// It becomes an argument of its own. Check one that comes from elsewhere: Codex reads one that starts
     /// with a dash as an option.

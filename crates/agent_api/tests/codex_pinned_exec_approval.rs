@@ -13,7 +13,7 @@ async fn never_intent_overrides_auto_review_config_for_initial_and_resume() {
     for selector in [
         None,
         Some(json!({"selector":"last"})),
-        Some(json!({"selector":"id","id":"owned"})),
+        Some(json!({"selector":"id","id":"0199bbbb-0000-7000-8000-00000000000e"})),
     ] {
         for mode in ["default", "never", "external"] {
             let backend = CodexBackend::new(CodexBackendConfig {

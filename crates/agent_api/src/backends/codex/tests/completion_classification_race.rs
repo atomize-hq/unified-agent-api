@@ -370,7 +370,7 @@ async fn buffered_resume_last_add_dirs_runtime_rejection_stays_pinned_before_eve
 
 #[tokio::test]
 async fn buffered_resume_id_add_dirs_runtime_rejection_stays_pinned_before_events_are_drained() {
-    let resume_id = "thread-123";
+    let resume_id = "0199bbbb-0000-7000-8000-000000000123";
     assert_buffered_add_dirs_runtime_rejection(
         "add_dirs_runtime_rejection_resume_id_buffered_tail",
         SessionSelectorV1::Id {
@@ -398,7 +398,7 @@ async fn buffered_resume_last_selection_failure_stays_pinned_before_events_are_d
 
 #[tokio::test]
 async fn buffered_resume_id_selection_failure_stays_pinned_before_events_are_drained() {
-    let resume_id = "thread-123";
+    let resume_id = "0199bbbb-0000-7000-8000-000000000123";
     assert_buffered_selection_failure(
         "resume_id_not_found_buffered_transport_errors",
         SessionSelectorV1::Id {

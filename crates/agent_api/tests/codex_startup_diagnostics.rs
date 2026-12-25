@@ -119,7 +119,7 @@ async fn test_world_codex_startup_notice_survives_start_and_resume() {
         if resume {
             request.extensions.insert(
                 "agent_api.session.resume.v1".into(),
-                serde_json::json!({"selector":"id","id":"thread-test"}),
+                serde_json::json!({"selector":"id","id":"0199bbbb-0000-7000-8000-000000007e57"}),
             );
         }
         let run = backend.run(request).await.unwrap();

@@ -34,16 +34,19 @@ async fn resume_last_resumes_the_listed_session_by_id_with_stdin_prompt() {
     let event = &seen[handle_facet_index(&seen).expect("a session handle event")];
     assert_eq!(
         event.data.as_ref().unwrap()["session"]["id"],
-        "last-session"
+        "0199bbbb-0000-7000-8000-000000001a57"
     );
     let completion = assert_completion_success(handle.completion).await;
-    assert_eq!(completion.data.unwrap()["session"]["id"], "last-session");
+    assert_eq!(
+        completion.data.unwrap()["session"]["id"],
+        "0199bbbb-0000-7000-8000-000000001a57"
+    );
 }
 
 #[tokio::test]
 async fn resume_id_maps_to_exec_json_resume_id_dash_and_stdin_prompt() {
     let prompt = "hello world";
-    let resume_id = "thread-123";
+    let resume_id = "0199bbbb-0000-7000-8000-000000000123";
 
     let mut env = base_env();
     env.insert(

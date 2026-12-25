@@ -107,12 +107,6 @@ impl Budget {
     }
 }
 
-/// A session id becomes one argument of `codex exec resume`. One that Codex would read as an option,
-/// `--last` above all, names no session.
-pub(super) fn is_session_id(id: &str) -> bool {
-    !id.trim().is_empty() && !id.starts_with('-')
-}
-
 /// What the server answered counts only if it also ended well. If it did neither, both are reported.
 fn answered<T>(
     found: Result<T, McpError>,
@@ -189,7 +183,7 @@ pub(super) async fn find(
         }
     };
     let id = answered(found, status)?.ok_or(CodexBackendError::ForkSelectionEmpty)?;
-    if !is_session_id(&id) {
+    if sessions::thread_digits(&id).is_none() {
         return Err(CodexBackendError::AppServer(McpError::Server(
             "invalid thread identity".into(),
         )));

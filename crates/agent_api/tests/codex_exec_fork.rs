@@ -241,7 +241,7 @@ async fn the_caller_gets_the_new_session_and_counts_that_include_the_old_one() {
         assert_eq!(usage.input_tokens, 10);
         assert_eq!(usage.covers, AgentWrapperUsageScope::Session);
         assert_eq!(ended.processes, vec![Some(0); processes]);
-        let source = id.unwrap_or("last-session");
+        let source = id.unwrap_or("0199bbbb-0000-7000-8000-000000001a57");
         assert!(ended.programs.last().unwrap().ends_with(&[
             "fork".into(),
             source.into(),

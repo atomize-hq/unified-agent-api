@@ -50,7 +50,7 @@ async fn drain_to_none(
 }
 
 /// A new session, and one that is resumed. The stand-in refuses the other kind.
-const SESSIONS: [Option<&str>; 2] = [None, Some("thread-1")];
+const SESSIONS: [Option<&str>; 2] = [None, Some("0199bbbb-0000-7000-8000-000000000001")];
 
 fn backend(scenario: &str, session: Option<&str>) -> CodexBackend {
     CodexBackend::new(CodexBackendConfig {

@@ -492,6 +492,10 @@ pub struct ExecStreamRequest {
 /// Selector for `codex resume` targets.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ResumeSelector {
+    /// A session by its id or by the name a user gave it. An unknown id fails. With an unknown name,
+    /// Codex 0.156.1 opens a new session and reports success, so compare the id in `thread.started`. It
+    /// takes an id only as `8-4-4-4-12`, as 32 digits, as `{8-4-4-4-12}` or as `urn:uuid:8-4-4-4-12`, and
+    /// anything else for a name.
     Id(String),
     Last,
     All,

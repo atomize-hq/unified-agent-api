@@ -282,6 +282,12 @@ pub(super) async fn spawn_exec_flow(
     // A run that a lookup or a question about its sandbox comes before is several programs, and one limit
     // covers all of them, from the caller's request on.
     let budget = last_session::Budget::new(effective_timeout, started_at);
+    if let Some(super::SessionSelectorV1::Id { id }) = continued.as_ref().map(Continued::selector) {
+        if sessions::thread_digits(id).is_none() {
+            return Err(super::CodexBackendError::ForkSessionNotFound);
+        }
+    }
+
     let has_add_dirs = !add_dirs.is_empty();
     if has_add_dirs {
         let probe_client = builder.clone().build();
@@ -309,9 +315,6 @@ pub(super) async fn spawn_exec_flow(
     let mut looked_up = false;
     let source = match continued.as_ref().map(Continued::selector) {
         None => None,
-        Some(super::SessionSelectorV1::Id { id }) if !last_session::is_session_id(id) => {
-            return Err(super::CodexBackendError::ForkSessionNotFound);
-        }
         Some(super::SessionSelectorV1::Id { id }) => Some(id.clone()),
         Some(super::SessionSelectorV1::Last) => {
             let id = last_session::find(
@@ -336,10 +339,7 @@ pub(super) async fn spawn_exec_flow(
 
     let client = builder.build();
 
-    // Codex also takes a name a user gave, and then reports an id the caller never asked for.
-    let source_id = source
-        .clone()
-        .filter(|id| looked_up || sessions::thread_digits(id).is_some());
+    let source_id = source.clone();
     let has_source = continued.is_some();
     let suppress_transport_errors = has_source;
     let stream_state = Arc::new(Mutex::new(CodexStreamState::default()));
