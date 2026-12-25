@@ -27,6 +27,9 @@ use super::{
     Agent, BackendOptions, KEY_ENV, SECRET_KEY,
 };
 
+mod launcher;
+use launcher::{names, signal, write_launcher};
+
 /// No scenario needs more than a few seconds. A run still going after this is a failure.
 const RUN_LIMIT: Duration = Duration::from_secs(45);
 /// How long a finished run may take to leave no process behind.
@@ -691,7 +694,7 @@ impl<'a> World<'a> {
             .lines()
             .filter_map(|line| line.trim_start().split_once(' '))
             .filter(|(pid, command)| {
-                command.contains(&root) || launches.iter().any(|launch| launch.pid == *pid)
+                names(command, &root) || launches.iter().any(|launch| launch.pid == *pid)
             })
             .filter(|(_, command)| !command.contains("/log/output."))
             .map(|(pid, command)| {
@@ -737,56 +740,12 @@ impl Drop for World<'_> {
     }
 }
 
-fn signal(name: &str, pid: &str) {
-    if !pid.is_empty() {
-        let _ = Command::new("kill").args([name, pid]).status();
-    }
-}
-
 fn run_tool(command: &mut Command) -> std::io::Result<()> {
     let status = command.status()?;
     if status.success() {
         return Ok(());
     }
     Err(std::io::Error::other(format!("{command:?}: {status}")))
-}
-
-/// `exec` keeps the process id, so stopping the launcher stops the real CLI.
-fn write_launcher(place: &Place, binary: &Path, unknown: Option<&Unknown>) -> std::io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    let path = |path: &Path| quoted(&path.display().to_string());
-    let log = path(&place.log);
-    let add = unknown.map_or(String::new(), |unknown| {
-        let changes = unknown.changes.iter().map(|(from, to)| {
-            format!(
-                "from={}; to={}; copy=${{copy/\"$from\"/$to}}\n",
-                quoted(from),
-                quoted(to)
-            )
-        });
-        format!(
-            " | while IFS= read -r line; do\n\
-             printf '%s\\n' \"$line\"\n\
-             if [[ ! -e {log}/added && $line == *{}* ]]; then\n\
-             copy=$line\n{}\
-             printf '%s\\n' \"$copy\" | /usr/bin/tee {log}/added\n\
-             fi\ndone",
-            quoted(unknown.after),
-            changes.collect::<String>()
-        )
-    });
-    let script = format!(
-        "#!/bin/bash\n\
-         {{ printf '%s' \"$$\"; printf ' %q' \"$@\"; echo; }} >> {log}/launches\n\
-         exec {} \"$@\" > >(/usr/bin/tee {log}/output.\"$$\"{add})\n",
-        path(binary)
-    );
-    fs::write(&place.launcher, script)?;
-    fs::set_permissions(&place.launcher, fs::Permissions::from_mode(0o755))
-}
-
-fn quoted(text: &str) -> String {
-    format!("'{}'", text.replace('\'', r"'\''"))
 }
 
 /// An empty `.cache` is no change: some CLIs make it on Linux and leave it unused. `remove_dir` takes

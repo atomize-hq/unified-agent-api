@@ -28,8 +28,10 @@ Definition (v1):
   - intended for best-effort grouping (e.g., `"tool"`, `"error"`, `"status"`)
 - `text`:
   - bounded: implementation MUST enforce `len(text) <= 65536` (bytes, UTF-8)
-  - if a backend produces text larger than the bound, it MUST split it into multiple `TextOutput`
-    events (preserving order) so each event satisfies the bound
+  - if a backend produces text larger than the bound, it MUST split it into multiple events of the
+    same kind, for `TextOutput` and for `Reasoning` alike, in order, so each event satisfies the
+    bound. The pieces joined are the exact text: a split MUST fall between two characters, and
+    MUST NOT drop or repeat any. Each piece carries the same `data`
 - `message`:
   - bounded: implementation MUST enforce `len(message) <= 4096` (bytes, UTF-8)
 - `data`:

@@ -10,10 +10,15 @@ use agent_api::{
 use futures_util::StreamExt;
 use serde_json::{json, Value};
 
+#[path = "codex_exec_fork/quiet.rs"]
+mod quiet;
+
 const SOURCE: &str = "0199aaaa-1111-7111-8111-111111111111";
 
 struct Ended {
     events: Vec<AgentWrapperEvent>,
+    /// When each event came.
+    arrived: Vec<Duration>,
     completion: Result<AgentWrapperCompletion, String>,
     /// The exit code of each process of the run, and whether any was stopped by a signal.
     processes: Vec<Option<i32>>,
@@ -41,15 +46,22 @@ struct Fork<'a> {
     options: Vec<(&'a str, Value)>,
     timeout: Option<Duration>,
     model_of_the_host: Option<&'a str>,
-    cancel_when_named: bool,
+    /// Cancels the run at the first event like this.
+    cancel_at: Option<fn(&AgentWrapperEvent) -> bool>,
+    /// What the program prints after it named the new session.
+    script: Vec<Value>,
 }
 
 async fn run(folder: &Path, fork: Fork<'_>) -> Ended {
     let log = folder.join("programs");
     let _ = std::fs::remove_file(&log);
+    let script = folder.join("script");
+    let lines = fork.script.iter().map(|step| format!("{step}\n"));
+    std::fs::write(&script, lines.collect::<String>()).unwrap();
     let env = [
         ("FAKE_CODEX_SCENARIO", fork.scenario.to_string()),
         ("FAKE_CODEX_PROGRAM_LOG", log.display().to_string()),
+        ("FAKE_CODEX_SCRIPT", script.display().to_string()),
     ];
     let backend = CodexBackend::new(CodexBackendConfig {
         binary: Some(env!("CARGO_BIN_EXE_fake_codex_stream_exec_scenarios_agent_api").into()),
@@ -79,19 +91,21 @@ async fn run(folder: &Path, fork: Fork<'_>) -> Ended {
     let settled = run.cancel.process_settlement().unwrap();
     let mut stream = run.handle.events;
     let reading = async {
-        let mut events = Vec::new();
+        let started = std::time::Instant::now();
+        let (mut events, mut arrived) = (Vec::new(), Vec::new());
         while let Some(event) = stream.next().await {
-            let named = event.data.is_some();
-            events.push(event);
-            if named && fork.cancel_when_named {
+            if fork.cancel_at.is_some_and(|is_time| is_time(&event)) {
                 run.cancel.cancel();
             }
+            arrived.push(started.elapsed());
+            events.push(event);
         }
-        events
+        (events, arrived)
     };
     let limit = Duration::from_secs(20);
     let ended = async { tokio::join!(reading, run.handle.completion, settled) };
-    let (events, completion, settled) = tokio::time::timeout(limit, ended).await.unwrap();
+    let ((events, arrived), completion, settled) =
+        tokio::time::timeout(limit, ended).await.unwrap();
     assert!(settled.acknowledged);
     let programs = std::fs::read_to_string(&log).unwrap_or_default();
     let programs = programs.lines().map(|line| {
@@ -100,6 +114,7 @@ async fn run(folder: &Path, fork: Fork<'_>) -> Ended {
     });
     Ended {
         events,
+        arrived,
         completion: completion.map_err(|error| error.to_string()),
         processes: settled
             .observations
@@ -210,6 +225,9 @@ async fn the_caller_gets_the_new_session_and_counts_that_include_the_old_one() {
         let ended = run(folder.path(), fork).await;
         let completion = ended.completion.as_ref().unwrap();
         assert_eq!(ended.named(), ["child-session"]);
+        // This run says nothing at all, and is a success all the same.
+        assert!(completion.status.success() && completion.final_text.is_none());
+        assert!(ended.events.iter().all(|event| event.text.is_none()));
         let data = completion.data.as_ref().unwrap();
         assert_eq!(data["session"]["id"], "child-session");
         let usage = completion.usage.unwrap();
@@ -295,7 +313,7 @@ async fn cancelling_a_fork_stops_its_process_and_keeps_its_name() {
         id: Some(SOURCE),
         // No limit at all, so only the caller ends it.
         timeout: Some(Duration::ZERO),
-        cancel_when_named: true,
+        cancel_at: Some(|event| event.data.is_some()),
         ..Fork::default()
     };
     let ended = run(folder.path(), fork).await;

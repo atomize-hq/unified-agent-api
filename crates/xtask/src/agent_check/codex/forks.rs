@@ -10,7 +10,10 @@ use futures_util::StreamExt;
 use serde_json::json;
 
 use super::super::{
-    bench::{Ask, Bench, Interrupt, Route, When, World, FORK, RESUME, SAFETY_LEVEL, SOURCE_PROMPT},
+    bench::{
+        Ask, Bench, Interrupt, Route, When, World, ADD_DIRS, FORK, RESUME, SAFETY_LEVEL,
+        SOURCE_PROMPT,
+    },
     checks::ensure,
     report::{Report, Row},
     script::{call, say, Call, Reply, Script},
@@ -32,6 +35,7 @@ fn source(world: &World, ask: impl FnOnce(Ask) -> Ask) -> Result<String, String>
 pub fn all(bench: &Bench, report: &mut Report) -> Result<(), String> {
     lineage(bench, report)?;
     own_place(bench, report)?;
+    own_folders(bench, report)?;
     early_handle(bench, report)?;
     observed(bench, report)
 }
@@ -118,6 +122,37 @@ fn own_place(bench: &Bench, report: &mut Report) -> Result<(), String> {
         "fork",
         "folder and safety level come from the request, not from the forked session",
         found,
+    );
+    Ok(())
+}
+
+/// Extra folders belong to one request. A fork has those it names, and none that the forked session had.
+fn own_folders(bench: &Bench, report: &mut Report) -> Result<(), String> {
+    let write = "echo x > ../extra/outside.txt; echo tried";
+    let call = || call(Call::Shell(write.into()));
+    let scripts = vec![
+        Script::new(SOURCE_PROMPT, vec![call(), say("ok")]),
+        Script::new("write", vec![call(), say("ok")]),
+    ];
+    let world = bench.world("fork-folders", scripts)?;
+    let made = world.place.extra.join("outside.txt");
+    let with_folder = |ask: Ask| ask.with(ADD_DIRS, json!({"dirs": [world.place.extra]}));
+    let id = source(&world, with_folder)?;
+    let mut wrote = vec![fs::remove_file(&made).is_ok()];
+    let mut good = true;
+    for named in [false, true] {
+        let fork = Ask::new(Route::Run, "write").with(FORK, by_id(&id));
+        let seen = world.run(if named { with_folder(fork) } else { fork });
+        good &= seen.succeeded() && seen.tool_outputs().contains("tried");
+        wrote.push(fs::remove_file(&made).is_ok());
+    }
+    report.check(
+        Row::Requests,
+        "fork",
+        "extra folders come from the request, not from the forked session",
+        ensure(good && wrote == [true, false, true], || {
+            format!("written by the source, a fork, and a fork that names the folder: {wrote:?}")
+        }),
     );
     Ok(())
 }

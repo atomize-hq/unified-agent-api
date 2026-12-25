@@ -4,6 +4,8 @@ use std::{
     time::Duration,
 };
 
+#[path = "fake_codex_stream_exec_scenarios_agent_api/script.rs"]
+mod script;
 #[path = "fake_codex_stream_exec_scenarios_agent_api/sessions.rs"]
 mod sessions;
 #[path = "fake_codex_stream_exec_scenarios_agent_api/support.rs"]
@@ -192,7 +194,7 @@ fn main() -> io::Result<()> {
             }
             std::thread::sleep(Duration::from_secs(60));
         }
-        "fork" | "fork_hangs" | "fork_names_the_source" | "fork_not_found" => {
+        "fork" | "fork_hangs" | "fork_names_the_source" | "fork_not_found" | "fork_script" => {
             let source = args.iter().skip_while(|arg| *arg != "fork").nth(1);
             let source = source.expect("a fork");
             assert_eq!(args.last().map(String::as_str), Some("-"));
@@ -212,6 +214,9 @@ fn main() -> io::Result<()> {
                 &mut out,
                 &format!(r#"{{"type":"thread.started","thread_id":"{id}"}}"#),
             )?;
+            if scenario == "fork_script" {
+                return script::play(&mut out);
+            }
             if scenario != "fork" {
                 std::thread::sleep(Duration::from_secs(60));
             }
