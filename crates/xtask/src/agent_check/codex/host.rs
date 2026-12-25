@@ -2,8 +2,9 @@
 //! API has no such option. `docs/specs/codex-streaming-exec-contract.md` ("Safety levels and saved rules")
 //! says what is promised.
 
-use std::fs;
+use std::{fs, path::Path, time::Duration};
 
+use agent_api::backends::codex::projects_setting;
 use codex::{
     config_value, ApprovalPolicy, CodexClient, CodexClientBuilder, CodexError, ExecProcessCustody,
     ExecStreamError, ExecStreamRequest, ForkRequest, ResumeRequest, SandboxMode, ThreadEvent,
@@ -23,7 +24,8 @@ use super::rules::{access, save_rule, touches, LOOK};
 
 pub fn all(bench: &Bench, report: &mut Report) -> Result<(), String> {
     without_user_settings(bench, report)?;
-    undecided_project(bench, report)
+    undecided_project(bench, report)?;
+    own_stdio_server(bench, report)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -33,11 +35,21 @@ enum Kind<'a> {
     Resume(&'a str),
 }
 
-/// What the host's settings hold in place of the user's: the model and one MCP server it approved.
-fn host(world: &World) -> Result<CodexClientBuilder, String> {
+fn set(
+    mut client: CodexClientBuilder,
+    settings: impl IntoIterator<Item = (&'static str, Value)>,
+) -> Result<CodexClientBuilder, String> {
+    for (name, value) in settings {
+        let value = config_value(&value).ok_or_else(|| format!("write the setting {name}"))?;
+        client = client.config_override(name, value);
+    }
+    Ok(client)
+}
+
+/// What the user's settings say for other checks: the fake model, and no calls home.
+fn with_model(world: &World) -> Result<CodexClientBuilder, String> {
     let url = &world.place.server_url;
-    let mut client = super::client(&world.place);
-    for (name, value) in [
+    let settings = [
         ("model", json!(super::Codex.models()[0])),
         ("model_provider", json!("check")),
         (
@@ -45,22 +57,28 @@ fn host(world: &World) -> Result<CodexClientBuilder, String> {
             json!({"name": "check", "base_url": format!("{url}/v1"), "env_key": KEY_ENV,
                    "wire_api": "responses", "request_max_retries": 0, "stream_max_retries": 0}),
         ),
+        ("check_for_update_on_startup", json!(false)),
+        ("analytics.enabled", json!(false)),
+        ("feedback.enabled", json!(false)),
+    ];
+    let client = set(super::client(&world.place), settings)?;
+    Ok(client.approval_policy(ApprovalPolicy::Never))
+}
+
+/// What the host's settings hold in place of the user's: the model and one MCP server it approved.
+fn host(world: &World) -> Result<CodexClientBuilder, String> {
+    let url = &world.place.server_url;
+    let settings = [
         (
             "mcp_servers.check",
             json!({"url": format!("{url}/mcp"), "default_tools_approval_mode": "approve"}),
         ),
-        ("check_for_update_on_startup", json!(false)),
-        ("analytics.enabled", json!(false)),
-        ("feedback.enabled", json!(false)),
         (
             "features",
             json!({"apps": false, "plugins": false, "remote_plugin": false}),
         ),
-    ] {
-        let value = config_value(&value).ok_or_else(|| format!("write the setting {name}"))?;
-        client = client.config_override(name, value);
-    }
-    Ok(client.approval_policy(ApprovalPolicy::Never))
+    ];
+    set(with_model(world)?, settings)
 }
 
 struct Ran {
@@ -277,5 +295,134 @@ fn undecided_project(bench: &Bench, report: &mut Report) -> Result<(), String> {
         "a project nobody has decided about cannot open the sandbox",
         found,
     );
+    Ok(())
+}
+
+/// The smallest MCP server that a host starts itself. It notes each start in the file it is given.
+const STDIO_SERVER: &str = r#"
+echo "started $CHECK_MARK" >> "$1"
+reply() { printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$1"; }
+while IFS= read -r line; do
+  [[ $line =~ \"id\":([0-9]+) ]] || continue
+  id=${BASH_REMATCH[1]}
+  case $line in
+    *'"method":"initialize"'*)
+      [[ $line =~ \"protocolVersion\":\"([^\"]+)\" ]]
+      reply '{"protocolVersion":"'"${BASH_REMATCH[1]}"'","capabilities":{"tools":{}},"serverInfo":{"name":"own","version":"1"}}' ;;
+    *'"method":"tools/list"'*)
+      reply '{"tools":[{"name":"echo","description":"Gives back a fixed text.","inputSchema":{"type":"object","properties":{"text":{"type":"string"}}}}]}' ;;
+    *'"method":"tools/call"'*)
+      reply '{"content":[{"type":"text","text":"RESULT"}]}' ;;
+    *) reply '{}' ;;
+  esac
+done
+"#;
+
+/// The settings of a host that allows its own MCP server and nothing else.
+fn only_its_own_server(world: &World, server: Value) -> Result<CodexClientBuilder, String> {
+    let mut client = with_model(world)?
+        // Such a host has a time limit of its own.
+        .timeout(Duration::ZERO)
+        .sandbox_mode(SandboxMode::ReadOnly)
+        .config_override_raw("approval_policy=\"never\"")
+        .config_override_raw(projects_setting(&world.place.work, false));
+    for feature in ["hooks", "plugins", "apps", "multi_agent_v2"] {
+        client = client.disable_feature(feature);
+    }
+    client = client
+        .config_override_raw("agents.enabled=false")
+        .config_override_raw("notify=[]");
+    set(client, [("mcp_servers", json!({"check": server}))])
+}
+
+/// Codex reads the user's settings when it is asked about the sandbox, and must not act on them.
+fn own_stdio_server(bench: &Bench, report: &mut Report) -> Result<(), String> {
+    let mut script = touches();
+    script.replies.pop();
+    script
+        .replies
+        .extend([call(Call::Mcp("from the host".into())), say("ok")]);
+    let world = bench.world("host-own-stdio-server", vec![script])?;
+    let program = STDIO_SERVER.replace("RESULT", MCP_RESULT);
+    write(&world, "../stdio-server.sh", &program)?;
+    let program = world.place.extra.join("../stdio-server.sh");
+    let (hosts, users) = (
+        world.place.extra.join("hosts-server"),
+        world.place.extra.join("users-server"),
+    );
+    let starts = |log: &Path| fs::read_to_string(log).unwrap_or_default();
+    save_rule(&world.place.settings, "allow")?;
+    let user = format!(
+        "[mcp_servers.users_own]\ncommand = \"/bin/bash\"\nargs = {}\n",
+        json!([program, users])
+    );
+    write(&world, "../settings/config.toml", &user)?;
+
+    let client = only_its_own_server(
+        &world,
+        json!({
+            "command": "/bin/bash", "args": [program, hosts],
+            "required": true, "enabled_tools": ["echo"],
+            "tool_timeout_sec": 75, "startup_timeout_sec": 15,
+            "tools": {"echo": {"approval_mode": "approve"}},
+            "env": {"CHECK_MARK": "with its environment"},
+        }),
+    )?;
+    let inside = world.place.work.join("inside.txt");
+    let outside = world.place.extra.join("outside.txt");
+    let start = |client: &CodexClient, kind, ignore_user_config| {
+        for file in [&inside, &outside, &hosts, &users] {
+            let _ = fs::remove_file(file);
+        }
+        run(bench, &world, client, kind, "write", ignore_user_config)
+    };
+    let plain = client.clone().build();
+    let ran = start(&plain, Kind::New, true);
+    let mut kept = ensure(ran.ended.is_ok() && outside.exists(), || {
+        format!("no rule opened the plain sandbox: the run {}", ran.ending())
+    });
+    let source = run(bench, &world, &plain, Kind::New, SOURCE_PROMPT, true);
+    let source = source.session.ok_or("no session to go on from")?;
+    let client = client.enforce_sandbox(true).build();
+    let mut server = Ok(());
+    // The resume comes last, as it adds to the session.
+    for kind in [Kind::New, Kind::Fork(&source), Kind::Resume(&source)] {
+        let ran = start(&client, kind, true);
+        let tried = ran.outputs().matches("Process exited with code").count();
+        let closed = tried == 2 && !inside.exists() && !outside.exists();
+        kept = kept.and(ensure(ran.ended.is_ok() && closed, || {
+            let (inside, outside) = (inside.exists(), outside.exists());
+            format!(
+                "{kind:?}: the run {}; commands: {tried}; wrote inside: {inside}; outside: {outside}",
+                ran.ending()
+            )
+        }));
+        let answered = ran.outputs().contains(MCP_RESULT);
+        let (hosts, users) = (starts(&hosts), starts(&users));
+        // The question before the run would be a second start.
+        let once = hosts == "started with its environment\n" && users.is_empty();
+        server = server.and(ensure(answered && once, || {
+            format!("{kind:?}: answered: {answered}; the host's: {hosts:?}; the user's: {users:?}")
+        }));
+    }
+    // Without this, a server of the user's that cannot start would pass for one that was left out.
+    let ran = start(&client, Kind::New, false);
+    server = server.and(ensure(!starts(&users).is_empty(), || {
+        format!("the user's server never starts: the run {}", ran.ending())
+    }));
+    for (row, what, found) in [
+        (
+            Row::SafetyLevel,
+            "a host that turns everything else off still gets a sandbox that no rule opens",
+            kept,
+        ),
+        (
+            Row::Mcp,
+            "a host's own MCP program starts once a run and answers, and the user's never starts",
+            server,
+        ),
+    ] {
+        report.check(row, "wrapper", what, found);
+    }
     Ok(())
 }
