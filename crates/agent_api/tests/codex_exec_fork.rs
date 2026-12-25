@@ -187,6 +187,13 @@ async fn a_fork_is_one_exec_with_every_option_before_the_word_fork() {
         };
         let ended = run(folder.path(), fork).await;
         assert!(ended.completion.is_ok(), "{:?}", ended.completion);
+        // Turning Codex's own sandbox off is said before anything else, and only then.
+        let first = ended.events[0].message.as_deref().unwrap_or_default();
+        let is_external = before.len() == 1;
+        assert_eq!(
+            first.starts_with("DANGEROUS: external sandbox"),
+            is_external
+        );
         let program = ended.programs.last().unwrap();
         let expected = [before, PLAIN.to_vec(), after, vec!["fork", SOURCE, "-"]].concat();
         assert_eq!(told(program), expected);
@@ -257,6 +264,12 @@ async fn a_fork_of_nothing_fails_and_starts_no_session() {
         ),
         (
             "resume_last_lookup_names_an_option",
+            None,
+            "codex app-server rpc error",
+            1,
+        ),
+        (
+            "resume_last_lookup_repeats_a_page",
             None,
             "codex app-server rpc error",
             1,

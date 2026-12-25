@@ -22,6 +22,7 @@ use crate::{
 use super::failure::{self, Failure};
 
 mod last_session;
+mod sessions;
 
 /// The recorded session a run begins with, and whether it goes on in it or in a new one.
 #[derive(Clone, Debug)]
@@ -39,7 +40,7 @@ impl Continued {
 
     /// Why this run must stop, when Codex works in the session `reported` and was given `source`.
     fn mismatch(&self, source: &str, reported: &str) -> Option<&'static str> {
-        match (self, super::fork::same_thread(source, reported)) {
+        match (self, sessions::same_thread(source, reported)) {
             (Self::Resume(_), false) => Some(super::PINNED_OTHER_SESSION),
             (Self::Fork(_), true) => Some(super::PINNED_NOT_FORKED),
             _ => None,
@@ -57,9 +58,7 @@ pub(super) struct ExecFlowRequest {
     pub(super) termination:
         Option<Arc<super::super::termination::TerminationState<super::CodexTerminationHandle>>>,
     pub(super) add_dirs: Vec<PathBuf>,
-    pub(super) non_interactive: bool,
     pub(super) external_sandbox: bool,
-    pub(super) approval_policy: Option<super::CodexApprovalPolicy>,
     pub(super) sandbox_mode: super::CodexSandboxMode,
     pub(super) enforce_sandbox: bool,
     pub(super) launch: super::launch_settings::LaunchSettings,
@@ -215,9 +214,7 @@ pub(super) async fn spawn_exec_flow(
         run_start_cwd,
         termination,
         add_dirs,
-        non_interactive,
         external_sandbox,
-        approval_policy,
         sandbox_mode,
         enforce_sandbox,
         launch,
@@ -240,24 +237,16 @@ pub(super) async fn spawn_exec_flow(
         // Otherwise the wrapper picks the effort itself, over the settings of the user and the caller.
         .auto_reasoning_defaults(false)
         .sandbox_mode(map_sandbox_mode(&sandbox_mode))
+        // Nobody can answer a question during a run.
+        .approval_policy(codex::ApprovalPolicy::Never)
         .enforce_sandbox(enforce_sandbox);
 
     if external_sandbox {
         builder = builder.dangerously_bypass_approvals_and_sandbox(true);
-    }
-
-    if non_interactive || approval_policy == Some(super::CodexApprovalPolicy::Never) {
-        builder = builder.approval_policy(codex::ApprovalPolicy::Never);
-        if !external_sandbox {
-            // Pinned exec ignores root -a and AutoReview can remove its headless
-            // Never default. An explicit config override survives both paths.
-            builder = builder.config_override("approval_policy", "\"never\"");
-        }
-    } else if let Some(value) = approval_policy.as_ref() {
-        let _ = value;
-        return Err(super::CodexBackendError::AppServer(
-            codex::mcp::McpError::Server("unsupported native policy route".into()),
-        ));
+    } else {
+        // Pinned exec ignores root -a and AutoReview can remove its headless
+        // Never default. An explicit config override survives both paths.
+        builder = builder.config_override("approval_policy", "\"never\"");
     }
 
     if let Some(binary) = config.binary.as_ref() {
@@ -350,7 +339,7 @@ pub(super) async fn spawn_exec_flow(
     // Codex also takes a name a user gave, and then reports an id the caller never asked for.
     let source_id = source
         .clone()
-        .filter(|id| looked_up || super::fork::thread_digits(id).is_some());
+        .filter(|id| looked_up || sessions::thread_digits(id).is_some());
     let has_source = continued.is_some();
     let suppress_transport_errors = has_source;
     let stream_state = Arc::new(Mutex::new(CodexStreamState::default()));
@@ -401,7 +390,7 @@ pub(super) async fn spawn_exec_flow(
 
     let stop = termination_handle.clone();
     if let Some(state) = termination.as_ref() {
-        state.set_handle(super::CodexTerminationHandle::Exec(termination_handle));
+        state.set_handle(termination_handle);
     }
 
     let selected = continued.as_ref().map(|from| from.selector().clone());

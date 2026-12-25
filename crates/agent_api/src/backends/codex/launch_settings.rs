@@ -1,4 +1,4 @@
-//! What a run hands Codex as `--config` when it starts, on both routes.
+//! What a run hands Codex as `--config` when it starts.
 use std::{
     collections::BTreeMap,
     fs,
@@ -14,10 +14,7 @@ use crate::{
 
 use super::{
     custom_settings,
-    policy::{
-        CodexApprovalPolicy, CodexExecPolicy, CodexSandboxMode, EXT_CODEX_APPROVAL_POLICY,
-        EXT_CODEX_SANDBOX_MODE, EXT_EXTERNAL_SANDBOX_V1,
-    },
+    policy::{CodexExecPolicy, CodexSandboxMode, EXT_CODEX_SANDBOX_MODE, EXT_EXTERNAL_SANDBOX_V1},
 };
 
 #[derive(Clone, Debug, Default)]
@@ -35,10 +32,6 @@ impl LaunchSettings {
             custom: custom_settings::requested(request)?,
             trust_project: run_options::project_settings(request)?,
         })
-    }
-
-    pub(super) fn trusts_project(&self) -> bool {
-        self.trust_project
     }
 
     /// Each top-level name once, because Codex keeps only the last of two.
@@ -90,18 +83,6 @@ fn project_folders(working_dir: &Path, trusted: bool) -> Vec<PathBuf> {
     folders
 }
 
-/// The folder whose trust counts for `start` when it has none of its own: the repository's root, in a git
-/// worktree that of the main checkout. A submodule has none.
-pub(super) fn trust_root(start: &Path) -> Option<PathBuf> {
-    let mut folders = start.ancestors();
-    let root = folders.find(|folder| folder.join(".git").exists())?;
-    if root.join(".git").is_dir() {
-        Some(root.to_path_buf())
-    } else {
-        main_checkout(root)
-    }
-}
-
 /// The root of the checkout that a git worktree belongs to.
 fn main_checkout(root: &Path) -> Option<PathBuf> {
     let link = fs::read_to_string(root.join(".git")).ok()?;
@@ -126,16 +107,6 @@ pub(super) fn apply_safety_level(
                 return invalid(format!("{key} must not be combined with {other}"));
             }
         }
-        // No level waits for a person.
-        if !matches!(
-            policy.approval_policy,
-            None | Some(CodexApprovalPolicy::Never)
-        ) {
-            return invalid(format!(
-                "{EXT_CODEX_APPROVAL_POLICY} must be \"never\" when {key} is set"
-            ));
-        }
-        policy.approval_policy = Some(CodexApprovalPolicy::Never);
         policy.sandbox_mode = match level {
             SafetyLevel::ReadOnly => CodexSandboxMode::ReadOnly,
             SafetyLevel::WorkspaceWrite => CodexSandboxMode::WorkspaceWrite,

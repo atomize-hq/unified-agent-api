@@ -87,6 +87,28 @@ async fn thread_list_paging_and_last_selection_is_deterministic() {
         "first thread/list call must include cursor=null"
     );
 
+    // Without the kinds Codex leaves out the sessions of exec.
+    for call in &calls {
+        let params = &call["params"];
+        assert_eq!(params["archived"], false);
+        assert_eq!(params["modelProviders"], serde_json::json!([]));
+        assert_eq!(
+            params["sourceKinds"],
+            serde_json::json!([
+                "cli",
+                "vscode",
+                "exec",
+                "appServer",
+                "subAgent",
+                "subAgentReview",
+                "subAgentCompact",
+                "subAgentThreadSpawn",
+                "subAgentOther",
+                "unknown"
+            ])
+        );
+    }
+
     let second_params = calls[1].get("params").expect("thread/list params");
     assert_eq!(
         second_params.get("cursor").and_then(Value::as_str),

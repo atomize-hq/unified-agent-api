@@ -109,7 +109,7 @@ replacement (`{"dropped": {"reason": "oversize"}}`).
 - `exit_code` is `integer|null`.
 - `phase` says which event this is, and `status` how the call stands. A call that ended without success
   has phase `complete` or `fail` and status `failed`, so a consumer MUST read `status` for the outcome.
-- Codex (both routes):
+- Codex:
   - `status` is the one Codex sent: in progress → `running`; completed → `completed`; failed, declined or
     interrupted → `failed`; any other word → `unknown`. When Codex sends none, it follows the event.
   - `tool_use_id` is the item id, the same in every event of one call.
@@ -142,7 +142,7 @@ A run asks with [`agent_api.tools.contents.v1`](extensions-spec.md). Then:
 | Tool | `input` | `output` |
 |---|---|---|
 | Command | The command line | Its whole output, when it has ended |
-| File change | The changed paths and kinds | The same. Only the app-server also gives the diff: `codex exec` never prints it |
+| File change | The changed paths and kinds | The same. The diff is never given, because `codex exec` does not print it |
 | Web search | The query | Results, when Codex gives any. 0.156.1 gave none |
 | To-do list | The list | The last list |
 | Sub-agent | The task given to it | The state of each sub-agent. Its answer comes with a later `wait` call |
@@ -152,10 +152,10 @@ A run asks with [`agent_api.tools.contents.v1`](extensions-spec.md). Then:
 
 A trusted consumer MAY opt in per controlled run with
 `run_control_with_mcp_observations` and one exact MCP server name. On Codex
-exec and resume JSONL, a completed call with arguments, an object result and no
+exec, resume and fork JSONL, a completed call with arguments, an object result and no
 reported error MAY accompany its own `ToolResult` as a private typed value.
 The observation MUST use the same ordered, bounded delivery and cancellation
-path. Synthetic events, other servers, the app-server path and ordinary
+path. Synthetic events, other servers and ordinary
 controlled runs MUST NOT carry observations.
 
 The name of the called server and tool is not private: it is in `tool_name` of the generic event, in

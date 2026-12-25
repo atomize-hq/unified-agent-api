@@ -1,6 +1,10 @@
+#![cfg(feature = "codex")]
 //! Every request a caller may not make, for every selector, refused before any program starts.
-use super::*;
-use serde_json::Value;
+use agent_api::{
+    backends::codex::{CodexBackend, CodexBackendConfig},
+    AgentWrapperBackend, AgentWrapperError, AgentWrapperRunRequest,
+};
+use serde_json::{json, Value};
 
 const POLICY: &str = "backend.codex.exec.approval_policy";
 const SANDBOX: &str = "backend.codex.exec.sandbox_mode";
@@ -13,21 +17,30 @@ const FORK: &str = "agent_api.session.fork.v1";
 /// Stands for something the caller pasted by mistake. No refusal repeats it.
 const SECRET: &str = "sk-rejected-value";
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Regime {
-    Unattended,
-    Interactive,
-    External,
-}
-const REGIMES: [Regime; 3] = [Regime::Unattended, Regime::Interactive, Regime::External];
+/// Each way a run begins.
+const BEGINS: [Option<(&str, &str)>; 5] = [
+    None,
+    Some((RESUME, "last")),
+    Some((RESUME, "id")),
+    Some((FORK, "last")),
+    Some((FORK, "id")),
+];
+type Begin = Option<(&'static str, &'static str)>;
 
-fn valid(begin: Begin, regime: Regime) -> AgentWrapperRunRequest {
-    let mut request = request(begin);
-    request.extensions.remove(POLICY);
-    request
-        .extensions
-        .insert(NON_INTERACTIVE.into(), json!(regime != Regime::Interactive));
-    if regime == Regime::External {
+fn valid(begin: Begin, external: bool) -> AgentWrapperRunRequest {
+    let mut request = AgentWrapperRunRequest {
+        prompt: "hello".into(),
+        timeout: Some(std::time::Duration::from_secs(5)),
+        ..Default::default()
+    };
+    if let Some((key, selector)) = begin {
+        let selector = match selector {
+            "id" => json!({"selector": "id", "id": "source"}),
+            _ => json!({"selector": "last"}),
+        };
+        request.extensions.insert(key.into(), selector);
+    }
+    if external {
         request.extensions.insert(EXTERNAL.into(), json!(true));
     }
     request
@@ -40,10 +53,14 @@ async fn submit(
     let dir = tempfile::tempdir().unwrap();
     let marker = dir.path().join("spawned");
     let backend = CodexBackend::new(CodexBackendConfig {
-        binary: Some(env!("CARGO_BIN_EXE_fake_codex_native_bridge").into()),
+        binary: Some(env!("CARGO_BIN_EXE_fake_codex_stream_exec_scenarios_agent_api").into()),
         allow_external_sandbox_exec: opt_in,
         default_working_dir: Some(dir.path().into()),
-        env: [("NATIVE_SPAWN_MARKER".into(), marker.display().to_string())].into(),
+        env: [(
+            "FAKE_CODEX_PROGRAM_LOG".into(),
+            marker.display().to_string(),
+        )]
+        .into(),
         ..Default::default()
     });
     let refusal = match backend.run(request).await {
@@ -67,35 +84,38 @@ async fn refuses(what: &str, opt_in: bool, request: AgentWrapperRunRequest, expe
 }
 
 #[tokio::test]
-async fn every_selector_refuses_invalid_policy_sandbox_and_fork_overrides_before_spawn() {
-    for begin in Begin::ALL {
-        for regime in REGIMES {
-            let what = |case: &str| format!("{begin:?}/{regime:?}/{case}");
+async fn every_selector_refuses_invalid_settings_before_spawn() {
+    for begin in BEGINS {
+        for external in [false, true] {
+            let what = |case: &str| format!("{begin:?}/{external}/{case}");
             // The control: the request each refusal below changes is accepted and starts a program.
-            let (refusal, spawned) = submit(true, valid(begin, regime)).await;
+            let (refusal, spawned) = submit(true, valid(begin, external)).await;
             assert!(
                 refusal.is_none() && spawned,
                 "{}: {refusal:?}",
                 what("valid")
             );
 
-            let one_of = |key: &str, values: &str| match regime {
-                Regime::External => format!("{EXTERNAL}=true must not be combined with"),
-                _ => format!("{key} must be one of: {values}"),
+            let or_combined = |expected: String| match external {
+                true => format!("{EXTERNAL}=true must not be combined with"),
+                false => expected,
             };
-            let policies = "untrusted | on-failure | on-request | never";
+            let never = || or_combined(format!("{POLICY} must be \"never\""));
             let sandboxes = "read-only | workspace-write | danger-full-access";
-            let granular = match regime {
-                Regime::External => format!("{EXTERNAL}=true must not be combined with"),
-                _ => format!("{POLICY} invalid granular policy"),
-            };
             let invalid = vec![
-                (POLICY, json!(SECRET), one_of(POLICY, policies)),
-                (SANDBOX, json!(SECRET), one_of(SANDBOX, sandboxes)),
+                (POLICY, json!(SECRET), never()),
+                (POLICY, json!("on-request"), never()),
+                (POLICY, json!({"granular": {SECRET: true}}), never()),
                 (
-                    POLICY,
-                    json!({"granular":{"sandbox_approval":true,SECRET:true}}),
-                    granular,
+                    SANDBOX,
+                    json!(SECRET),
+                    or_combined(format!("{SANDBOX} must be one of: {sandboxes}")),
+                ),
+                // `codex exec` has nobody to ask.
+                (
+                    NON_INTERACTIVE,
+                    json!(false),
+                    format!("{NON_INTERACTIVE} must be true"),
                 ),
                 (
                     NON_INTERACTIVE,
@@ -122,6 +142,13 @@ async fn every_selector_refuses_invalid_policy_sandbox_and_fork_overrides_before
                     format!("invalid {DIRS}.dirs[1]"),
                 ),
                 (DIRS, json!([SECRET]), format!("invalid {DIRS}")),
+                (DIRS, json!({"dirs":SECRET}), format!("invalid {DIRS}.dirs")),
+                (
+                    DIRS,
+                    // It exists and is no folder.
+                    json!({"dirs":[std::env::current_exe().unwrap()]}),
+                    format!("invalid {DIRS}.dirs[0]"),
+                ),
                 (
                     DIRS,
                     json!({"dirs":[SECRET]}),
@@ -133,21 +160,18 @@ async fn every_selector_refuses_invalid_policy_sandbox_and_fork_overrides_before
                     "backend.codex.unknown".into(),
                 ),
             ];
-            if begin.is_fork() {
-                // Valid values are no longer refused for a fork.
-                for (key, value) in [(MODEL, json!("gpt-5")), (DIRS, json!({"dirs":["."]}))] {
-                    let mut request = valid(begin, regime);
-                    request.extensions.insert(key.into(), value);
-                    let (refusal, spawned) = submit(true, request).await;
-                    assert!(refusal.is_none() && spawned, "{}: {refusal:?}", what(key));
-                }
+            for (key, value) in [(MODEL, json!("gpt-5")), (DIRS, json!({"dirs":["."]}))] {
+                let mut request = valid(begin, external);
+                request.extensions.insert(key.into(), value);
+                let (refusal, spawned) = submit(true, request).await;
+                assert!(refusal.is_none() && spawned, "{}: {refusal:?}", what(key));
             }
             for (key, value, expected) in invalid {
-                let mut request = valid(begin, regime);
+                let mut request = valid(begin, external);
                 request.extensions.insert(key.into(), value.clone());
                 refuses(&what(&format!("{key}={value}")), true, request, &expected).await;
             }
-            let mut empty = valid(begin, regime);
+            let mut empty = valid(begin, external);
             empty.prompt = " ".into();
             refuses(
                 &what("empty prompt"),
@@ -163,46 +187,16 @@ async fn every_selector_refuses_invalid_policy_sandbox_and_fork_overrides_before
 /// Each value below is valid alone. Together they ask for two different runs.
 #[tokio::test]
 async fn every_selector_refuses_conflicting_settings_before_spawn() {
-    for begin in Begin::ALL {
-        let external = |key: &str| format!("{EXTERNAL}=true must not be combined with {key}");
-        for (regime, key, value, expected) in [
-            (
-                Regime::Unattended,
-                POLICY,
-                json!("on-request"),
-                format!("{POLICY} must be \"never\" when {NON_INTERACTIVE} is true"),
-            ),
-            (
-                Regime::External,
-                NON_INTERACTIVE,
-                json!(false),
-                external(&format!("{NON_INTERACTIVE}=false")),
-            ),
-            (
-                Regime::External,
-                POLICY,
-                json!("never"),
-                external("backend.codex.exec.* keys"),
-            ),
-            (
-                Regime::External,
-                SANDBOX,
-                json!("read-only"),
-                external("backend.codex.exec.* keys"),
-            ),
-        ] {
-            let mut request = valid(begin, regime);
-            request.extensions.insert(key.into(), value);
-            refuses(
-                &format!("{begin:?}/{regime:?}/{key}"),
-                true,
-                request,
-                &expected,
-            )
-            .await;
+    for begin in BEGINS {
+        for (key, value) in [(POLICY, "never"), (SANDBOX, "read-only")] {
+            let mut request = valid(begin, true);
+            request.extensions.insert(key.into(), json!(value));
+            let expected =
+                format!("{EXTERNAL}=true must not be combined with backend.codex.exec.*");
+            refuses(&format!("{begin:?}/{key}"), true, request, &expected).await;
         }
         // The host must opt in before any caller may turn native's own sandbox off.
-        let request = valid(begin, Regime::External);
+        let request = valid(begin, true);
         let (refusal, spawned) = submit(false, request).await;
         assert!(
             matches!(&refusal, Some(AgentWrapperError::UnsupportedCapability { capability, .. })
@@ -210,15 +204,15 @@ async fn every_selector_refuses_conflicting_settings_before_spawn() {
             "{begin:?}: {refusal:?}"
         );
         assert!(!spawned);
-        for regime in REGIMES {
-            let mut both = valid(begin, regime);
+        for external in [false, true] {
+            let mut both = valid(begin, external);
             for key in [RESUME, FORK] {
                 both.extensions
                     .entry(key.into())
                     .or_insert(json!({"selector":"last"}));
             }
             let expected = format!("{RESUME} and {FORK} are mutually exclusive");
-            refuses(&format!("{begin:?}/{regime:?}/both"), true, both, &expected).await;
+            refuses(&format!("{begin:?}/{external}/both"), true, both, &expected).await;
         }
     }
 }
@@ -244,13 +238,13 @@ async fn malformed_session_selectors_are_refused_before_spawn() {
         ),
     ];
     for key in [RESUME, FORK] {
-        for regime in REGIMES {
+        for external in [false, true] {
             for (value, expected) in &invalid {
-                let mut request = valid(Begin::Initial, regime);
+                let mut request = valid(None, external);
                 request.extensions.insert(key.into(), value.clone());
                 let expected = format!("{key}{expected}");
                 refuses(
-                    &format!("{key}/{regime:?}/{value}"),
+                    &format!("{key}/{external}/{value}"),
                     true,
                     request,
                     &expected,

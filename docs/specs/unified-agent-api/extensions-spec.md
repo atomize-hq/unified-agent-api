@@ -91,6 +91,8 @@ Meaning:
   that could hang automation (approvals/permissions prompts).
 - When `false`, a backend MAY allow interactive behavior, but MUST remain deterministic with
   respect to validation and error reporting (no silent hangs that are avoidable with known flags).
+  A backend whose runs can never ask MUST refuse `false` before spawn with
+  `AgentWrapperError::InvalidRequest`. It MUST NOT run as if `true` had been sent.
 
 Validation rules:
 - Value MUST be a boolean; otherwise the backend MUST fail before spawn with
@@ -99,7 +101,8 @@ Validation rules:
 Backend mapping requirements:
 - Each backend that advertises this capability MUST document its concrete mapping in its backend
   contract/spec docs (examples):
-  - Codex: map to an explicit approval policy that never prompts.
+  - Codex: map to an explicit approval policy that never prompts, and refuse `false` (see
+    `docs/specs/codex-streaming-exec-contract.md`).
   - Claude Code: map to `--permission-mode bypassPermissions` (see
     `docs/specs/claude-code-session-mapping-contract.md`).
 
@@ -265,8 +268,7 @@ Mapping requirements:
 - The backend MUST pass the trimmed value, not the raw untrimmed value, to its underlying
   CLI/backend mapping.
 - Built-in backends that advertise this key MUST map it as follows:
-  - Codex: emit `--model <trimmed-id>`. Runs with `agent_api.exec.non_interactive=false` send it as `model`, per
-    `docs/specs/codex-app-server-jsonrpc-contract.md`.
+  - Codex: emit `--model <trimmed-id>`.
   - Claude Code: emit exactly one `--model <trimmed-id>` pair in the root-flags region, before any
     `--add-dir` group, session-selector flags, `--fallback-model`, and the final prompt token per
     `docs/specs/claude-code-session-mapping-contract.md`.
@@ -373,9 +375,7 @@ Mapping requirements:
 - The backend MUST pass the normalized unique directory list, in order, to its underlying
   CLI/backend mapping.
 - Built-in backends that advertise this key MUST map it as follows:
-  - Codex: emit one repeated `--add-dir <dir>` pair per normalized unique directory. Runs with
-    `agent_api.exec.non_interactive=false` send them in `runtimeWorkspaceRoots`, per
-    `docs/specs/codex-app-server-jsonrpc-contract.md`.
+  - Codex: emit one repeated `--add-dir <dir>` pair per normalized unique directory.
   - Claude Code: emit one variadic `--add-dir <dir...>` argument group containing the normalized
     unique directories in order, placed before session-selector flags and before the final prompt
     token per `docs/specs/claude-code-session-mapping-contract.md`.

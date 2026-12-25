@@ -47,17 +47,19 @@ pub(super) fn exec(custody: &codex::ExecProcessCustody) -> BackendAttemptCustody
     }
 }
 
-/// `stop` ends the app server: an owner with a running turn interrupts it before closing stdin.
-pub(super) fn app_server(
-    custody: &codex::mcp::McpProcessCustody,
-    stop: impl Fn() + Send + Sync + 'static,
-) -> BackendAttemptCustody {
-    let (settle, observed, admission) = (custody.clone(), custody.clone(), custody.clone());
+/// The app server that names the last session.
+pub(super) fn app_server(custody: &codex::mcp::McpProcessCustody) -> BackendAttemptCustody {
+    let (cancel, settle, observed, admission) = (
+        custody.clone(),
+        custody.clone(),
+        custody.clone(),
+        custody.clone(),
+    );
     BackendAttemptCustody {
         observe_closed_before_any_spawn: Some(Arc::new(move || {
             admission.observed_closed_before_any_spawn()
         })),
-        request_termination: Arc::new(stop),
+        request_termination: Arc::new(move || cancel.request_termination()),
         observe_processes: Some(Arc::new(move || {
             let ended = observed.observed_process_terminations();
             ended.into_iter().map(observation).collect()

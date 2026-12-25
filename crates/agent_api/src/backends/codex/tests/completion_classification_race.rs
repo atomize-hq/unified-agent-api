@@ -118,9 +118,7 @@ async fn assert_buffered_add_dirs_runtime_rejection(
             env,
             policy: CodexExecPolicy {
                 add_dirs,
-                non_interactive: true,
                 external_sandbox: false,
-                approval_policy: None,
                 sandbox_mode: CodexSandboxMode::WorkspaceWrite,
                 enforce_sandbox: false,
                 resume: Some(selector),
@@ -221,9 +219,7 @@ async fn assert_buffered_selection_failure(
             env,
             policy: CodexExecPolicy {
                 add_dirs: Vec::new(),
-                non_interactive: true,
                 external_sandbox: false,
-                approval_policy: None,
                 sandbox_mode: CodexSandboxMode::WorkspaceWrite,
                 enforce_sandbox: false,
                 resume: Some(selector),
@@ -308,9 +304,7 @@ async fn assert_dropping_events_waits_for_add_dirs_classification(
             env,
             policy: CodexExecPolicy {
                 add_dirs,
-                non_interactive: true,
                 external_sandbox: false,
-                approval_policy: None,
                 sandbox_mode: CodexSandboxMode::WorkspaceWrite,
                 enforce_sandbox: false,
                 resume: Some(selector),

@@ -9,8 +9,9 @@ use syn::{Item, ItemImpl};
 const EVALUATOR: &str = "b19816053d4b6d6efce356ca5a13e5f364fb6916816e16e5114ba7a752c2ab76";
 const ADAPTER: &str = "8e186919375728c3d57dbddf34c86da100f1c8d57cdb2f29c7a58b16c281658f";
 
-// The sole approved builder wraps the application callback and returns the same
-// backend. It cannot replace config or select different advertising flags.
+// Only a revision that a change starts from can still have this builder: the staging branch had it until
+// Codex ran by `codex exec` alone. It wraps the application callback and returns the same backend. It
+// cannot replace config or select different advertising flags.
 const CODEX_HANDLER_BUILDER: &str = r#"
     pub fn with_interaction_handler<F, Fut>(mut self, handler: F) -> Self
     where
@@ -179,7 +180,7 @@ fn backend(source: &Source, agent: &str) -> Result<(), String> {
         &format!("crates/agent_api/src/backends/{agent}/mod.rs"),
     )?;
     module(&parent, "backend", "mod backend;")?;
-    // Select between two finite supported Codex shapes. Both still undergo exact
+    // Select between the current Codex shape and the former one with a handler. Both undergo exact
     // storage/constructor checks; unknown extra fields or methods remain refused.
     let codex_handler = agent == "codex" && parent.items.iter().any(|item| {
         matches!(item, Item::Struct(s) if s.ident == name && s.fields.iter().any(|field| field.ident.as_ref().is_some_and(|id| id == "interaction_handler")))
@@ -355,70 +356,61 @@ fn backend(source: &Source, agent: &str) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod native_bridge_tests {
+mod codex_shape_tests {
     use super::{Source, AGENTS};
     use std::{collections::BTreeMap, path::Path};
     fn check(source: &Source) -> Result<(), String> {
         super::check(source, &AGENTS)
     }
-    #[test]
-    fn approved_native_handler_shape_preserves_real_source_capture() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap();
-        check(&Source::workspace(root).unwrap()).unwrap();
+    const BACKEND: &str = "crates/agent_api/src/backends/codex/mod.rs";
+    fn root() -> &'static Path {
+        Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
     }
+    fn check_with(backend: String) -> Result<(), String> {
+        check(&Source::proposed(root(), BTreeMap::from([(BACKEND.into(), backend)])).unwrap())
+    }
+    const STORED: &str = "    interaction_handler: Option<interaction::Handler>,\n";
+    /// Today's backend in the shape it had while an application could answer Codex's questions.
+    fn former() -> String {
+        let mut raw = std::fs::read_to_string(root().join(BACKEND)).unwrap();
+        for (now, then) in [
+            (
+                "    config: CodexBackendConfig,\n",
+                format!("    config: CodexBackendConfig,\n{STORED}"),
+            ),
+            (
+                "        Self { config }\n    }\n",
+                format!(
+                    "        Self {{\n            config,\n            interaction_handler: None,\n        }}\n    }}\n{}",
+                    super::CODEX_HANDLER_BUILDER
+                ),
+            ),
+        ] {
+            assert_eq!(raw.matches(now).count(), 1, "{now}");
+            raw = raw.replace(now, &then);
+        }
+        raw
+    }
+
     #[test]
-    fn legacy_shape_and_only_matching_constructor_builder_combinations_are_supported() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap();
-        let path = "crates/agent_api/src/backends/codex/mod.rs";
-        let raw = std::fs::read_to_string(root.join(path)).unwrap();
-        let start = raw.find("    /// Register an application handler").unwrap();
-        let end = raw.find("\n}\n\npub use interaction").unwrap();
-        let mut without_builder = raw.clone();
-        without_builder.replace_range(start..end, "");
-        let source = Source::proposed(
-            root,
-            BTreeMap::from([(path.into(), without_builder.clone())]),
-        )
-        .unwrap();
-        assert!(check(&source).unwrap_err().contains("handler builder"));
-        let legacy = without_builder
-            .replace(
-                "    interaction_handler: Option<interaction::Handler>,\n",
-                "",
-            )
-            .replace(
-                "Self {\n            config,\n            interaction_handler: None,\n        }",
-                "Self { config }",
-            );
-        assert!(!legacy.contains("interaction_handler:"));
-        check(&Source::proposed(root, BTreeMap::from([(path.into(), legacy)])).unwrap()).unwrap();
-        let mismatched = raw.replace(
-            "    interaction_handler: Option<interaction::Handler>,\n",
-            "",
-        );
-        assert!(check(
-            &Source::proposed(root, BTreeMap::from([(path.into(), mismatched)])).unwrap()
-        )
-        .is_err());
+    fn the_current_shape_is_supported() {
+        check(&Source::workspace(root()).unwrap()).unwrap();
+    }
+
+    /// A change is compared with the revision it starts from, which may still have the handler.
+    #[test]
+    fn the_former_shape_is_supported_only_as_a_whole() {
+        check_with(former()).unwrap();
+        let without_builder = former().replace(super::CODEX_HANDLER_BUILDER, "");
+        assert!(check_with(without_builder)
+            .unwrap_err()
+            .contains("handler builder"));
+        assert!(check_with(former().replace(STORED, "")).is_err());
     }
 
     #[test]
     fn altered_native_handler_storage_constructor_and_builder_are_refused() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap();
-        let path = "crates/agent_api/src/backends/codex/mod.rs";
-        let raw = std::fs::read_to_string(root.join(path)).unwrap();
+        let raw = former();
         for (old, new, expected) in [
             (
                 "interaction_handler: Option<interaction::Handler>",
@@ -442,8 +434,8 @@ mod native_bridge_tests {
                 "handler builder",
             ),
             (
-                "        self\n    }\n}",
-                "        Self::new(CodexBackendConfig::default())\n    }\n}",
+                "        self\n    }",
+                "        Self::new(CodexBackendConfig::default())\n    }",
                 "handler builder",
             ),
             (
@@ -458,12 +450,7 @@ mod native_bridge_tests {
             ),
         ] {
             assert!(raw.contains(old), "missing discriminator {old}");
-            let source = Source::proposed(
-                root,
-                BTreeMap::from([(path.into(), raw.replacen(old, new, 1))]),
-            )
-            .unwrap();
-            let error = check(&source).unwrap_err();
+            let error = check_with(raw.replacen(old, new, 1)).unwrap_err();
             assert!(error.contains(expected), "{old}: {error}");
         }
     }

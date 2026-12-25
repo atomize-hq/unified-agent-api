@@ -121,7 +121,7 @@ impl ControlEvent<super::harness::CodexHarnessAdapter> for CodexObservedEvent {
 /// Run with private, in-band MCP observations for a trusted host and one exact server name. Uses the
 /// same policy checks, launch, event bounds, cancellation and settlement as
 /// normal controlled runs. New, resumed and forked `codex exec` runs supply observations.
-/// App-server traffic and unsuccessful or incomplete calls carry none.
+/// Unsuccessful or incomplete calls carry none.
 /// Validate server, tool, application result and execution scope before use.
 ///
 /// ```no_run

@@ -66,21 +66,6 @@ impl ToolContents {
         add(event, found, limit);
     }
 
-    pub(super) fn add_from_app_server(
-        &self,
-        event: &mut AgentWrapperEvent,
-        method: &str,
-        params: &Value,
-    ) {
-        let Some(limit) = self.limit else { return };
-        let found = match method {
-            "item/started" | "item/completed" => self.of_app_server_item(&params["item"]),
-            "turn/plan/updated" => same(value_text(&params["plan"])),
-            _ => return,
-        };
-        add(event, found, limit);
-    }
-
     fn is_private(&self, server: Option<&str>) -> bool {
         self.private_mcp_server.is_some() && self.private_mcp_server.as_deref() == server
     }
@@ -111,30 +96,6 @@ impl ToolContents {
                     .flatten(),
             },
             ItemPayload::TodoList(state) => same(value_text(&serde_json::json!(state.items))),
-            _ => Contents::default(),
-        }
-    }
-
-    fn of_app_server_item(&self, item: &Value) -> Contents {
-        let text = |field: &str| item[field].as_str().and_then(some_text);
-        match item["type"].as_str() {
-            Some("commandExecution") => Contents {
-                input: text("command"),
-                output: text("aggregatedOutput"),
-            },
-            Some("fileChange") => same(value_text(&item["changes"])),
-            Some("mcpToolCall") if !self.is_private(item["server"].as_str()) => Contents {
-                input: value_text(&item["arguments"]),
-                output: first(item.get("result"), item.get("error")),
-            },
-            Some("webSearch") => Contents {
-                input: text("query"),
-                output: value_text(&item["results"]),
-            },
-            Some("collabAgentToolCall") => Contents {
-                input: text("prompt"),
-                output: value_text(&item["agentsStates"]),
-            },
             _ => Contents::default(),
         }
     }
@@ -270,11 +231,12 @@ mod tests {
             limit: Some(MOST_BYTES),
             private_mcp_server: None,
         };
-        let params = serde_json::json!({"threadId":"t","turnId":"u","item":{"id":"i","type":"commandExecution",
-            "status":"completed","command":"x","aggregatedOutput":"\u{1}\"é".repeat(20_000)}});
-        let mut event =
-            super::super::fork::map_app_server_notification("item/completed", &params).unwrap();
-        contents.add_from_app_server(&mut event, "item/completed", &params);
+        let source = serde_json::json!({"type":"item.completed","thread_id":"t","turn_id":"u",
+            "item_id":"i","item_type":"command_execution",
+            "content":{"command":"x","stdout":"\u{1}\"é".repeat(20_000),"exit_code":0}});
+        let source: ThreadEvent = serde_json::from_value(source).unwrap();
+        let mut event = super::super::mapping::map_thread_event(&source);
+        contents.add_from_exec(&mut event, &source);
         let [event] = crate::bounds::enforce_event_bounds(event)
             .try_into()
             .unwrap();

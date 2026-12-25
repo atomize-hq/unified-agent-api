@@ -1,6 +1,6 @@
 #![cfg(feature = "codex")]
-//! What a caller may set for one run, as the started program receives it: on both routes, for every way
-//! a run begins, and for the program that only looks up the last session.
+//! What a caller may set for one run, as the started program receives it: for every way a run begins, and
+//! for the program that only looks up the last session.
 use agent_api::{
     backends::codex::{CodexBackend, CodexBackendConfig},
     AgentWrapperBackend, AgentWrapperRunRequest,
@@ -15,20 +15,18 @@ const SAFETY: &str = "agent_api.exec.safety_level.v1";
 const RESUME: &str = "agent_api.session.resume.v1";
 const FORK: &str = "agent_api.session.fork.v1";
 
-/// The session a run begins with, and whether it is interactive.
-fn ways() -> Vec<(Option<(&'static str, Value)>, bool)> {
+/// The session a run begins with.
+type Way = Option<(&'static str, Value)>;
+fn ways() -> [Way; 5] {
     let last = || json!({"selector": "last"});
-    // The stand-in server resumes `owned`, and forks `source` into it.
-    let id = |id: &str| json!({"selector": "id", "id": id});
-    let mut ways = Vec::new();
-    for interactive in [false, true] {
-        ways.push((None, interactive));
-        for (key, source) in [(RESUME, "owned"), (FORK, "source")] {
-            ways.push((Some((key, last())), interactive));
-            ways.push((Some((key, id(source))), interactive));
-        }
-    }
-    ways
+    let id = || json!({"selector": "id", "id": "source"});
+    [
+        None,
+        Some((RESUME, last())),
+        Some((RESUME, id())),
+        Some((FORK, last())),
+        Some((FORK, id())),
+    ]
 }
 
 struct Ran {
@@ -43,53 +41,23 @@ impl Ran {
     }
 }
 
-async fn run(
-    dir: &Path,
-    way: &(Option<(&'static str, Value)>, bool),
-    options: &[(&str, Value)],
-) -> Ran {
-    let (session, interactive) = way;
-    let server = *interactive;
+async fn run(dir: &Path, session: &Way, options: &[(&str, Value)]) -> Ran {
     let log = dir.join("log");
     let _ = std::fs::remove_file(&log);
     let mut extensions: std::collections::BTreeMap<String, Value> = options
         .iter()
         .map(|(key, value)| (key.to_string(), value.clone()))
         .collect();
-    extensions.insert("agent_api.exec.non_interactive".into(), json!(!interactive));
     if let Some((key, selector)) = session {
         extensions.insert(key.to_string(), selector.clone());
     }
-    let source = match session {
-        Some((FORK, _)) => "source",
-        _ => "owned",
-    };
-    let effort = options.iter().find(|(key, _)| *key == EFFORT);
-    let mut env = std::collections::BTreeMap::from([
-        ("NATIVE_SOURCE".to_string(), source.to_string()),
+    let env = [
         ("FAKE_CODEX_SCENARIO".into(), "ok".into()),
-        ("NATIVE_ARGS_LOG".into(), log.display().to_string()),
         ("FAKE_CODEX_PROGRAM_LOG".into(), log.display().to_string()),
-    ]);
-    if *interactive {
-        extensions.insert(
-            "backend.codex.exec.approval_policy".into(),
-            json!("on-request"),
-        );
-    } else {
-        env.insert("NATIVE_POLICY".into(), json!("never").to_string());
-    }
-    if let Some((_, effort)) = effort {
-        env.insert("NATIVE_EFFORT".into(), effort.as_str().unwrap().into());
-    }
-    let binary = if server {
-        env!("CARGO_BIN_EXE_fake_codex_native_bridge")
-    } else {
-        env!("CARGO_BIN_EXE_fake_codex_stream_exec_scenarios_agent_api")
-    };
+    ];
     let backend = CodexBackend::new(CodexBackendConfig {
-        binary: Some(binary.into()),
-        env,
+        binary: Some(env!("CARGO_BIN_EXE_fake_codex_stream_exec_scenarios_agent_api").into()),
+        env: env.into(),
         ..Default::default()
     });
     let started = backend
@@ -104,9 +72,7 @@ async fn run(
     let refusal = match started {
         Ok(run) => {
             drop(run.events);
-            // The server stand-in checks every request, the effort of the turn included.
-            let completion = run.completion.await;
-            assert!(!server || completion.is_ok(), "{way:?}: {completion:?}");
+            let _ = run.completion.await;
             None
         }
         Err(error) => Some(error.to_string()),
@@ -116,8 +82,7 @@ async fn run(
         .lines()
         .map(|line| {
             let line: Value = serde_json::from_str(line).unwrap();
-            let args = if server { &line } else { &line["args"] };
-            serde_json::from_value(args.clone()).unwrap()
+            serde_json::from_value(line["args"].clone()).unwrap()
         })
         .collect();
     Ran { programs, refusal }

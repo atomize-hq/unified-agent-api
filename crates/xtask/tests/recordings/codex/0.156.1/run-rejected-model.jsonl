@@ -1,4 +1,4 @@
-{"type":"thread.started","thread_id":"01a2a54e-a3ba-7c73-bd09-603540415bd3"}
+{"type":"thread.started","thread_id":"01a2ab89-88b2-7573-afe8-8ae3937d7c76"}
 {"type":"turn.started"}
 {"type":"error","message":"{\"error\":{\"code\":\"model_not_found\",\"message\":\"The requested model does not exist\",\"type\":\"invalid_request_error\"}}"}
 {"type":"turn.failed","error":{"message":"{\"error\":{\"code\":\"model_not_found\",\"message\":\"The requested model does not exist\",\"type\":\"invalid_request_error\"}}"}}

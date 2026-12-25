@@ -48,7 +48,7 @@ Rules (pinned):
 
 - A process that the agent started and left behind can hold the agent's output open. It MUST NOT keep a run
   from ending: once the agent has exited and everything it wrote was read, the backend waits a few seconds at
-  most. Codex and Claude Code wait one second, interactive Codex runs five. What was left behind goes on.
+  most. Codex and Claude Code wait one second. What was left behind goes on.
 - If the consumer opts out by dropping `events`, `completion` MAY resolve after (1) without waiting for (2).
   An `Ok` completion MUST still wait until the backend has read all output of the agent, because the last
   line can hold the token counts.

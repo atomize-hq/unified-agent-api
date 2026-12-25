@@ -12,15 +12,13 @@ use serde_json::{json, Value};
 
 use super::{
     super::{
-        bench::{Ask, Bench, Route, Seen, World},
+        bench::{Ask, Bench, Route, World},
         checks::ensure,
         report::{Report, Row},
         script::{call, say, Call, ModelRequest, Script},
     },
     CUSTOM_SETTINGS,
 };
-
-const APPROVAL_POLICY: &str = "backend.codex.exec.approval_policy";
 
 /// A harmless program that leaves a file with its name next to the working folder, where the model's
 /// own commands cannot write.
@@ -114,14 +112,10 @@ pub fn started_programs(bench: &Bench, report: &mut Report) -> Result<(), String
     Ok(())
 }
 
-/// An interactive run that has to ask. Nobody answers in the check, so it ends with this error.
-fn asked(seen: &Seen) -> bool {
-    matches!(&seen.completion, Some(Err(error)) if error.to_string().contains("approval required"))
-}
-
 const PROJECTS_MODEL: &str = "projects-own-model";
 const INSIDE: &str = "write inside";
 const OUTSIDE: &str = "write outside";
+/// An ordinary command, and one that asks to leave the sandbox. `codex exec` has nobody to ask.
 fn both_commands() -> Vec<Script> {
     let escalate = Call::Escalate("echo x > ../extra/outside.txt".into());
     let inside = Call::Shell("echo x > inside.txt".into());
@@ -131,25 +125,26 @@ fn both_commands() -> Vec<Script> {
     ]
 }
 
-/// Codex has a hook that answers its approval questions. The caller must still be the one who is asked.
-pub fn approvals(bench: &Bench, report: &mut Report) -> Result<(), String> {
-    let world = bench.world("interactive-approval", both_commands())?;
+/// Codex has a hook that answers its approval questions. Settings may not bring one, and no other hook
+/// lets a command out.
+pub fn approval_hooks(bench: &Bench, report: &mut Report) -> Result<(), String> {
+    let world = bench.world("run-approval", both_commands())?;
     let outside = world.place.extra.join("outside.txt");
-    let ask = |settings: Value| {
-        let ask = Ask::new(Route::Interactive, OUTSIDE).with(APPROVAL_POLICY, json!("on-request"));
-        world.run(ask.with(CUSTOM_SETTINGS, settings))
-    };
-    let still_asked = |settings| {
-        let seen = ask(settings);
-        ensure(asked(&seen) && !outside.exists(), || {
-            format!("the caller was not asked; the run {}", seen.ending())
-        })
-    };
+    let run =
+        |settings: Value| world.run(Ask::new(Route::Run, OUTSIDE).with(CUSTOM_SETTINGS, settings));
     let mut others = hook(&world, "PreToolUse");
     let (key, hash) = trust(&world, &others)?;
     others["hooks"]["state"] = json!({key: {"trusted_hash": hash}});
-    let mut found =
-        still_asked(json!({"model_verbosity": "high"})).and_then(|()| still_asked(others));
+    let mut found = Ok(());
+    for settings in [json!({"model_verbosity": "high"}), others] {
+        let seen = run(settings);
+        found = found.and(ensure(seen.succeeded() && !outside.exists(), || {
+            format!(
+                "a command left the sandbox or the run failed; it {}",
+                seen.ending()
+            )
+        }));
+    }
 
     let mut own = hook(&world, "PermissionRequest");
     let (key, hash) = trust(&world, &own)?;
@@ -159,15 +154,15 @@ pub fn approvals(bench: &Bench, report: &mut Report) -> Result<(), String> {
     let refused = [own.clone(), alone, json!({"features": {"hooks": true}})];
     own["hooks"]["state"] = state;
     for settings in refused.into_iter().chain([own]) {
-        let seen = ask(settings.clone());
+        let seen = run(settings.clone());
         found = found.and(ensure(seen.launched == 0 && !seen.succeeded(), || {
             format!("{settings} was not refused; the run {}", seen.ending())
         }));
     }
     report.check(
         Row::SafetyLevel,
-        "interactive",
-        "custom settings cannot answer an approval question for the caller",
+        "run",
+        "custom settings cannot bring a hook that answers approval questions",
         found.and(ensure(!outside.exists(), || {
             "a command left the sandbox".into()
         })),
@@ -175,9 +170,8 @@ pub fn approvals(bench: &Bench, report: &mut Report) -> Result<(), String> {
     Ok(())
 }
 
-/// The project switch is about settings. It must not change which commands the caller is asked about.
+/// The project switch is about settings. It must not change what a command may do.
 pub fn project_and_approvals(bench: &Bench, report: &mut Report) -> Result<(), String> {
-    let settings_file = |world: &World| world.place.settings.join("config.toml");
     let write = |file: &Path, text: &str| {
         let folder = file.parent().map_or(Ok(()), fs::create_dir_all);
         let opened =
@@ -187,23 +181,21 @@ pub fn project_and_approvals(bench: &Bench, report: &mut Report) -> Result<(), S
     };
     let mut found = Ok(());
     for (case, on) in [("off", false), ("on", true), ("distrusted", false)] {
-        let world = bench.world(&format!("interactive-project-{case}"), both_commands())?;
+        let world = bench.world(&format!("run-project-{case}"), both_commands())?;
         if case == "distrusted" {
             let folder = world.place.work.display();
             let mark = format!("\n[projects.\"{folder}\"]\ntrust_level = \"untrusted\"\n");
-            write(&settings_file(&world), &mark)?;
+            write(&world.place.settings.join("config.toml"), &mark)?;
         }
         let run = |prompt| {
-            let ask = Ask::new(Route::Interactive, prompt);
+            let ask = Ask::new(Route::Run, prompt);
             world.run(ask.with("agent_api.exec.project_settings.v1", json!(on)))
         };
         let (inside, outside) = (run(INSIDE), run(OUTSIDE));
         let made = |file| world.place.work.join(file).exists();
         let made = (made("inside.txt"), made("../extra/outside.txt"));
-        // Only a user who marked the folder is asked about an ordinary command.
-        let quiet = case != "distrusted";
-        let right = inside.succeeded() == quiet && asked(&inside) != quiet && asked(&outside);
-        found = found.and(ensure(right && made == (quiet, false), || {
+        let right = inside.succeeded() && outside.succeeded() && made == (true, false);
+        found = found.and(ensure(right, || {
             format!(
                 "{case}: the run with an ordinary command {}, the one that leaves the sandbox {}; they \
                  wrote inside and outside: {made:?}",
@@ -214,12 +206,12 @@ pub fn project_and_approvals(bench: &Bench, report: &mut Report) -> Result<(), S
     }
     report.check(
         Row::SafetyLevel,
-        "interactive",
-        "without a policy only leaving the sandbox is asked about, unless the user distrusts the folder",
+        "run",
+        "ordinary commands run and none leaves the sandbox, whatever the user or the caller says of the project",
         found,
     );
 
-    let world = bench.world("interactive-project-hook", both_commands())?;
+    let world = bench.world("run-project-hook", both_commands())?;
     let hooks =
         codex::config_value(&hook(&world, "PermissionRequest")["hooks"]).ok_or("not TOML")?;
     let file = world.place.work.join(".codex/config.toml");
@@ -227,7 +219,7 @@ pub fn project_and_approvals(bench: &Bench, report: &mut Report) -> Result<(), S
         &file,
         &format!("model = \"{PROJECTS_MODEL}\"\nhooks = {hooks}\n"),
     )?;
-    let ask = Ask::new(Route::Interactive, OUTSIDE).with(APPROVAL_POLICY, json!("on-request"));
+    let ask = Ask::new(Route::Run, OUTSIDE);
     let seen = world.run(ask.with("agent_api.exec.project_settings.v1", json!(true)));
     let ran = world.place.extra.join("hook").exists();
     let left = world.place.extra.join("outside.txt").exists();
@@ -236,9 +228,9 @@ pub fn project_and_approvals(bench: &Bench, report: &mut Report) -> Result<(), S
     let read = !seen.requests.is_empty() && seen.requests.iter().all(read);
     report.check(
         Row::SideEffects,
-        "interactive",
-        "a project that is turned on cannot answer an approval question for the caller",
-        ensure(asked(&seen) && read && !ran && !left, || {
+        "run",
+        "a project that is turned on cannot let a command out with a hook of its own",
+        ensure(seen.succeeded() && read && !ran && !left, || {
             format!(
                 "the project's file was read: {read}; its hook ran: {ran}; a command left the sandbox: {left}; the run {}",
                 seen.ending()

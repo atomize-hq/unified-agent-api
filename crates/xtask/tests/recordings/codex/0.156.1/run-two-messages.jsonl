@@ -1,7 +1,7 @@
-{"type":"thread.started","thread_id":"01a2a54e-a1b5-7d32-ad18-e2cf0126f2e5"}
+{"type":"thread.started","thread_id":"01a2ab89-88d0-70b1-9a25-0418646ae708"}
 {"type":"turn.started"}
 {"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"Looking first."}}
-{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"/bin/zsh -lc true","aggregated_output":"","exit_code":null,"status":"in_progress"}}
-{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"/bin/zsh -lc true","aggregated_output":"","exit_code":0,"status":"completed"}}
+{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"/bin/bash -lc true","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"/bin/bash -lc true","aggregated_output":"","exit_code":0,"status":"completed"}}
 {"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"The answer is ANSWER-MARK."}}
-{"type":"turn.completed","usage":{"input_tokens":97222,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":14786,"reasoning_output_tokens":0}}
+{"type":"turn.completed","usage":{"input_tokens":97222,"cached_input_tokens":24014,"cache_write_input_tokens":0,"output_tokens":14786,"reasoning_output_tokens":4022}}

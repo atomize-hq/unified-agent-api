@@ -36,8 +36,8 @@ fn source_bypasses_are_refused_without_rewriting_outputs() {
         ),
         (
             "crates/agent_api/src/backends/codex/mod.rs",
-            "            config,",
-            "            config: CodexBackendConfig::default(),",
+            "Self { config }",
+            "Self { config: CodexBackendConfig::default() }",
             "constructor",
         ),
         (

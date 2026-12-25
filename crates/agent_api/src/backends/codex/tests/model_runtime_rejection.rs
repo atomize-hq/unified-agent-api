@@ -90,9 +90,7 @@ async fn assert_codex_runtime_model_rejection(
             env,
             policy: CodexExecPolicy {
                 add_dirs: Vec::new(),
-                non_interactive: true,
                 external_sandbox: false,
-                approval_policy: None,
                 sandbox_mode: CodexSandboxMode::WorkspaceWrite,
                 enforce_sandbox: false,
                 resume: None,

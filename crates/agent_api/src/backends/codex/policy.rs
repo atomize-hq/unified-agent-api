@@ -41,15 +41,6 @@ pub(super) const SUPPORTED_EXTENSION_KEYS_EXTERNAL_SANDBOX_OPT_IN: &[&str] = &[
 ];
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) enum CodexApprovalPolicy {
-    Untrusted,
-    OnFailure,
-    OnRequest,
-    Never,
-    Granular(Value),
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum CodexSandboxMode {
     ReadOnly,
     WorkspaceWrite,
@@ -72,47 +63,15 @@ fn parse_string<'a>(value: &'a Value, key: &str) -> Result<&'a str, AgentWrapper
         })
 }
 
-fn parse_codex_approval_policy(value: &Value) -> Result<CodexApprovalPolicy, AgentWrapperError> {
-    if let Some(object) = value.as_object() {
-        let invalid = || AgentWrapperError::InvalidRequest {
-            message: format!("{EXT_CODEX_APPROVAL_POLICY} invalid granular policy"),
-        };
-        if object.len() != 1 {
-            return Err(invalid());
-        }
-        let controls = object
-            .get("granular")
-            .and_then(Value::as_object)
-            .ok_or_else(invalid)?;
-        let required = ["sandbox_approval", "rules", "mcp_elicitations"];
-        if required
-            .iter()
-            .any(|key| !controls.get(*key).is_some_and(Value::is_boolean))
-            || controls.iter().any(|(key, value)| {
-                !matches!(
-                    key.as_str(),
-                    "sandbox_approval"
-                        | "rules"
-                        | "mcp_elicitations"
-                        | "request_permissions"
-                        | "skill_approval"
-                ) || !value.is_boolean()
-            })
-        {
-            return Err(invalid());
-        }
-        return Ok(CodexApprovalPolicy::Granular(value.clone()));
-    }
-    let raw = parse_string(value, EXT_CODEX_APPROVAL_POLICY)?;
-    match raw {
-        "untrusted" => Ok(CodexApprovalPolicy::Untrusted),
-        "on-failure" => Ok(CodexApprovalPolicy::OnFailure),
-        "on-request" => Ok(CodexApprovalPolicy::OnRequest),
-        "never" => Ok(CodexApprovalPolicy::Never),
-        // What was sent instead is never repeated.
-        _ => Err(AgentWrapperError::InvalidRequest {
+/// Nobody can answer a question during a run, so there is one policy. What was sent instead is never
+/// repeated.
+fn check_approval_policy(request: &AgentWrapperRunRequest) -> Result<(), AgentWrapperError> {
+    match request.extensions.get(EXT_CODEX_APPROVAL_POLICY) {
+        None => Ok(()),
+        Some(policy) if policy == "never" => Ok(()),
+        Some(_) => Err(AgentWrapperError::InvalidRequest {
             message: format!(
-                "{EXT_CODEX_APPROVAL_POLICY} must be one of: untrusted | on-failure | on-request | never"
+                "{EXT_CODEX_APPROVAL_POLICY} must be \"never\": a codex run cannot ask for approval"
             ),
         }),
     }
@@ -135,9 +94,7 @@ fn parse_codex_sandbox_mode(value: &Value) -> Result<CodexSandboxMode, AgentWrap
 #[derive(Clone, Debug)]
 pub(super) struct CodexExecPolicy {
     pub(super) add_dirs: Vec<std::path::PathBuf>,
-    pub(super) non_interactive: bool,
     pub(super) external_sandbox: bool,
-    pub(super) approval_policy: Option<CodexApprovalPolicy>,
     pub(super) sandbox_mode: CodexSandboxMode,
     /// Saved allow rules must not open the sandbox. Only a safety level asks for this.
     pub(super) enforce_sandbox: bool,
@@ -149,12 +106,16 @@ pub(super) struct CodexExecPolicy {
 pub(super) fn validate_and_extract_exec_policy(
     request: &AgentWrapperRunRequest,
 ) -> Result<CodexExecPolicy, AgentWrapperError> {
-    let non_interactive_requested: Option<bool> = request
-        .extensions
-        .get(EXT_NON_INTERACTIVE)
-        .map(|value| parse_bool(value, EXT_NON_INTERACTIVE))
-        .transpose()?;
-    let non_interactive = non_interactive_requested.unwrap_or(true);
+    // Codex runs through `codex exec`, which cannot ask anybody anything.
+    let non_interactive = request.extensions.get(EXT_NON_INTERACTIVE);
+    let non_interactive = non_interactive.map(|value| parse_bool(value, EXT_NON_INTERACTIVE));
+    if !non_interactive.transpose()?.unwrap_or(true) {
+        return Err(AgentWrapperError::InvalidRequest {
+            message: format!(
+                "{EXT_NON_INTERACTIVE} must be true: a codex run cannot ask for approval"
+            ),
+        });
+    }
 
     let external_sandbox = request
         .extensions
@@ -163,33 +124,16 @@ pub(super) fn validate_and_extract_exec_policy(
         .transpose()?
         .unwrap_or(false);
 
-    if external_sandbox {
-        if non_interactive_requested == Some(false) {
-            return Err(AgentWrapperError::InvalidRequest {
-                message: format!(
-                    "{EXT_EXTERNAL_SANDBOX_V1}=true must not be combined with {EXT_NON_INTERACTIVE}=false"
-                ),
-            });
-        }
-
-        if request
-            .extensions
-            .keys()
-            .any(|key| key.starts_with("backend.codex.exec."))
-        {
-            return Err(AgentWrapperError::InvalidRequest {
-                message: format!(
-                    "{EXT_EXTERNAL_SANDBOX_V1}=true must not be combined with backend.codex.exec.* keys"
-                ),
-            });
-        }
+    let mut keys = request.extensions.keys();
+    if external_sandbox && keys.any(|key| key.starts_with("backend.codex.exec.")) {
+        return Err(AgentWrapperError::InvalidRequest {
+            message: format!(
+                "{EXT_EXTERNAL_SANDBOX_V1}=true must not be combined with backend.codex.exec.* keys"
+            ),
+        });
     }
 
-    let approval_policy = request
-        .extensions
-        .get(EXT_CODEX_APPROVAL_POLICY)
-        .map(parse_codex_approval_policy)
-        .transpose()?;
+    check_approval_policy(request)?;
 
     let sandbox_mode = request
         .extensions
@@ -198,24 +142,9 @@ pub(super) fn validate_and_extract_exec_policy(
         .transpose()?
         .unwrap_or(CodexSandboxMode::WorkspaceWrite);
 
-    if non_interactive
-        && matches!(
-            approval_policy,
-            Some(ref policy) if policy != &CodexApprovalPolicy::Never
-        )
-    {
-        return Err(AgentWrapperError::InvalidRequest {
-            message: format!(
-                "{EXT_CODEX_APPROVAL_POLICY} must be \"never\" when {EXT_NON_INTERACTIVE} is true"
-            ),
-        });
-    }
-
     Ok(CodexExecPolicy {
         add_dirs: Vec::new(),
-        non_interactive,
         external_sandbox,
-        approval_policy,
         sandbox_mode,
         enforce_sandbox: false,
         resume: None,

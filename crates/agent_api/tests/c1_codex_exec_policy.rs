@@ -293,48 +293,6 @@ async fn sandbox_mode_extension_overrides_codex_sandbox() {
 }
 
 #[tokio::test]
-async fn non_interactive_false_preserves_native_approval_default() {
-    let backend = CodexBackend::new(CodexBackendConfig {
-        binary: Some(env!("CARGO_BIN_EXE_fake_codex_native_bridge").into()),
-        // What Codex uses when nobody marked the folder.
-        env: [("NATIVE_POLICY".into(), "\"on-request\"".into())]
-            .into_iter()
-            .collect(),
-        ..Default::default()
-    });
-
-    let mut extensions = BTreeMap::new();
-    extensions.insert(
-        "agent_api.exec.non_interactive".to_string(),
-        serde_json::Value::Bool(false),
-    );
-
-    let handle = backend
-        .run(AgentWrapperRunRequest {
-            prompt: "hello".to_string(),
-            extensions,
-            ..Default::default()
-        })
-        .await
-        .unwrap();
-
-    let mut events = handle.events;
-    let completion = handle.completion;
-    let seen = drain_to_none(events.as_mut(), Duration::from_secs(2)).await;
-    assert!(
-        seen.iter()
-            .any(|ev| ev.kind == AgentWrapperEventKind::Status),
-        "expected status events even when interactive"
-    );
-
-    let completion = tokio::time::timeout(Duration::from_secs(2), completion)
-        .await
-        .expect("completion resolves")
-        .unwrap();
-    assert!(completion.status.success());
-}
-
-#[tokio::test]
 async fn codex_external_sandbox_exec_maps_to_dangerous_bypass_argv_and_emits_warning_before_handle_facet(
 ) {
     let backend = CodexBackend::new(CodexBackendConfig {

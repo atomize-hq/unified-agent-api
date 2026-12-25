@@ -15,38 +15,17 @@ async fn never_intent_overrides_auto_review_config_for_initial_and_resume() {
         Some(json!({"selector":"last"})),
         Some(json!({"selector":"id","id":"owned"})),
     ] {
-        for mode in ["default", "never", "absent", "external"] {
+        for mode in ["default", "never", "external"] {
             let backend = CodexBackend::new(CodexBackendConfig {
                 binary: Some(
-                    if matches!(mode, "never" | "absent") {
-                        env!("CARGO_BIN_EXE_fake_codex_native_bridge")
-                    } else {
-                        env!("CARGO_BIN_EXE_fake_codex_stream_exec_scenarios_agent_api")
-                    }
-                    .into(),
+                    env!("CARGO_BIN_EXE_fake_codex_stream_exec_scenarios_agent_api").into(),
                 ),
                 allow_external_sandbox_exec: true,
                 env: [
-                    (
-                        "NATIVE_POLICY".into(),
-                        match (mode, &selector) {
-                            // What Codex uses when nobody marked the folder.
-                            ("absent", None) => "\"on-request\"",
-                            ("absent", Some(_)) => "null",
-                            _ => "\"never\"",
-                        }
-                        .into(),
-                    ),
-                    ("NATIVE_SOURCE".into(), "owned".into()),
                     ("FAKE_CODEX_AUTOREVIEW_APPROVAL".into(), "on-request".into()),
                     (
                         "FAKE_CODEX_EXPECT_EFFECTIVE_APPROVAL".into(),
-                        if mode == "absent" {
-                            "on-request"
-                        } else {
-                            "never"
-                        }
-                        .into(),
+                        "never".into(),
                     ),
                 ]
                 .into_iter()
@@ -58,11 +37,8 @@ async fn never_intent_overrides_auto_review_config_for_initial_and_resume() {
                 extensions.insert("agent_api.session.resume.v1".into(), selector);
             }
             if mode == "never" {
-                extensions.insert("agent_api.exec.non_interactive".into(), json!(false));
+                extensions.insert("agent_api.exec.non_interactive".into(), json!(true));
                 extensions.insert("backend.codex.exec.approval_policy".into(), json!("never"));
-            }
-            if mode == "absent" {
-                extensions.insert("agent_api.exec.non_interactive".into(), json!(false));
             }
             if mode == "external" {
                 extensions.insert("agent_api.exec.external_sandbox.v1".into(), json!(true));

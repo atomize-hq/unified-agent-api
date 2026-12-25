@@ -80,60 +80,38 @@ revisions may have already encountered some of them.
 
 #### `unified-agent-api`
 
-- Codex app-server errors in universal runs: retrying errors are reported as
-  redacted status events, and other errors as redacted error events. A
-  non-retrying error for the active turn now ends the run with a failed
-  completion; 0.3.7 forwarded it and kept waiting for the turn. Direct
-  `CodexAppServer` users still receive the original messages and parameters.
-- Codex runs with `agent_api.exec.non_interactive=false` now use one owned
-  native app-server process for initial and resumed runs (outside the external
-  sandbox route); fork already used the app-server. An omitted approval policy
-  inherits app-server defaults instead of exec's implicit `Never`, and a failed
-  native operation does not fall back to exec. To keep the old exec route, set
-  `non_interactive=true`; it accepts no explicit policy other than `never`. To
-  stay interactive with a specific approval policy, set a supported one
-  explicitly (`never`, `on-request`, `untrusted` or the granular object;
-  historical `on-failure` returns an unsupported-policy error on Codex
-  0.156.1), and register an interaction handler if client interaction is
-  expected. See the
+- **Every Codex run is `codex exec` now**, forks included. 0.3.7 forked through
+  `codex app-server`. A fork gives text and thinking once per finished message,
+  no longer in pieces, and says nothing while a command runs. It takes over
+  what was said in the session and nothing else: not its extra folders, model
+  or effort. File edit contents are not available. See the
   [streaming exec contract](docs/specs/codex-streaming-exec-contract.md).
-- Codex runs that resume the `last` session on the exec route now fail with
+- Codex refuses `agent_api.exec.non_interactive=false`, and any
+  `backend.codex.exec.approval_policy` other than `never`, before anything
+  starts. No run can ask for approval. Absent still means `true`.
+- Users of intermediate Git revisions: `CodexBackend::with_interaction_handler`
+  and the `CodexInteraction*` types are gone, and so are Codex runs through the
+  app-server.
+- Codex runs that resume or fork the `last` session now fail with
   `no session found` when the working directory has none. Codex itself starts a
-  new session in that case, and 0.3.7 reported it as a successful resume. The
-  adapter now lists the sessions through a short-lived `codex app-server` and
-  resumes the one it finds by id. This adds one process to such a run and to
+  new session on a resume, and 0.3.7 reported it as a success. The adapter now
+  lists the sessions through a short-lived `codex app-server` and resumes or
+  forks the one it finds by id. This adds one process to such a run and to
   its process observations, and it needs a Codex whose app-server supports
   `thread/list`; the run fails if the list cannot be read.
 - Resuming or forking a session id that Codex 0.156.1 does not know now fails
   with `session not found`. Its new wording was reported as a generic error.
-- Interactive and forked Codex runs give each step before the turn up to 60
-  seconds, within the run's own timeout. The limit was 3 seconds for most of
-  them, so a busy machine could fail a healthy run.
-
 - Resuming a Codex session by id, or the `last` one, fails with
-  `codex resumed a different session` when Codex opens another. On the
-  app-server route this happens before the turn starts. A session id counts as
-  the same in any case, without hyphens, in braces or as `urn:uuid:`.
-- On the app-server route the session handle event comes as soon as Codex names
-  the session, before the turn is accepted. It used to wait for a later
-  notification. Do not read it, or the first event, as a started turn.
-- A lost app-server connection, or output that is not valid protocol, is now
-  `codex app-server rpc error` (or `codex app-server handshake failed` before
-  the server is ready). Both were `approval required`, which is now only a
-  refused request or an exceeded interaction limit.
-- Without an interaction handler, and in unattended runs, a native request is
-  refused at once, also while Codex still owes the answer that names the session
-  or turn. Such a run used to end at its timeout.
-- When ending the app server fails as well, the result of `run_control` keeps the
-  reason and adds `; codex app-server cleanup failed (transport)` or
-  `(protocol)`, like the error event. It used to say only
-  `codex MCP process settlement failed`.
+  `codex resumed a different session` when Codex opens another. A session id
+  counts as the same in any case, without hyphens, in braces or as `urn:uuid:`.
+- A fork reports its new session as its first event, before the model answers.
+  0.3.7 waited for a later notification. Do not read it as a started turn.
 - Codex's own error text no longer reaches events. Stream errors, error items and
   failed items of no known tool kind say
   `codex stream error (details redacted)`, so notices such as a usage limit are
   no longer readable there.
-- The refusal of an unknown Codex approval policy or sandbox mode lists what is
-  allowed and no longer repeats the value.
+- The refusal of an unknown Codex sandbox mode lists what is allowed and no longer
+  repeats the value.
 
 #### `unified-agent-api-wrapper-events`
 
@@ -151,8 +129,7 @@ revisions may have already encountered some of them.
 
 ### Compatibility with 0.3.7
 
-- `CodexBackend` retains `UnwindSafe` and `RefUnwindSafe`. The new interaction
-  callback must be `RefUnwindSafe`. Its returned future has no such bound.
+- `CodexBackend` retains `UnwindSafe` and `RefUnwindSafe`.
 - `AgentWrapperRunHandle`, `AgentWrapperRunControl` and
   `DynAgentWrapperEventStream` keep their original event type. Users of the
   intermediate Git API for private Codex observations should switch to

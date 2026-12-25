@@ -115,9 +115,7 @@ async fn external_sandbox_spawn_failure_emits_warning_before_terminal_error() {
             env: std::collections::BTreeMap::new(),
             policy: CodexExecPolicy {
                 add_dirs: Vec::new(),
-                non_interactive: true,
                 external_sandbox: true,
-                approval_policy: None,
                 sandbox_mode: CodexSandboxMode::WorkspaceWrite,
                 enforce_sandbox: false,
                 resume: None,
@@ -186,9 +184,7 @@ async fn exec_cross_drive_drive_relative_working_dir_fails_before_spawn() {
             env: std::collections::BTreeMap::new(),
             policy: CodexExecPolicy {
                 add_dirs: Vec::new(),
-                non_interactive: true,
                 external_sandbox: false,
-                approval_policy: None,
                 sandbox_mode: CodexSandboxMode::WorkspaceWrite,
                 enforce_sandbox: false,
                 resume: None,
@@ -237,9 +233,7 @@ async fn fork_cross_drive_drive_relative_working_dir_fails_before_app_server_sta
             env: std::collections::BTreeMap::new(),
             policy: CodexExecPolicy {
                 add_dirs: Vec::new(),
-                non_interactive: true,
                 external_sandbox: false,
-                approval_policy: None,
                 sandbox_mode: CodexSandboxMode::WorkspaceWrite,
                 enforce_sandbox: false,
                 resume: None,

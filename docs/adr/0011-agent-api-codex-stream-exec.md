@@ -9,12 +9,12 @@
 - Owner(s): spensermcconnell
 
 ## Scope
-This draft describes the original migration of the Codex **exec route**.
-The [streaming contract](../specs/codex-streaming-exec-contract.md#unified-adapter-approval-intent-on-pinned-codex-01561)
-governs route selection. The [app-server contract](../specs/codex-app-server-jsonrpc-contract.md)
-governs native runs. Resuming the last session on the exec route uses both: a short-lived
-`codex app-server` lists the sessions, then `codex exec` resumes the selected id. Both routes follow
-the [public API](../specs/unified-agent-api/contract.md),
+This draft describes the original migration of the Codex backend to `codex exec`, which is now the only way
+it runs Codex: new, resumed and forked sessions alike. The
+[streaming contract](../specs/codex-streaming-exec-contract.md#unified-adapter-approval-intent-on-pinned-codex-01561)
+governs those runs. Resuming or forking the last session first asks a short-lived `codex app-server` for its id,
+which the [app-server contract](../specs/codex-app-server-jsonrpc-contract.md) governs. Runs follow the
+[public API](../specs/unified-agent-api/contract.md),
 [event schema](../specs/unified-agent-api/event-envelope-schema-spec.md) and
 [run protocol](../specs/unified-agent-api/run-protocol-spec.md).
 
@@ -65,7 +65,7 @@ the [public API](../specs/unified-agent-api/contract.md),
 
 ## Executive Summary (Operator)
 
-ADR_BODY_SHA256: 65f919799ab885b10e1bc3b4995101fc67d2b4411f3b49698501858dc4f8412d
+ADR_BODY_SHA256: ac07806bd4ee9f44c5dbea0540067250fcd0ef0c48ea5f60c834422ee5363416
 
 ### Changes (operator-facing)
 - Codex backend streaming parity in `agent_api`

@@ -76,7 +76,7 @@ command then runs outside the sandbox, at `read_only` and `workspace_write` too.
   seen in the test.
 
 **A hook that the user trusted in their own Codex settings keeps working. If it is an approval hook, it can
-answer in the caller's place, and the caller is not asked.**
+answer in the caller's place.** A run without such a hook asks nobody: what needs an approval is refused.
 
 ### Settings that start programs
 
@@ -92,8 +92,8 @@ the model does with Codex's own tools:
 
 - Such a program can write anywhere the user can, and use the network.
 - To make a hook run, add `hooks.state.<key>.trusted_hash`. Codex's `hooks/list` gives the key and the hash.
-- An MCP server can start and still be of no use: on a run that never asks, Codex refuses each of its tools
-  that does not say `readOnlyHint`, except at full access. On an interactive run the caller is asked.
+- An MCP server can start and still be of no use: no run asks for approval, so Codex refuses each of its tools
+  that does not say `readOnlyHint`, except at full access.
 - A `PreToolUse` hook that says "allow" does not replace an approval, and a command it changes stays in the
   sandbox.
 
@@ -119,6 +119,5 @@ What a caller should know:
   sent stay part of the session. Its settings do not.
 - The switch does not trust the project's hooks. Codex asks for that separately, so a project's own approval
   hook does not answer for the caller.
-- Turned off, the switch does not change which commands are asked about. `The exception` in
-  `docs/specs/codex-streaming-exec-contract.md` says how. A folder that the user marked as untrusted keeps
-  Codex's stricter rule: on an interactive run without an approval policy it asks before most commands.
+- Turned off, the switch does not change what a command may do. Codex would ask before most commands in an
+  untrusted folder, but a run always says that nobody is to be asked.

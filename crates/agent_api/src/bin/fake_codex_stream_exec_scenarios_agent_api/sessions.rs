@@ -58,7 +58,30 @@ pub(super) fn serve(out: &mut impl Write) -> io::Result<()> {
                     "only sessions of the run's own folder count"
                 );
                 assert_eq!(params["archived"], false);
-                if let Ok(delay) = env::var("FAKE_CODEX_LOOKUP_DELAY_MS") {
+                assert_eq!(params["sortKey"], "updated_at");
+                assert_eq!(params["limit"], 100);
+                assert_eq!(params["modelProviders"], serde_json::json!([]));
+                assert_eq!(
+                    params["sourceKinds"],
+                    serde_json::json!([
+                        "cli",
+                        "vscode",
+                        "exec",
+                        "appServer",
+                        "subAgent",
+                        "subAgentReview",
+                        "subAgentCompact",
+                        "subAgentThreadSpawn",
+                        "subAgentOther",
+                        "unknown"
+                    ]),
+                    "without them Codex leaves out the sessions of exec"
+                );
+                let first = params["cursor"].is_null();
+                if let Some(delay) = env::var("FAKE_CODEX_LOOKUP_DELAY_MS")
+                    .ok()
+                    .filter(|_| first)
+                {
                     std::thread::sleep(Duration::from_millis(delay.parse().unwrap_or_default()));
                 }
                 match scenario.as_str() {
@@ -74,13 +97,22 @@ pub(super) fn serve(out: &mut impl Write) -> io::Result<()> {
                     "resume_last_lookup_names_an_option" => serde_json::json!({"result": {"data": [
                         {"id": "--last", "cwd": cwd, "createdAt": 1, "updatedAt": 3},
                     ], "nextCursor": null}}),
-                    _ => serde_json::json!({"result": {"data": [
+                    "resume_last_lookup_repeats_a_page" => {
+                        serde_json::json!({"result": {"data": [], "nextCursor": "again"}})
+                    }
+                    _ if first => serde_json::json!({"result": {"data": [
                         {"id": "elsewhere", "cwd": cwd.join("other"), "createdAt": 1, "updatedAt": 9},
                         {"id": "nowhere", "createdAt": 1, "updatedAt": 8},
                         {"id": "relative", "cwd": ".", "createdAt": 1, "updatedAt": 7},
-                        {"id": "older-session", "cwd": cwd, "createdAt": 1, "updatedAt": 2},
-                        {"id": LAST_SESSION_ID, "cwd": cwd, "createdAt": 1, "updatedAt": 3},
-                    ], "nextCursor": null}}),
+                        {"id": "older-session", "cwd": cwd, "createdAt": 1, "updatedAt": 3},
+                    ], "nextCursor": "second"}}),
+                    _ => {
+                        assert_eq!(params["cursor"], "second");
+                        serde_json::json!({"result": {"data": [
+                            {"id": LAST_SESSION_ID, "cwd": cwd, "createdAt": 2, "updatedAt": 3},
+                            {"id": "oldest-session", "cwd": cwd, "createdAt": 3, "updatedAt": 2},
+                        ], "nextCursor": null}})
+                    }
                 }
             }
             Some("config/read") => serde_json::json!({"result": {"config": effective()}}),

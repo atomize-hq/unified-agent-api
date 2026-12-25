@@ -1,6 +1,8 @@
-{"type":"thread.started","thread_id":"01a2a54e-af3c-7121-80e7-1fd9c877469a"}
+{"type":"thread.started","thread_id":"01a2ab89-aa1b-7c30-bb71-39f4b4bc8e33"}
 {"type":"turn.started"}
-{"type":"item.started","item":{"id":"item_0","type":"collab_tool_call","tool":"spawn_agent","sender_thread_id":"01a2a54e-af3c-7121-80e7-1fd9c877469a","receiver_thread_ids":[],"prompt":"CHILD-MARK","agents_states":{},"status":"in_progress"}}
-{"type":"item.completed","item":{"id":"item_0","type":"collab_tool_call","tool":"spawn_agent","sender_thread_id":"01a2a54e-af3c-7121-80e7-1fd9c877469a","receiver_thread_ids":["01a2a54e-afea-7d63-b784-670704ceca1d"],"prompt":"CHILD-MARK","agents_states":{"01a2a54e-afea-7d63-b784-670704ceca1d":{"status":"pending_init","message":null}},"status":"completed"}}
-{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"The answer is ANSWER-MARK."}}
-{"type":"turn.completed","usage":{"input_tokens":97222,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":14786,"reasoning_output_tokens":0}}
+{"type":"item.started","item":{"id":"item_0","type":"collab_tool_call","tool":"spawn_agent","sender_thread_id":"01a2ab89-aa1b-7c30-bb71-39f4b4bc8e33","receiver_thread_ids":[],"prompt":"CHILD-MARK","agents_states":{},"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_0","type":"collab_tool_call","tool":"spawn_agent","sender_thread_id":"01a2ab89-aa1b-7c30-bb71-39f4b4bc8e33","receiver_thread_ids":["01a2ab89-aba7-7a30-a8fc-f0ba2aa2cac2"],"prompt":"CHILD-MARK","agents_states":{"01a2ab89-aba7-7a30-a8fc-f0ba2aa2cac2":{"status":"pending_init","message":null}},"status":"completed"}}
+{"type":"item.started","item":{"id":"item_1","type":"collab_tool_call","tool":"wait","sender_thread_id":"01a2ab89-aa1b-7c30-bb71-39f4b4bc8e33","receiver_thread_ids":["01a2ab89-aba7-7a30-a8fc-f0ba2aa2cac2"],"prompt":null,"agents_states":{},"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"collab_tool_call","tool":"wait","sender_thread_id":"01a2ab89-aa1b-7c30-bb71-39f4b4bc8e33","receiver_thread_ids":["01a2ab89-aba7-7a30-a8fc-f0ba2aa2cac2"],"prompt":null,"agents_states":{"01a2ab89-aba7-7a30-a8fc-f0ba2aa2cac2":{"status":"completed","message":"child done"}},"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"The answer is ANSWER-MARK."}}
+{"type":"turn.completed","usage":{"input_tokens":145833,"cached_input_tokens":36021,"cache_write_input_tokens":0,"output_tokens":22179,"reasoning_output_tokens":6033}}

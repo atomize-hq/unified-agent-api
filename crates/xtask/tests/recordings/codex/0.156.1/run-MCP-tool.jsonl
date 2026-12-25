@@ -1,6 +1,6 @@
-{"type":"thread.started","thread_id":"01a2a54e-b1b1-76b0-a8e4-a506bbfe218d"}
+{"type":"thread.started","thread_id":"01a2ab89-b129-7d22-b1db-b24ce86c22a9"}
 {"type":"turn.started"}
 {"type":"item.started","item":{"id":"item_0","type":"mcp_tool_call","server":"check","tool":"echo","arguments":{"text":"MCP-INPUT-MARK"},"result":null,"error":null,"status":"in_progress"}}
 {"type":"item.completed","item":{"id":"item_0","type":"mcp_tool_call","server":"check","tool":"echo","arguments":{"text":"MCP-INPUT-MARK"},"result":{"content":[{"type":"text","text":"mcp-result-marker"}],"structured_content":null},"error":null,"status":"completed"}}
 {"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"The answer is ANSWER-MARK."}}
-{"type":"turn.completed","usage":{"input_tokens":97222,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":14786,"reasoning_output_tokens":0}}
+{"type":"turn.completed","usage":{"input_tokens":97222,"cached_input_tokens":24014,"cache_write_input_tokens":0,"output_tokens":14786,"reasoning_output_tokens":4022}}

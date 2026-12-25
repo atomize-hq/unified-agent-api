@@ -20,38 +20,14 @@ pub struct CodexBackendConfig {
 
 pub struct CodexBackend {
     config: CodexBackendConfig,
-    interaction_handler: Option<interaction::Handler>,
 }
 
 impl CodexBackend {
     pub fn new(config: CodexBackendConfig) -> Self {
-        Self {
-            config,
-            interaction_handler: None,
-        }
-    }
-    /// Register an application handler without changing routing or native policy.
-    /// Dropping its future cancels the application's pending interaction work.
-    /// The shared callback must preserve the backend's unwind safety. This bound
-    /// does not apply to the per-request future.
-    pub fn with_interaction_handler<F, Fut>(mut self, handler: F) -> Self
-    where
-        F: Fn(CodexInteractionRequest) -> Fut + Send + Sync + std::panic::RefUnwindSafe + 'static,
-        Fut: std::future::Future<Output = Result<CodexInteractionReply, CodexInteractionError>>
-            + Send
-            + 'static,
-    {
-        self.interaction_handler =
-            Some(interaction::Handler(std::sync::Arc::new(move |request| {
-                Box::pin(handler(request))
-            })));
-        self
+        Self { config }
     }
 }
 
-pub use interaction::{CodexInteractionError, CodexInteractionReply, CodexInteractionRequest};
-
-const PINNED_APPROVAL_REQUIRED: &str = "approval required";
 const PINNED_ADD_DIRS_RUNTIME_REJECTION: &str = "add_dirs rejected by runtime";
 const PINNED_MODEL_RUNTIME_REJECTION: &str =
     "codex backend error: model rejected by runtime (details redacted)";
@@ -122,9 +98,7 @@ pub use mcp_observation::{
 };
 mod exec;
 mod failure;
-mod fork;
 mod harness;
-mod interaction;
 mod launch_settings;
 mod mapping;
 mod mcp_management;
@@ -139,9 +113,8 @@ use harness::{
     CodexTerminationHandle,
 };
 use policy::{
-    validate_and_extract_exec_policy, CodexApprovalPolicy, CodexExecPolicy, CodexSandboxMode,
-    EXT_ADD_DIRS_V1, SUPPORTED_EXTENSION_KEYS_DEFAULT,
-    SUPPORTED_EXTENSION_KEYS_EXTERNAL_SANDBOX_OPT_IN,
+    validate_and_extract_exec_policy, CodexExecPolicy, CodexSandboxMode, EXT_ADD_DIRS_V1,
+    SUPPORTED_EXTENSION_KEYS_DEFAULT, SUPPORTED_EXTENSION_KEYS_EXTERNAL_SANDBOX_OPT_IN,
 };
 
 #[cfg(test)]

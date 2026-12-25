@@ -1,6 +1,6 @@
-{"type":"thread.started","thread_id":"01a2a54e-a7eb-7283-9c30-4461192fa447"}
+{"type":"thread.started","thread_id":"01a2ab89-95b7-7450-b184-46715ffd1230"}
 {"type":"turn.started"}
 {"type":"item.started","item":{"id":"item_0","type":"file_change","changes":[{"path":"/check/run-file-edit/work/edited.txt","kind":"add"}],"status":"in_progress"}}
 {"type":"item.completed","item":{"id":"item_0","type":"file_change","changes":[{"path":"/check/run-file-edit/work/edited.txt","kind":"add"}],"status":"completed"}}
 {"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"The answer is ANSWER-MARK."}}
-{"type":"turn.completed","usage":{"input_tokens":97222,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":14786,"reasoning_output_tokens":0}}
+{"type":"turn.completed","usage":{"input_tokens":97222,"cached_input_tokens":24014,"cache_write_input_tokens":0,"output_tokens":14786,"reasoning_output_tokens":4022}}

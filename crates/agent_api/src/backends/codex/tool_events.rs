@@ -1,4 +1,4 @@
-//! The one shape in which both Codex routes report a tool call.
+//! The one shape in which a tool call is reported.
 use serde_json::Value;
 
 use crate::{AgentWrapperEvent, AgentWrapperEventKind, AgentWrapperKind};
@@ -24,18 +24,6 @@ pub(super) enum ToolStatus {
     Completed,
     Failed,
     Unknown,
-}
-
-impl ToolStatus {
-    /// Codex's own word, in the spelling of either route. A refused or interrupted call did not work.
-    pub(super) fn from_word(word: &str) -> Self {
-        match word {
-            "in_progress" | "inProgress" => Self::Running,
-            "completed" => Self::Completed,
-            "failed" | "declined" | "interrupted" => Self::Failed,
-            _ => Self::Unknown,
-        }
-    }
 }
 
 impl From<&codex::ItemStatus> for ToolStatus {
@@ -151,18 +139,6 @@ pub(super) fn mcp_name(server: &str, tool: &str) -> String {
     format!("mcp__{server}__{tool}")
 }
 
-/// `spawnAgent` on the interactive route is `spawn_agent` on the other one.
-pub(super) fn snake_case(name: &str) -> String {
-    let mut out = String::with_capacity(name.len() + 4);
-    for letter in name.chars() {
-        if letter.is_ascii_uppercase() && !out.is_empty() {
-            out.push('_');
-        }
-        out.push(letter.to_ascii_lowercase());
-    }
-    out
-}
-
 pub(super) fn json_bytes(value: Option<&Value>) -> usize {
     let value = value.filter(|value| !value.is_null());
     value.map_or(0, |value| {
@@ -178,21 +154,18 @@ mod tests {
     fn every_word_codex_has_for_a_status_is_told_apart() {
         for (word, status) in [
             ("in_progress", ToolStatus::Running),
-            ("inProgress", ToolStatus::Running),
             ("completed", ToolStatus::Completed),
             ("failed", ToolStatus::Failed),
             ("declined", ToolStatus::Failed),
-            ("interrupted", ToolStatus::Failed),
             ("a new word", ToolStatus::Unknown),
         ] {
-            assert_eq!(ToolStatus::from_word(word), status, "{word}");
+            let known: codex::ItemStatus = serde_json::from_value(word.into()).unwrap();
+            assert_eq!(ToolStatus::from(&known), status, "{word}");
         }
     }
 
     #[test]
-    fn names_are_bounded_and_spelled_alike_on_both_routes() {
-        assert_eq!(snake_case("spawnAgent"), "spawn_agent");
-        assert_eq!(snake_case("wait"), "wait");
+    fn names_are_bounded() {
         assert_eq!(bounded_name("shell"), "shell");
         for name in ["mcp__my.server-1__files/read", "mcp__büro__suche"] {
             assert_eq!(bounded_name(name), name);

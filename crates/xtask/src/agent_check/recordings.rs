@@ -25,10 +25,19 @@ const KEPT: [&str; 15] = [
 
 /// Whether a scenario's name, less its route, is one of those.
 pub fn kept(name: &str) -> bool {
-    let scenario = ["run-", "interactive-"]
-        .iter()
-        .find_map(|route| name.strip_prefix(route));
-    KEPT.contains(&scenario.unwrap_or(name))
+    KEPT.contains(&scenario(name))
+}
+
+/// How many of a scenario's runs to keep. Only sessions differ from one run to the next.
+pub fn runs_kept(name: &str) -> usize {
+    match scenario(name) {
+        "session" | "fork" => usize::MAX,
+        _ => 1,
+    }
+}
+
+fn scenario(name: &str) -> &str {
+    name.strip_prefix("run-").unwrap_or(name)
 }
 
 /// One run's output, named after its route and scenario.

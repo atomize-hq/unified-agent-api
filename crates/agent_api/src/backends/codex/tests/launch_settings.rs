@@ -16,37 +16,70 @@ fn policy<const N: usize>(
     host_allows: bool,
 ) -> Result<CodexExecPolicy, String> {
     let request = request(extensions);
-    let mut policy = super::super::validate_and_extract_exec_policy(&request).unwrap();
-    match apply_safety_level(&request, &mut policy, host_allows) {
-        Ok(()) => Ok(policy),
+    let policy = super::super::validate_and_extract_exec_policy(&request).and_then(|mut policy| {
+        apply_safety_level(&request, &mut policy, host_allows)?;
+        Ok(policy)
+    });
+    match policy {
+        Ok(policy) => Ok(policy),
         Err(AgentWrapperError::InvalidRequest { message }) => Err(message),
         Err(other) => panic!("{other:?}"),
     }
 }
 
 #[test]
-fn a_safety_level_sets_the_sandbox_and_asks_nobody() {
-    use super::super::policy::EXT_NON_INTERACTIVE;
+fn a_safety_level_sets_the_sandbox() {
     for (level, sandbox) in [
         ("read_only", CodexSandboxMode::ReadOnly),
         ("workspace_write", CodexSandboxMode::WorkspaceWrite),
         ("full_access", CodexSandboxMode::DangerFullAccess),
     ] {
-        for non_interactive in [true, false] {
-            let level = (EXT_SAFETY_LEVEL_V1, json!(level));
-            let route = (EXT_NON_INTERACTIVE, json!(non_interactive));
-            let policy = policy([level, route], true).unwrap();
-            assert_eq!(policy.sandbox_mode, sandbox);
-            let has_sandbox = sandbox != CodexSandboxMode::DangerFullAccess;
-            assert_eq!(policy.enforce_sandbox, has_sandbox);
-            assert_eq!(policy.approval_policy, Some(CodexApprovalPolicy::Never));
-            assert_eq!(policy.non_interactive, non_interactive);
-        }
+        let policy = policy([(EXT_SAFETY_LEVEL_V1, json!(level))], true).unwrap();
+        assert_eq!(policy.sandbox_mode, sandbox);
+        let has_sandbox = sandbox != CodexSandboxMode::DangerFullAccess;
+        assert_eq!(policy.enforce_sandbox, has_sandbox);
     }
     let without = policy([], false).unwrap();
     assert_eq!(without.sandbox_mode, CodexSandboxMode::WorkspaceWrite);
     assert!(!without.enforce_sandbox);
-    assert_eq!(without.approval_policy, None);
+}
+
+/// `codex exec` has nobody to ask, so a request that wants questions is refused, whatever else it says.
+#[test]
+fn a_run_that_would_ask_somebody_is_refused() {
+    use super::super::policy::{EXT_CODEX_APPROVAL_POLICY, EXT_NON_INTERACTIVE};
+    let others = [
+        (EXT_EFFORT_V1, json!("low")),
+        (EXT_SAFETY_LEVEL_V1, json!("read_only")),
+        (EXT_CODEX_SANDBOX_MODE, json!("read-only")),
+    ];
+    let with = |key: &'static str, value: Value| {
+        let others = others.clone();
+        others.map(|other| policy([other, (key, value.clone())], true))
+    };
+    let granular =
+        json!({"granular": {"sandbox_approval": true, "rules": true, "mcp_elicitations": true}});
+    for value in ["untrusted", "on-failure", "on-request", "secret"].map(|word| json!(word)) {
+        for read in with(EXT_CODEX_APPROVAL_POLICY, value) {
+            let said = read.unwrap_err();
+            assert!(said.contains(EXT_CODEX_APPROVAL_POLICY) && said.contains("must be \"never\""));
+            assert!(!said.contains("secret"), "{said}");
+        }
+    }
+    for value in [granular, json!(3), json!(null)] {
+        for read in with(EXT_CODEX_APPROVAL_POLICY, value) {
+            assert!(read.unwrap_err().contains("must be \"never\""));
+        }
+    }
+    for read in with(EXT_NON_INTERACTIVE, json!(false)) {
+        assert!(read.unwrap_err().contains("must be true"));
+    }
+    for (key, value) in [
+        (EXT_CODEX_APPROVAL_POLICY, json!("never")),
+        (EXT_NON_INTERACTIVE, json!(true)),
+    ] {
+        assert!(with(key, value).iter().all(Result::is_ok));
+    }
 }
 
 #[test]
@@ -65,7 +98,6 @@ fn full_access_needs_the_host_whichever_option_asks_for_it() {
 
 #[test]
 fn a_safety_level_and_an_option_that_decides_the_same_conflict() {
-    use super::super::policy::EXT_NON_INTERACTIVE;
     let level = || (EXT_SAFETY_LEVEL_V1, json!("read_only"));
     for (key, value) in [
         (EXT_CODEX_SANDBOX_MODE, json!("read-only")),
@@ -78,10 +110,6 @@ fn a_safety_level_and_an_option_that_decides_the_same_conflict() {
             format!("{EXT_SAFETY_LEVEL_V1} must not be combined with {key}")
         );
     }
-    let asks = (EXT_CODEX_APPROVAL_POLICY, json!("on-request"));
-    let route = (EXT_NON_INTERACTIVE, json!(false));
-    let said = policy([level(), route, asks], true).unwrap_err();
-    assert!(said.contains("must be \"never\""), "{said}");
 }
 
 #[test]

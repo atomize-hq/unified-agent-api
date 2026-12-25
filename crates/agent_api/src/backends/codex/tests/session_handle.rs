@@ -191,7 +191,7 @@ fn missing_sessions_are_recognised_in_every_known_wording() {
         "no session found",
         "session not found",
         "thread not found",
-        // Codex 0.156.1, from `codex exec` and from the app server.
+        // Codex 0.156.1.
         "Error: thread/resume: thread/resume failed: no rollout found for thread id 0199 (code -32600)",
         "no rollout found for thread id 0199",
     ] {

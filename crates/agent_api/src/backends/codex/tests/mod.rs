@@ -1,4 +1,3 @@
-mod app_server;
 mod backend_contract;
 mod capabilities;
 mod completion_classification_race;

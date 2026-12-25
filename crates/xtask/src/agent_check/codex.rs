@@ -194,15 +194,6 @@ url = "{url}/mcp"
                     ),
                 ],
             },
-            Unknown {
-                route: Route::Interactive,
-                what: "event",
-                after: r#""method":"item/completed""#,
-                changes: &[(
-                    r#""method":"item/completed""#,
-                    r#""method":"uaa_check_unknown""#,
-                )],
-            },
         ]
     }
 
@@ -221,7 +212,7 @@ url = "{url}/mcp"
         forks::all(bench, report)?;
         rules::all(bench, report)?;
         settings::started_programs(bench, report)?;
-        settings::approvals(bench, report)?;
+        settings::approval_hooks(bench, report)?;
         settings::project_and_approvals(bench, report)
     }
 }

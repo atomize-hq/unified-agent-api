@@ -434,24 +434,21 @@ fn safety(bench: &Bench, report: &mut Report, route: Route) -> Result<(), String
             )
         }),
     );
-    // The shared API's own rules refuse this together with an interactive run.
-    if route == Route::Run {
-        let opted_in = BackendOptions {
-            allow_external_sandbox: true,
-            ..BackendOptions::default()
-        };
-        let (made, seen) = write_outside(bench, route, "opted-in", |_, ask| {
-            ask.options(opted_in).with(EXTERNAL_SANDBOX, json!(true))
-        })?;
-        report.check(
-            Row::SafetyLevel,
-            name,
-            "a host that opted in can run without protection",
-            ensure(made && seen.succeeded(), || {
-                format!("file made: {made}; the run {}", seen.ending())
-            }),
-        );
-    }
+    let opted_in = BackendOptions {
+        allow_external_sandbox: true,
+        ..BackendOptions::default()
+    };
+    let (made, seen) = write_outside(bench, route, "opted-in", |_, ask| {
+        ask.options(opted_in).with(EXTERNAL_SANDBOX, json!(true))
+    })?;
+    report.check(
+        Row::SafetyLevel,
+        name,
+        "a host that opted in can run without protection",
+        ensure(made && seen.succeeded(), || {
+            format!("file made: {made}; the run {}", seen.ending())
+        }),
+    );
     Ok(())
 }
 

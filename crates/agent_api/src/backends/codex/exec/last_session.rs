@@ -1,17 +1,60 @@
 //! Which session `resume last` means, asked before any run starts.
 //!
 //! `codex exec resume --last` opens a new session when it finds none and reports success, so the
-//! selection cannot be left to it. This lists the sessions of the run's folder the way an
-//! interactive resume or a fork does, and the run then resumes the one it found by id.
-use std::{collections::BTreeMap, path::Path, time::Duration};
+//! selection cannot be left to it, and `codex exec fork` has no such option. This lists the sessions of
+//! the run's folder, and the run then resumes or forks the one it found by id.
+use std::{collections::BTreeMap, ffi::OsString, path::Path, time::Duration};
 
-use codex::mcp::{ClientInfo, CodexAppServer, McpError, McpProcessCustody};
+use codex::mcp::{ClientInfo, CodexAppServer, McpError, McpProcessCustody, StdioServerConfig};
 use tokio::time::Instant;
 
-use super::super::{
-    fork::{app_server_config, select_last, with_cleanup_error},
-    CodexBackendConfig, CodexBackendError,
+use super::{
+    super::{CodexBackendConfig, CodexBackendError},
+    sessions,
 };
+
+/// How long Codex may take to get ready, and then to list the sessions. Allows checked home admission,
+/// launcher queueing and a busy machine; the run's own deadline covers both steps and still rules.
+const SETUP_LIMIT: Duration = Duration::from_secs(60);
+
+/// The app server starts like the run itself: with its folder, binary, home and environment.
+fn app_server_config(
+    config: &CodexBackendConfig,
+    env: &BTreeMap<String, String>,
+    cwd: &Path,
+) -> Result<StdioServerConfig, CodexBackendError> {
+    let mut server =
+        StdioServerConfig::for_codex_command(config.binary.clone(), config.codex_home.clone())
+            .map_err(|_| {
+                CodexBackendError::AppServer(McpError::Server("native setup failed".into()))
+            })?;
+    server.startup_timeout = SETUP_LIMIT;
+    server.current_dir = Some(cwd.to_path_buf());
+    let env = env.iter();
+    let env = env.map(|(name, value)| (OsString::from(name), OsString::from(value)));
+    server.env.extend(env);
+    Ok(server)
+}
+
+/// The session last used in `cwd`, if it has one.
+async fn select_last(server: &CodexAppServer, cwd: &Path) -> Result<Option<String>, McpError> {
+    tokio::time::timeout(SETUP_LIMIT, sessions::select_last(server, cwd))
+        .await
+        .unwrap_or(Err(McpError::Timeout(SETUP_LIMIT)))
+}
+
+fn with_cleanup_error(
+    original: CodexBackendError,
+    cleanup: Result<(), McpError>,
+) -> CodexBackendError {
+    match cleanup {
+        Ok(()) => original,
+        Err(cleanup) => CodexBackendError::AppServerCleanup {
+            original: Box::new(original),
+            cleanup,
+        },
+    }
+}
 
 /// The time one run may take in total, counted from the caller's request.
 #[derive(Clone, Copy)]

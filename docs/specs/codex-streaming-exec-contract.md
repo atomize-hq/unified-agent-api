@@ -132,7 +132,6 @@ included. `apply_patch` never took an allow rule into account, and stays inside 
 - MCP servers, `notify`, hooks and sign-in commands. They run outside the sandbox at every level.
 - Runs without a safety level, with `backend.codex.exec.sandbox_mode`, with `full_access` or with external
   sandbox. They ask nothing and are started as before, so allow rules count for the first two.
-- Runs with noninteractive false.
 - A setting that changes between the question and the run.
 
 Rules that forbid a command hold everywhere. `agent check codex` tests allow and forbid rules on all three kinds
@@ -158,7 +157,7 @@ of run, and the access. The limits of an administrator were tested by hand with 
   | `Crashed` | Nothing: it was killed, or reported no failure and every line could be read | `"codex exited non-zero: <status> (stderr redacted)"` |
   | `Other` | Anything else | the same |
 
-  There is no code on this route, so the text decides. `agent check codex` compares it with the real program.
+  Codex sends no code here, so the text decides. `agent check codex` compares it with the real program.
 
 ## A line nobody can read (pinned)
 
@@ -337,20 +336,29 @@ For streaming entrypoints that expose a termination handle (e.g., `ExecStreamCon
 
 ## Unified adapter approval intent on pinned Codex 0.156.1
 
-The unified adapter's initial, resume and fork paths use exec when noninteractive is absent or true,
-and retain the existing external-sandbox bypass route. Ordinary exec emits root
-`--ask-for-approval never` and explicit `--config 'approval_policy="never"'`. The latter preserves
-Never even when native AutoReview configuration removes exec's headless default. The configured
-reviewer is unchanged. External bypass retains its existing validation, opt-in and warning and
+**Every run of the shared API is one `codex exec`**, whether it starts, resumes or forks a session. No other way
+to run Codex exists there, and no run waits for a person. Before anything starts, the adapter MUST refuse with
+`InvalidRequest`:
+
+- `agent_api.exec.non_interactive=false`: `agent_api.exec.non_interactive must be true: a codex run cannot ask
+  for approval`. Absent means `true`;
+- `backend.codex.exec.approval_policy` with any value but `"never"`: `backend.codex.exec.approval_policy must be
+  "never": a codex run cannot ask for approval`. What was sent is not repeated.
+
+Exec gets the root option `--ask-for-approval never` and the explicit `--config 'approval_policy="never"'`. The
+latter preserves Never even when native AutoReview configuration removes exec's headless default. The
+configured reviewer is unchanged. An external sandbox run keeps its own validation, opt-in and warning, and
 MUST NOT receive conflicting approval overrides.
 
-A resume or fork on the exec route always names a session id. Codex 0.156.1 answers `exec resume --last`
+A resume or fork always names a session id. Codex 0.156.1 answers `exec resume --last`
 with a new session, and reports success, when no session matches. So for selector `last` the adapter
 first runs one owned `codex app-server` with the run's binary, home, environment and working
-directory, selects the last session of that directory as the interactive route does, ends that
-process, and then starts `codex exec --json resume <id> -`, or the same with `fork`. A listed session whose own `cwd` is
-another directory, or missing, is never selected. If a resuming exec then reports another session id, the
-run is stopped and fails. The lookup starts no session and changes
+directory, selects the last session of that directory as
+[the app-server contract](codex-app-server-jsonrpc-contract.md) says, ends that process, and then starts
+`codex exec --json resume <id> -`, or the same with `fork`. A listed session whose own `cwd` is another
+directory, or missing, is never selected. If a resuming exec then reports another session, the run is
+stopped and fails with `codex resumed a different session`. Codex names a session by a UUID, takes it in any
+case, without hyphens, in braces or as `urn:uuid:`, and reports one spelling; those are the same session. The lookup starts no session and changes
 no setting. Without a match the run fails with `no session found` and exec is never started. If the
 lookup itself fails, which includes exiting badly, so does the run; it MUST NOT fall back to `--last`.
 An id that is blank or starts with `-`, from the lookup or from the caller, MUST NOT reach exec,
@@ -363,68 +371,3 @@ other streaming run counts its timeout from the start of exec's process, except 
 lookup, and process observations report its process before the run's own. An id that names no
 session, including one that disappears after the lookup, is recognised by Codex's `no rollout found`
 as well as by its earlier wording.
-
-With `agent_api.exec.non_interactive=false`, initial/resume use one owned native app-server process:
-`thread/start` or `thread/resume`, followed by `turn/start`. A fork then uses `thread/fork` followed by
-`turn/start`, and only then. No failed native operation falls back to exec, creates a new session on resume failure,
-or substitutes another approval policy. Handler registration alone does not change routing.
-
-Explicit `never`, `on-request`, `untrusted` and the pinned granular object are forwarded unchanged
-at thread and turn start. Absent policy remains absent, preserving native defaults and reviewer
-selection through the existing home/configuration environment, with one exception.
-
-**The exception.** Codex takes an absent policy from the project's trust: `untrusted`, which asks before most
-commands, or `on-request`. While `agent_api.exec.project_settings.v1` is off, this backend marks the project as
-untrusted. That is a choice about settings and MUST NOT change approvals. So the adapter MUST send `on-request`
-at thread and turn start when all of these hold, and otherwise nothing:
-
-- the run is interactive, starts a new session, and names no approval policy and no safety level. A resumed
-  or forked session keeps the policy saved with it;
-- the project switch is off, so the mark is this backend's;
-- Codex reports no `approval_policy` from any setting. The project's own does not count, because its settings
-  are off;
-- no source but this backend marked as untrusted the working folder or, when that has no mark, the
-  repository's root (in a git worktree the main checkout's). Such a mark counts in every spelling of the
-  folder. `config/read` with `includeLayers` lists the marks by source;
-- `configRequirements/read` does not exclude `on-request`.
-
-When one of these cannot be read for certain, nothing is sent and Codex's stricter rule stays. The reviewer
-is not changed (tested with `approvals_reviewer`).
-
-Granular policy requires boolean
-`sandbox_approval`, `rules`, and `mcp_elicitations`; optional boolean `request_permissions` and
-`skill_approval` preserve native false defaults, including explicit false. Unknown/malformed fields
-are rejected. Noninteractive true still rejects any explicit policy other than Never. Historical
-`on-failure` remains accepted by validation but returns a truthful redacted native unsupported-policy
-error on this pinned runtime. It is never aliased to another policy.
-
-The native route preserves request-over-backend model precedence, working directory and environment/home precedence, deterministic last/id selection, session handles,
-actual completed assistant final text, event bounds and completion after cleanup. Explicit zero
-timeout disables the deadline. The one run deadline includes initialization, config reads, selection,
-thread/turn acceptance, callbacks and execution. Cancellation and process cleanup do not depend on
-consumer event polling.
-
-For initial/resume, the native process receives the selected `sandbox_mode` as a startup config
-override. `config/read` for the effective absolute cwd and `configRequirements/read` supply the
-native current configuration. The adapter supplies the complete `runtimeWorkspaceRoots` at thread
-start/resume, including when no additional directories were requested. Its ordered, first-occurrence
-deduplicated vector is `[cwd] + normalized requested add_dirs + legacy ambient writable_roots`,
-with the last term included only when both native `default_permissions` and requirements
-`allowedPermissionProfiles` are absent or null. These predicates mirror the pinned runtime's
-explicit legacy sandbox override and profile selection; native Codex still enforces permissions.
-Malformed configuration fails safely. Roots are not filesystem-canonicalized, dropped, or confused
-with an incremental `runtimeWorkspaceRoots` alias. Supplying the current complete vector also
-prevents resume from restoring an obsolete persisted root vector.
-
-See the [native interaction contract](codex-interaction-contract.md) for callback ownership,
-file-change context, structured responses, limits and refusal. The transport of a fork
-with noninteractive false is defined by the [app-server contract](codex-app-server-jsonrpc-contract.md).
-
-Migration: callers setting noninteractive false now receive app-server defaults instead of exec's
-implicit Never. Set an explicit supported native policy when that intent matters, and register an
-application handler if client interaction is expected. Existing default/unattended and external
-bypass callers retain their routes. No approval UI or policy evaluator is supplied by UAA.
-
-These adapter translation requirements do not qualify support depth. Source-bound fixtures and
-isolated offline configuration observations do not prove successful model execution, real native
-approval execution or independent adequacy.

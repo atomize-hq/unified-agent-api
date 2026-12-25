@@ -35,7 +35,6 @@ const RUN_LIMIT: Duration = Duration::from_secs(45);
 /// How long a finished run may take to leave no process behind.
 const SETTLE_LIMIT: Duration = Duration::from_secs(8);
 
-const NON_INTERACTIVE: &str = "agent_api.exec.non_interactive";
 pub const MODEL: &str = "agent_api.config.model.v1";
 pub const ADD_DIRS: &str = "agent_api.exec.add_dirs.v1";
 pub const RESUME: &str = "agent_api.session.resume.v1";
@@ -51,18 +50,16 @@ pub const SOURCE_PROMPT: &str = "remember KIWI";
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Route {
     Run,
-    Interactive,
     /// A run that begins with everything said in a session that this check made for it.
     Fork,
 }
 
 impl Route {
-    pub const ALL: [Self; 3] = [Self::Run, Self::Interactive, Self::Fork];
+    pub const ALL: [Self; 2] = [Self::Run, Self::Fork];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Run => "run",
-            Self::Interactive => "interactive",
             Self::Fork => "fork",
         }
     }
@@ -70,7 +67,7 @@ impl Route {
     /// How many runs its first session holds. A fork has that of its source too.
     pub fn first_runs(self) -> u64 {
         match self {
-            Self::Run | Self::Interactive => 1,
+            Self::Run => 1,
             Self::Fork => 2,
         }
     }
@@ -548,11 +545,6 @@ impl<'a> World<'a> {
         for (key, value) in self.env() {
             request.env.entry(key).or_insert(value);
         }
-        if route == Route::Interactive {
-            request
-                .extensions
-                .insert(NON_INTERACTIVE.into(), json!(false));
-        }
         let backend = if by_name {
             Create::Named(self.shared_options())
         } else {
@@ -710,7 +702,8 @@ impl<'a> World<'a> {
     fn recordings(&self) -> Vec<Recording> {
         let launches = self.launches().into_iter();
         let runs = launches.filter(|launch| self.bench.agent.is_run(&launch.arguments));
-        runs.enumerate()
+        runs.take(recordings::runs_kept(&self.name))
+            .enumerate()
             .filter_map(|(at, launch)| {
                 let file = self.place.log.join(format!("output.{}", launch.pid));
                 Some(Recording {

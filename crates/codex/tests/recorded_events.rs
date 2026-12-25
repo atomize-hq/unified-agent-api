@@ -85,7 +85,8 @@ fn every_recorded_run_is_read_without_unknowns() {
 fn recorded_tools_keep_their_details_and_pair_by_id() {
     for name in ["file-edit", "web-search", "to-do-list", "sub-agent"] {
         let [started, completed] = items(&format!("run-{name}"));
-        assert_eq!((started.len(), completed.len()), (1, 1), "{name}");
+        let calls = if name == "sub-agent" { 2 } else { 1 };
+        assert_eq!((started.len(), completed.len()), (calls, calls), "{name}");
         let (started, completed) = (&started[0], &completed[0]);
         assert_eq!(started.item_id, completed.item_id, "{name}");
         assert_eq!(started.status, ItemStatus::InProgress, "{name}");
@@ -111,6 +112,15 @@ fn recorded_tools_keep_their_details_and_pair_by_id() {
             other => panic!("{name}: {other:?}"),
         }
     }
+    let [started, completed] = items("run-sub-agent");
+    assert_eq!(started[1].item_id, completed[1].item_id);
+    assert_ne!(completed[0].item_id, completed[1].item_id);
+    let ItemPayload::CollabToolCall(wait) = &completed[1].payload else {
+        panic!("{:?}", completed[1]);
+    };
+    assert_eq!((wait.tool.as_str(), &wait.prompt), ("wait", &None));
+    let child = &wait.receiver_thread_ids[0];
+    assert_eq!(wait.agents_states[child].status, "completed");
 }
 
 #[test]

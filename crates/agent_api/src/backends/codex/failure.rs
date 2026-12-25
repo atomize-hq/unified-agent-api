@@ -1,7 +1,6 @@
 //! Why a run failed, read from what Codex reports. Its own words can hold a credential, so they only
 //! decide the reason and are never passed on.
 use codex::{mcp::McpError, CodexError, ExecStreamError};
-use serde_json::Value;
 
 use super::CodexBackendError;
 use crate::AgentWrapperErrorReason as Reason;
@@ -23,7 +22,7 @@ impl Failure {
     }
 }
 
-/// The app server ended badly after everything else went well.
+/// The app server that names the last session ended badly after it had answered.
 pub(super) const EXIT_FAILED: &str = "app-server exit failed";
 const SIGN_IN: &str = "codex backend error: sign-in refused (details redacted)";
 const USAGE_LIMIT: &str = "codex backend error: usage limit reached (details redacted)";
@@ -38,13 +37,10 @@ pub(super) fn message(reason: Reason) -> Option<&'static str> {
     }
 }
 
-/// Codex 0.156.1 has a code only on the interactive route, and there mostly `other`. The rest is in its
-/// text, which `agent check codex` compares with the real program.
+/// `codex exec` 0.156.1 gives no code. What happened is in its text, which `agent check codex` compares with the real program.
 pub(super) fn reported(text: &str, code: Option<&str>) -> Reason {
     let says = |phrases: &[&str]| phrases.iter().any(|phrase| text.contains(phrase));
     match code {
-        Some("usageLimitExceeded") => Reason::UsageLimit,
-        Some("unauthorized") => Reason::SignIn,
         Some("model_not_found" | "model_runtime_rejection") => Reason::RejectedModel,
         _ if says(&["hit your usage limit", "Quota exceeded"]) => Reason::UsageLimit,
         _ if says(&[
@@ -60,12 +56,6 @@ pub(super) fn reported(text: &str, code: Option<&str>) -> Reason {
     }
 }
 
-/// The `error` of a message or a turn of the app server.
-pub(super) fn of_turn(error: &Value) -> CodexBackendError {
-    let text = error["message"].as_str().unwrap_or_default();
-    CodexBackendError::Reported(reported(text, error["codexErrorInfo"].as_str()))
-}
-
 pub(super) fn reason(err: &CodexBackendError) -> Reason {
     match err {
         CodexBackendError::Exec(err) => of_exec(err),
@@ -75,10 +65,8 @@ pub(super) fn reason(err: &CodexBackendError) -> Reason {
             McpError::Disconnected | McpError::ChannelClosed => Reason::Crashed,
             McpError::Server(what) if what == EXIT_FAILED => Reason::Crashed,
             McpError::Rpc { message, .. } => reported(message, None),
-            // An interrupted turn too: Codex ended it, and nobody here cancelled.
             _ => Reason::Other,
         },
-        CodexBackendError::Reported(reason) => *reason,
         CodexBackendError::AppServerCleanup { original, .. }
         | CodexBackendError::ExecCleanup { original } => reason(original),
         CodexBackendError::Timeout { .. } => Reason::TimedOut,
@@ -86,7 +74,6 @@ pub(super) fn reason(err: &CodexBackendError) -> Reason {
         CodexBackendError::AddDirsRejectedByRuntime
         | CodexBackendError::ForkSelectionEmpty
         | CodexBackendError::ForkSessionNotFound
-        | CodexBackendError::ResumedOtherSession
         | CodexBackendError::CompletionTaskDropped => Reason::Other,
     }
 }
@@ -116,7 +103,6 @@ mod tests {
     #[test]
     fn a_reported_failure_is_told_by_its_code_or_its_text() {
         for (text, code, expected) in [
-            ("", Some("usageLimitExceeded"), Reason::UsageLimit),
             (
                 "You\u{2019}ve hit your usage limit. Try",
                 None,
@@ -127,7 +113,6 @@ mod tests {
                 Some("other"),
                 Reason::UsageLimit,
             ),
-            ("", Some("unauthorized"), Reason::SignIn),
             (
                 "unexpected status 401 Unauthorized: no",
                 Some("other"),

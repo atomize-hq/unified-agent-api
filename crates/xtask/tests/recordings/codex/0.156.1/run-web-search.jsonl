@@ -1,6 +1,6 @@
-{"type":"thread.started","thread_id":"01a2a54e-aac9-76d0-b936-9ff792e696d9"}
+{"type":"thread.started","thread_id":"01a2ab89-9c31-70a3-a28d-3588fb4fde45"}
 {"type":"turn.started"}
 {"type":"item.started","item":{"id":"item_0","type":"web_search","id":"ws_uaa_0_0","query":"QUERY-MARK","action":{"type":"search","query":"QUERY-MARK"}}}
 {"type":"item.completed","item":{"id":"item_0","type":"web_search","id":"ws_uaa_0_0","query":"QUERY-MARK","action":{"type":"search","query":"QUERY-MARK"}}}
 {"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"The answer is ANSWER-MARK."}}
-{"type":"turn.completed","usage":{"input_tokens":48611,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":7393,"reasoning_output_tokens":0}}
+{"type":"turn.completed","usage":{"input_tokens":48611,"cached_input_tokens":12007,"cache_write_input_tokens":0,"output_tokens":7393,"reasoning_output_tokens":2011}}
