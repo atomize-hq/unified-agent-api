@@ -100,27 +100,36 @@ that could run the model MUST fail.
 - `workspace_write` extends `:workspace`. Codex keeps a command inside when the profile denies some path. That
   path does not exist, so nothing else changes. Codex does not document this effect.
 - Extra folders stay `--add-dir`. With `read_only` they are not writable, as before.
-- For `workspace_write` the user's own `sandbox_workspace_write` still counts. Its `writable_roots`,
-  `network_access`, `exclude_slash_tmp` and `exclude_tmpdir_env_var` go into the profile, as Codex reads them
-  only for `--sandbox`.
+- For `workspace_write` a `sandbox_workspace_write` that the run would read still counts, the user's own above
+  all. Its `writable_roots`, `network_access`, `exclude_slash_tmp` and `exclude_tmpdir_env_var` go into the
+  profile, as Codex reads them only for `--sandbox`.
+- With the crate's `ignore_user_config` the run gets nothing from the user's settings, and what they hid of the
+  computer's settings counts again. The user's rules are still read, and still do not open the sandbox.
 - Commands see `CODEX_PERMISSION_PROFILE` in their environment. Access is otherwise the same as with
   `--sandbox`: working folder, `.git`, `.codex`, `.agents`, `/tmp`, `$TMPDIR`, home and network.
 
 **The question before the run.** One `codex app-server`, a process of the run with the same settings, folder and
-environment, is sent `config/read` and `configRequirements/read`. It opens no session. The run MUST fail with
+environment, is sent `config/read` (with `includeLayers`) and `configRequirements/read`. It opens no session.
+`codex app-server` has no option to ignore the user's settings, so for `ignore_user_config` the wrapper MUST leave
+the layer of type `user` out of the answer and join the others itself. The run MUST fail with
 `the sandbox cannot be enforced: <reason>` (`NotStarted`), and MUST NOT fall back to `--sandbox`, when:
 
 - an administrator's `allowed_sandbox_modes` lacks the mode, or `allowed_permission_profiles` is set and does not
   allow `unified_agent_api`. Codex would put a profile that rules can open in its place. An administrator can
   allow the profile by that name;
-- the effective profile is not exactly the one above, because a managed setting, the user or a trusted project
-  sets `default_permissions` or a profile of the same name;
+- the effective profile is not exactly the one above, because a managed setting sets `default_permissions`, or
+  a managed setting, the user or a trusted project sets a profile of the same name;
+- a project sets a profile of the same name, or for `workspace-write` `sandbox_workspace_write`, and it cannot be
+  told whether the run would read it. That is so when nobody has decided about trust in the project: a run that
+  may write then trusts it by itself, after the question. It is always so with `ignore_user_config`, as the run
+  does not know whom the user trusts. Setting `projects` decides it, except with `ignore_user_config`;
 - `sandbox_workspace_write` has a setting that is not named above, or Codex does not answer.
 
 The crate also refuses, before any program: a sandbox mode other than these two, an approval policy other than
-`never`, `approve_for_me`, `full_auto`, the bypass option, `--profile`, `--remote`, `--worktree`,
-`ignore_user_config`, and a caller's own `default_permissions`, `permissions`, `profile`, `sandbox_mode` or
-`sandbox_workspace_write`. The shared API refuses these settings already, see `codex-custom-settings-contract.md`.
+`never`, `approve_for_me`, `full_auto`, the bypass option, `--profile`, `--remote`, `--worktree`, and a caller's
+own `default_permissions`, `permissions`, `profile`, `sandbox_mode` or `sandbox_workspace_write`. The shared API
+refuses these settings already, see `codex-custom-settings-contract.md`. It has no `ignore_user_config`, and it
+always says whether the project is trusted.
 
 A time limit of the shared API covers the question and the run together. In the crate each gets the client's own.
 
@@ -135,8 +144,12 @@ included. `apply_patch` never took an allow rule into account, and stays inside 
 - A setting that changes between the question and the run.
 
 Rules that forbid a command hold everywhere. `agent check codex` tests allow and forbid rules on all three kinds
-of run, and the access. The limits of an administrator were tested by hand with 0.156.1 on Linux, from files in
-`/etc/codex`. Limits from a cloud account or from macOS device management were not tested.
+of run, and the access, with and without the user's settings.
+
+What an administrator sets was tested by hand with 0.156.1 on Linux, from `config.toml`, `managed_config.toml` and
+`requirements.toml` in `/etc/codex`, at both levels and with an allow rule. Codex turns a `sandbox_mode` in
+`managed_config.toml` into a limit, also next to a `requirements.toml` that allows every mode, so
+`allowedSandboxModes` tells of it. Settings from a cloud account or from macOS device management were not tested.
 
 ## Failures Codex reports itself (pinned)
 

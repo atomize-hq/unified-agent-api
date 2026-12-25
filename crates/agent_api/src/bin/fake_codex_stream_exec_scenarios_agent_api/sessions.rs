@@ -115,7 +115,10 @@ pub(super) fn serve(out: &mut impl Write) -> io::Result<()> {
                     }
                 }
             }
-            Some("config/read") => serde_json::json!({"result": {"config": effective()}}),
+            Some("config/read") => {
+                assert_eq!(request["params"]["includeLayers"], true);
+                serde_json::json!({"result": {"config": effective(), "layers": []}})
+            }
             Some("configRequirements/read") => {
                 if scenario == "question_hangs" {
                     std::thread::sleep(Duration::from_secs(60));

@@ -26,6 +26,7 @@ use super::{
 };
 
 mod forks;
+mod host;
 mod rules;
 mod settings;
 
@@ -210,6 +211,7 @@ url = "{url}/mcp"
         sandbox_command(bench, report)?;
         full_auto(bench, report)?;
         forks::all(bench, report)?;
+        host::all(bench, report)?;
         rules::all(bench, report)?;
         settings::started_programs(bench, report)?;
         settings::approval_hooks(bench, report)?;

@@ -16,12 +16,17 @@ struct Fake {
 
 impl Fake {
     fn new(settings: Value, limits: Value) -> Self {
+        Self::with_layers(settings, limits, json!([]))
+    }
+
+    /// The layers go from the strongest to the weakest.
+    fn with_layers(settings: Value, limits: Value, layers: Value) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let answers = [
             json!({"id": 0, "result": {}}),
             json!({"method": "some/notice", "params": {}}),
             json!({"id": 2, "result": {"requirements": limits}}),
-            json!({"id": 1, "result": {"config": settings}}),
+            json!({"id": 1, "result": {"config": settings, "layers": layers}}),
         ];
         let answers = answers.map(|answer| format!("{answer}\n")).concat();
         std_fs::write(dir.path().join("answers"), answers).unwrap();
@@ -149,7 +154,9 @@ async fn every_kind_of_run_gets_the_profile_in_place_of_the_sandbox_option() {
         }
         let asked = std_fs::read_to_string(fake.dir.path().join("asked")).unwrap();
         let folder = json!({"cwd": fake.dir.path()}).to_string();
-        assert_eq!(asked.matches(&folder).count(), 3, "{asked}");
+        let folder = folder.trim_matches(['{', '}']);
+        assert_eq!(asked.matches(folder).count(), 3, "{asked}");
+        assert_eq!(asked.matches("\"includeLayers\":true").count(), 3);
     }
 }
 
@@ -169,9 +176,6 @@ async fn the_users_own_workspace_settings_still_count() {
         let client = fake.client(mode).build();
         start(&client, &ExecProcessCustody::new()).await.unwrap();
         let run = fake.runs().pop().unwrap();
-        let after = run.split(&format!("permissions.{NAME}=")).nth(1).unwrap();
-        let profile = after.split(" --ask-for-approval").next().unwrap();
-        let profile: toml::Table = format!("x = {profile}").parse().unwrap();
         let mut expected = json!({
             "extends": base, "filesystem": {"/unified-agent-api/no-such-path": "deny"},
         });
@@ -180,7 +184,151 @@ async fn the_users_own_workspace_settings_still_count() {
             expected["filesystem"]["/a \"b\""] = json!("write");
             expected["filesystem"][":slash_tmp"] = json!("read");
         }
-        assert_eq!(serde_json::to_value(&profile["x"]).unwrap(), expected);
+        assert_eq!(profile_in(&run), expected);
+    }
+}
+
+fn layer(kind: &str, config: Value) -> Value {
+    json!({"name": {"type": kind}, "version": "v", "config": config})
+}
+
+/// The permission profile in a command line.
+fn profile_in(run: &str) -> Value {
+    let after = run.split(&format!("permissions.{NAME}=")).nth(1).unwrap();
+    let profile = after.split(" --ask-for-approval").next().unwrap();
+    let profile: toml::Table = format!("x = {profile}").parse().unwrap();
+    serde_json::to_value(&profile["x"]).unwrap()
+}
+
+#[tokio::test]
+async fn a_run_without_the_users_settings_gets_none_of_them_and_all_others() {
+    let _guard = env_guard_async().await;
+    let server = ("mcp_servers.one.command", "\"/bin/one\"");
+    for (mode, base) in [
+        (SandboxMode::ReadOnly, ":read-only"),
+        (SandboxMode::WorkspaceWrite, ":workspace"),
+    ] {
+        let own =
+            json!({"extends": base, "filesystem": {"/unified-agent-api/no-such-path": "deny"}});
+        // The user's values hide those of the computer in the answer, and even change the profile.
+        let user = json!({
+            "sandbox_mode": "danger-full-access",
+            "permissions": {NAME: {"network": {"enabled": true}}},
+            "sandbox_workspace_write": {
+                "network_access": true, "writable_roots": ["/user"], "exclude_slash_tmp": false,
+            },
+        });
+        let layers = json!([
+            layer(
+                "legacyManagedConfigTomlFromFile",
+                json!({"sandbox_workspace_write": {"exclude_tmpdir_env_var": true}})
+            ),
+            layer(
+                "sessionFlags",
+                json!({"default_permissions": NAME, "permissions": {NAME: own}})
+            ),
+            layer("project", json!({"model": "m"})),
+            layer("user", user.clone()),
+            layer(
+                "system",
+                json!({"sandbox_workspace_write": {
+                    "writable_roots": ["/system"], "exclude_slash_tmp": true, "exclude_tmpdir_env_var": false,
+                }})
+            ),
+        ]);
+        let settings = effective(base, user);
+        let fake = Fake::with_layers(settings, Value::Null, layers);
+        let client = fake.client(mode).config_override(server.0, server.1);
+        let client = client.build();
+        let env = std::collections::BTreeMap::new();
+        let custody = ExecProcessCustody::new();
+        let mut new = request();
+        new.ignore_user_config = true;
+        let new = client.stream_exec_with_env_overrides_custody(new, &env, &custody);
+        new.await.unwrap().completion.await.unwrap();
+        let resume = ResumeRequest::with_id("old").ignore_user_config(true);
+        let resume = client.stream_resume_with_env_overrides_custody(resume, &env, &custody);
+        resume.await.unwrap().completion.await.unwrap();
+        let mut fork = ForkRequest::new("old");
+        fork.ignore_user_config = true;
+        let fork = client.stream_fork_with_env_overrides_custody(fork, &env, &custody);
+        fork.await.unwrap().completion.await.unwrap();
+
+        let mut expected = own;
+        if mode == SandboxMode::WorkspaceWrite {
+            expected["filesystem"]["/system"] = json!("write");
+            expected["filesystem"][":slash_tmp"] = json!("read");
+            expected["filesystem"][":tmpdir"] = json!("read");
+        }
+        let runs = fake.runs();
+        assert_eq!(runs.len(), 6);
+        for (index, line) in runs.iter().enumerate() {
+            assert!(line.contains(&format!("--config {}={}", server.0, server.1)));
+            // Only the run knows the option.
+            let is_run = index % 2 == 1;
+            assert_eq!(line.contains(" --ignore-user-config "), is_run, "{line}");
+            if is_run {
+                assert_eq!(profile_in(line), expected);
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_project_that_sets_the_sandbox_must_be_decided_about() {
+    let _guard = env_guard_async().await;
+    let untrusted = json!("/work is marked as untrusted in the effective configuration. More.");
+    let undecided = json!("To load project-local config, add /work as a trusted project.");
+    let profile = json!({"permissions": {NAME: {"network": {"enabled": true}}}});
+    let access = json!({"sandbox_workspace_write": {"exclude_slash_tmp": true}});
+    let other = json!({"permissions": {"mine": {}}, "sandbox_mode": "danger-full-access"});
+    let refused = "a project sets the sandbox, and Codex does not say if it would count";
+    let write = SandboxMode::WorkspaceWrite;
+    for (settings, disabled, mode, ignore_user_config, runs) in [
+        // Codex counted it, so it is in the effective settings already.
+        (&access, &Value::Null, write, false, true),
+        (&access, &untrusted, write, false, true),
+        (&profile, &untrusted, write, false, true),
+        // A run that may write trusts the project itself.
+        (&access, &undecided, write, false, false),
+        (&profile, &undecided, write, false, false),
+        (&profile, &undecided, SandboxMode::ReadOnly, false, false),
+        (&access, &undecided, SandboxMode::ReadOnly, false, true),
+        (&other, &undecided, write, false, true),
+        (&profile, &json!(1), write, false, false),
+        // Without the user's settings the decision can be another one.
+        (&access, &Value::Null, write, true, false),
+        (&access, &untrusted, write, true, false),
+        (&profile, &Value::Null, SandboxMode::ReadOnly, true, false),
+        (&other, &Value::Null, write, true, true),
+    ] {
+        let base = if mode == write {
+            ":workspace"
+        } else {
+            ":read-only"
+        };
+        let own =
+            json!({"extends": base, "filesystem": {"/unified-agent-api/no-such-path": "deny"}});
+        let mut project = layer("project", settings.clone());
+        project["disabledReason"] = disabled.clone();
+        let session = json!({"default_permissions": NAME, "permissions": {NAME: own}});
+        let layers = json!([layer("sessionFlags", session), project]);
+        let fake = Fake::with_layers(effective(base, json!({})), Value::Null, layers);
+        let mut request = request();
+        request.ignore_user_config = ignore_user_config;
+        let started = fake.client(mode).build().stream_exec(request).await;
+        let case = format!("{settings} {disabled} {mode:?} {ignore_user_config}");
+        match started {
+            Ok(run) => {
+                run.completion.await.unwrap();
+                assert!(runs, "{case}");
+            }
+            Err(error) => {
+                assert!(!runs, "{case}");
+                assert_eq!(reason(error), refused);
+            }
+        }
+        assert_eq!(fake.runs().len(), 1 + usize::from(runs), "{case}");
     }
 }
 
@@ -241,6 +389,7 @@ async fn a_run_whose_sandbox_would_not_hold_is_never_started() {
     for answers in [
         "",
         "not json\n",
+        "{\"id\":1,\"result\":{\"config\":{}}}\n{\"id\":2,\"result\":{}}\n",
         "{\"id\":1,\"error\":{}}\n{\"id\":2,\"error\":{}}\n",
     ] {
         let fake = Fake::new(fine.clone(), Value::Null);
@@ -298,11 +447,8 @@ async fn options_that_go_against_it_are_refused_before_any_program() {
         assert!(custody.observed_closed_before_any_spawn());
     }
 
-    let client = write().build();
-    let mut without_settings = request();
-    without_settings.ignore_user_config = true;
-    reason(client.stream_exec(without_settings).await.err().unwrap());
-    let blocking = client.send_prompt("go").await.unwrap_err();
+    let blocking = write().build();
+    let blocking = blocking.send_prompt("go").await.unwrap_err();
     assert!(matches!(blocking, CodexError::SandboxNotEnforced { .. }));
     assert!(fake.runs().is_empty());
 }

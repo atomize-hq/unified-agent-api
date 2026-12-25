@@ -24,6 +24,7 @@ use crate::{
 /// An administrator who limits the profiles can allow this one by name.
 const PROFILE: &str = "unified_agent_api";
 const DENIED: &str = "/unified-agent-api/no-such-path";
+const NO_ANSWER: &str = "Codex did not say which settings and limits would apply";
 
 /// What decides about the sandbox. The caller cannot set these next to the profile.
 const CONFLICTS: &[&str] = &[
@@ -62,7 +63,7 @@ pub(super) async fn enforce(
         Some(SandboxMode::WorkspaceWrite) => ("workspace-write", ":workspace"),
         _ => return refuse("the sandbox mode must be read-only or workspace-write"),
     };
-    check_options(overrides, ignore_user_config)?;
+    check_options(overrides)?;
 
     let mut profile = json!({"extends": base, "filesystem": {DENIED: "deny"}});
     let mut asked = overrides.clone();
@@ -73,7 +74,7 @@ pub(super) async fn enforce(
     };
     let answers = ask(client, &asked, env, &dir, custody).await?;
     check_limits(&answers.limits, level)?;
-    let effective = &answers.settings["config"];
+    let effective = settings_of_the_run(&answers.settings, level, ignore_user_config)?;
     if effective["default_permissions"] != PROFILE
         || without_null(&effective["permissions"][PROFILE]) != profile
     {
@@ -87,10 +88,7 @@ pub(super) async fn enforce(
     Ok(())
 }
 
-fn check_options(
-    overrides: &ResolvedCliOverrides,
-    ignore_user_config: bool,
-) -> Result<(), CodexError> {
+fn check_options(overrides: &ResolvedCliOverrides) -> Result<(), CodexError> {
     if overrides.approval_policy != Some(ApprovalPolicy::Never) || overrides.approve_for_me {
         return refuse("the approval policy must be never, without approve_for_me");
     }
@@ -98,14 +96,8 @@ fn check_options(
         return refuse("full_auto and the bypass option cannot be combined with it");
     }
     // The question below cannot be asked with these.
-    if overrides.profile.is_some()
-        || overrides.remote.is_some()
-        || overrides.worktree
-        || ignore_user_config
-    {
-        return refuse(
-            "it cannot be checked with a config profile, remote, worktree or ignore_user_config",
-        );
+    if overrides.profile.is_some() || overrides.remote.is_some() || overrides.worktree {
+        return refuse("it cannot be checked with a config profile, remote or worktree");
     }
     let conflicts = |config: &ConfigOverride| {
         let name = config.key.split('.').next().unwrap_or_default();
@@ -131,6 +123,59 @@ fn set(overrides: &mut ResolvedCliOverrides, profile: &Value) -> Result<(), Code
         overrides.config_overrides.push(setting);
     }
     Ok(())
+}
+
+/// What of the answer the run will use. `codex app-server` always reads the user's settings, and it decides
+/// about trust in a project in its own way:
+/// - A run without the user's settings does not know which projects the user trusts.
+/// - A run that may write trusts a project nobody has decided about, and then reads its settings.
+fn settings_of_the_run(
+    answer: &Value,
+    level: &str,
+    ignore_user_config: bool,
+) -> Result<Value, CodexError> {
+    let Some(layers) = answer["layers"].as_array() else {
+        return refuse(NO_ANSWER);
+    };
+    let is = |layer: &Value, kind: &str| layer["name"]["type"] == kind;
+    for project in layers.iter().filter(|layer| is(layer, "project")) {
+        let settings = &project["config"];
+        let own_profile = !settings["permissions"][PROFILE].is_null();
+        let own_access = !settings["sandbox_workspace_write"].is_null();
+        // Codex says it only in words. With others the run is refused.
+        let decided = match project["disabledReason"].as_str() {
+            None => project["disabledReason"].is_null(),
+            Some(reason) => reason.contains("marked as untrusted"),
+        };
+        if (own_profile || own_access && level == "workspace-write")
+            && (ignore_user_config || !decided)
+        {
+            return refuse("a project sets the sandbox, and Codex does not say if it would count");
+        }
+    }
+    if !ignore_user_config {
+        return Ok(answer["config"].clone());
+    }
+    let mut settings = json!({});
+    // The strongest layer comes first.
+    for layer in layers.iter().rev() {
+        if !is(layer, "user") && !is(layer, "project") {
+            merge(&mut settings, &layer["config"]);
+        }
+    }
+    Ok(settings)
+}
+
+/// As Codex does it: tables are joined, and any other value replaces the weaker one.
+fn merge(weaker: &mut Value, stronger: &Value) {
+    match (weaker, stronger) {
+        (Value::Object(weaker), Value::Object(stronger)) => {
+            for (name, value) in stronger {
+                merge(weaker.entry(name).or_insert(Value::Null), value);
+            }
+        }
+        (weaker, stronger) => *weaker = stronger.clone(),
+    }
 }
 
 /// Codex replaces a profile that the administrator does not allow with one that rules can open.
@@ -259,7 +304,7 @@ async fn ask(
         Ok(Some(answers)) if answers.settings.is_object() && answers.limits.is_object() => {
             Ok(answers)
         }
-        _ => refuse("Codex did not say which settings and limits would apply"),
+        _ => refuse(NO_ANSWER),
     }
 }
 
@@ -275,7 +320,8 @@ async fn exchange(
         json!({"jsonrpc": "2.0", "id": 0, "method": "initialize",
             "params": {"clientInfo": client, "capabilities": {"experimentalApi": true}}}),
         json!({"jsonrpc": "2.0", "method": "initialized"}),
-        json!({"jsonrpc": "2.0", "id": 1, "method": "config/read", "params": {"cwd": dir}}),
+        json!({"jsonrpc": "2.0", "id": 1, "method": "config/read",
+            "params": {"cwd": dir, "includeLayers": true}}),
         json!({"jsonrpc": "2.0", "id": 2, "method": "configRequirements/read"}),
     ];
     for message in messages {

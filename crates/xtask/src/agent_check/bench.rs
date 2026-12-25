@@ -503,6 +503,11 @@ impl<'a> World<'a> {
             .collect()
     }
 
+    /// What the model was asked, by all runs so far.
+    pub fn requests(&self) -> Vec<ModelRequest> {
+        self.server.requests()
+    }
+
     pub fn backend(
         &self,
         options: BackendOptions,

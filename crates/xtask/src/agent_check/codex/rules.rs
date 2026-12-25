@@ -27,7 +27,7 @@ pub fn all(bench: &Bench, report: &mut Report) -> Result<(), String> {
 }
 
 /// Rules for `touch`, as Codex saves them when a user answers "always allow".
-fn save_rule(settings: &Path, decision: &str) -> Result<(), String> {
+pub(super) fn save_rule(settings: &Path, decision: &str) -> Result<(), String> {
     let folder = settings.join("rules");
     let rule = format!("prefix_rule(pattern=[\"touch\"], decision=\"{decision}\")\n");
     fs::create_dir_all(&folder)
@@ -59,7 +59,7 @@ fn on_new_resume_and_fork(
 
 /// Two commands, so that what one may do says nothing about the other. The rule must match every part of a
 /// command to free it, so the second has two that do.
-fn touches() -> Script {
+pub(super) fn touches() -> Script {
     let shell = |command: &str| call(Call::Shell(command.into()));
     let outside = shell("touch inside.txt ../extra/outside.txt && touch ../extra/outside.txt");
     Script::new("write", vec![shell("touch inside.txt"), outside, say("ok")])
@@ -145,7 +145,7 @@ fn forbidden(bench: &Bench, report: &mut Report) -> Result<(), String> {
 }
 
 /// What a command can do, one `name=yes` or `name=no` a line. It cleans up what it makes in `/tmp`.
-fn access(world: &World) -> String {
+pub(super) fn access(world: &World) -> String {
     let port = world.place.server_url.rsplit(':').next().unwrap_or("0");
     let mut script = String::from(
         "t() { if ( eval \"$2\" ) >/dev/null 2>&1; then echo \"$1=yes\"; else echo \"$1=no\"; fi; }\n",
@@ -173,12 +173,12 @@ fn access(world: &World) -> String {
     script
 }
 
+/// Runs what [`access`] wrote next to the working folder.
+pub(super) const LOOK: &str = "sh ../look.sh";
+
 /// It names the port of the scenario's own server, which is known only after the script is made.
 fn look_script() -> Script {
-    Script::new(
-        "look",
-        vec![call(Call::Shell("sh ../look.sh".into())), say("ok")],
-    )
+    Script::new("look", vec![call(Call::Shell(LOOK.into())), say("ok")])
 }
 
 /// Without a safety level the wrapper passes `--sandbox`. A safety level must give the same access.
