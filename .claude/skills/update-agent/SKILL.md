@@ -1,0 +1,80 @@
+---
+name: update-agent
+description: Repair this repo's wrapper for an agent CLI after `agent update` found that a check fails. That command starts Codex with these instructions.
+---
+
+# Repair an agent's wrapper
+
+`cargo run -p xtask -- agent update <agent> --version <version>` got a version of an agent's CLI, ran the checks,
+and some failed. It started you in a copy of the repo. Your work is to change our code until the checks pass.
+Below, it adds what failed.
+
+The command decides what passed. When you end, it runs all checks again and hands you what still fails, three
+times at most. Never start `agent update` yourself.
+
+## What to rely on
+
+- What the real CLI printed is the truth: the recordings in `crates/xtask/tests/recordings/<agent>/<version>/`,
+  and its own `--help`. Never guess an event, a flag or a setting, and never invent CLI output for a test.
+- `docs/specs/agent-support-checklist.md` says what each of the 13 rows needs.
+- `docs/specs/**` holds the contracts. When behaviour changes, change its contract too.
+
+## Steps
+
+1. Read what failed. The full logs are outside the repo, at the paths given. A failure of "real CLI" starts with
+   the number of its row. Begin with compile errors and with "recording the version", as they make other checks
+   fail too.
+2. Find what the CLI does now. Compare the recordings of this version with those of the one before. Look at the
+   new and gone commands, flags and settings below.
+3. Find where our code reads or sends it:
+   - `crates/<agent>/src`: builds the command line and reads the output.
+   - `crates/agent_api/src/backends/<agent>`: turns that into the shared API's requests, events and errors.
+   - `crates/xtask/src/agent_check/<agent>.rs` and its folder: what the check knows about this CLI.
+4. Repair the cause in the first two. Keep the change small, and let every version in use work the same.
+5. Add a test for each repair, and see it fail without the repair. For output, read a recording.
+6. Run `cargo fmt --all`, `cargo clippy --offline --workspace --all-targets --all-features -- -D warnings`, and the
+   tests of the crates you changed.
+
+## A new event
+
+Read it into a type of its own, and map it to the shared event it is. If no shared event fits, keep it as unknown
+and say so at the end. Unknown events must never break a run.
+
+## New settings
+
+Each setting of the CLI is in `crates/xtask/src/agent_check/<agent>/setting_names.txt` as `allowed` or `refused`.
+
+- Refuse what could decide something that a shared option decides (model, effort, safety level, extra folders,
+  approvals, the project switch, where sessions are), or answer for the caller. **In doubt, refuse.**
+- A refused setting has to be refused by the agent's backend too, and be in its contract
+  (`docs/specs/<agent>-custom-settings-contract.md`).
+- Take out names that are gone.
+
+## A new or gone command or flag
+
+"Recording the version" fails while a command or flag is neither supported nor left out on purpose. If callers need
+it, support it in the wrapper and in its coverage list (`crates/<agent>/src/wrapper_coverage_manifest*`). If not,
+leave it out on purpose there or in the agent's `RULES.json`, with a reason, as others are. Never send a flag that the version does not have.
+
+## What you may not do
+
+The command puts these back: recordings, checksums, version and support files, the shared check, this workflow,
+CI, and the checklist.
+
+- Do not weaken, skip or remove a test to make it pass. If a test is wrong because the CLI changed, change it and
+  say why. A person sees every change to an existing test first.
+- Do not add to the checks that are "not claimed". Only a maintainer can agree to that.
+- Do not commit, push or change branches.
+
+## The sandbox
+
+You can write only in the repo and the temporary folder, and nothing can connect, not even to this computer.
+
+- The real CLI check cannot run here, as it needs a local server. The command runs it after you.
+- Tests that open a socket fail with "Operation not permitted". Those say nothing about your change.
+- Use `cargo --offline`.
+
+## At the end
+
+Say in at most 10 plain lines: what was wrong, what you changed, which existing tests you changed and why, how you
+sorted each new setting, and what you could not repair or test.

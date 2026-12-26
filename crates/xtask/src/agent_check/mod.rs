@@ -28,8 +28,9 @@ use clap::{Args as ClapArgs, Subcommand};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::agent_registry::AgentRegistry;
+use crate::{agent_registry::AgentRegistry, agent_update};
 use bench::{Bench, Place, Unknown};
+pub(crate) use names::compare as compare_setting_names;
 use report::Report;
 use script::{ModelRequest, Reply};
 use server::HttpReply;
@@ -41,6 +42,8 @@ const SECRET_KEY: &str = "sk-uaa-check-dummy-key";
 pub enum AgentCommand {
     /// Run the real CLI against a fake model server and report the thirteen checklist rows.
     Check(CheckArgs),
+    /// Bring an agent to a version: get it, check it, and have Codex repair what fails. Pushes nothing.
+    Update(agent_update::UpdateArgs),
 }
 
 #[derive(Debug, ClapArgs)]
@@ -109,7 +112,10 @@ static AGENTS: [&dyn Agent; 1] = [&codex::Codex];
 
 /// Exit code 0 when every row passed, 1 when one did not, 2 when the check could not run.
 pub fn run(command: AgentCommand) -> i32 {
-    let AgentCommand::Check(args) = command;
+    let args = match command {
+        AgentCommand::Check(args) => args,
+        AgentCommand::Update(args) => return agent_update::run(&args),
+    };
     match check(&args) {
         Ok(true) => 0,
         Ok(false) => 1,

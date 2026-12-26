@@ -133,24 +133,38 @@ pub fn write_publication_artifacts(
 ) -> Result<(), String> {
     let reporting =
         xtask::depth_routes::reporting(workspace_root, xtask::depth_routes::Route::SupportMatrix)?;
+    let Some(reporting) = reporting else {
+        return write_unguarded(workspace_root, bundle);
+    };
+    let updated_markdown = updated_markdown(workspace_root, bundle)?;
+    reporting
+        .deliver(vec![
+            (JSON_OUTPUT_PATH.into(), bundle.json.clone().into_bytes()),
+            (MARKDOWN_OUTPUT_PATH.into(), updated_markdown.into_bytes()),
+            (
+                AGENT_API_RUNTIME_SUPPORT_DATA_OUTPUT_PATH.into(),
+                bundle.runtime_support_data.clone().into_bytes(),
+            ),
+        ])
+        .map(drop)
+}
+
+fn updated_markdown(workspace_root: &Path, bundle: &PublicationBundle) -> Result<String, String> {
+    let path = workspace_root.join(MARKDOWN_OUTPUT_PATH);
+    let existing =
+        fs::read_to_string(&path).map_err(|err| format!("read({}): {err}", path.display()))?;
+    Ok(splice_markdown_projection(&existing, &bundle.markdown))
+}
+
+/// Without asking what support depth has to say.
+pub(super) fn write_unguarded(
+    workspace_root: &Path,
+    bundle: &PublicationBundle,
+) -> Result<(), String> {
     let json_path = workspace_root.join(JSON_OUTPUT_PATH);
     let markdown_path = workspace_root.join(MARKDOWN_OUTPUT_PATH);
     let runtime_support_data_path = workspace_root.join(AGENT_API_RUNTIME_SUPPORT_DATA_OUTPUT_PATH);
-    let existing_markdown = fs::read_to_string(&markdown_path)
-        .map_err(|err| format!("read({}): {err}", markdown_path.display()))?;
-    let updated_markdown = splice_markdown_projection(&existing_markdown, &bundle.markdown);
-    if let Some(reporting) = reporting {
-        return reporting
-            .deliver(vec![
-                (JSON_OUTPUT_PATH.into(), bundle.json.clone().into_bytes()),
-                (MARKDOWN_OUTPUT_PATH.into(), updated_markdown.into_bytes()),
-                (
-                    AGENT_API_RUNTIME_SUPPORT_DATA_OUTPUT_PATH.into(),
-                    bundle.runtime_support_data.clone().into_bytes(),
-                ),
-            ])
-            .map(drop);
-    }
+    let updated_markdown = updated_markdown(workspace_root, bundle)?;
     write_file(&json_path, &bundle.json)?;
     write_file(&markdown_path, &updated_markdown)?;
     write_file(&runtime_support_data_path, &bundle.runtime_support_data)?;

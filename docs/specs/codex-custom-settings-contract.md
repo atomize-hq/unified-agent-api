@@ -57,8 +57,10 @@ and `_`.
 What most of the `features` do was judged from their names, not tested. The same goes for `browser_use` and
 `computer_use`, which hold approval settings of their own.
 
-A new Codex version can add a name that belongs here and is not in the list. It would be passed on. Whoever
-updates the pinned version MUST compare the names and sort the new ones.
+A new Codex version can add a name that belongs here and is not in the list. It would be passed on. So every
+name that the pinned version knows is in `crates/xtask/src/agent_check/codex/setting_names.txt`, as allowed or
+refused, and `agent check codex` fails for one that is not. Whoever updates the pinned version MUST sort the new
+ones, and refuse those in doubt.
 
 ### Approval hooks
 
