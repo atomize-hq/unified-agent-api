@@ -77,18 +77,22 @@ You can write only in the repo and in `$TMPDIR`, not in `/tmp`. Nothing can conn
 
 The real CLI check cannot run here. The command runs it after you, with all tests, outside the sandbox.
 
-Some tests fail only because of the sandbox. Just before you began, all tests ran outside it, and "What failed"
-below names those that failed there. Another test that fails here is one of these when its message shows the cause:
+Some tests fail only because of the sandbox. Before you began, the command ran the same tests outside it. If "What
+failed" below has no "tests", they all passed there. If it has, its log names all that failed; after a compile error
+or a time limit, some did not run at all. Another test that fails here is one of these when its message shows the cause:
 
-- **No sockets.** "Operation not permitted" or `PermissionDenied` where a test binds or connects, also to a socket
-  file. What waits for that socket then reports a refusal, a closed channel or a time limit.
+- **No sockets.** "Operation not permitted" or `PermissionDenied` where a program binds, connects or
+  writes, also with a socket file or a pair of sockets in one program. What waits for that socket then reports a
+  refusal, a closed channel or a time limit.
 - **Folders that the sandbox adds.** It puts an empty, read-only `.git`, `.codex` and `.agents` in `$TMPDIR` and in the
   repo. A test that makes its own folder in `$TMPDIR` and looks at the folders above finds them: `$TMPDIR` itself
   is then in a list where it should not be, or counts as a repo.
+- **No other place to write.** "Read-only file system" or `PermissionDenied` for a path outside the repo and
+  `$TMPDIR`, such as `/tmp`, `/var/tmp` and the home folder, or in the repo's own `.git`, `.codex` and `.agents`.
 - **No sandbox in a sandbox.** A test that starts Codex or its sandbox cannot do so.
 
-Leave such a test and the code it covers as they are, and name it at the end. If the message shows none of these, it
-is not the sandbox: find the cause.
+Leave such a test and the code it covers as they are, and name it at the end. If the message shows none of these, do
+not put it down to the sandbox: find the cause.
 
 ## At the end
 
