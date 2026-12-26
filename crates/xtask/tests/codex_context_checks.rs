@@ -214,7 +214,7 @@ fn malformed_context_errors_withhold_secret_values() {
 #[cfg(target_os = "linux")]
 fn local_guard_preserves_auth_and_rejects_aliases_loaders_and_nonsecret_drift() {
     use std::{collections::BTreeMap, ffi::OsString, fs};
-    let tmp = tempfile::tempdir_in("/tmp").unwrap();
+    let tmp = tempfile::tempdir_in("/var/tmp").unwrap();
     let home = tmp.path().join("home");
     let work = tmp.path().join("work");
     fs::create_dir(&home).unwrap();
@@ -306,7 +306,7 @@ fn nullable_members_are_required_and_explicit_null_is_preserved() {
 #[cfg(target_os = "linux")]
 fn local_guard_binds_effectful_environment_values_and_presence_without_secrets() {
     use std::{collections::BTreeMap, ffi::OsString, fs};
-    let tmp = tempfile::tempdir_in("/tmp").unwrap();
+    let tmp = tempfile::tempdir_in("/var/tmp").unwrap();
     let home = tmp.path().join("home");
     let work = tmp.path().join("work");
     fs::create_dir(&home).unwrap();
@@ -326,7 +326,7 @@ fn local_guard_binds_effectful_environment_values_and_presence_without_secrets()
     )
     .unwrap();
     for (key, value) in [
-        ("HOME", "/tmp"),
+        ("HOME", "/usr"),
         ("PATH", "/usr/bin"),
         ("TMPDIR", "/var/tmp"),
     ] {
@@ -457,7 +457,7 @@ fn a_fork_whose_session_names_another_parent_is_refused() {
 }
 #[test]
 fn an_empty_system_directory_loads_nothing_and_any_entry_refuses() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tempfile::tempdir_in("/var/tmp").unwrap();
     let dir = |name: &str| {
         let path = tmp.path().canonicalize().unwrap().join(name);
         std::fs::create_dir(&path).unwrap();
@@ -476,7 +476,7 @@ fn an_empty_system_directory_loads_nothing_and_any_entry_refuses() {
 }
 #[test]
 fn settings_delivered_from_the_cloud_refuse_the_next_check() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = tempfile::tempdir_in("/var/tmp").unwrap();
     let root = tmp.path().canonicalize().unwrap();
     let (home, work) = (root.join("home"), root.join("work"));
     std::fs::create_dir(&home).unwrap();
@@ -557,7 +557,7 @@ fn a_stopped_attempt_keeps_only_valid_contexts_of_cases_it_reached() {
 #[cfg(target_os = "linux")]
 fn only_the_reviewed_home_is_used_for_a_live_attempt() {
     use std::{collections::BTreeMap, ffi::OsString, fs};
-    let tmp = tempfile::tempdir_in("/tmp").unwrap();
+    let tmp = tempfile::tempdir_in("/var/tmp").unwrap();
     let (home, work) = (tmp.path().join("home"), tmp.path().join("work"));
     fs::create_dir(&home).unwrap();
     fs::create_dir(&work).unwrap();

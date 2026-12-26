@@ -94,7 +94,7 @@ fn a_program_is_complete_only_with_the_reviewed_code_mode_host_beside_it() {
 #[test]
 fn nothing_codex_could_load_from_its_home_its_project_or_the_users_folders_may_be_there() {
     const ANYWHERE: [&str; 3] = ["AGENTS.md", "AGENTS.override.md", ".agents"];
-    let tmp = tempfile::tempdir_in("/tmp").unwrap();
+    let tmp = tempfile::tempdir_in("/var/tmp").unwrap();
     let folder = |name: &str| {
         let path = tmp.path().join(name);
         std::fs::create_dir_all(&path).unwrap();
@@ -159,7 +159,7 @@ fn only_the_pinned_skills_of_native_itself_may_be_in_its_home() {
         .collect();
     assert!(!pinned.is_empty());
     let inspect = |files: &[&str]| {
-        let tmp = tempfile::tempdir_in("/tmp").unwrap();
+        let tmp = tempfile::tempdir_in("/var/tmp").unwrap();
         let (home, work) = (tmp.path().join("home"), tmp.path().join("work"));
         for dir in [&home, &work] {
             std::fs::create_dir(dir).unwrap();
