@@ -129,7 +129,7 @@ fn cost(took: Duration, tokens: Option<u64>) -> String {
     let took = format!("It took {} min {} s", seconds / 60, seconds % 60);
     match tokens {
         Some(tokens) => format!("{took} and {tokens} tokens, not counting cached input."),
-        None => format!("{took}. Codex did not say how many tokens it used."),
+        None => format!("{took}. Codex gave no number of tokens."),
     }
 }
 

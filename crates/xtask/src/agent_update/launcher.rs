@@ -59,7 +59,7 @@ pub struct Job<'a> {
 pub struct Answer {
     pub ended: Ended,
     pub took: Duration,
-    /// As Codex counts them: without input that was cached. It says none when it was stopped.
+    /// As Codex counts them: without input that was cached. None when it did not end well.
     pub tokens: Option<u64>,
     /// What Codex said last. It is no proof of anything.
     pub said: String,
@@ -117,7 +117,9 @@ impl Worker {
 
     pub fn launch(&self, job: &Job) -> Result<Answer, String> {
         let file = |name: &str| job.logs.join(name);
-        fs::write(file("prompt.md"), job.prompt).map_err(|error| format!("prompt: {error}"))?;
+        // In the form `[$name](path)`, Codex takes the skill at the path, whatever its name.
+        let prompt = job.prompt.replace("[$", "[ $");
+        fs::write(file("prompt.md"), prompt).map_err(|error| format!("prompt: {error}"))?;
         let mut command = Command::new(&self.program);
         process::clean(&mut command, job.scratch);
         command
@@ -137,7 +139,11 @@ impl Worker {
         Ok(Answer {
             ended,
             took,
-            tokens: tokens_used(&file("codex.log"), &said),
+            // Without its own end, what is last in the log can be from a command it ran.
+            tokens: ended
+                .well()
+                .then(|| tokens_used(&file("codex.log"), &said))
+                .flatten(),
             said,
         })
     }
@@ -208,9 +214,10 @@ fn skill_folders() -> Vec<PathBuf> {
     folders.map(|folder| folder.join("skills")).collect()
 }
 
-/// Codex adds a skill to a prompt that names it, as in `$name`. The logs in our prompts can do so by accident.
+/// Codex adds a skill to a prompt that names it as `$name`. The logs in our prompts can do so by accident.
 fn named_skills_off(prompt: &str) -> Result<String, String> {
-    let part = |c: char| c.is_alphanumeric() || "_-:".contains(c);
+    // As Codex reads a name: it ends at the first other character, also at an `é`.
+    let part = |c: char| c.is_ascii_alphanumeric() || "_-:".contains(c);
     let mut names = BTreeSet::new();
     for text in prompt.split('$').skip(1) {
         let name = &text[..text.find(|c| !part(c)).unwrap_or(text.len())];
@@ -286,7 +293,7 @@ mod tests {
         let arguments = worker.arguments(&Job {
             copy: folder.path(),
             scratch: folder.path(),
-            prompt: "a $skill, $HOME/x",
+            prompt: "a $skill, $otheré $HOME/x",
             logs: folder.path(),
             limit: Duration::ZERO,
         });
@@ -321,7 +328,9 @@ mod tests {
             .find(|text| text.starts_with("skills.config="));
         let off = off.unwrap();
         assert!(
-            off.contains("\"skill\"") && off.contains("\"HOME\""),
+            ["\"skill\"", "\"other\"", "\"HOME\""]
+                .iter()
+                .all(|name| off.contains(name)),
             "{off}"
         );
         assert!(has(["--model", "a-model"]));

@@ -329,7 +329,7 @@ fn a_version_that_passes_starts_no_ai_and_leaves_no_branch() {
 #[test]
 fn what_codex_repairs_is_on_a_local_branch_and_codex_got_no_credentials() {
     let world = World::new(
-        "echo \"said in run $run\" > \"$answer\"\n\
+        "echo \"said in run $run, [\\$a](/b/SKILL.md)\" > \"$answer\"\n\
          echo 9.9.9 > cli_manifests/codex/latest_validated.txt\n\
          echo 'fn main() {}' > crates/xtask/src/main.rs\n\
          [ \"$run\" = 1 ] && exit 0\n\
@@ -345,7 +345,9 @@ fn what_codex_repairs_is_on_a_local_branch_and_codex_got_no_credentials() {
     assert!(world
         .left("prompt-1.md")
         .contains("# Repair an agent's wrapper"));
-    assert!(world.left("prompt-2.md").contains("said in run 1"));
+    assert!(world
+        .left("prompt-2.md")
+        .contains("said in run 1, [ $a](/b/SKILL.md)"));
 
     let branch = format!("agent-update/codex-{OLD}");
     assert_eq!(world.branches(), [&branch, "main"]);
@@ -366,7 +368,7 @@ fn what_codex_repairs_is_on_a_local_branch_and_codex_got_no_credentials() {
     assert!(place(&format!("{TEST}: `reads` changed")) < place("said in run 2"));
     let attempt = |number| message.split("Attempt ").nth(number).unwrap();
     assert!(
-        attempt(1).contains(" s. Codex did not say how many tokens it used."),
+        attempt(1).contains(" s. Codex gave no number of tokens."),
         "{message}"
     );
     assert!(
@@ -517,7 +519,7 @@ fn the_time_limit_ends_codex_and_all_it_started() {
         "python=$(PATH=${PATH#*:} command -v python3)\n\
          \"$python\" -c 'import subprocess, sys\n\
          child = subprocess.Popen([\"sleep\", \"300\"], start_new_session=True)\n\
-         open(sys.argv[1], \"w\").write(str(child.pid))' \"$here/child\"\nsleep 300\n",
+         open(sys.argv[1], \"w\").write(str(child.pid))' \"$here/child\"\necho 'tokens used'; echo 5\nsleep 300\n",
     );
     let started = Instant::now();
     let output = world.update(&[OLD, "--minutes", "0.05"]);
@@ -528,6 +530,8 @@ fn the_time_limit_ends_codex_and_all_it_started() {
         "{}",
         text(&output)
     );
+    // What a command printed last is no count.
+    assert!(text(&output).contains("Codex gave no number of tokens."));
     let child = world.left("child");
     assert!(!child.is_empty());
     // It has its own session and lost its parent. Only Linux lets the command find such a program, so

@@ -59,7 +59,8 @@ pub fn tokens_used(log: &Path, said: &str) -> Option<u64> {
     let bytes = fs::read(log).ok()?;
     let text = String::from_utf8_lossy(&bytes);
     let text = text.trim_end();
-    let mut lines = text.strip_suffix(said.trim()).unwrap_or(text).lines();
+    let text = text.strip_suffix(said.trim()).unwrap_or(text).trim_end();
+    let mut lines = text.lines();
     let number = lines.next_back()?.replace(',', "").parse().ok()?;
     (lines.next_back()? == "tokens used").then_some(number)
 }
@@ -92,6 +93,10 @@ mod tests {
         assert_eq!(used(end, ""), Some(150_231));
         assert_eq!(
             used(&format!("{end}All done.\n"), "All done.\n"),
+            Some(150_231)
+        );
+        assert_eq!(
+            used(&format!("{end}\n\nDone.\n"), "\n\nDone.\n"),
             Some(150_231)
         );
         // What a file or the answer says is no count.
