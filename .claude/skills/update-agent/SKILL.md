@@ -30,7 +30,11 @@ times at most. Never start `agent update` yourself.
    - `crates/<agent>/src`: builds the command line and reads the output.
    - `crates/agent_api/src/backends/<agent>`: turns that into the shared API's requests, events and errors.
    - `crates/xtask/src/agent_check/<agent>.rs` and its folder: what the check knows about this CLI.
-4. Repair the cause in the first two. Keep the change small, and let every version in use work the same.
+   Those are where it starts, not all of it. Take the name of a similar event, item, setting or flag that works,
+   and search the whole repo for it with `rg`: other crates, examples and docs too. A `match` that ends in
+   `_ =>` compiles without the new one and calls it unknown.
+4. Repair the cause in every place you found, but not in the shared check. Keep the change small, and let every
+   version in use work the same.
 5. Add a test for each repair, and see it fail without the repair. For output, read a recording.
 6. Run `cargo fmt --all`, `cargo clippy --offline --workspace --all-targets --all-features -- -D warnings`, and the
    tests of the crates you changed.
@@ -68,11 +72,23 @@ CI, and the checklist.
 
 ## The sandbox
 
-You can write only in the repo and the temporary folder, and nothing can connect, not even to this computer.
+You can write only in the repo and in `$TMPDIR`, not in `/tmp`. Nothing can connect, not even to this computer. Use
+`cargo --offline`, and put logs in `$TMPDIR`. The user's own skills are closed on purpose: do without them.
 
-- The real CLI check cannot run here, as it needs a local server. The command runs it after you.
-- Tests that open a socket fail with "Operation not permitted". Those say nothing about your change.
-- Use `cargo --offline`.
+The real CLI check cannot run here. The command runs it after you, with all tests, outside the sandbox.
+
+Some tests fail only because of the sandbox. Just before you began, all tests ran outside it, and "What failed"
+below names those that failed there. Another test that fails here is one of these when its message shows the cause:
+
+- **No sockets.** "Operation not permitted" or `PermissionDenied` where a test binds or connects, also to a socket
+  file. What waits for that socket then reports a refusal, a closed channel or a time limit.
+- **Folders that the sandbox adds.** It puts an empty, read-only `.git`, `.codex` and `.agents` in `$TMPDIR` and in the
+  repo. A test that makes its own folder in `$TMPDIR` and looks at the folders above finds them: `$TMPDIR` itself
+  is then in a list where it should not be, or counts as a repo.
+- **No sandbox in a sandbox.** A test that starts Codex or its sandbox cannot do so.
+
+Leave such a test and the code it covers as they are, and name it at the end. If the message shows none of these, it
+is not the sandbox: find the cause.
 
 ## At the end
 
