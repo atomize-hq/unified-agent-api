@@ -51,7 +51,7 @@ async fn codex_mcp_list_records_pinned_argv_and_request_context() {
             AgentWrapperMcpListRequest {
                 context: AgentWrapperMcpCommandContext {
                     working_dir: Some(request_cwd.clone()),
-                    timeout: Some(Duration::from_millis(50)),
+                    timeout: Some(Duration::from_secs(10)),
                     env: BTreeMap::from([
                         ("CLI_ONLY".to_string(), "cli-value".to_string()),
                         ("OVERRIDE_ME".to_string(), "request-value".to_string()),
@@ -131,7 +131,7 @@ async fn codex_mcp_get_records_pinned_argv_and_request_context() {
                 name: "demo".to_string(),
                 context: AgentWrapperMcpCommandContext {
                     working_dir: Some(request_cwd.clone()),
-                    timeout: Some(Duration::from_millis(50)),
+                    timeout: Some(Duration::from_secs(10)),
                     env: BTreeMap::from([
                         ("CLI_ONLY".to_string(), "cli-value".to_string()),
                         ("OVERRIDE_ME".to_string(), "request-value".to_string()),

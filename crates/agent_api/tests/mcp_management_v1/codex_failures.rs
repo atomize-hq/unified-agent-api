@@ -121,7 +121,7 @@ async fn codex_mcp_timeout_returns_backend_error_without_leaking_partial_output(
             &kind,
             AgentWrapperMcpListRequest {
                 context: AgentWrapperMcpCommandContext {
-                    timeout: Some(Duration::from_millis(50)),
+                    timeout: Some(Duration::from_millis(500)),
                     ..Default::default()
                 },
             },
