@@ -87,6 +87,8 @@ trait Agent: Sync {
     fn unknown_events(&self) -> &'static [Unknown];
     /// A line that is no valid JSON, on a route that goes on reading after one.
     fn broken_line(&self) -> Option<&'static Unknown>;
+    /// The checks that need not pass on this computer, and why. A maintainer agreed to each one.
+    fn not_claimed(&self) -> &'static [(&'static str, &'static str)];
     /// Checks of features only this agent's wrapper has.
     fn own_checks(&self, bench: &Bench, report: &mut Report) -> Result<(), String>;
 }
@@ -153,6 +155,7 @@ fn check(args: &CheckArgs) -> Result<bool, String> {
     let mut report = Report::default();
     checks::run(&bench, &mut report)?;
     checks::afterwards(&bench, &mut report);
+    report.leave_out(agent.not_claimed());
 
     println!(
         "{} {version} on {} {}{}",

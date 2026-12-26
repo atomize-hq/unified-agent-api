@@ -279,3 +279,45 @@ async fn a_large_command_result_is_cut_and_says_so() {
         assert_eq!(given["truncated"], true);
     }
 }
+
+/// Codex prints only the names of the files. What an edit wrote is in its log of the session.
+#[tokio::test]
+async fn a_file_edit_has_what_it_wrote_only_when_asked() {
+    let folder = tempfile::tempdir().unwrap();
+    let day = folder.path().join("home/sessions/2026/01/02");
+    std::fs::create_dir_all(&day).unwrap();
+    let files =
+        json!({"/work/a.txt": {"type": "update", "unified_diff": "+WRITTEN", "move_path": null}});
+    let logged = json!({"type": "event_msg", "payload": {"type": "item_completed",
+        "started_at_ms": 9_000_000_000_000_u64, "item": {"type": "FileChange", "changes": files}}});
+    let log = day.join("rollout-2026-01-02T00-00-00-child-session.jsonl");
+    std::fs::write(log, format!("{logged}\n")).unwrap();
+    let edit = |step: &str, status: &str| {
+        json!({"type": step, "item": {"id": "item_0", "type": "file_change", "status": status,
+            "changes": [{"path": "/work/a.txt", "kind": "update"}]}})
+    };
+    let script = turn(vec![
+        edit("item.started", "in_progress"),
+        edit("item.completed", "completed"),
+    ]);
+    for asked in [false, true] {
+        let fork = Fork {
+            options: vec![(CONTENTS, json!(asked))],
+            ..scripted(script.clone())
+        };
+        let ended = run(folder.path(), fork).await;
+        let tool = |kind| &ended.events[position(&ended, kind)].data.as_ref().unwrap()["tool"];
+        let output = &tool(Kind::ToolResult)["output"]["text"];
+        if !asked {
+            assert!(output.is_null() && tool(Kind::ToolCall)["input"].is_null());
+            let all = ended.events.iter().filter_map(|event| event.data.as_ref());
+            assert!(all
+                .into_iter()
+                .all(|data| !data.to_string().contains("WRITTEN")));
+            continue;
+        }
+        let output: Value = serde_json::from_str(output.as_str().unwrap()).unwrap();
+        let wanted = json!([{"path": "/work/a.txt", "kind": "update", "unified_diff": "+WRITTEN"}]);
+        assert_eq!(output, wanted);
+    }
+}

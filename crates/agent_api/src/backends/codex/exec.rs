@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use codex::{CodexError, ExecStreamError, ExecStreamRequest, ThreadEvent, TurnFailed};
+use codex::{CodexError, ExecStreamError, ExecStreamRequest, ItemPayload, ThreadEvent, TurnFailed};
 use futures_core::Stream;
 use futures_util::StreamExt;
 use tokio::sync::{mpsc, oneshot};
@@ -21,6 +21,7 @@ use crate::{
 
 use super::failure::{self, Failure};
 
+mod edit_log;
 mod last_session;
 mod sessions;
 
@@ -69,6 +70,8 @@ pub(super) struct ExecFlowRequest {
     pub(super) effective_timeout: Option<Duration>,
     pub(super) env: BTreeMap<String, String>,
     pub(super) handle_state: Arc<Mutex<super::CodexHandleFacetState>>,
+    /// Whether the caller asked for what went into its tools and came out.
+    pub(super) tool_contents: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -225,6 +228,7 @@ pub(super) async fn spawn_exec_flow(
         effective_timeout,
         env,
         handle_state,
+        tool_contents,
     } = req;
 
     let effective_model_id = model_id.clone().or_else(|| config.model.clone());
@@ -338,6 +342,10 @@ pub(super) async fn spawn_exec_flow(
     builder = builder.add_dirs(add_dirs);
 
     let client = builder.build();
+    let home = config.codex_home.as_deref();
+    let mut edits = tool_contents
+        .then(|| edit_log::EditLog::new(home, &env, &working_dir))
+        .flatten();
 
     let source_id = source.clone();
     let has_source = continued.is_some();
@@ -489,7 +497,7 @@ pub(super) async fn spawn_exec_flow(
 
         while let Some(item) = events.next().await {
             match item {
-                Ok(thread_ev) => {
+                Ok(mut thread_ev) => {
                     // Codex was told which session to use. Any other work is not this run.
                     let reported = thread_ev.thread_id();
                     let known = continued.as_ref().zip(source_id.as_deref()).zip(reported);
@@ -563,6 +571,14 @@ pub(super) async fn spawn_exec_flow(
                         || (suppress_transport_errors && matches!(thread_ev, ThreadEvent::Error(_)))
                     {
                         continue;
+                    }
+
+                    if let ThreadEvent::ItemCompleted(done) = &mut thread_ev {
+                        if let ItemPayload::FileChange(edit) = &mut done.item.payload {
+                            if let Some(log) = edits.take().filter(|_| forward) {
+                                edits = log.complete(&done.thread_id, &mut edit.changes).await;
+                            }
+                        }
                     }
 
                     forward_backend_event(

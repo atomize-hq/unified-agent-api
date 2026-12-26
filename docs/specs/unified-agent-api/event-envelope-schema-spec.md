@@ -142,11 +142,21 @@ A run asks with [`agent_api.tools.contents.v1`](extensions-spec.md). Then:
 | Tool | `input` | `output` |
 |---|---|---|
 | Command | The command line | Its whole output, when it has ended |
-| File change | The changed paths and kinds | The same. The diff is never given, because `codex exec` does not print it |
+| File change | The changed paths and kinds | The same, each with the text of a new or deleted file (`content`), or the diff of a changed one (`unified_diff`) and its new path if it moved (`move_path`). See below |
 | Web search | The query | Results, when Codex gives any. 0.156.1 gave none |
 | To-do list | The list | The last list |
 | Sub-agent | The task given to it | The state of each sub-agent. Its answer comes with a later `wait` call |
 | MCP tool | The arguments | The result, or the error |
+
+`codex exec` prints only the paths and kinds of a file change. The rest is read from the log Codex keeps of
+the session below its home, and only when the run asked for contents. A caller can rely on this:
+
+- An edit gets its own text or none. It is matched by session, time, order and paths. Edits of an earlier
+  run of the same session are never given.
+- When the log does not have the edit, its paths and kinds are given as before. That is no error. The run
+  waits for the log for one second at most, and only once.
+- An edit that failed while it was made has a `failed` outcome, and its text is what it was meant to write.
+- One limit covers all files of an edit together. A text that was cut is no longer valid JSON.
 
 ### Codex private MCP observations (normative)
 

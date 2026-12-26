@@ -371,6 +371,7 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
         let started_at = self.started_at;
         let termination = self.termination.clone();
         let handle_state = Arc::clone(&self.handle_state);
+        let tool_contents = self.tool_contents.limit.is_some();
         let super::CodexExecPolicy {
             add_dirs,
             external_sandbox,
@@ -408,6 +409,7 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
                 effective_timeout,
                 env,
                 handle_state,
+                tool_contents,
             })
             .await;
             let spawned = match spawned {

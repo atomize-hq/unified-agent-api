@@ -12,7 +12,8 @@ of row 2 it adds one line of a made-up type to a real run, and for the lost even
 that is no valid JSON, because no CLI can be made to print either. Those lines are never part of a
 recording.
 
-A row may be left out only when the CLI has no such feature, or a maintainer agreed. Say which.
+A row, or one check of it, may be left out only when the CLI has no such feature, or a maintainer agreed.
+Say which. The check still runs and lists it under "Not claimed" with the reason, and never as passed.
 
 | # | Area | What must be true |
 |---|---|---|
@@ -55,6 +56,12 @@ A row may be left out only when the CLI has no such feature, or a maintainer agr
   [`agent_api.tools.contents.v1`](unified-agent-api/extensions-spec.md). Row 3 looks for contents with
   the request and checks that they are absent without it.
 
+## Not claimed
+
+| Agent | System | Check | Why |
+|---|---|---|---|
+| Codex | macOS | Row 10: a crash leaves no process behind | macOS does not end a command when the Codex that started it is gone. The run ends as crashed, and whoever started it has to look for what is left. Time limits, cancel and dropped runs do clean up. On Linux the check has to pass |
+
 ## Known traps when fixing
 
 - **Codex 0.156.1 prints two `id` keys in a web search item**, such as `"id":"item_0"` and then
@@ -62,6 +69,9 @@ A row may be left out only when the CLI has no such feature, or a maintainer agr
   parser that keeps the last one therefore still pairs them, though its id has another form than that of
   other items. A strict parser refuses the line. See
   `crates/xtask/tests/recordings/codex/0.156.1/run-web-search.jsonl`.
+
+- **Codex promises nothing about the log of a session**, where the text of a file edit comes from. The check
+  "file edits: every one has what it wrote" fails when a new version changes it.
 
 ## Not checked yet
 

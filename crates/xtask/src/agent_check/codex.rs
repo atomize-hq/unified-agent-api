@@ -25,6 +25,7 @@ use super::{
     Agent, BackendOptions, KEY_ENV,
 };
 
+mod edits;
 mod forks;
 mod host;
 mod rules;
@@ -207,9 +208,22 @@ url = "{url}/mcp"
         })
     }
 
+    fn not_claimed(&self) -> &'static [(&'static str, &'static str)] {
+        if cfg!(target_os = "macos") {
+            &[(
+                "a crash leaves no process behind",
+                "macOS does not end a command when the Codex that started it is gone. Whoever started \
+                 the run has to look for what is left after a crash",
+            )]
+        } else {
+            &[]
+        }
+    }
+
     fn own_checks(&self, bench: &Bench, report: &mut Report) -> Result<(), String> {
         sandbox_command(bench, report)?;
         full_auto(bench, report)?;
+        edits::all(bench, report)?;
         forks::all(bench, report)?;
         host::all(bench, report)?;
         rules::all(bench, report)?;
@@ -367,6 +381,12 @@ fn call_item(call: &Call, id: &str) -> Value {
             )
         }
         Call::Mcp(text) => function("echo", Some("mcp__check"), json!({"text": text})),
+        Call::Own(item) => {
+            let mut item = item.clone();
+            item["id"] = format!("ctc_{id}").into();
+            item["call_id"] = id.into();
+            item
+        }
     }
 }
 

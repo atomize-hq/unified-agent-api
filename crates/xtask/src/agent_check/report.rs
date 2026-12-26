@@ -60,6 +60,14 @@ struct Check {
     route: String,
     what: String,
     found: Result<(), String>,
+    /// Why it does not have to pass.
+    not_claimed: Option<&'static str>,
+}
+
+impl Check {
+    fn good(&self) -> bool {
+        self.found.is_ok() || self.not_claimed.is_some()
+    }
 }
 
 #[derive(Default)]
@@ -75,7 +83,16 @@ impl Report {
             route: route.into(),
             what: what.into(),
             found,
+            not_claimed: None,
         });
+    }
+
+    /// The failed checks among these, by name, count as agreed gaps. They are still shown as such.
+    pub fn leave_out(&mut self, gaps: &[(&str, &'static str)]) {
+        for check in self.checks.iter_mut().filter(|check| check.found.is_err()) {
+            let gap = gaps.iter().find(|(what, _)| *what == check.what);
+            check.not_claimed = gap.map(|(_, why)| *why);
+        }
     }
 
     pub fn add(&mut self, other: Self) {
@@ -90,14 +107,14 @@ impl Report {
             .peekable();
         if checks.peek().is_none() {
             "NOT CHECKED"
-        } else if checks.all(|check| check.found.is_ok()) {
+        } else if checks.all(Check::good) {
             "pass"
         } else {
             "FAIL"
         }
     }
 
-    /// Every row has to be checked and to pass.
+    /// Every row has to be checked and to pass, but for what is not claimed.
     pub fn passed(&self) -> bool {
         Row::ALL.iter().all(|row| self.verdict(*row) == "pass")
     }
@@ -117,15 +134,19 @@ impl Report {
                 self.verdict(row)
             );
         }
-        for (title, failed) in [("Failed", true), ("Passed", false)] {
+        for title in ["Failed", "Not claimed", "Passed"] {
             let _ = writeln!(out, "\n{title}:");
             for row in Row::ALL {
                 for check in self.checks.iter().filter(|check| check.row == row) {
-                    let label = format!("{} [{}] {}", row as usize, check.route, check.what);
-                    match &check.found {
-                        Err(why) if failed => drop(writeln!(out, "  {label}\n      {why}")),
-                        Ok(()) if !failed => drop(writeln!(out, "  {label}")),
-                        _ => {}
+                    let (part, why) = match (&check.found, check.not_claimed) {
+                        (Ok(()), _) => ("Passed", None),
+                        (Err(_), Some(agreed)) => ("Not claimed", Some(agreed)),
+                        (Err(why), None) => ("Failed", Some(why.as_str())),
+                    };
+                    if part == title {
+                        let label = format!("{} [{}] {}", row as usize, check.route, check.what);
+                        let _ = writeln!(out, "  {label}");
+                        let _ = why.map(|why| writeln!(out, "      {why}"));
                     }
                 }
             }
@@ -150,6 +171,32 @@ mod tests {
         assert!(report.passed());
         report.check(Row::Requests, "run", "b", Err("no".into()));
         assert_eq!(report.verdict(Row::Requests), "FAIL");
+        assert!(!report.passed());
+    }
+
+    /// An agreed gap does not fail its row, but it is never counted or listed as passed.
+    #[test]
+    fn a_gap_that_is_not_claimed_shows_and_hides_no_other_failure() {
+        let mut report = Report::default();
+        for row in Row::ALL {
+            report.check(row, "run", "a", Ok(()));
+        }
+        report.check(Row::Process, "run", "gap", Err("left".into()));
+        assert!(!report.passed());
+        report.leave_out(&[("gap", "agreed"), ("a", "passes anyway")]);
+        assert!(report.passed());
+        let shown = report.render();
+        assert!(
+            shown.contains("| 10 | Process | pass | 1 of 2 |"),
+            "{shown}"
+        );
+        assert!(
+            shown.contains("Not claimed:\n  10 [run] gap\n      agreed\n"),
+            "{shown}"
+        );
+        assert!(!shown.contains("passes anyway"), "{shown}");
+        report.check(Row::Process, "run", "another", Err("no".into()));
+        report.leave_out(&[("gap", "agreed")]);
         assert!(!report.passed());
     }
 

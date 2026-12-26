@@ -361,7 +361,7 @@ pub struct CommandExecutionDelta {
 /// older logs hold.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct FileChangeState {
-    /// Every file of the edit. `codex exec` gives neither text nor diff.
+    /// Every file of the edit. `codex exec` gives neither text nor diff. The log of the session has both.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changes: Vec<FileUpdate>,
     #[serde(default, skip_serializing_if = "Option::is_none", alias = "file_path")]

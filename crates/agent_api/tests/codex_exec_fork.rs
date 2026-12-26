@@ -62,6 +62,7 @@ async fn run(folder: &Path, fork: Fork<'_>) -> Ended {
         ("FAKE_CODEX_SCENARIO", fork.scenario.to_string()),
         ("FAKE_CODEX_PROGRAM_LOG", log.display().to_string()),
         ("FAKE_CODEX_SCRIPT", script.display().to_string()),
+        ("CODEX_HOME", folder.join("home").display().to_string()),
     ];
     let backend = CodexBackend::new(CodexBackendConfig {
         binary: Some(env!("CARGO_BIN_EXE_fake_codex_stream_exec_scenarios_agent_api").into()),

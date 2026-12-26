@@ -31,9 +31,9 @@ revisions may have already encountered some of them.
   `#[non_exhaustive]`. Git consumers matching every known command must now
   include a fallback too. Deny unfamiliar commands in policy checks. The
   supported set returned by `NonTuiCommand::all()` can grow.
-- `ThreadEvent` stays exhaustive and gains `ModelMetadataFallback`. Existing
-  exhaustive matches fail with `E0004`. Handle the notice as an advisory
-  status. It never settles a turn.
+- `ThreadEvent` is now `#[non_exhaustive]` and gains `ModelMetadataFallback` and
+  `Unknown`. Existing exhaustive matches fail with `E0004` until they have a
+  fallback arm. Handle the notice as an advisory status. It never settles a turn.
 - Codex's model-metadata fallback notice, when it is the first nonblank record
   after a successfully parsed thread-open event, now parses as
   `ThreadEvent::ModelMetadataFallback`. It used to fail with a missing-turn
@@ -95,8 +95,12 @@ revisions may have already encountered some of them.
   `codex app-server`. A fork gives text and thinking once per finished message,
   no longer in pieces, and says nothing while a command runs. It takes over
   what was said in the session and nothing else: not its extra folders, model
-  or effort. File edit contents are not available. See the
+  or effort. See the
   [streaming exec contract](docs/specs/codex-streaming-exec-contract.md).
+- A Codex run with `agent_api.tools.contents.v1` gives the text or the diff of
+  every finished file edit. `codex exec` does not print them, so they are read
+  from the log Codex keeps of the session. An edit that the log does not have
+  shows its paths and kinds only.
 - Codex refuses `agent_api.exec.non_interactive=false`, and any
   `backend.codex.exec.approval_policy` other than `never`, before anything
   starts. No run can ask for approval. Absent still means `true`.
