@@ -1,5 +1,7 @@
 //! The one page a person reads, which is also the commit's text, and the facts for Codex.
 
+use std::time::Duration;
+
 use super::{version::Version, Work, ATTEMPTS};
 
 /// One page. The rest is in the logs and in the commit.
@@ -90,9 +92,10 @@ impl Work<'_> {
                     ""
                 };
                 lines.push(format!(
-                    "Attempt {}, to repair: {}.{limit} What it says itself:\n\n{}",
+                    "Attempt {}, to repair: {}.{limit} {} What it says itself:\n\n{}",
                     at + 1,
                     attempt.repaired.join(", "),
+                    cost(attempt.took, attempt.tokens),
                     quote(&attempt.said)
                 ));
             }
@@ -118,6 +121,15 @@ impl Work<'_> {
         checks.push(format!("- Logs: {}", self.place.logs.display()));
         page.push(checks.join("\n"));
         Ok(page.join("\n\n") + "\n")
+    }
+}
+
+fn cost(took: Duration, tokens: Option<u64>) -> String {
+    let seconds = took.as_secs();
+    let took = format!("It took {} min {} s", seconds / 60, seconds % 60);
+    match tokens {
+        Some(tokens) => format!("{took} and {tokens} tokens, not counting cached input."),
+        None => format!("{took}. Codex did not say how many tokens it used."),
     }
 }
 

@@ -334,7 +334,8 @@ fn what_codex_repairs_is_on_a_local_branch_and_codex_got_no_credentials() {
          echo 'fn main() {}' > crates/xtask/src/main.rs\n\
          [ \"$run\" = 1 ] && exit 0\n\
          echo fixed > crates/codex/src/lib.rs\n\
-         printf '#[test]\\n#[ignore]\\nfn reads() {}\\n' > crates/codex/tests/reads.rs\n",
+         printf '#[test]\\n#[ignore]\\nfn reads() {}\\n' > crates/codex/tests/reads.rs\n\
+         printf 'tokens used\\n12,345\\n'; cat \"$answer\"\n",
     );
     let output = world.update(&[OLD]);
     let shown = text(&output);
@@ -363,6 +364,15 @@ fn what_codex_repairs_is_on_a_local_branch_and_codex_got_no_credentials() {
             .unwrap_or_else(|| panic!("no {part} in {message}"))
     };
     assert!(place(&format!("{TEST}: `reads` changed")) < place("said in run 2"));
+    let attempt = |number| message.split("Attempt ").nth(number).unwrap();
+    assert!(
+        attempt(1).contains(" s. Codex did not say how many tokens it used."),
+        "{message}"
+    );
+    assert!(
+        attempt(2).contains(" s and 12345 tokens, not counting cached input."),
+        "{message}"
+    );
     assert!(place("Look here first") < place("## Checks"));
     assert!(place("crates/xtask/src/main.rs") < place("## Checks"));
 
@@ -376,7 +386,8 @@ fn what_codex_repairs_is_on_a_local_branch_and_codex_got_no_credentials() {
     }
     let arguments = world.left("codex.log");
     assert!(
-        arguments.contains("--sandbox workspace-write --ignore-user-config"),
+        arguments.contains("exec --ignore-user-config")
+            && arguments.contains("default_permissions=\"agent_update\""),
         "{arguments}"
     );
     world.assert_tidy();

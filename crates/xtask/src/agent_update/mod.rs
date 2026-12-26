@@ -220,6 +220,8 @@ impl Place {
 struct Attempt {
     repaired: Vec<String>,
     said: String,
+    took: Duration,
+    tokens: Option<u64>,
     at_the_limit: bool,
 }
 
@@ -418,6 +420,8 @@ impl<'a> Work<'a> {
         self.attempts.push(Attempt {
             repaired: repaired.collect(),
             said: answer.said,
+            took: answer.took,
+            tokens: answer.tokens,
             at_the_limit: matches!(answer.ended, process::Ended::AtTheLimit),
         });
         if changed.is_empty() && !answer.ended.well() {

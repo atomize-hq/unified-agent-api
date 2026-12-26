@@ -54,6 +54,16 @@ pub fn end_of(log: &Path) -> String {
     end[from..].to_string()
 }
 
+/// `codex exec` ends its log with this number and its answer.
+pub fn tokens_used(log: &Path, said: &str) -> Option<u64> {
+    let bytes = fs::read(log).ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    let text = text.trim_end();
+    let mut lines = text.strip_suffix(said.trim()).unwrap_or(text).lines();
+    let number = lines.next_back()?.replace(',', "").parse().ok()?;
+    (lines.next_back()? == "tokens used").then_some(number)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -68,5 +78,26 @@ mod tests {
             "1 tests failed:\na::bad\n\n---- a::bad stdout ----\nleft: 1\n\n"
         );
         assert_eq!(failed_tests("test a ... ok\nerror: no\n"), None);
+    }
+
+    #[test]
+    fn the_tokens_are_those_at_the_end_and_never_a_guess() {
+        let folder = tempfile::tempdir().unwrap();
+        let log = folder.path().join("codex.log");
+        let used = |text: &str, said: &str| {
+            fs::write(&log, text).unwrap();
+            tokens_used(&log, said)
+        };
+        let end = "codex\nAll done.\ntokens used\n150,231\n";
+        assert_eq!(used(end, ""), Some(150_231));
+        assert_eq!(
+            used(&format!("{end}All done.\n"), "All done.\n"),
+            Some(150_231)
+        );
+        // What a file or the answer says is no count.
+        assert_eq!(used("tokens used\n5\nstill working\n", ""), None);
+        assert_eq!(used("tokens used\nnone\n", ""), None);
+        assert_eq!(used("", ""), None);
+        assert_eq!(tokens_used(&folder.path().join("none"), ""), None);
     }
 }
