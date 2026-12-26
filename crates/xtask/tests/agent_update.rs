@@ -220,6 +220,11 @@ impl World {
         command
             .args(["agent", "update", "codex", "--version"])
             .args(more)
+            .args(if more.contains(&"--free-gb") {
+                &[][..]
+            } else {
+                &["--free-gb", "0"]
+            })
             .current_dir(self.path("repo"))
             .env("PATH", format!("{}:{path}", self.path("bin").display()))
             .env("HOME", self.path("home"))
@@ -457,6 +462,15 @@ fn a_download_that_is_not_what_the_release_names_is_not_used() {
     );
     assert_eq!(world.left("codex.log"), "");
     assert_eq!(world.branches(), ["main"]);
+    world.assert_tidy();
+}
+
+#[test]
+fn a_run_without_enough_room_does_not_start() {
+    let world = World::new("exit 1\n");
+    let output = world.update(&[OLD, "--free-gb", "999999999"]);
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output));
+    assert!(text(&output).contains("GB free"), "{}", text(&output));
     world.assert_tidy();
 }
 

@@ -30,6 +30,7 @@ use text::{end_of, read, write};
 use version::Version;
 
 const ATTEMPTS: usize = 3;
+const COPIES: &str = "/var/tmp";
 const SKILL: &str = ".claude/skills/update-agent/SKILL.md";
 
 #[derive(Debug, ClapArgs)]
@@ -51,6 +52,9 @@ pub struct UpdateArgs {
     /// How long Codex may work in each of its three attempts.
     #[arg(long, default_value_t = 60.0)]
     minutes: f64,
+    /// How much room `/var/tmp` must have. A run fills about 12 GB there, and more when Codex builds too.
+    #[arg(long, default_value_t = 25)]
+    free_gb: u64,
 }
 
 /// Exit code 0 when the version passes, 1 when it does not, 2 when the command could not run.
@@ -87,12 +91,11 @@ fn update(args: &UpdateArgs) -> Result<bool, String> {
         eprintln!("Changes that are not committed are not part of this run.");
     }
 
+    enough_room(args.free_gb)?;
     let name = format!("{}-{}", args.agent, args.version);
     // Short, as some tests make sockets there, whose paths have a small limit. On disk, as builds need room.
     // And not in the repo: tools and agents also read what is in the folders above theirs.
-    let folder = tempfile::Builder::new()
-        .prefix("uaa-")
-        .tempdir_in("/var/tmp");
+    let folder = tempfile::Builder::new().prefix("uaa-").tempdir_in(COPIES);
     let folder = folder.map_err(|error| error.to_string())?;
     let scratch = folder.path().join("tmp");
     fs::create_dir(&scratch).map_err(|error| error.to_string())?;
@@ -149,6 +152,18 @@ fn lock(root: &Path) -> Result<fs::File, String> {
     rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive)
         .map_err(|_| "another `agent update` is running in this repo".to_string())?;
     Ok(file)
+}
+
+/// A full disk would look like failed checks, which Codex would then try to repair.
+fn enough_room(wanted: u64) -> Result<(), String> {
+    let disk = rustix::fs::statvfs(COPIES).map_err(|error| format!("{COPIES}: {error}"))?;
+    let free = disk.f_bavail * disk.f_frsize / 1_000_000_000;
+    if free < wanted {
+        return Err(format!(
+            "{COPIES} has {free} GB free, and a run wants {wanted} GB (--free-gb)"
+        ));
+    }
+    Ok(())
 }
 
 struct Place {
