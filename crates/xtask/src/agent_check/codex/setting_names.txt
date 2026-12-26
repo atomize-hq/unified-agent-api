@@ -252,5 +252,6 @@ allowed tool_output_token_limit
 allowed tool_suggest
 allowed tools
 allowed tui
+refused use_legacy_landlock
 allowed web_search
 refused windows

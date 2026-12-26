@@ -1,6 +1,7 @@
 //! Reads the names of all settings from Codex itself. No command lists them, but the program holds most of
 //! them as one text without separators, the others somewhere else, and how many there are.
-//! `--strict-config` tells whether a word is one of them.
+//! `--strict-config` tells whether a word is one of them. Codex also takes some features at the top, which is
+//! one more way to set them, so those are names there too.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -25,16 +26,26 @@ pub fn read(
 ) -> Result<BTreeSet<String>, String> {
     let codex = Codex { program, home };
     let listed = codex.ask(&["features", "list"])?;
-    let features = listed
+    let words = listed
         .lines()
-        .filter_map(|line| line.split_whitespace().next())
-        .map(|name| format!("features.{name}"));
-    let mut names: BTreeSet<String> = features.collect();
-    if names.is_empty() {
+        .filter_map(|line| line.split_whitespace().next());
+    let features: BTreeSet<&str> = words.collect();
+    if features.is_empty() {
         return Err("`codex features list` printed nothing".into());
     }
-    names.extend(codex.top_names(known)?);
+    let mut names = codex.top_names(known)?;
+    let at_the_top = codex.those(&features, Is::Feature)?;
+    names.extend(at_the_top.into_iter().map(str::to_string));
+    names.extend(features.iter().map(|name| format!("features.{name}")));
     Ok(names)
+}
+
+/// What Codex takes a name at the top for.
+#[derive(Clone, Copy, PartialEq)]
+enum Is {
+    Setting,
+    Feature,
+    Nothing,
 }
 
 struct Codex<'a> {
@@ -58,29 +69,30 @@ impl Codex<'_> {
         Ok(String::from_utf8_lossy(&text).into_owned())
     }
 
-    fn knows(&self, name: &str) -> Result<bool, String> {
+    fn takes(&self, name: &str) -> Result<Is, String> {
         let [setting, none] = [name, NO_NAME].map(|name| format!("{name}=1"));
         let said = self.ask(&["--strict-config", "-c", &setting, "-c", &none, "exec", "-"])?;
         // It names the first thing it does not accept: this name, its value, or the one that is none.
-        // An old name of a feature is taken at the top too, and its value is then wrong "in `features`".
-        let old_name = name != "features" && said.contains("in `features`");
-        if old_name || said.contains(&format!("unknown configuration field `{name}`")) {
-            Ok(false)
+        // The value of a feature is wrong "in `features`", also when the name is at the top.
+        if name != "features" && said.contains("in `features`") {
+            Ok(Is::Feature)
+        } else if said.contains(&format!("unknown configuration field `{name}`")) {
+            Ok(Is::Nothing)
         } else if said.contains("Error loading config.toml") {
-            Ok(true)
+            Ok(Is::Setting)
         } else {
             Err(format!("Codex did not say whether `{name}` is a setting"))
         }
     }
 
-    /// Those of `names` that Codex knows.
-    fn known<'n>(&self, names: &BTreeSet<&'n str>) -> Result<Vec<&'n str>, String> {
+    /// Those of `names` that Codex takes for this.
+    fn those<'n>(&self, names: &BTreeSet<&'n str>, what: Is) -> Result<Vec<&'n str>, String> {
         let names: Vec<_> = names.iter().copied().collect();
         let answers = thread::scope(|scope| {
             let part = names.len().div_ceil(AT_ONCE).max(1);
             let asked = names.chunks(part).map(|names| {
                 scope.spawn(move || {
-                    let answers = names.iter().map(|name| Ok((*name, self.knows(name)?)));
+                    let answers = names.iter().map(|name| Ok((*name, self.takes(name)?)));
                     answers.collect::<Result<Vec<_>, String>>()
                 })
             });
@@ -90,8 +102,8 @@ impl Codex<'_> {
                 ended.map(|part| part.unwrap_or_else(|_| Err("asking Codex failed".into())));
             ended.collect::<Result<Vec<_>, _>>()
         })?;
-        let known = answers.into_iter().flatten().filter(|(_, known)| *known);
-        Ok(known.map(|(name, _)| name).collect())
+        let taken = answers.into_iter().flatten().filter(|(_, is)| *is == what);
+        Ok(taken.map(|(name, _)| name).collect())
     }
 
     fn top_names(&self, known: &BTreeSet<&str>) -> Result<BTreeSet<String>, String> {
@@ -99,7 +111,7 @@ impl Codex<'_> {
         let (total, texts) = texts(&program)?;
         let mut asked: BTreeSet<&str> = known.iter().copied().collect();
         asked.retain(|name| !name.contains('.'));
-        let mut names: BTreeSet<&str> = self.known(&asked)?.into_iter().collect();
+        let mut names: BTreeSet<&str> = self.those(&asked, Is::Setting)?.into_iter().collect();
         let mut before = usize::MAX;
         // Every name found can part others from each other.
         while names.len() < total && names.len() != before {
@@ -107,7 +119,7 @@ impl Codex<'_> {
             for text in &texts {
                 let mut possible = between(text, &names);
                 possible.retain(|name| asked.insert(name));
-                names.extend(self.known(&possible)?);
+                names.extend(self.those(&possible, Is::Setting)?);
                 if names.len() == total {
                     break;
                 }
@@ -120,7 +132,7 @@ impl Codex<'_> {
             let (likely, others): (Vec<_>, Vec<_>) =
                 words.into_iter().partition(|word| word.contains('_'));
             for part in likely.chunks(1000).chain(others.chunks(1000)) {
-                names.extend(self.known(&part.iter().copied().collect())?);
+                names.extend(self.those(&part.iter().copied().collect(), Is::Setting)?);
                 if names.len() == total {
                     break;
                 }
