@@ -18,7 +18,7 @@ use super::{
     report::Report,
     script::{
         all_text, call_id, Call, Failure, Item, ModelRequest, Reply, Turn, CACHED_TOKENS,
-        INPUT_TOKENS, OUTPUT_TOKENS, SECRET_IN_ERROR, WRITTEN,
+        INPUT_TOKENS, OUTPUT_TOKENS, REASONING_TOKENS, SECRET_IN_ERROR, WRITTEN,
     },
     server::HttpReply,
     Agent, BackendOptions, KEY_ENV,
@@ -161,8 +161,8 @@ impl Agent for ClaudeCode {
             Unknown {
                 route: Route::Run,
                 what: "item",
-                after: r#"{"type":"tool_use""#,
-                changes: &[(r#"{"type":"tool_use""#, r#"{"type":"uaa_check_unknown""#)],
+                after: r#""input":{"command":"#,
+                changes: &[(r#""type":"tool_use""#, r#""type":"uaa_check_unknown""#)],
             },
         ]
     }
@@ -282,7 +282,8 @@ fn turn_events(turn: &Turn, round: usize) -> String {
     send(
         "message_delta",
         json!({"delta": {"stop_reason": reason, "stop_sequence": null},
-               "usage": {"output_tokens": OUTPUT_TOKENS}}),
+               "usage": {"output_tokens": OUTPUT_TOKENS,
+                         "output_tokens_details": {"thinking_tokens": REASONING_TOKENS}}}),
     );
     send("message_stop", json!({}));
     body
@@ -298,12 +299,13 @@ fn tool_use(call: &Call) -> (String, Value) {
         Call::WriteFile(name) => ("Write", json!({"file_path": name, "content": WRITTEN})),
         Call::WebSearch(query) => ("WebSearch", json!({ "query": query })),
         Call::ToDo(step) => (
-            "TodoWrite",
-            json!({"todos": [{"content": step, "status": "in_progress", "activeForm": step}]}),
+            "TaskCreate",
+            json!({"subject": "a step", "description": step}),
         ),
         Call::SubAgent(task) => (
             "Agent",
-            json!({"description": "a task", "prompt": task, "subagent_type": "general-purpose"}),
+            json!({"description": "a task", "prompt": task, "subagent_type": "general-purpose",
+                   "run_in_background": false}),
         ),
         // It answers in the call that started it.
         Call::WaitForSubAgent(_) => ("Bash", json!({"command": "true"})),
