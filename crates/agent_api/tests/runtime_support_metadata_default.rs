@@ -1,36 +1,41 @@
-use std::fs;
-use std::path::Path;
+use std::{collections::BTreeMap, fs, path::Path};
 
-use agent_api::{list_runtime_support, resolve_runtime_support, RuntimeSupportRecord};
+use agent_api::{list_runtime_support, resolve_runtime_support};
 
-fn latest_validated_version(target_triple: &str) -> String {
-    let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("agent_api crate directory parent")
-        .parent()
-        .expect("workspace root");
-
-    fs::read_to_string(
-        workspace_root
-            .join("cli_manifests/codex/pointers/latest_validated")
-            .join(format!("{target_triple}.txt")),
-    )
-    .expect("read committed latest_validated pointer")
-    .trim()
-    .to_string()
-}
-
+/// The versions of every agent are there without any backend feature, and are those of its pointer files.
 #[test]
-fn codex_runtime_support_metadata_is_available_without_backend_features() {
-    let expected = RuntimeSupportRecord {
-        runtime_family: "codex".to_string(),
-        target_triple: "x86_64-unknown-linux-musl".to_string(),
-        version: latest_validated_version("x86_64-unknown-linux-musl"),
-    };
-    let resolved = resolve_runtime_support("codex", "x86_64-unknown-linux-musl")
-        .expect("resolve codex tuple without backend feature");
-    assert_eq!(resolved, expected);
-
-    let listed = list_runtime_support("codex").expect("list codex tuples without backend feature");
-    assert!(listed.contains(&resolved), "{listed:?}");
+fn every_agent_has_its_validated_versions() {
+    let manifests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../cli_manifests");
+    let mut agents = Vec::new();
+    for folder in fs::read_dir(manifests).unwrap() {
+        let folder = folder.unwrap();
+        let Ok(pointers) = fs::read_dir(folder.path().join("pointers/latest_validated")) else {
+            continue;
+        };
+        let agent = folder.file_name().into_string().unwrap();
+        let committed: BTreeMap<_, _> = pointers
+            .map(|pointer| {
+                let path = pointer.unwrap().path();
+                let target = path.file_stem().unwrap().to_str().unwrap().to_string();
+                let version = fs::read_to_string(&path).unwrap().trim().to_string();
+                (target, version)
+            })
+            .filter(|(_, version)| version != "none")
+            .collect();
+        let listed = list_runtime_support(&agent).unwrap();
+        for record in &listed {
+            assert_eq!(record.runtime_family, agent);
+            let found = resolve_runtime_support(&agent, &record.target_triple).unwrap();
+            assert_eq!(found, *record);
+        }
+        let listed: BTreeMap<_, _> = listed
+            .into_iter()
+            .map(|record| (record.target_triple, record.version))
+            .collect();
+        assert_eq!(listed, committed, "{agent}");
+        agents.push(agent);
+    }
+    for agent in ["claude_code", "codex"] {
+        assert!(agents.iter().any(|found| found == agent), "{agent}");
+    }
 }

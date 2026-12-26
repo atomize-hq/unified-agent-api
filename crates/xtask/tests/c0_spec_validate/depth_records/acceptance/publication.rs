@@ -303,6 +303,11 @@ fn a_backend_added_beside_a_record_is_an_ordinary_change() {
     models.retain(|model| registry.find(&model.agent_id).is_some());
     assert_eq!(models.len(), 1);
     write_text(&at(paths[2]), &advertising::projection::render(&models));
+    let versions = xtask::support_matrix::render_agent_api_runtime_support_data(temp.path());
+    write_text(
+        &at(xtask::support_matrix::AGENT_API_RUNTIME_SUPPORT_DATA_OUTPUT_PATH),
+        &versions.unwrap(),
+    );
     let tip = commit_all(temp.path());
     // A revision on its own still has to have every backend that this build has.
     let alone = advertising::revision::Revision::tip(temp.path(), &tip);

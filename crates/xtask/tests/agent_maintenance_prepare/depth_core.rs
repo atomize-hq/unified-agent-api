@@ -93,7 +93,7 @@ fn workspace(agent: &str) -> (tempfile::TempDir, AgentRegistry, Args) {
         }
     }
     projection.sort_by(|a, b| a.target_triple.cmp(&b.target_triple));
-    let bundle=support_matrix::render_publication_artifacts("Normative introduction.\n\n<!-- support-matrix-published:start -->\n<!-- support-matrix-published:end -->\n", &[], support_matrix::render_agent_api_runtime_support_data_from_projection(&projection, &["codex"])).unwrap();
+    let bundle=support_matrix::render_publication_artifacts("Normative introduction.\n\n<!-- support-matrix-published:start -->\n<!-- support-matrix-published:end -->\n", &[], support_matrix::render_agent_api_runtime_support_data_from_projection(&projection)).unwrap();
     for (path, bytes) in [
         (support_matrix::JSON_OUTPUT_PATH, bundle.json),
         (support_matrix::MARKDOWN_OUTPUT_PATH, bundle.markdown),

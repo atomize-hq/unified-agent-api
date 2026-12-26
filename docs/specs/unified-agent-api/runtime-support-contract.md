@@ -14,7 +14,7 @@ Normative language: this contract uses RFC 2119 requirement keywords (`MUST`, `M
 ## Locked contract assumptions
 
 1. The public consumer is the published `unified-agent-api` library crate, not repo-local file readers.
-2. This is a **generic runtime support contract, Codex first implementation**.
+2. This is a **generic runtime support contract**. It answers for every agent whose support table is published.
 3. This surface is a **library-only validated-runtime projection**, not a replacement for the support
    matrix contract.
 4. The first contract revision publishes one resolved `latest_validated` version per
@@ -142,7 +142,7 @@ Coverage expectations:
 
 - Always:
   - keep the contract generic across runtime families
-  - keep Codex as the first implementation only, not the only supported shape
+  - embed every agent whose support table is published, without a list of agents in code
   - use full `target_triple` identity
   - derive runtime support metadata from committed repo truth
   - keep this library surface limited to the `latest_validated` projection for v1
@@ -221,7 +221,7 @@ The embedded metadata MUST be derived from committed repo truth, initially:
 - `cli_manifests/<agent>/versions/*.json`
 - any registry/publication gate needed to determine whether the runtime family is enrolled for publication
 
-Codex is the first implementation target.
+Every agent whose support table is published is embedded.
 The contract and derivation code MUST remain generic enough to onboard later runtime families without
 redefining the API.
 
@@ -248,7 +248,7 @@ It MUST NOT widen `requested_control_plane_actions` beyond the current normative
 This contract is satisfied when all of the following are true:
 
 1. `unified-agent-api` exposes a library-level generic runtime-support API.
-2. The public API is generic by runtime family and target triple, with Codex as the first implemented family.
+2. The public API is generic by runtime family and target triple, and answers for every published agent.
 3. The surface exposes only the `latest_validated` projection for this contract revision.
 4. The surface returns versions only; binary sourcing and integrity remain consumer-owned.
 5. Consumers do not need a repo checkout or direct manifest file access to use the API.

@@ -278,6 +278,8 @@ fn materialize_minimal_valid_claude_dir(claude_dir: &Path) {
     write_json(
         &claude_dir.join("current.json"),
         &json!({
+            "snapshot_schema_version": 2,
+            "mode": "union",
             "expected_targets": [REQUIRED_TARGET],
             "inputs": [{
                 "target_triple": REQUIRED_TARGET,
@@ -288,6 +290,11 @@ fn materialize_minimal_valid_claude_dir(claude_dir: &Path) {
         }),
     );
 
+    let rules = workspace_root().join("cli_manifests/claude_code/RULES.json");
+    write_text(
+        &claude_dir.join("RULES.json"),
+        &fs::read_to_string(rules).expect("read the real rules"),
+    );
     write_text(
         &claude_dir
             .join("pointers")
@@ -306,6 +313,7 @@ fn materialize_minimal_valid_claude_dir(claude_dir: &Path) {
     write_json(
         &claude_dir.join("versions").join(format!("{VERSION}.json")),
         &json!({
+            "schema_version": 1,
             "semantic_version": VERSION,
             "status": "validated",
             "coverage": {

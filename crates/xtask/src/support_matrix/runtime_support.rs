@@ -1,13 +1,13 @@
 //! The runtime support projection: the `latest_validated` version of each expected target, as
-//! `crates/agent_api/src/runtime_support_data.rs` embeds it for the families that embed one.
+//! `crates/agent_api/src/runtime_support_data.rs` embeds it for every agent the shared API has.
 
 use std::{collections::BTreeSet, fmt::Write as _};
 
-use agent_api::RuntimeSupportRecord;
+use agent_api::{
+    AgentWrapperBackendOptions, AgentWrapperGateway, AgentWrapperKind, RuntimeSupportRecord,
+};
 
 use super::derive::LoadedAgentRoot;
-
-pub(super) const EMBEDDED_RUNTIME_SUPPORT_FAMILIES: &[&str] = &["codex"];
 
 pub(super) fn derive_validated_runtime_support_for_loaded_roots(
     roots: &[LoadedAgentRoot],
@@ -95,16 +95,49 @@ fn derive_runtime_support_projection_for_loaded_root(
     Ok(records)
 }
 
+/// One list for each agent, and the table that finds an agent's list by its name.
 pub fn render_agent_api_runtime_support_data_from_projection(
     projection: &[RuntimeSupportProjectionRecord],
-    runtime_families: &[&str],
 ) -> String {
+    let mut rendered = render_runtime_support_lists(projection);
+    rendered.push_str("\nconst RUNTIME_SUPPORT: &[(&str, &[EmbeddedRuntimeSupportRecord])] = &[\n");
+    for family in families(projection) {
+        let _ = writeln!(
+            rendered,
+            "    (\"{family}\", {}),",
+            runtime_family_symbol(family)
+        );
+    }
+    rendered.push_str("];\n");
+    rendered
+}
+
+fn families(projection: &[RuntimeSupportProjectionRecord]) -> BTreeSet<&str> {
+    let names = projection
+        .iter()
+        .map(|record| record.runtime_family.as_str());
+    names
+        .filter(|name| runtime_support_family_is_embedded(name))
+        .collect()
+}
+
+/// The API embeds the versions of the agents it can create by name.
+pub fn runtime_support_family_is_embedded(runtime_family: &str) -> bool {
+    AgentWrapperKind::new(runtime_family).is_ok_and(|kind| {
+        let mut gateway = AgentWrapperGateway::new();
+        let created = gateway.register_by_name(&kind, AgentWrapperBackendOptions::default());
+        created.is_ok()
+    })
+}
+
+/// The lists alone, which is all that revisions before the table have.
+pub fn render_runtime_support_lists(projection: &[RuntimeSupportProjectionRecord]) -> String {
     let mut rendered = String::from(
         "// This file is derived from committed repo truth.\n\
          // Validate it with `cargo test -p xtask --all-targets`.\n\n",
     );
 
-    for runtime_family in runtime_families {
+    for runtime_family in families(projection) {
         let symbol = runtime_family_symbol(runtime_family);
         let _ = writeln!(
             rendered,
@@ -113,7 +146,7 @@ pub fn render_agent_api_runtime_support_data_from_projection(
 
         for record in projection
             .iter()
-            .filter(|record| record.runtime_family == *runtime_family)
+            .filter(|record| record.runtime_family == runtime_family)
         {
             let latest_validated = match &record.latest_validated {
                 Some(version) => format!("Some(\"{version}\")"),

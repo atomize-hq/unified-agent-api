@@ -35,7 +35,6 @@ pub use derive::derive_validated_runtime_support_for_test_roots;
 pub use derive::render_agent_api_runtime_support_data;
 pub use derive::render_agent_api_runtime_support_data_for_agent_root;
 pub use derive::render_agent_api_runtime_support_data_for_test_roots;
-pub use derive::runtime_support_family_is_embedded;
 pub use publication::{
     render_markdown_projection, render_publication_artifacts, render_publication_bundle,
     PublicationBundle, SupportMatrixArtifact,
@@ -243,5 +242,6 @@ fn generate_publication_artifacts_with(
 }
 
 pub use runtime_support::{
-    render_agent_api_runtime_support_data_from_projection, RuntimeSupportProjectionRecord,
+    render_agent_api_runtime_support_data_from_projection, render_runtime_support_lists,
+    runtime_support_family_is_embedded, RuntimeSupportProjectionRecord,
 };
