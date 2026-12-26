@@ -49,7 +49,8 @@ pub struct UpdateArgs {
     /// Its effort. The default is the one in your Codex settings.
     #[arg(long)]
     effort: Option<String>,
-    /// How long Codex may work in each of its three attempts.
+    /// How long Codex may work in each of its three attempts. Then it is stopped with all it started. On a Mac,
+    /// a program that cut itself loose from Codex can be left running, also when you stop the run yourself.
     #[arg(long, default_value_t = 60.0)]
     minutes: f64,
     /// How much room `/var/tmp` must have. A run fills about 12 GB there, and more when Codex builds too.

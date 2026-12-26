@@ -519,15 +519,19 @@ fn the_time_limit_ends_codex_and_all_it_started() {
     );
     let child = world.left("child");
     assert!(!child.is_empty());
-    let alive = Command::new("ps")
-        .args(["-o", "stat=", "-p", &child])
-        .output()
-        .unwrap();
-    let state = String::from_utf8(alive.stdout).unwrap();
-    assert!(
-        state.trim().is_empty() || state.starts_with('Z'),
-        "{child} is {state}"
-    );
+    // It has its own session and lost its parent. Only Linux lets the command find such a program, so
+    // elsewhere it may go on, here until its 300 seconds are over.
+    if cfg!(target_os = "linux") {
+        let alive = Command::new("ps")
+            .args(["-o", "stat=", "-p", &child])
+            .output()
+            .unwrap();
+        let state = String::from_utf8(alive.stdout).unwrap();
+        assert!(
+            state.trim().is_empty() || state.starts_with('Z'),
+            "{child} is {state}"
+        );
+    }
     assert_eq!(world.branches(), ["main"]);
     world.assert_tidy();
 }
