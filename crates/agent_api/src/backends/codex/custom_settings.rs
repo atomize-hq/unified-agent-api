@@ -25,6 +25,8 @@ const REFUSED: &[&str] = &[
     "default_permissions",
     "permissions",
     "windows",
+    // A feature that Codex also takes at the top.
+    "use_legacy_landlock",
     // Approval prompts.
     "approval_policy",
     "approvals_reviewer",

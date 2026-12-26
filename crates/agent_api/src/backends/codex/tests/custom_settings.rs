@@ -63,6 +63,31 @@ fn every_name_a_shared_option_decides_is_refused() {
         }
     }
     must_not_set(json!({"features": {" Hooks ": true}}), "features.hooks");
+    // The only feature that 0.156.1 takes at the top too.
+    let landlock = "use_legacy_landlock";
+    for name in [
+        "use__legacy_landlock",
+        "uselegacylandlock",
+        "_use_legacy_landlock_",
+    ] {
+        must_not_set(json!({ name: true }), landlock);
+        must_not_set(
+            json!({"features": {name: true}}),
+            "features.use_legacy_landlock",
+        );
+    }
+    for name in [
+        "USE_LEGACY_LANDLOCK",
+        "use-legacy-landlock",
+        " use_legacy_landlock ",
+    ] {
+        // No plain name, so it does not even get as far as the list.
+        assert!(ask(json!({ name: true })).is_err(), "{name}");
+        must_not_set(
+            json!({"features": {name: true}}),
+            "features.use_legacy_landlock",
+        );
+    }
     for owner in TOOL_OWNERS {
         for name in TOOL_APPROVAL {
             let refused = format!("{name} in {owner}");

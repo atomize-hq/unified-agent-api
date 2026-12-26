@@ -47,7 +47,7 @@ and `_`.
 | What it would decide | Refused |
 |---|---|
 | Model and effort | `model`, `model_reasoning_effort`, `plan_mode_reasoning_effort` |
-| Safety level and extra folders | `sandbox_mode`, `sandbox_workspace_write`, `sandbox_permissions`, `default_permissions`, `permissions`, `windows`; under `features`: `use_legacy_landlock`, `network_proxy`, `windows_sandbox_service`, `enable_experimental_windows_sandbox`, `experimental_windows_sandbox` |
+| Safety level and extra folders | `sandbox_mode`, `sandbox_workspace_write`, `sandbox_permissions`, `default_permissions`, `permissions`, `windows`, `use_legacy_landlock`; under `features`: `use_legacy_landlock`, `network_proxy`, `windows_sandbox_service`, `enable_experimental_windows_sandbox`, `experimental_windows_sandbox` |
 | Approvals | `approval_policy`, `approvals_reviewer`, `auto_review`, `browser_use`, `computer_use`; `default_tools_approval_mode` and `approval_mode` at any depth under `mcp_servers`, `apps` and `plugins`; under `features`: `exec_permission_approvals`, `request_permissions`, `guardian_approval`, `guardianv2`, `request_permissions_tool`, `write_stdin_approval` |
 | Approvals, through a hook | See the next section |
 | The project switch | `projects`, `project_root_markers` |
