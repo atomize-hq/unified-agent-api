@@ -1,0 +1,1 @@
+# The settings of the pinned Claude Code, each `allowed` or `refused` as a custom setting.

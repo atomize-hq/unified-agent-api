@@ -1,11 +1,11 @@
 //! `agent check <agent>`: runs the real CLI against a fake model server on this computer, and
 //! reports each row of `docs/specs/agent-support-checklist.md`.
 //!
-//! `script.rs`, `server.rs`, `bench.rs`, `checks.rs` and `report.rs` know no agent. A new agent is
-//! one more file like `codex.rs`.
+//! Only `codex.rs`, `claude_code.rs` and their folders know an agent. A new agent is one more such file.
 
 mod bench;
 mod checks;
+mod claude_code;
 mod codex;
 mod names;
 mod outcomes;
@@ -32,7 +32,7 @@ use crate::{agent_registry::AgentRegistry, agent_update};
 use bench::{Bench, Place, Unknown};
 pub(crate) use names::compare as compare_setting_names;
 use report::Report;
-use script::{ModelRequest, Reply};
+use script::{Call, ModelRequest, Reply};
 use server::HttpReply;
 
 const KEY_ENV: &str = "UAA_CHECK_KEY";
@@ -98,6 +98,10 @@ pub(crate) trait Agent: Sync {
     /// `None` for anything but a model request.
     fn read_model_request(&self, target: &str, body: &Value) -> Option<ModelRequest>;
     fn write_model_reply(&self, reply: &Reply, round: usize) -> HttpReply;
+    /// What the model says to use one tool and then give its answer, reply by reply.
+    fn replies_with(&self, call: Call, answer: &str) -> Vec<Reply> {
+        vec![script::call(call), script::say(answer)]
+    }
     /// One line of a made-up type for each place where the CLI's output has types.
     fn unknown_events(&self) -> &'static [Unknown];
     /// A line that is no valid JSON, on a route that goes on reading after one.
@@ -108,7 +112,7 @@ pub(crate) trait Agent: Sync {
     fn own_checks(&self, bench: &Bench, report: &mut Report) -> Result<(), String>;
 }
 
-static AGENTS: [&dyn Agent; 1] = [&codex::Codex];
+static AGENTS: [&dyn Agent; 2] = [&claude_code::ClaudeCode, &codex::Codex];
 
 /// Exit code 0 when every row passed, 1 when one did not, 2 when the check could not run.
 pub fn run(command: AgentCommand) -> i32 {

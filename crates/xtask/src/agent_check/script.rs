@@ -28,8 +28,8 @@ pub enum Call {
     WebSearch(String),
     ToDo(String),
     SubAgent(String),
-    /// Wait for the sub-agent that the last tool call started. Holds what that call gave back, which
-    /// only the request for this reply knows.
+    /// Wait for the sub-agent that the last tool call started, for an agent that needs a second call to
+    /// get its answer. Holds what the first call gave back, which only the request for this reply knows.
     WaitForSubAgent(String),
     /// The `echo` tool of the check's own MCP server.
     Mcp(String),

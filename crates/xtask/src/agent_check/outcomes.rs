@@ -246,21 +246,8 @@ pub fn tools(bench: &Bench, report: &mut Report, route: Route) -> Result<(), Str
     let name = route.name();
     let message_kinds = &text(bench, report, route)?;
     for case in tool_cases() {
-        let replies = match case.call {
-            // A provider runs its own search within one reply, so the answer comes with it.
-            Call::WebSearch(_) => vec![Reply::Turn(Turn {
-                calls: vec![case.call],
-                say: Some(ANSWER.into()),
-                ..Turn::default()
-            })],
-            // What a sub-agent answers comes with a later call that waits for it.
-            Call::SubAgent(_) => vec![
-                call(case.call),
-                call(Call::WaitForSubAgent(String::new())),
-                say(ANSWER),
-            ],
-            _ => vec![call(case.call), say(ANSWER)],
-        };
+        let replies = bench.agent.replies_with(case.call, ANSWER);
+        let needed = replies.len();
         // The child's task is longer than the prompt's, so that no reply is meant for both.
         let scripts = vec![
             Script::new("CHILD-MARK", vec![say("child done")]),
@@ -270,7 +257,7 @@ pub fn tools(bench: &Bench, report: &mut Report, route: Route) -> Result<(), Str
         let seen = world.run(Ask::new(route, "use the tool"));
         let what = |rest: &str| format!("{}: {rest}", case.name);
 
-        if case.name != "web search" && seen.tool_outputs().is_empty() {
+        if seen.requests.len() < needed {
             return Err(format!(
                 "the {} scenario did not run on the {name} route: {}",
                 case.name,
@@ -436,14 +423,7 @@ pub fn failed_command(bench: &Bench, report: &mut Report, route: Route) -> Resul
         vec![call(Call::Shell("exit 3".into())), say(ANSWER)],
     );
     let seen = bench.one("failed-command", vec![script], Ask::new(route, "fail"))?;
-    let results: Vec<_> = seen
-        .of(Kind::ToolResult)
-        .filter(|event| {
-            tool(event, "kind")
-                .as_str()
-                .is_some_and(|kind| kind.starts_with("command"))
-        })
-        .collect();
+    let results: Vec<_> = seen.of(Kind::ToolResult).collect();
     let codes: Vec<_> = results
         .iter()
         .map(|event| tool(event, "exit_code"))
@@ -478,15 +458,12 @@ pub fn failed_command(bench: &Bench, report: &mut Report, route: Route) -> Resul
 pub fn slow_caller(bench: &Bench, report: &mut Report, route: Route) -> Result<(), String> {
     let name = route.name();
     let queries: Vec<_> = (0..90).map(|at| format!("QUERY-{at}-MARK")).collect();
-    let turn = Turn {
-        calls: queries.iter().cloned().map(Call::WebSearch).collect(),
-        say: Some(ANSWER.into()),
-        ..Turn::default()
-    };
-    let scripts = vec![Script::new("look", vec![Reply::Turn(turn)])];
+    // One call for each reply. An agent may run several calls of one reply in any order.
+    let calls = queries.iter().cloned().map(Call::Mcp).map(call);
+    let scripts = vec![Script::new("look", calls.chain([say(ANSWER)]).collect())];
     let ask = Ask::new(route, "look")
         .with(CONTENTS, json!(true))
-        .read_after(Duration::from_secs(4));
+        .read_after(Duration::from_secs(8));
     let seen = bench.one("slow-caller", scripts, ask)?;
     let done: Vec<_> = seen
         .of(Kind::ToolResult)

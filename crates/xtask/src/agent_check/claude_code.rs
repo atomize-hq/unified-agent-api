@@ -1,0 +1,317 @@
+//! Everything the check knows about Claude Code: its settings, its model protocol and its wrapper.
+
+use std::{
+    collections::BTreeSet,
+    fs, io,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+use agent_api::{
+    backends::claude_code::{ClaudeCodeBackend, ClaudeCodeBackendConfig},
+    AgentWrapperBackend,
+};
+use serde_json::{json, Value};
+
+use super::{
+    bench::{Bench, Place, Route, Unknown},
+    report::Report,
+    script::{
+        all_text, call_id, Call, Failure, Item, ModelRequest, Reply, Turn, CACHED_TOKENS,
+        INPUT_TOKENS, OUTPUT_TOKENS, SECRET_IN_ERROR, WRITTEN,
+    },
+    server::HttpReply,
+    Agent, BackendOptions, KEY_ENV,
+};
+
+pub struct ClaudeCode;
+
+const CUSTOM_SETTINGS: &str = "backend.claude_code.config.v1";
+
+impl Agent for ClaudeCode {
+    fn id(&self) -> &'static str {
+        "claude_code"
+    }
+
+    fn target(&self) -> Option<&'static str> {
+        match (std::env::consts::OS, std::env::consts::ARCH) {
+            ("macos", "aarch64") => Some("darwin-arm64"),
+            ("linux", "x86_64") => Some("linux-x64"),
+            _ => None,
+        }
+    }
+
+    fn program(&self, _target: &str) -> String {
+        "package/claude".into()
+    }
+
+    fn models(&self) -> [&'static str; 2] {
+        ["claude-sonnet-4-6", "claude-opus-4-6"]
+    }
+
+    /// The key comes from the environment, as it does for a person who has one.
+    fn write_settings(&self, place: &Place) -> io::Result<()> {
+        let [model, _] = self.models();
+        let url = &place.server_url;
+        let settings = json!({
+            "model": model,
+            "apiKeyHelper": format!("printf %s \"${KEY_ENV}\""),
+            "env": {
+                "ANTHROPIC_BASE_URL": url,
+                "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+                "CLAUDE_CODE_MAX_RETRIES": "0",
+            },
+        });
+        fs::write(place.settings.join("settings.json"), settings.to_string())?;
+        let state = json!({"mcpServers": {"check": {"type": "http", "url": format!("{url}/mcp")}}});
+        fs::write(place.settings.join(".claude.json"), state.to_string())
+    }
+
+    fn settings_with_model(&self, model: &str) -> String {
+        json!({ "model": model }).to_string()
+    }
+
+    fn instructions_file(&self) -> &'static str {
+        "CLAUDE.md"
+    }
+
+    fn custom_settings(&self) -> (&'static str, Value, &'static str) {
+        let settings = json!({"language": "SETTING-MARK"});
+        (CUSTOM_SETTINGS, settings, "SETTING-MARK")
+    }
+
+    fn setting_names(
+        &self,
+        _program: &Path,
+        _home: &Path,
+        _known: &BTreeSet<&str>,
+    ) -> Result<BTreeSet<String>, String> {
+        Err("missing: nothing here reads the names of Claude Code's settings yet".into())
+    }
+
+    fn sorted_setting_names(&self) -> &'static str {
+        include_str!("claude_code/setting_names.txt")
+    }
+
+    fn settings_file_in(&self, folder: &Path) -> PathBuf {
+        folder.join(".claude/settings.json")
+    }
+
+    fn settings_env(&self, place: &Place) -> (&'static str, PathBuf) {
+        ("CLAUDE_CONFIG_DIR", place.settings.clone())
+    }
+
+    fn backend(&self, place: &Place, options: BackendOptions) -> Arc<dyn AgentWrapperBackend> {
+        Arc::new(ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+            binary: Some(place.launcher.clone()),
+            claude_home: Some(place.settings.clone()),
+            allow_mcp_write: options.allow_mcp_write,
+            allow_external_sandbox_exec: options.allow_external_sandbox,
+            ..ClaudeCodeBackendConfig::default()
+        }))
+    }
+
+    fn is_run(&self, arguments: &str) -> bool {
+        arguments.split_whitespace().any(|word| word == "--print")
+    }
+
+    fn mcp_list_arguments(&self) -> &'static [&'static str] {
+        &["mcp", "list"]
+    }
+
+    fn read_model_request(&self, target: &str, body: &Value) -> Option<ModelRequest> {
+        if target.split('?').next() != Some("/v1/messages") {
+            return None;
+        }
+        let messages = body["messages"].as_array()?.iter();
+        let items = messages
+            .filter(|message| message["role"] == "user")
+            .flat_map(|message| match &message["content"] {
+                Value::Array(blocks) => blocks.iter().filter_map(item).collect(),
+                text => vec![Item::User(all_text(text))],
+            });
+        Some(ModelRequest {
+            model: body["model"].as_str().map(str::to_string),
+            effort: body["output_config"]["effort"].as_str().map(str::to_string),
+            text: all_text(body),
+            items: items.collect(),
+        })
+    }
+
+    fn write_model_reply(&self, reply: &Reply, round: usize) -> HttpReply {
+        match reply {
+            Reply::Turn(turn) => HttpReply {
+                status: 200,
+                content_type: "text/event-stream",
+                body: turn_events(turn, round),
+            },
+            Reply::Fail(failure) => failed(*failure),
+            Reply::Hang => HttpReply::json(500, &json!({})),
+        }
+    }
+
+    fn unknown_events(&self) -> &'static [Unknown] {
+        &[
+            Unknown {
+                route: Route::Run,
+                what: "event",
+                after: r#"{"type":"assistant""#,
+                changes: &[(r#"{"type":"assistant""#, r#"{"type":"uaa_check_unknown""#)],
+            },
+            Unknown {
+                route: Route::Run,
+                what: "item",
+                after: r#"{"type":"tool_use""#,
+                changes: &[(r#"{"type":"tool_use""#, r#"{"type":"uaa_check_unknown""#)],
+            },
+        ]
+    }
+
+    fn broken_line(&self) -> Option<&'static Unknown> {
+        Some(&Unknown {
+            route: Route::Run,
+            what: "broken line",
+            after: r#"{"type":"assistant""#,
+            changes: &[(r#"{"type":"#, r#"{"type"#)],
+        })
+    }
+
+    fn not_claimed(&self) -> &'static [(&'static str, &'static str)] {
+        &[]
+    }
+
+    fn own_checks(&self, _bench: &Bench, _report: &mut Report) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// Claude Code puts its own reminders beside the prompt, as text of the user. They are no prompt.
+fn item(block: &Value) -> Option<Item> {
+    match block["type"].as_str()? {
+        "tool_result" => Some(Item::ToolOutput {
+            call_id: block["tool_use_id"].as_str()?.to_string(),
+            text: all_text(&block["content"]),
+        }),
+        "text" => {
+            let text = block["text"].as_str()?;
+            let is_reminder = text.trim_start().starts_with("<system-reminder>");
+            (!is_reminder).then(|| Item::User(text.to_string()))
+        }
+        _ => None,
+    }
+}
+
+/// The provider's documented error bodies.
+fn failed(failure: Failure) -> HttpReply {
+    let (status, kind, message) = match failure {
+        Failure::SignIn => (
+            401,
+            "authentication_error",
+            format!("invalid x-api-key: {SECRET_IN_ERROR}"),
+        ),
+        Failure::UsageLimit => (
+            429,
+            "rate_limit_error",
+            "This request would exceed your account's rate limit.".into(),
+        ),
+        Failure::RejectedModel => (404, "not_found_error", "model: not-there".into()),
+        Failure::Server => (500, "api_error", "Internal server error".into()),
+    };
+    let error = json!({"type": "error", "error": {"type": kind, "message": message}});
+    HttpReply::json(status, &error)
+}
+
+fn turn_events(turn: &Turn, round: usize) -> String {
+    let mut blocks = Vec::new();
+    if let Some(thought) = &turn.think {
+        blocks.push((
+            json!({"type": "thinking", "thinking": "", "signature": ""}),
+            vec![
+                json!({"type": "thinking_delta", "thinking": thought}),
+                json!({"type": "signature_delta", "signature": "c2lnbmVk"}),
+            ],
+        ));
+    }
+    let say = turn.say.iter().map(|text| {
+        let delta = json!({"type": "text_delta", "text": text});
+        (json!({"type": "text", "text": ""}), vec![delta])
+    });
+    blocks.extend(say);
+    for (at, call) in turn.calls.iter().enumerate() {
+        let (name, input) = tool_use(call);
+        blocks.push((
+            json!({"type": "tool_use", "id": call_id(round, at), "name": name, "input": {}}),
+            vec![json!({"type": "input_json_delta", "partial_json": input.to_string()})],
+        ));
+    }
+
+    let mut body = String::new();
+    let mut send = |kind: &str, mut event: Value| {
+        event["type"] = kind.into();
+        body.push_str(&format!("event: {kind}\ndata: {event}\n\n"));
+    };
+    // The provider counts the cached part apart from the rest.
+    let input = json!({
+        "input_tokens": INPUT_TOKENS - CACHED_TOKENS, "cache_read_input_tokens": CACHED_TOKENS,
+        "cache_creation_input_tokens": 0, "output_tokens": 1,
+    });
+    let message = json!({
+        "id": format!("msg_{round}"), "type": "message", "role": "assistant",
+        "model": "claude-sonnet-4-6", "content": [], "stop_reason": null, "stop_sequence": null,
+        "usage": input,
+    });
+    send("message_start", json!({ "message": message }));
+    for (index, (start, deltas)) in blocks.into_iter().enumerate() {
+        send(
+            "content_block_start",
+            json!({"index": index, "content_block": start}),
+        );
+        for delta in deltas {
+            send(
+                "content_block_delta",
+                json!({"index": index, "delta": delta}),
+            );
+        }
+        send("content_block_stop", json!({ "index": index }));
+    }
+    let reason = if turn.calls.is_empty() {
+        "end_turn"
+    } else {
+        "tool_use"
+    };
+    send(
+        "message_delta",
+        json!({"delta": {"stop_reason": reason, "stop_sequence": null},
+               "usage": {"output_tokens": OUTPUT_TOKENS}}),
+    );
+    send("message_stop", json!({}));
+    body
+}
+
+fn tool_use(call: &Call) -> (String, Value) {
+    let (name, input) = match call {
+        Call::Shell(command) => ("Bash", json!({ "command": command })),
+        Call::Escalate(command) => (
+            "Bash",
+            json!({"command": command, "dangerouslyDisableSandbox": true}),
+        ),
+        Call::WriteFile(name) => ("Write", json!({"file_path": name, "content": WRITTEN})),
+        Call::WebSearch(query) => ("WebSearch", json!({ "query": query })),
+        Call::ToDo(step) => (
+            "TodoWrite",
+            json!({"todos": [{"content": step, "status": "in_progress", "activeForm": step}]}),
+        ),
+        Call::SubAgent(task) => (
+            "Agent",
+            json!({"description": "a task", "prompt": task, "subagent_type": "general-purpose"}),
+        ),
+        // It answers in the call that started it.
+        Call::WaitForSubAgent(_) => ("Bash", json!({"command": "true"})),
+        Call::Mcp(text) => ("mcp__check__echo", json!({ "text": text })),
+        Call::Own(call) => {
+            let name = call["name"].as_str().unwrap_or_default().to_string();
+            return (name, call["input"].clone());
+        }
+    };
+    (name.to_string(), input)
+}

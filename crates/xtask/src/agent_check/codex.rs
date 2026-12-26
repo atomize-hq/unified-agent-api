@@ -19,7 +19,7 @@ use super::{
     bench::{Bench, Place, Route, Unknown},
     report::{Report, Row},
     script::{
-        all_text, call_id, say, Call, Failure, Item, ModelRequest, Reply, Script, Turn,
+        all_text, call, call_id, say, Call, Failure, Item, ModelRequest, Reply, Script, Turn,
         CACHED_TOKENS, INPUT_TOKENS, OUTPUT_TOKENS, REASONING_TOKENS, SECRET_IN_ERROR, WRITTEN,
     },
     server::HttpReply,
@@ -185,6 +185,24 @@ url = "{url}/mcp"
             },
             Reply::Fail(failure) => failed(*failure),
             Reply::Hang => HttpReply::json(500, &json!({})),
+        }
+    }
+
+    fn replies_with(&self, tool: Call, answer: &str) -> Vec<Reply> {
+        match tool {
+            // The provider runs its own search within one reply, so the answer comes with it.
+            Call::WebSearch(_) => vec![Reply::Turn(Turn {
+                calls: vec![tool],
+                say: Some(answer.into()),
+                ..Turn::default()
+            })],
+            // What a sub-agent answers comes with a later call that waits for it.
+            Call::SubAgent(_) => vec![
+                call(tool),
+                call(Call::WaitForSubAgent(String::new())),
+                say(answer),
+            ],
+            _ => vec![call(tool), say(answer)],
         }
     }
 
