@@ -1,6 +1,7 @@
 //! Everything the check knows about Codex: its settings, its model protocol and its wrapper.
 
 use std::{
+    collections::BTreeSet,
     fs, io,
     path::{Path, PathBuf},
     sync::Arc,
@@ -28,6 +29,7 @@ use super::{
 mod edits;
 mod forks;
 mod host;
+mod names;
 mod rules;
 mod settings;
 
@@ -110,6 +112,19 @@ url = "{url}/mcp"
     fn custom_settings(&self) -> (&'static str, Value, &'static str) {
         let settings = json!({"model_reasoning_summary": "detailed"});
         (CUSTOM_SETTINGS, settings, "detailed")
+    }
+
+    fn setting_names(
+        &self,
+        program: &Path,
+        home: &Path,
+        known: &BTreeSet<&str>,
+    ) -> Result<BTreeSet<String>, String> {
+        names::read(program, home, known)
+    }
+
+    fn sorted_setting_names(&self) -> &'static str {
+        include_str!("codex/setting_names.txt")
     }
 
     fn settings_file_in(&self, folder: &Path) -> PathBuf {

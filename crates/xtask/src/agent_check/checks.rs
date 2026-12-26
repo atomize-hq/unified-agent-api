@@ -22,6 +22,7 @@ use serde_json::json;
 
 use super::{
     bench::{locked, Ask, Bench, Route, Seen, World, ADD_DIRS, FORK, MODEL, RESUME},
+    names,
     outcomes::{
         broken_line, counted, errors, failed_command, process, slow_caller, tool_events, tools,
         unknown_events,
@@ -52,10 +53,11 @@ const ON_EACH_ROUTE: [Section; 9] = [
     slow_caller,
     project_settings,
 ];
-const ONCE: [Section; 8] = [
+const ONCE: [Section; 9] = [
     |bench, report, _| effort(bench, report),
     |bench, report, _| safety_levels(bench, report),
     |bench, report, _| custom_settings(bench, report),
+    |bench, report, _| names::all(bench, report),
     |bench, report, _| unknown_events(bench, report),
     |bench, report, _| broken_line(bench, report),
     |bench, report, _| fork(bench, report),

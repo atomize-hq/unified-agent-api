@@ -7,6 +7,7 @@
 mod bench;
 mod checks;
 mod codex;
+mod names;
 mod outcomes;
 mod recordings;
 mod report;
@@ -15,6 +16,7 @@ mod server;
 mod settings;
 
 use std::{
+    collections::BTreeSet,
     fs, io,
     path::{Path, PathBuf},
     process::Command,
@@ -57,7 +59,7 @@ pub(crate) struct BackendOptions {
 }
 
 /// What differs between agents.
-trait Agent: Sync {
+pub(crate) trait Agent: Sync {
     fn id(&self) -> &'static str;
     /// This computer, as the agent's `artifacts.lock.json` names it.
     fn target(&self) -> Option<&'static str>;
@@ -72,6 +74,16 @@ trait Agent: Sync {
     /// The option for settings in the agent's own format, a harmless setting, and the value that the
     /// model's server then gets and does not get otherwise.
     fn custom_settings(&self) -> (&'static str, Value, &'static str);
+    /// The names of all settings this program knows, from the program itself. A name below a table has a
+    /// dot. `home` is an empty folder, and `known` are names it probably has.
+    fn setting_names(
+        &self,
+        program: &Path,
+        home: &Path,
+        known: &BTreeSet<&str>,
+    ) -> Result<BTreeSet<String>, String>;
+    /// The agent's `setting_names.txt`.
+    fn sorted_setting_names(&self) -> &'static str;
     /// The settings file below a home or project folder.
     fn settings_file_in(&self, folder: &Path) -> PathBuf;
     /// What makes the bare CLI use the scenario's settings folder.
@@ -108,18 +120,16 @@ pub fn run(command: AgentCommand) -> i32 {
     }
 }
 
+pub(crate) fn agent(id: &str) -> Result<&'static dyn Agent, String> {
+    let mut agents = AGENTS.into_iter();
+    agents.find(|agent| agent.id() == id).ok_or_else(|| {
+        let known: Vec<_> = AGENTS.iter().map(|agent| agent.id()).collect();
+        format!("no checks for `{id}` yet. Known: {}", known.join(", "))
+    })
+}
+
 fn check(args: &CheckArgs) -> Result<bool, String> {
-    let agent = AGENTS
-        .into_iter()
-        .find(|agent| agent.id() == args.agent)
-        .ok_or_else(|| {
-            let known: Vec<_> = AGENTS.iter().map(|agent| agent.id()).collect();
-            format!(
-                "no checks for `{}` yet. Known: {}",
-                args.agent,
-                known.join(", ")
-            )
-        })?;
+    let agent = agent(&args.agent)?;
     let repo = std::env::current_dir().map_err(|error| error.to_string())?;
     let real = repo.canonicalize().map_err(|error| error.to_string())?;
     if [
@@ -197,7 +207,7 @@ fn forget_environment(root: &Path) {
 
 /// The release pinned in `artifacts.lock.json`, fetched on first use. The archive is compared with
 /// the pin on every run, and the program is unpacked from it again.
-fn pinned_program(
+pub(crate) fn pinned_program(
     agent: &dyn Agent,
     manifests: &Path,
     version: &str,
@@ -218,23 +228,7 @@ fn pinned_program(
     fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
     let archive = folder.join(text("asset_name")?);
     if !archive.exists() {
-        let url = text("download_url")?;
-        eprintln!("Downloading {url}");
-        let part = archive.with_extension("part");
-        tool(
-            Command::new("curl")
-                .args([
-                    "--fail",
-                    "--location",
-                    "--proto",
-                    "=https",
-                    "--proto-redir",
-                    "=https",
-                ])
-                .args(["--silent", "--show-error", "--max-time", "900", "--output"])
-                .args([part.as_os_str(), url.as_ref()]),
-        )?;
-        fs::rename(part, &archive).map_err(|error| error.to_string())?;
+        download(text("download_url")?, &archive)?;
     }
     let bytes = fs::read(&archive).map_err(|error| error.to_string())?;
     if hex::encode(Sha256::digest(&bytes)) != text("sha256")? {
@@ -251,6 +245,21 @@ fn pinned_program(
             .arg(&folder),
     )?;
     Ok(folder.join(agent.program(target)))
+}
+
+/// Replaces `file` once all of it is there.
+pub(crate) fn download(url: &str, file: &Path) -> Result<(), String> {
+    eprintln!("Downloading {url}");
+    let part = file.with_extension("part");
+    let secure = ["--proto", "=https", "--proto-redir", "=https"];
+    tool(
+        Command::new("curl")
+            .args(["--fail", "--location"])
+            .args(secure)
+            .args(["--silent", "--show-error", "--max-time", "900", "--output"])
+            .args([part.as_os_str(), url.as_ref()]),
+    )?;
+    fs::rename(part, file).map_err(|error| error.to_string())
 }
 
 fn tool(command: &mut Command) -> Result<(), String> {

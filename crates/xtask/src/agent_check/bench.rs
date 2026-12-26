@@ -351,6 +351,18 @@ impl Bench {
         self.runtime.block_on(future)
     }
 
+    pub fn program(&self) -> &Path {
+        &self.binary
+    }
+
+    /// An empty folder for a check without a scenario.
+    pub fn folder(&self, name: &str) -> Result<PathBuf, String> {
+        let folder = self.root.join(name);
+        let made = fs::create_dir(&folder);
+        made.map_err(|error| format!("{}: {error}", folder.display()))?;
+        Ok(folder)
+    }
+
     pub fn outside(&self) -> Vec<String> {
         locked(&self.outside).iter().cloned().collect()
     }

@@ -134,7 +134,8 @@ impl Report {
                 self.verdict(row)
             );
         }
-        for title in ["Failed", "Not claimed", "Passed"] {
+        // The last lines are what a person sees first, and what `agent update` hands on.
+        for title in ["Passed", "Not claimed", "Failed"] {
             let _ = writeln!(out, "\n{title}:");
             for row in Row::ALL {
                 for check in self.checks.iter().filter(|check| check.row == row) {
