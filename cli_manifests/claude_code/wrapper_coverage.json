@@ -584,6 +584,11 @@
         {
           "key": "--transport",
           "level": "explicit"
+        },
+        {
+          "key": "--web",
+          "level": "passthrough",
+          "note": "Forwarded verbatim by ClaudeCommandRequest and ClaudeClient::run_command."
         }
       ],
       "args": [
@@ -1416,6 +1421,18 @@
       ],
       "level": "passthrough",
       "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest.",
+      "flags": [
+        {
+          "key": "--discard-unpushed",
+          "level": "passthrough",
+          "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
+        },
+        {
+          "key": "--force-remove-worktree",
+          "level": "passthrough",
+          "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
+        }
+      ],
       "args": [
         {
           "name": "id",

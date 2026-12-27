@@ -50,14 +50,14 @@ and `_`.
 
 | What it would decide | Refused |
 |---|---|
-| Model and effort | `model`, `fallbackModel`, `modelOverrides`, `availableModels`, `availableModelsMatch`, `deniedModels`, `enforceAvailableModels`, `switchModelsOnFlag`, `fastMode`, `agent`, `effortLevel`, `lockedEffortLevel`, `maxEffortLevel`, `modelSettings`, `ultracode` |
+| Model and effort | `model`, `fallbackModel`, `modelOverrides`, `availableModels`, `availableModelsMatch`, `deniedModels`, `modelCatalogUrl`, `modelCatalogPublicKey`, `enforceAvailableModels`, `switchModelsOnFlag`, `fastMode`, `agent`, `effortLevel`, `lockedEffortLevel`, `maxEffortLevel`, `modelSettings`, `ultracode` |
 | All of it, through the environment | `env`. A run has an environment of its own |
-| Safety level and extra folders | `permissions`, `sandbox`, `processWrapper` |
+| Safety level and extra folders | `permissions`, `sandbox`, `isolation`, `processWrapper` |
 | Approvals | `autoMode`, `useAutoModeDuringPlan`, `skipAutoPermissionPrompt`, `skipDangerousModePermissionPrompt`, `askUserQuestionTimeout` |
 | Approvals, through a hook | See the next section |
 | Who else can prompt or answer | `crossSessionInbound`, `channelsEnabled`, `allowedChannelPlugins`, `remoteControlAtStartup`, `remoteControl`, `remoteTools`, `disableReplyCheck` |
-| Model access or safety policy, also when honored only from managed settings | `allowedProviders`, `allowNestedModelAccessUnderForceLogin`, `allowClaudeInChromeWithManagedMcp` |
-| The project switch | `enableAllProjectMcpServers`, `enabledMcpjsonServers` |
+| Model access or safety policy, also when honored only from managed settings | `allowedProviders`, `allowedAdminConsoleOrgUUIDs`, `allowNestedModelAccessUnderForceLogin`, `allowClaudeInChromeWithManagedMcp` |
+| The project switch | `additionalDirectoryConfigRoots`, `enableAllProjectMcpServers`, `enabledMcpjsonServers` |
 | Any of them, from another place | `policyHelper`, `policyHelpers`, `parentSettingsBehavior`, `managedSourcesBehavior`, `wslInheritsWindowsSettings`, `managedMcpServers` |
 | How long sessions are kept | `cleanupPeriodDays` |
 
@@ -66,8 +66,11 @@ What most of them do was judged from their names and from the program's own desc
 A new version can add a name that belongs here and is not in the list. It would be passed on. So every name
 that the pinned version knows, and every hook event, is in
 `crates/xtask/src/agent_check/claude_code/setting_names.txt`, as allowed or refused, and
-`agent check claude_code` fails for one that is not. Native builds that expose `--settings-schema` supply
-the names from that schema, including `hooks.propertyNames.enum`; older builds retain source extraction.
+`agent check claude_code` fails for one that is not. Most names come from `claude --settings-schema`. It leaves out
+settings that Claude Code keeps for itself, such as `remoteControl`, and those count all the same. So the check also
+gives the program every name of the list and every word that stands alone in it, and sees which ones it knows. That
+found `isolation`, `additionalDirectoryConfigRoots`, `allowedAdminConsoleOrgUUIDs`, `modelCatalogUrl` and
+`modelCatalogPublicKey`. **A new one whose name does not stand alone in the program is not found.**
 Whoever updates the pinned version MUST sort the new ones,
 and refuse those in doubt.
 
@@ -110,8 +113,7 @@ These do not replace a shared option and are allowed: `attributionProject`, `att
 `downloadsMirrorUrl`, `sshHostCommands` (desktop or managed configuration); `idleCompaction`, `maxProseWidth`
 (conversation maintenance and display); and `hooks.Interrupt` (an ordinary lifecycle hook).
 The CLI may honor a setting only from its managed or desktop sources; allowing it here does not change that.
-Names absent from the new schema are removed from the pinned inventory; historical refused names remain
-refused by the backend for older versions.
+`xaaIdp` is gone.
 
 ## The project switch
 

@@ -4,12 +4,14 @@
 # (docs/specs/claude-code-custom-settings-contract.md), and in doubt. A refused name has to be in the lists of
 # crates/agent_api/src/backends/claude_code/custom_settings.rs too.
 allowed $schema
+refused additionalDirectoryConfigRoots
 refused additionalMarketplaces
 allowed advisorModel
 refused agent
 allowed agentPushNotifEnabled
 allowed allowAllClaudeAiMcps
 refused allowClaudeInChromeWithManagedMcp
+refused allowedAdminConsoleOrgUUIDs
 refused allowedChannelPlugins
 allowed allowedHttpHookUrls
 allowed allowedMarketplaces
@@ -38,12 +40,14 @@ allowed autoUpdatesChannel
 allowed autoUploadSessions
 refused availableModels
 refused availableModelsMatch
+allowed awaySummaryEnabled
 allowed awsAuthRefresh
 allowed awsCredentialExport
 allowed axScreenReader
 allowed bashEditDiffEnabled
 allowed bashOutputMaxChars
 allowed blockedMarketplaces
+allowed breakReminder
 refused channelsEnabled
 allowed claudeMd
 allowed claudeMdExcludes
@@ -76,6 +80,7 @@ allowed disableSideloadFlags
 allowed disableSkillShellExecution
 allowed disableWindowsBashCommandSplit
 allowed disableWorkflows
+allowed doneMeansMerged
 allowed downloadsMirrorUrl
 allowed editorMode
 refused effortLevel
@@ -145,6 +150,7 @@ allowed includeGitInstructions
 allowed inferenceIdpOidc
 allowed inputNeededNotifEnabled
 allowed isolatePeerMachines
+refused isolation
 allowed keybindingFlavor
 allowed language
 refused lockedEffortLevel
@@ -154,9 +160,12 @@ refused maxEffortLevel
 allowed maxProseWidth
 allowed minimumVersion
 refused model
+refused modelCatalogPublicKey
+refused modelCatalogUrl
 refused modelOverrides
 allowed modelPicker
 allowed modelPricing
+allowed modelProposedGoals
 refused modelSettings
 allowed otelHeadersHelper
 allowed outputStyle
@@ -168,6 +177,7 @@ refused pluginRedirects
 allowed pluginSuggestionMarketplaces
 allowed pluginTrustMessage
 refused policyHelper
+refused policyHelpers
 allowed precomputeCompactionEnabled
 allowed preferredNotifChannel
 allowed prefersReducedMotion
@@ -177,8 +187,11 @@ allowed promptCacheTtl
 allowed promptSuggestionEnabled
 allowed proxyAuthHelper
 allowed prUrlTemplate
+allowed quietHours
 allowed remote
+refused remoteControl
 refused remoteControlAtStartup
+refused remoteTools
 allowed requiredMaximumVersion
 allowed requiredMinimumVersion
 allowed respectGitignore
@@ -194,6 +207,7 @@ allowed skillOverrides
 refused skipAutoPermissionPrompt
 refused skipDangerousModePermissionPrompt
 allowed skipWebFetchPreflight
+allowed skipWorkflowUsageWarning
 allowed spellcheck
 allowed spinnerTipsEnabled
 allowed spinnerTipsOverride
@@ -217,6 +231,9 @@ allowed theme
 allowed timeFormat
 allowed timeZone
 allowed todoFeatureEnabled
+allowed totalTokensReminder
+allowed totalTokensReminderAfterUserTurn
+allowed totalTokensReminderBudget
 allowed tui
 refused ultracode
 refused useAutoModeDuringPlan

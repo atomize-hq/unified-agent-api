@@ -41,7 +41,8 @@
         {
           "key": "--add-dir",
           "long": "--add-dir",
-          "takes_value": false,
+          "takes_value": true,
+          "value_name": "directories...",
           "available_on": [
             "linux-x64"
           ]
@@ -92,7 +93,8 @@
         {
           "key": "--append-system-prompt",
           "long": "--append-system-prompt",
-          "takes_value": false,
+          "takes_value": true,
+          "value_name": "prompt",
           "available_on": [
             "linux-x64"
           ]
@@ -426,7 +428,7 @@
           "key": "--plugin-dir",
           "long": "--plugin-dir",
           "takes_value": true,
-          "value_name": "A",
+          "value_name": "path",
           "available_on": [
             "linux-x64"
           ]
@@ -434,7 +436,8 @@
         {
           "key": "--plugin-url",
           "long": "--plugin-url",
-          "takes_value": false,
+          "takes_value": true,
+          "value_name": "url",
           "available_on": [
             "linux-x64"
           ]
@@ -442,6 +445,7 @@
         {
           "key": "--print",
           "long": "--print",
+          "short": "-p",
           "takes_value": false,
           "available_on": [
             "linux-x64"
@@ -491,8 +495,8 @@
         {
           "key": "--resume",
           "long": "--resume",
-          "takes_value": true,
-          "value_name": "id",
+          "short": "-r",
+          "takes_value": false,
           "available_on": [
             "linux-x64"
           ]
@@ -933,6 +937,110 @@
     {
       "path": [
         "mcp",
+        "add"
+      ],
+      "available_on": [
+        "linux-x64"
+      ],
+      "usage": "claude mcp add [options] <name> <commandOrUrl> [args...]",
+      "args": [
+        {
+          "name": "commandOrUrl",
+          "required": true,
+          "variadic": false,
+          "available_on": [
+            "linux-x64"
+          ]
+        },
+        {
+          "name": "name",
+          "required": true,
+          "variadic": false,
+          "available_on": [
+            "linux-x64"
+          ]
+        }
+      ],
+      "flags": [
+        {
+          "key": "--callback-port",
+          "long": "--callback-port",
+          "takes_value": true,
+          "value_name": "port",
+          "available_on": [
+            "linux-x64"
+          ]
+        },
+        {
+          "key": "--client-id",
+          "long": "--client-id",
+          "takes_value": true,
+          "value_name": "clientId",
+          "available_on": [
+            "linux-x64"
+          ]
+        },
+        {
+          "key": "--client-secret",
+          "long": "--client-secret",
+          "takes_value": false,
+          "available_on": [
+            "linux-x64"
+          ]
+        },
+        {
+          "key": "--env",
+          "long": "--env",
+          "short": "-e",
+          "takes_value": true,
+          "value_name": "env...",
+          "available_on": [
+            "linux-x64"
+          ]
+        },
+        {
+          "key": "--header",
+          "long": "--header",
+          "short": "-H",
+          "takes_value": true,
+          "value_name": "header...",
+          "available_on": [
+            "linux-x64"
+          ]
+        },
+        {
+          "key": "--scope",
+          "long": "--scope",
+          "short": "-s",
+          "takes_value": true,
+          "value_name": "scope",
+          "available_on": [
+            "linux-x64"
+          ]
+        },
+        {
+          "key": "--transport",
+          "long": "--transport",
+          "short": "-t",
+          "takes_value": true,
+          "value_name": "transport",
+          "available_on": [
+            "linux-x64"
+          ]
+        },
+        {
+          "key": "--web",
+          "long": "--web",
+          "takes_value": false,
+          "available_on": [
+            "linux-x64"
+          ]
+        }
+      ]
+    },
+    {
+      "path": [
+        "mcp",
         "add-from-claude-desktop"
       ],
       "available_on": [
@@ -1308,7 +1416,8 @@
         {
           "key": "--allow-tools",
           "long": "--allow-tools",
-          "takes_value": false,
+          "takes_value": true,
+          "value_name": "tools...",
           "available_on": [
             "linux-x64"
           ]
@@ -2171,6 +2280,26 @@
           "name": "id",
           "required": true,
           "variadic": false,
+          "available_on": [
+            "linux-x64"
+          ]
+        }
+      ],
+      "flags": [
+        {
+          "key": "--discard-unpushed",
+          "long": "--discard-unpushed",
+          "takes_value": true,
+          "value_name": "commit",
+          "available_on": [
+            "linux-x64"
+          ]
+        },
+        {
+          "key": "--force-remove-worktree",
+          "long": "--force-remove-worktree",
+          "takes_value": true,
+          "value_name": "worktree-id",
           "available_on": [
             "linux-x64"
           ]

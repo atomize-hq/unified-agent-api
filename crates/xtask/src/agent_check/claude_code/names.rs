@@ -1,174 +1,161 @@
-//! Reads setting names from Claude Code's exported native schema, or from the JavaScript settings
-//! objects and hook-event list in older builds.
+//! The names of Claude Code's settings and hook events, from the program itself.
+//!
+//! `--settings-schema` prints most of them. It leaves out those that Claude Code keeps for itself, which count
+//! all the same. So the program is also given every name that is in our list, and every word that stands
+//! alone in it, with a value that no setting takes: one it does not know comes back unchanged.
+//!
+//! A new one of these is not found when its name stands in the program only together with others.
+use std::{
+    collections::BTreeSet,
+    fs,
+    io::Write,
+    path::Path,
+    process::{Command, Stdio},
+};
 
-use std::{collections::BTreeSet, fs, path::Path, process::Command};
+use serde_json::{json, Map, Value};
 
-use serde_json::Value;
+/// So many at once. The program needs less than a tenth of a second for them.
+const AT_ONCE: usize = 1500;
+const QUESTION: &str =
+    "{\"type\":\"control_request\",\"request_id\":\"names\",\"request\":{\"subtype\":\"get_settings\"}}\n";
 
-const MAIN: &[u8] = b"{$schema:";
-/// Each group of settings that can be left out of a build has this before its object.
-const GROUP: &[u8] = b"buildGate:";
-const GROUP_OBJECT: &[u8] = b"shape:()=>({";
-const HOOK_EVENTS: &[u8] = b"[\"PreToolUse\",\"PostToolUse\"";
-/// No object is longer. It keeps a wrong start from reading the whole program.
-const LONGEST: usize = 300_000;
-
-pub fn read(program: &Path, home: &Path) -> Result<BTreeSet<String>, String> {
+pub fn read(
+    program: &Path,
+    home: &Path,
+    known: &BTreeSet<&str>,
+) -> Result<BTreeSet<String>, String> {
+    let schema = output(program, home, &["--settings-schema"], "")?;
+    let mut names = in_schema(&schema)?;
     let bytes = fs::read(program).map_err(|error| error.to_string())?;
-    // Native builds no longer contain JavaScript source. This early, model-free switch is embedded in
-    // builds that export their schema; never send it to an older build that does not have it.
-    if places(&bytes, b"--settings-schema").next().is_some() {
-        let output = Command::new(program)
-            .arg("--settings-schema")
-            .env("HOME", home)
-            .env("CLAUDE_CONFIG_DIR", home)
-            .env("DISABLE_AUTOUPDATER", "1")
-            .output()
-            .map_err(|error| error.to_string())?;
-        if !output.status.success() {
-            return Err("Claude Code could not export its settings schema".into());
-        }
-        return names_in(&output.stdout);
-    }
-    names_in(&bytes)
-}
+    let mut words = words(&bytes);
+    let known = known.iter().map(|name| name.trim_start_matches("hooks."));
+    words.extend(known.map(str::to_string));
 
-fn names_in(program: &[u8]) -> Result<BTreeSet<String>, String> {
-    if let Ok(schema) = serde_json::from_slice::<Value>(program) {
-        let properties = schema["properties"]
-            .as_object()
-            .ok_or("Claude Code's settings schema has no properties")?;
-        let events = schema["properties"]["hooks"]["propertyNames"]["enum"]
-            .as_array()
-            .ok_or("Claude Code's settings schema has no hook names")?;
-        let mut names: BTreeSet<_> = properties.keys().cloned().collect();
-        for event in events {
-            let event = event
-                .as_str()
-                .ok_or("Claude Code's settings schema has an invalid hook name")?;
-            names.insert(format!("hooks.{event}"));
-        }
-        if ![
-            "permissions",
-            "sandbox",
-            "cleanupPeriodDays",
-            "hooks.PermissionRequest",
-        ]
-        .iter()
-        .all(|name| names.contains(*name))
-        {
-            return Err("Claude Code's settings schema is incomplete".into());
-        }
-        return Ok(names);
+    let is_event = |word: &String| word.starts_with(|first: char| first.is_ascii_uppercase());
+    let (events, settings): (Vec<_>, Vec<_>) = words.into_iter().partition(is_event);
+    let settings: Vec<_> = settings
+        .into_iter()
+        .filter(|word| !names.contains(word))
+        .collect();
+    for some in settings.chunks(AT_ONCE) {
+        find(some, &mut names, &mut |some| {
+            let given: Map<_, _> = some
+                .iter()
+                .map(|name| (name.clone(), json!([[]])))
+                .collect();
+            let given = Value::Object(given);
+            Ok(taken(program, home, &given)?.as_ref() == Some(&given))
+        })?;
     }
-    let missing = |what: &str| format!("Claude Code's {what} is not where it was in 2.1.274");
-    let objects = places(program, MAIN).filter_map(|at| keys(&program[at..]));
-    let mut objects = objects.map(|(names, _)| names);
-    let is_main = |names: &BTreeSet<String>| {
-        let known = ["permissions", "hooks", "sandbox", "cleanupPeriodDays"];
-        known.iter().all(|name| names.contains(*name))
-    };
-    let mut names = objects
-        .find(is_main)
-        .ok_or_else(|| missing("list of settings"))?;
-
-    let mut groups = 0;
-    for at in places(program, GROUP) {
-        let near = &program[at..program.len().min(at + 200)];
-        let Some(object) = places(near, GROUP_OBJECT).next() else {
-            continue;
-        };
-        let start = at + object + GROUP_OBJECT.len() - 1;
-        let (more, _) = keys(&program[start..]).ok_or_else(|| missing("group of settings"))?;
-        names.extend(more);
-        groups += 1;
+    for some in events.chunks(AT_ONCE) {
+        // An event that it does not know is left out.
+        let given: Map<_, _> = some.iter().map(|name| (name.clone(), json!([]))).collect();
+        let answer = taken(program, home, &json!({ "hooks": given }))?.unwrap_or_default();
+        let events = answer["hooks"].as_object().into_iter().flatten();
+        names.extend(events.map(|(event, _)| format!("hooks.{event}")));
     }
-    if groups == 0 {
-        return Err(missing("groups of settings"));
-    }
-
-    let events = places(program, HOOK_EVENTS).filter_map(|at| words(&program[at..]));
-    let events = events
-        .max_by_key(Vec::len)
-        .filter(|events| events.contains(&"PermissionRequest"))
-        .ok_or_else(|| missing("list of hooks"))?;
-    names.extend(events.iter().map(|event| format!("hooks.{event}")));
     Ok(names)
 }
 
-fn places<'a>(text: &'a [u8], what: &'a [u8]) -> impl Iterator<Item = usize> + 'a {
-    let first = what[0];
-    let starts = text
+fn in_schema(schema: &str) -> Result<BTreeSet<String>, String> {
+    let schema: Value = serde_json::from_str(schema)
+        .map_err(|error| format!("Claude Code's list of settings: {error}"))?;
+    let settings = &schema["properties"];
+    let events = settings["hooks"]["propertyNames"]["enum"].as_array();
+    let (Some(settings), Some(events)) = (settings.as_object(), events) else {
+        return Err("Claude Code's list of settings has another form than in 2.1.352".into());
+    };
+    let events = events.iter().filter_map(Value::as_str);
+    let events = events.map(|event| format!("hooks.{event}"));
+    Ok(settings.keys().cloned().chain(events).collect())
+}
+
+/// Every word that could be the name of a setting or an event.
+fn words(program: &[u8]) -> BTreeSet<String> {
+    let runs = program.split(|byte| !byte.is_ascii_alphanumeric() && *byte != b'_');
+    let runs = runs.filter(|run| (4..=46).contains(&run.len()) && run[0].is_ascii_alphabetic());
+    let runs = runs.filter(|run| !run.contains(&b'_'));
+    runs.map(|run| String::from_utf8_lossy(run).into_owned())
+        .collect()
+}
+
+/// Adds those that the program knows. `unknown` says whether it knows none of them.
+fn find(
+    some: &[String],
+    names: &mut BTreeSet<String>,
+    unknown: &mut dyn FnMut(&[String]) -> Result<bool, String>,
+) -> Result<(), String> {
+    if some.is_empty() || unknown(some)? {
+        return Ok(());
+    }
+    if let [name] = some {
+        names.insert(name.clone());
+        return Ok(());
+    }
+    let (first, second) = some.split_at(some.len() / 2);
+    find(first, names, unknown)?;
+    find(second, names, unknown)
+}
+
+/// What the program makes of these settings. Nothing when it takes none, as after one wrong value.
+fn taken(program: &Path, home: &Path, settings: &Value) -> Result<Option<Value>, String> {
+    let file = home.join("given.json");
+    fs::write(&file, settings.to_string()).map_err(|error| error.to_string())?;
+    let file = file.display().to_string();
+    let arguments = [
+        "--print",
+        "--verbose",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--no-session-persistence",
+        "--strict-mcp-config",
+        "--settings",
+        &file,
+    ];
+    let output = output(program, home, &arguments, QUESTION)?;
+    let lines = output
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok());
+    let mut answers = lines.filter(|line| line["type"] == "control_response");
+    let answer = answers
+        .next()
+        .ok_or("Claude Code did not say its settings")?;
+    let sources = answer["response"]["response"]["sources"].as_array();
+    let sources = sources.ok_or("Claude Code's answer names no sources")?;
+    let own = sources
         .iter()
-        .enumerate()
-        .filter(move |(_, byte)| **byte == first);
-    starts
-        .map(|(at, _)| at)
-        .filter(move |at| text[*at..].starts_with(what))
+        .find(|source| source["source"] == "flagSettings");
+    Ok(own.map(|source| source["settings"].clone()))
 }
 
-/// The words of `["a","b"]`.
-fn words(text: &[u8]) -> Option<Vec<&str>> {
-    let end = text.iter().take(LONGEST).position(|byte| *byte == b']')?;
-    let list = std::str::from_utf8(&text[1..end]).ok()?;
-    let words = list
-        .split(',')
-        .map(|word| word.strip_prefix('"')?.strip_suffix('"'));
-    words.collect()
-}
-
-/// The names in the object that starts here, and where it ends. An object that is only sometimes a part of
-/// it (`...x&&{name:…}`) counts too.
-fn keys(text: &[u8]) -> Option<(BTreeSet<String>, usize)> {
-    let mut names = BTreeSet::new();
-    let (mut at, mut depth) = (1, 0);
-    let (mut is_name, mut is_part) = (true, false);
-    while at < text.len().min(LONGEST) {
-        match text[at] {
-            quote @ (b'"' | b'\'' | b'`') => {
-                let end = end_of_text(text, at, quote)?;
-                if depth == 0 && is_name && text.get(end + 1) == Some(&b':') {
-                    names.insert(String::from_utf8_lossy(&text[at + 1..end]).into_owned());
-                }
-                is_name = false;
-                at = end;
-            }
-            b'.' if depth == 0 && is_name && text[at..].starts_with(b"...") => {
-                (is_name, is_part) = (false, true);
-                at += 2;
-            }
-            b'{' if depth == 0 && is_part => {
-                let (more, end) = keys(&text[at..])?;
-                names.extend(more);
-                at += end;
-            }
-            b'{' | b'(' | b'[' => depth += 1,
-            b'}' | b')' | b']' if depth == 0 => return Some((names, at)),
-            b'}' | b')' | b']' => depth -= 1,
-            b',' if depth == 0 => (is_name, is_part) = (true, false),
-            _ if depth == 0 && is_name => {
-                let is_word =
-                    |byte: &&u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$');
-                let length = text[at..].iter().take_while(is_word).count();
-                if length > 0 && text.get(at + length) == Some(&b':') {
-                    names.insert(String::from_utf8_lossy(&text[at..at + length]).into_owned());
-                }
-                is_name = false;
-                at += length.max(1) - 1;
-            }
-            _ => {}
-        }
-        at += 1;
+/// Nothing of the person running this reaches the program, and it reaches no server.
+fn output(program: &Path, home: &Path, arguments: &[&str], input: &str) -> Result<String, String> {
+    let failed = |error: std::io::Error| format!("ask Claude Code for its settings: {error}");
+    const NOWHERE: &str = "http://127.0.0.1:9";
+    let mut child = Command::new(program)
+        .args(arguments)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+        .env("HOME", home)
+        .env("CLAUDE_CONFIG_DIR", home.join("settings"))
+        .env("DISABLE_AUTOUPDATER", "1")
+        .env("ANTHROPIC_API_KEY", "none")
+        .env("ANTHROPIC_BASE_URL", NOWHERE)
+        .env("HTTPS_PROXY", NOWHERE)
+        .current_dir(home)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(failed)?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(input.as_bytes()).map_err(failed)?;
     }
-    None
-}
-
-fn end_of_text(text: &[u8], start: usize, quote: u8) -> Option<usize> {
-    let mut at = start + 1;
-    while *text.get(at)? != quote {
-        at += if text[at] == b'\\' { 2 } else { 1 };
-    }
-    Some(at)
+    let output = child.wait_with_output().map_err(failed)?;
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 #[cfg(test)]
@@ -176,70 +163,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn native_settings_schema_lists_every_setting_and_hook() {
-        let schema =
-            include_bytes!("../../../tests/fixtures/claude_code/settings-schema-2.1.352.json");
-        let names = names_in(schema).unwrap();
-        let sorted: BTreeSet<_> = include_str!("setting_names.txt")
-            .lines()
-            .filter(|line| !line.starts_with('#'))
-            .filter_map(|line| line.split_whitespace().nth(1))
-            .map(str::to_string)
-            .collect();
-        assert_eq!(names, sorted);
-        for name in [
-            "lockedEffortLevel",
-            "hooks.Interrupt",
-            "hooks.PreSkillShellCommand",
-        ] {
-            assert!(names.contains(name));
-        }
-    }
-
-    const HOOKS: &str =
-        r#"x=["PreToolUse","PostToolUse"];y=["PreToolUse","PostToolUse","PermissionRequest"];"#;
-    const GROUPS: &str =
-        r#"T={a:{buildGate:()=>!0,shape:()=>({autoMode:u({allow:o()}),skip:H()})}};"#;
-
-    fn program(main: &str) -> String {
-        format!("z={{$schema:o(),other:1}};u({main}).passthrough();{GROUPS}{HOOKS}")
+    fn the_schema_names_settings_and_events() {
+        let schema = r#"{"properties": {"model": {}, "hooks": {"propertyNames": {"enum": ["PreToolUse"]}}}}"#;
+        let names: Vec<_> = in_schema(schema).unwrap().into_iter().collect();
+        assert_eq!(names, ["hooks", "hooks.PreToolUse", "model"]);
+        assert!(in_schema(r#"{"properties": {"model": {}}}"#).is_err());
+        assert!(in_schema("no").is_err());
     }
 
     #[test]
-    fn names_come_from_the_list_the_groups_and_the_hooks() {
-        let main = r#"{$schema:o().describe("a, b: {"),"permissions":u({allow:o()}),hooks:h,...g&&{idp:u({a:1})},
-            ...!1,...N(e),sandbox:{enabled:1},cleanupPeriodDays:E().int().describe('it\'s, no:')}"#
-            .replace("\n            ", "");
-        let names = names_in(program(&main).as_bytes()).unwrap();
-        let expected = [
-            "$schema",
-            "autoMode",
-            "cleanupPeriodDays",
-            "hooks",
-            "hooks.PermissionRequest",
-            "hooks.PostToolUse",
-            "hooks.PreToolUse",
-            "idp",
-            "permissions",
-            "sandbox",
-            "skip",
-        ];
-        assert_eq!(names, expected.map(str::to_string).into());
+    fn only_words_that_stand_alone_can_be_names() {
+        let words = words(b"\x00quietHours\x01a_name x.remoteTools=1 9lives PreToolUse;abc");
+        let words: Vec<_> = words.into_iter().collect();
+        assert_eq!(words, ["PreToolUse", "quietHours", "remoteTools"]);
     }
 
-    /// A new version that holds them in another way must not look like one with few settings.
     #[test]
-    fn a_program_without_the_list_is_an_error() {
-        assert!(names_in(program("{$schema:o(),hooks:h}").as_bytes()).is_err());
-        assert!(names_in(b"").is_err());
-        let main = "{$schema:1,permissions:1,hooks:1,sandbox:1,cleanupPeriodDays:1}";
-        assert!(names_in(program(main).as_bytes()).is_ok());
-        assert!(names_in(program(main).replace("buildGate", "x").as_bytes()).is_err());
-        assert!(names_in(
-            program(main)
-                .replace("\"PermissionRequest\"", "x")
-                .as_bytes()
-        )
-        .is_err());
+    fn known_names_are_found_among_many_with_few_questions() {
+        let words: Vec<_> = (0..1000).map(|at| format!("word{at}")).collect();
+        let hidden = ["word0", "word1", "word640", "word999"];
+        let (mut names, mut asked) = (BTreeSet::new(), 0);
+        let mut unknown = |some: &[String]| {
+            asked += 1;
+            Ok(!some.iter().any(|name| hidden.contains(&name.as_str())))
+        };
+        find(&words, &mut names, &mut unknown).unwrap();
+        assert_eq!(names, hidden.map(str::to_string).into());
+        assert!(asked < 80, "{asked}");
     }
 }

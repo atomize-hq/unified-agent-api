@@ -391,16 +391,6 @@
     "wrapper_only_commands": [
       {
         "path": [
-          "mcp",
-          "add"
-        ],
-        "upstream_available_on": [
-          "linux-x64"
-        ],
-        "wrapper_level": "explicit"
-      },
-      {
-        "path": [
           "project"
         ],
         "upstream_available_on": [
@@ -425,86 +415,6 @@
       {
         "path": [],
         "key": "--mcp-debug",
-        "upstream_available_on": [
-          "linux-x64"
-        ],
-        "wrapper_level": "explicit"
-      },
-      {
-        "path": [
-          "mcp",
-          "add"
-        ],
-        "key": "--callback-port",
-        "upstream_available_on": [
-          "linux-x64"
-        ],
-        "wrapper_level": "passthrough",
-        "note": "Forwarded verbatim by ClaudeCommandRequest and ClaudeClient::run_command."
-      },
-      {
-        "path": [
-          "mcp",
-          "add"
-        ],
-        "key": "--client-id",
-        "upstream_available_on": [
-          "linux-x64"
-        ],
-        "wrapper_level": "passthrough",
-        "note": "Forwarded verbatim by ClaudeCommandRequest and ClaudeClient::run_command."
-      },
-      {
-        "path": [
-          "mcp",
-          "add"
-        ],
-        "key": "--client-secret",
-        "upstream_available_on": [
-          "linux-x64"
-        ],
-        "wrapper_level": "passthrough",
-        "note": "Forwarded verbatim by ClaudeCommandRequest and ClaudeClient::run_command."
-      },
-      {
-        "path": [
-          "mcp",
-          "add"
-        ],
-        "key": "--env",
-        "upstream_available_on": [
-          "linux-x64"
-        ],
-        "wrapper_level": "explicit"
-      },
-      {
-        "path": [
-          "mcp",
-          "add"
-        ],
-        "key": "--header",
-        "upstream_available_on": [
-          "linux-x64"
-        ],
-        "wrapper_level": "explicit"
-      },
-      {
-        "path": [
-          "mcp",
-          "add"
-        ],
-        "key": "--scope",
-        "upstream_available_on": [
-          "linux-x64"
-        ],
-        "wrapper_level": "explicit"
-      },
-      {
-        "path": [
-          "mcp",
-          "add"
-        ],
-        "key": "--transport",
         "upstream_available_on": [
           "linux-x64"
         ],
@@ -581,28 +491,6 @@
         ],
         "wrapper_level": "passthrough",
         "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
-      },
-      {
-        "path": [
-          "mcp",
-          "add"
-        ],
-        "name": "commandOrUrl",
-        "upstream_available_on": [
-          "linux-x64"
-        ],
-        "wrapper_level": "explicit"
-      },
-      {
-        "path": [
-          "mcp",
-          "add"
-        ],
-        "name": "name",
-        "upstream_available_on": [
-          "linux-x64"
-        ],
-        "wrapper_level": "explicit"
       }
     ]
   }

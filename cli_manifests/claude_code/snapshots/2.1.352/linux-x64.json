@@ -24,10 +24,6 @@
           "value_name": "directories..."
         },
         {
-          "long": "--add-dir",
-          "takes_value": false
-        },
-        {
           "long": "--agent",
           "takes_value": true,
           "value_name": "agent"
@@ -54,10 +50,6 @@
           "long": "--append-system-prompt",
           "takes_value": true,
           "value_name": "prompt"
-        },
-        {
-          "long": "--append-system-prompt",
-          "takes_value": false
         },
         {
           "long": "--autocompact",
@@ -238,26 +230,13 @@
           "value_name": "path"
         },
         {
-          "long": "--plugin-dir",
-          "takes_value": true,
-          "value_name": "A"
-        },
-        {
           "long": "--plugin-url",
           "takes_value": true,
           "value_name": "url"
         },
         {
-          "long": "--plugin-url",
-          "takes_value": false
-        },
-        {
           "long": "--print",
           "short": "-p",
-          "takes_value": false
-        },
-        {
-          "long": "--print",
           "takes_value": false
         },
         {
@@ -287,16 +266,6 @@
           "takes_value": false
         },
         {
-          "long": "--resume",
-          "takes_value": true,
-          "value_name": "session-id"
-        },
-        {
-          "long": "--resume",
-          "takes_value": true,
-          "value_name": "id"
-        },
-        {
           "long": "--safe-mode",
           "takes_value": false
         },
@@ -312,17 +281,8 @@
         },
         {
           "long": "--settings",
-          "takes_value": false
-        },
-        {
-          "long": "--settings",
           "takes_value": true,
           "value_name": "file-or-json"
-        },
-        {
-          "long": "--strict-mcp-config",
-          "takes_value": true,
-          "value_name": "MCP"
         },
         {
           "long": "--strict-mcp-config",
@@ -733,6 +693,74 @@
     {
       "path": [
         "mcp",
+        "add"
+      ],
+      "usage": "claude mcp add [options] <name> <commandOrUrl> [args...]",
+      "args": [
+        {
+          "name": "commandOrUrl",
+          "required": true,
+          "variadic": false
+        },
+        {
+          "name": "name",
+          "required": true,
+          "variadic": false
+        }
+      ],
+      "flags": [
+        {
+          "long": "--callback-port",
+          "takes_value": true,
+          "value_name": "port"
+        },
+        {
+          "long": "--client-id",
+          "takes_value": true,
+          "value_name": "clientId"
+        },
+        {
+          "long": "--client-secret",
+          "takes_value": false
+        },
+        {
+          "long": "--env",
+          "short": "-e",
+          "takes_value": true,
+          "value_name": "env..."
+        },
+        {
+          "long": "--header",
+          "short": "-H",
+          "takes_value": true,
+          "value_name": "header..."
+        },
+        {
+          "long": "--help",
+          "short": "-h",
+          "takes_value": false
+        },
+        {
+          "long": "--scope",
+          "short": "-s",
+          "takes_value": true,
+          "value_name": "scope"
+        },
+        {
+          "long": "--transport",
+          "short": "-t",
+          "takes_value": true,
+          "value_name": "transport"
+        },
+        {
+          "long": "--web",
+          "takes_value": false
+        }
+      ]
+    },
+    {
+      "path": [
+        "mcp",
         "add-from-claude-desktop"
       ],
       "usage": "claude mcp add-from-claude-desktop [options]",
@@ -1074,10 +1102,6 @@
           "long": "--allow-tools",
           "takes_value": true,
           "value_name": "tools..."
-        },
-        {
-          "long": "--allow-tools",
-          "takes_value": false
         },
         {
           "long": "--case",
@@ -1653,10 +1677,6 @@
         {
           "long": "--strict",
           "takes_value": false
-        },
-        {
-          "long": "--strict",
-          "takes_value": false
         }
       ]
     },
@@ -1707,6 +1727,18 @@
           "name": "id",
           "required": true,
           "variadic": false
+        }
+      ],
+      "flags": [
+        {
+          "long": "--discard-unpushed",
+          "takes_value": true,
+          "value_name": "commit"
+        },
+        {
+          "long": "--force-remove-worktree",
+          "takes_value": true,
+          "value_name": "worktree-id"
         }
       ]
     },

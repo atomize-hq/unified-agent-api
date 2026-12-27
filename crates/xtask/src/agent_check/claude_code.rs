@@ -91,9 +91,9 @@ impl Agent for ClaudeCode {
         &self,
         program: &Path,
         home: &Path,
-        _known: &BTreeSet<&str>,
+        known: &BTreeSet<&str>,
     ) -> Result<BTreeSet<String>, String> {
-        names::read(program, home)
+        names::read(program, home, known)
     }
 
     fn sorted_setting_names(&self) -> &'static str {

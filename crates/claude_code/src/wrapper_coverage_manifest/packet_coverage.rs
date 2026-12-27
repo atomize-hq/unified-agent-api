@@ -157,7 +157,7 @@ pub(super) fn new_command_coverage() -> Vec<WrapperCommandCoverageV1> {
         ),
         command(&["respawn"], &[], &[], NEW_COMMAND_NOTE),
         command(&["purge"], &["--all", "--dry-run", "--interactive", "--yes"], &[], NEW_COMMAND_NOTE),
-        command(&["rm"], &[], &["id"], NEW_COMMAND_NOTE),
+        command(&["rm"], &["--discard-unpushed", "--force-remove-worktree"], &["id"], NEW_COMMAND_NOTE),
         command(&["stop"], &[], &["id"], NEW_COMMAND_NOTE),
         command(
             &["ultrareview"],
@@ -203,7 +203,7 @@ pub(super) fn extend_existing_coverage(coverage: &mut [WrapperCommandCoverageV1]
         ),
         (
             &["mcp", "add"],
-            &["--callback-port", "--client-id", "--client-secret"],
+            &["--web", "--callback-port", "--client-id", "--client-secret"],
             &[],
         ),
         (&["mcp", "add-json"], &["--client-secret"], &[]),

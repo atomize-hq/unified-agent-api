@@ -18,6 +18,8 @@ const REFUSED: &[&str] = &[
     "availableModels",
     "availableModelsMatch",
     "deniedModels",
+    "modelCatalogUrl",
+    "modelCatalogPublicKey",
     "enforceAvailableModels",
     "switchModelsOnFlag",
     "fastMode",
@@ -32,6 +34,7 @@ const REFUSED: &[&str] = &[
     // Safety level and extra folders.
     "permissions",
     "sandbox",
+    "isolation",
     "processWrapper",
     // Approval prompts.
     "autoMode",
@@ -59,7 +62,9 @@ const REFUSED: &[&str] = &[
     "allowClaudeInChromeWithManagedMcp",
     "allowNestedModelAccessUnderForceLogin",
     "allowedProviders",
+    "allowedAdminConsoleOrgUUIDs",
     // Project switch.
+    "additionalDirectoryConfigRoots",
     "enableAllProjectMcpServers",
     "enabledMcpjsonServers",
     // Any of these, from another place.
@@ -125,6 +130,15 @@ mod tests {
             "allowClaudeInChromeWithManagedMcp",
             "pluginRedirects",
             "disableReplyCheck",
+            // Not in the program's own list of settings.
+            "additionalDirectoryConfigRoots",
+            "allowedAdminConsoleOrgUUIDs",
+            "isolation",
+            "modelCatalogPublicKey",
+            "modelCatalogUrl",
+            "remoteControl",
+            "remoteTools",
+            "policyHelpers",
         ] {
             assert_eq!(
                 ask(json!({name: "SECRET"})),
