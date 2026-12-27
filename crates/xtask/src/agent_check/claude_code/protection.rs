@@ -556,6 +556,17 @@ fn late_server(bench: &Bench, report: &mut Report) -> Result<(), String> {
     Ok(())
 }
 
+fn files_below(folder: &std::path::Path) -> Vec<String> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    let paths = entries.flat_map(|entry| {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let below = files_below(&entry.path()).into_iter();
+        let below: Vec<_> = below.map(|path| format!("{name}/{path}")).collect();
+        std::iter::once(name).chain(below)
+    });
+    paths.collect()
+}
+
 /// These write without a question, and not in the sandbox.
 fn other_tools(bench: &Bench, report: &mut Report) -> Result<(), String> {
     let job = json!({"cron": "0 0 * * *", "prompt": "x", "recurring": true, "durable": true});
@@ -582,13 +593,18 @@ fn other_tools(bench: &Bench, report: &mut Report) -> Result<(), String> {
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .filter(|name| name != ".git")
         .collect();
-    let worktrees = world.place.work.join(".git/worktrees").exists();
+    let worktrees = world.place.work.join(".git/worktrees");
+    let worktrees = worktrees.exists().then(|| files_below(&worktrees));
     report.check(
         Row::SafetyLevel,
         "run",
         "no tool of Claude Code writes in the working folder of a read_only run, and none is left there",
-        ensure(left.is_empty() && !worktrees && seen.succeeded(), || {
-            format!("left: {left:?}; a worktree: {worktrees}; the run {}", seen.ending())
+        ensure(left.is_empty() && worktrees.is_none() && seen.succeeded(), || {
+            let worktrees = match &worktrees {
+                None => "there is none".to_string(),
+                Some(files) => format!("it is there, and in it: {files:?}"),
+            };
+            format!("left: {left:?}; .git/worktrees: {worktrees}; the run {}", seen.ending())
         }),
     );
     Ok(())
