@@ -12,8 +12,8 @@ use agent_api::{
 
 use super::{
     claude_support::{
-        backend_error_message, claude_config_env, claude_gateway, claude_get_supported,
-        claude_list_supported, FAKE_CLAUDE_SCENARIO_ENV,
+        backend_error_message, claude_config_env, claude_gateway, claude_mcp_supported,
+        FAKE_CLAUDE_SCENARIO_ENV,
     },
     support::{process_env_lock, EnvGuard, McpTestSandbox},
 };
@@ -26,54 +26,8 @@ const CLAUDE_BINARY_ENV: &str = "CLAUDE_BINARY";
 const PATH_ENV: &str = "PATH";
 
 #[tokio::test]
-async fn claude_mcp_add_url_rejects_bearer_env_var_without_spawning() {
-    if !claude_get_supported() {
-        return;
-    }
-
-    let _env_lock = process_env_lock().lock().expect("lock process env");
-    let sandbox = McpTestSandbox::new("claude_mcp_add_url_rejects_bearer_env").expect("sandbox");
-    let (_backend, gateway, kind) = claude_gateway(
-        &sandbox,
-        true,
-        claude_config_env(&sandbox, std::iter::empty()),
-        None,
-        None,
-    );
-
-    let err = gateway
-        .mcp_add(
-            &kind,
-            AgentWrapperMcpAddRequest {
-                name: "demo".to_string(),
-                transport: AgentWrapperMcpAddTransport::Url {
-                    url: "https://example.test/mcp".to_string(),
-                    bearer_token_env_var: Some("TOKEN".to_string()),
-                },
-                context: Default::default(),
-            },
-        )
-        .await
-        .expect_err("bearer_token_env_var must be rejected for claude");
-
-    match err {
-        AgentWrapperError::InvalidRequest { message } => {
-            assert_eq!(
-                message,
-                "claude mcp add url transport does not support bearer_token_env_var"
-            );
-        }
-        other => panic!("expected InvalidRequest, got {other:?}"),
-    }
-    assert!(
-        !sandbox.record_path().exists(),
-        "bearer_token_env_var rejection must happen before spawning the fake claude binary"
-    );
-}
-
-#[tokio::test]
 async fn claude_mcp_unresolved_default_binary_returns_backend_error_without_writing_record() {
-    if !claude_list_supported() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -116,7 +70,7 @@ async fn claude_mcp_unresolved_default_binary_returns_backend_error_without_writ
 
 #[tokio::test]
 async fn claude_mcp_drift_returns_backend_error_without_mutating_capabilities() {
-    if !claude_list_supported() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -149,7 +103,7 @@ async fn claude_mcp_drift_returns_backend_error_without_mutating_capabilities() 
 
 #[tokio::test]
 async fn claude_mcp_add_flag_drift_returns_backend_error_without_mutating_capabilities() {
-    if !claude_get_supported() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -200,7 +154,7 @@ async fn claude_mcp_add_flag_drift_returns_backend_error_without_mutating_capabi
 
 #[tokio::test]
 async fn claude_mcp_timeout_returns_backend_error_without_leaking_partial_output() {
-    if !claude_list_supported() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -250,7 +204,7 @@ async fn claude_mcp_timeout_returns_backend_error_without_leaking_partial_output
 
 #[tokio::test]
 async fn claude_mcp_zero_timeout_returns_backend_error_without_leaking_partial_output() {
-    if !claude_list_supported() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -304,7 +258,7 @@ async fn claude_mcp_zero_timeout_returns_backend_error_without_leaking_partial_o
 
 #[tokio::test]
 async fn claude_mcp_zero_timeout_fast_exit_still_returns_timeout_error() {
-    if !claude_list_supported() {
+    if !claude_mcp_supported() {
         return;
     }
 

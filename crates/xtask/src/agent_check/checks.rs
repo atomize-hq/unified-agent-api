@@ -3,6 +3,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    fs,
     sync::{
         atomic::{AtomicUsize, Ordering},
         Mutex,
@@ -473,7 +474,7 @@ fn limits(report: &mut Report) {
 }
 
 fn mcp(bench: &Bench, report: &mut Report) -> Result<(), String> {
-    let world = bench.world("mcp", Vec::new())?;
+    let world = bench.world("mcp", vec![Script::new("hi", vec![say("ok")])])?;
     if let Err(error) = world.cli(bench.agent.mcp_list_arguments()) {
         return Err(format!("the CLI's own MCP list failed: {error}"));
     }
@@ -494,12 +495,21 @@ fn mcp(bench: &Bench, report: &mut Report) -> Result<(), String> {
         timeout: Some(Duration::from_secs(20)),
         env: world.env(),
     };
+    let started = world.place.extra.join("started");
+    let program = [
+        "-c",
+        "echo \"$WORD $1\" > \"$2\"",
+        "sh",
+        "--env",
+        &started.display().to_string(),
+    ]
+    .map(String::from);
     let add = || AgentWrapperMcpAddRequest {
         name: "added".into(),
         transport: AgentWrapperMcpAddTransport::Stdio {
-            command: vec!["/usr/bin/true".into()],
-            args: Vec::new(),
-            env: Default::default(),
+            command: vec!["/bin/sh".into()],
+            args: program.to_vec(),
+            env: [("WORD".to_string(), "variable".to_string())].into(),
         },
         context: context(),
     };
@@ -554,6 +564,34 @@ fn mcp(bench: &Bench, report: &mut Report) -> Result<(), String> {
             (Err(_), Err(_)) => Err("cannot tell: add never works".into()),
             (Err(_), Ok(())) => Ok(()),
         },
+    );
+    // In another folder than the one it was added in.
+    let _ = fs::remove_file(&started);
+    let elsewhere = || Ask::new(Route::Run, "hi").folder(&world.place.extra);
+    let seen = world.run(elsewhere());
+    let words = fs::read_to_string(&started).unwrap_or_default();
+    note(
+        "a run anywhere starts an added server, with its arguments and variables",
+        ensure(seen.succeeded() && words.trim() == "variable --env", || {
+            format!("the server wrote {words:?}; the run {}", seen.ending())
+        }),
+    );
+    let web = AgentWrapperMcpAddRequest {
+        name: "web".into(),
+        transport: AgentWrapperMcpAddTransport::Url {
+            url: format!("{}/mcp", world.place.server_url),
+            bearer_token_env_var: Some("UAA_CHECK_TOKEN".into()),
+        },
+        context: context(),
+    };
+    let web = done(bench.block_on(writer.mcp_add(&kind, web)));
+    let seen = world.run(elsewhere().env("UAA_CHECK_TOKEN", "a-token"));
+    let signed_in = world.mcp_sign_ins().iter().any(|it| it == "Bearer a-token");
+    note(
+        "an added address is asked with the token that the run has in the variable",
+        web.and(ensure(seen.succeeded() && signed_in, || {
+            format!("signed in: {signed_in}; the run {}", seen.ending())
+        })),
     );
     let removed = bench.block_on(writer.mcp_remove(
         &kind,

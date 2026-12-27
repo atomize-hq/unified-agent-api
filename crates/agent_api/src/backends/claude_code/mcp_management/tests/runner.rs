@@ -256,8 +256,7 @@ fn classify_manifest_runtime_conflict_detects_unknown_get_subcommand() {
 
 #[test]
 fn classify_manifest_runtime_conflict_detects_unknown_add_subcommand() {
-    let argv =
-        claude_mcp_add_argv("demo", &sample_stdio_transport()).expect("stdio transport should map");
+    let argv = claude_mcp_add_argv("demo", &sample_stdio_transport());
 
     assert!(classify_manifest_runtime_conflict_text(
         &argv,
@@ -267,8 +266,7 @@ fn classify_manifest_runtime_conflict_detects_unknown_add_subcommand() {
 
 #[test]
 fn classify_manifest_runtime_conflict_detects_add_transport_flag_drift_without_echoed_add() {
-    let argv =
-        claude_mcp_add_argv("demo", &sample_stdio_transport()).expect("stdio transport should map");
+    let argv = claude_mcp_add_argv("demo", &sample_stdio_transport());
 
     assert!(classify_manifest_runtime_conflict_text(
         &argv,
@@ -283,7 +281,7 @@ fn classify_manifest_runtime_conflict_detects_add_env_flag_usage_drift() {
         args: vec!["server.js".to_string()],
         env: BTreeMap::from([("ALPHA_ENV".to_string(), "1".to_string())]),
     };
-    let argv = claude_mcp_add_argv("demo", &transport).expect("stdio transport should map");
+    let argv = claude_mcp_add_argv("demo", &transport);
 
     assert!(classify_manifest_runtime_conflict_text(
         &argv,
@@ -326,8 +324,7 @@ fn classify_manifest_runtime_conflict_ignores_domain_failures() {
         "network error: failed to connect"
     ));
 
-    let argv =
-        claude_mcp_add_argv("demo", &sample_stdio_transport()).expect("stdio transport should map");
+    let argv = claude_mcp_add_argv("demo", &sample_stdio_transport());
     assert!(!classify_manifest_runtime_conflict_text(
         &argv,
         "error: unexpected argument '--foo' found"
@@ -353,8 +350,7 @@ fn finalize_claude_mcp_output_returns_backend_error_for_drift() {
 
 #[test]
 fn finalize_claude_mcp_output_returns_backend_error_for_add_flag_drift() {
-    let argv =
-        claude_mcp_add_argv("demo", &sample_stdio_transport()).expect("stdio transport should map");
+    let argv = claude_mcp_add_argv("demo", &sample_stdio_transport());
 
     let err = finalize_claude_mcp_output(
         &argv,

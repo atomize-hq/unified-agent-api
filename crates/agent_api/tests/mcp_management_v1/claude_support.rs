@@ -65,16 +65,12 @@ pub(crate) fn claude_config_env(
     env
 }
 
-pub(crate) fn claude_list_supported() -> bool {
+pub(crate) fn claude_mcp_supported() -> bool {
     cfg!(any(
         all(target_os = "linux", target_arch = "x86_64"),
         all(target_os = "macos", target_arch = "aarch64"),
         all(target_os = "windows", target_arch = "x86_64")
     ))
-}
-
-pub(crate) fn claude_get_supported() -> bool {
-    cfg!(all(target_os = "windows", target_arch = "x86_64"))
 }
 
 pub(crate) fn assert_unsupported_capability(err: AgentWrapperError, expected_capability: &str) {

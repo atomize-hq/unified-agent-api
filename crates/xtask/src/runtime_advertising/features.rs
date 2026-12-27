@@ -2,6 +2,9 @@ use super::{projection::AGENTS, source::Source};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Optional dependencies that only an agent's feature turns on, by `dep:`, so none is a feature itself.
+const HELPERS: [&str; 3] = ["tempfile", "tokio", "futures-util"];
+
 #[derive(Debug)]
 pub struct Features {
     lists: BTreeMap<String, Vec<String>>,
@@ -42,7 +45,7 @@ impl Features {
                 for (name, dependency) in dependencies {
                     if dependency["optional"] == true
                         && !agents.contains(&name.as_str())
-                        && !["tokio", "futures-util"].contains(&name.as_str())
+                        && !HELPERS.contains(&name.as_str())
                     {
                         return Err(format!("unsupported implicit runtime feature: {name}"));
                     }
@@ -70,7 +73,7 @@ impl Features {
                 .collect::<Result<Vec<_>, _>>()?;
             for value in &list {
                 if !agents.contains(&value.as_str())
-                    && !["dep:tokio", "dep:futures-util"].contains(&value.as_str())
+                    && !HELPERS.iter().any(|name| value == &format!("dep:{name}"))
                     && !agents.iter().any(|a| value == &format!("dep:{a}"))
                 {
                     return Err(format!("unsupported feature reference: {value}"));

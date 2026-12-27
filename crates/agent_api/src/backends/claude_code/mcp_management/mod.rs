@@ -27,8 +27,6 @@ const PINNED_SPAWN_FAILURE: &str =
 const PINNED_TIMEOUT_FAILURE: &str =
     "claude_code backend error: timeout (details redacted when unsafe)";
 const PINNED_WAIT_FAILURE: &str = "claude_code backend error: wait (details redacted when unsafe)";
-const PINNED_URL_BEARER_TOKEN_ENV_VAR_UNSUPPORTED: &str =
-    "claude mcp add url transport does not support bearer_token_env_var";
 
 pub(super) fn claude_mcp_list_argv() -> Vec<OsString> {
     argv::claude_mcp_list_argv()
@@ -45,7 +43,7 @@ pub(super) fn claude_mcp_remove_argv(name: &str) -> Vec<OsString> {
 pub(super) fn claude_mcp_add_argv(
     name: &str,
     transport: &crate::mcp::AgentWrapperMcpAddTransport,
-) -> Result<Vec<OsString>, AgentWrapperError> {
+) -> Vec<OsString> {
     argv::claude_mcp_add_argv(name, transport)
 }
 
@@ -66,12 +64,6 @@ fn backend_error(
     AgentWrapperError::Backend {
         message: message.to_string(),
         reason,
-    }
-}
-
-fn invalid_request(message: &'static str) -> AgentWrapperError {
-    AgentWrapperError::InvalidRequest {
-        message: message.to_string(),
     }
 }
 

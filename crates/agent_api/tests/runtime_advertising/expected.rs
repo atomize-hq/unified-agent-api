@@ -11,7 +11,7 @@ pub fn expected(agent: &str, os: &str, arch: &str, write: bool, sandbox: bool) -
     ]);
     // Added on purpose after that revision, like what both have below.
     if agent == "codex" {
-        ids.extend(["agent_api.exec.safety_level.v1", "backend.codex.config.v1"]);
+        ids.insert("backend.codex.config.v1");
     }
     if agent == "claude_code" {
         ids.insert("backend.claude_code.config.v1");
@@ -21,6 +21,9 @@ pub fn expected(agent: &str, os: &str, arch: &str, write: bool, sandbox: bool) -
             "agent_api.tools.contents.v1",
             "agent_api.config.effort.v1",
             "agent_api.exec.project_settings.v1",
+            "agent_api.exec.safety_level.v1",
+            "agent_api.exec.sandbox_unavailable.v1",
+            "agent_api.exec.approval_hooks.v1",
             "agent_api.session.resume.v1",
             "agent_api.session.fork.v1",
             "agent_api.control.cancel.v1",
@@ -31,7 +34,7 @@ pub fn expected(agent: &str, os: &str, arch: &str, write: bool, sandbox: bool) -
             "agent_api.exec.add_dirs.v1",
             "agent_api.exec.non_interactive",
         ]);
-        let list = if agent == "codex" {
+        let mcp = if agent == "codex" {
             matches!((os, arch), ("linux", "x86_64") | ("macos", "aarch64"))
         } else {
             matches!(
@@ -39,16 +42,8 @@ pub fn expected(agent: &str, os: &str, arch: &str, write: bool, sandbox: bool) -
                 ("linux", "x86_64") | ("macos", "aarch64") | ("windows", "x86_64")
             )
         };
-        let get = if agent == "codex" {
-            list
-        } else {
-            os == "windows" && arch == "x86_64"
-        };
-        if list {
-            ids.insert("agent_api.tools.mcp.list.v1");
-        }
-        if get {
-            ids.insert("agent_api.tools.mcp.get.v1");
+        if mcp {
+            ids.extend(["agent_api.tools.mcp.list.v1", "agent_api.tools.mcp.get.v1"]);
             if write {
                 ids.extend([
                     "agent_api.tools.mcp.add.v1",

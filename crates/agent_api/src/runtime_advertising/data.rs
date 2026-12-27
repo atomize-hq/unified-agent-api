@@ -11,8 +11,11 @@ pub(crate) static CLAUDE_CODE: BackendModel<'static> = BackendModel {
         "agent_api.events",
         "agent_api.events.live",
         "agent_api.exec.add_dirs.v1",
+        "agent_api.exec.approval_hooks.v1",
         "agent_api.exec.non_interactive",
         "agent_api.exec.project_settings.v1",
+        "agent_api.exec.safety_level.v1",
+        "agent_api.exec.sandbox_unavailable.v1",
         "agent_api.run",
         "agent_api.session.fork.v1",
         "agent_api.session.handle.v1",
@@ -31,18 +34,38 @@ pub(crate) static CLAUDE_CODE: BackendModel<'static> = BackendModel {
         },
         Gate {
             id: "agent_api.tools.mcp.add.v1",
-            hosts: Some(&[HostFacts {
-                os: "windows",
-                arch: "x86_64",
-            }]),
+            hosts: Some(&[
+                HostFacts {
+                    os: "linux",
+                    arch: "x86_64",
+                },
+                HostFacts {
+                    os: "macos",
+                    arch: "aarch64",
+                },
+                HostFacts {
+                    os: "windows",
+                    arch: "x86_64",
+                },
+            ]),
             config: Some(ConfigKey::AllowMcpWrite),
         },
         Gate {
             id: "agent_api.tools.mcp.get.v1",
-            hosts: Some(&[HostFacts {
-                os: "windows",
-                arch: "x86_64",
-            }]),
+            hosts: Some(&[
+                HostFacts {
+                    os: "linux",
+                    arch: "x86_64",
+                },
+                HostFacts {
+                    os: "macos",
+                    arch: "aarch64",
+                },
+                HostFacts {
+                    os: "windows",
+                    arch: "x86_64",
+                },
+            ]),
             config: None,
         },
         Gate {
@@ -65,10 +88,20 @@ pub(crate) static CLAUDE_CODE: BackendModel<'static> = BackendModel {
         },
         Gate {
             id: "agent_api.tools.mcp.remove.v1",
-            hosts: Some(&[HostFacts {
-                os: "windows",
-                arch: "x86_64",
-            }]),
+            hosts: Some(&[
+                HostFacts {
+                    os: "linux",
+                    arch: "x86_64",
+                },
+                HostFacts {
+                    os: "macos",
+                    arch: "aarch64",
+                },
+                HostFacts {
+                    os: "windows",
+                    arch: "x86_64",
+                },
+            ]),
             config: Some(ConfigKey::AllowMcpWrite),
         },
     ],
@@ -83,9 +116,11 @@ pub(crate) static CODEX: BackendModel<'static> = BackendModel {
         "agent_api.events",
         "agent_api.events.live",
         "agent_api.exec.add_dirs.v1",
+        "agent_api.exec.approval_hooks.v1",
         "agent_api.exec.non_interactive",
         "agent_api.exec.project_settings.v1",
         "agent_api.exec.safety_level.v1",
+        "agent_api.exec.sandbox_unavailable.v1",
         "agent_api.run",
         "agent_api.session.fork.v1",
         "agent_api.session.handle.v1",

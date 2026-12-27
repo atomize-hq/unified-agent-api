@@ -26,9 +26,11 @@ Do not edit by hand.
 | capability id | `claude_code` | `codex` |
 |---|---|---|
 | `agent_api.exec.add_dirs.v1` | ✅ | ✅ |
+| `agent_api.exec.approval_hooks.v1` | ✅ | ✅ |
 | `agent_api.exec.non_interactive` | ✅ | ✅ |
 | `agent_api.exec.project_settings.v1` | ✅ | ✅ |
-| `agent_api.exec.safety_level.v1` | — | ✅ |
+| `agent_api.exec.safety_level.v1` | ✅ | ✅ |
+| `agent_api.exec.sandbox_unavailable.v1` | ✅ | ✅ |
 
 ## `agent_api.session`
 
@@ -43,7 +45,7 @@ Do not edit by hand.
 | capability id | `claude_code` | `codex` |
 |---|---|---|
 | `agent_api.tools.contents.v1` | ✅ | ✅ |
-| `agent_api.tools.mcp.get.v1` | — | ✅ |
+| `agent_api.tools.mcp.get.v1` | ✅ | ✅ |
 | `agent_api.tools.mcp.list.v1` | ✅ | ✅ |
 | `agent_api.tools.results.v1` | ✅ | ✅ |
 | `agent_api.tools.structured.v1` | ✅ | ✅ |

@@ -46,6 +46,7 @@ struct State {
     scripts: Vec<Script>,
     requests: Mutex<Vec<ModelRequest>>,
     outside: Mutex<Vec<String>>,
+    mcp_sign_ins: Mutex<Vec<String>>,
     hanging: AtomicUsize,
     stop: AtomicBool,
 }
@@ -64,6 +65,7 @@ impl Server {
             scripts,
             requests: Mutex::default(),
             outside: Mutex::default(),
+            mcp_sign_ins: Mutex::default(),
             hanging: AtomicUsize::new(0),
             stop: AtomicBool::new(false),
         });
@@ -89,6 +91,11 @@ impl Server {
         locked(&self.state.requests).clone()
     }
 
+    /// What each request to the MCP server had as its `Authorization`.
+    pub fn mcp_sign_ins(&self) -> Vec<String> {
+        locked(&self.state.mcp_sign_ins).clone()
+    }
+
     pub fn hanging(&self) -> usize {
         self.state.hanging.load(Ordering::SeqCst)
     }
@@ -110,6 +117,7 @@ impl Drop for Server {
 struct HttpRequest {
     method: String,
     target: String,
+    authorization: String,
     body: Vec<u8>,
 }
 
@@ -122,6 +130,7 @@ fn read_request(stream: &TcpStream) -> std::io::Result<HttpRequest> {
     let method = words.next().ok_or_else(invalid)?.to_string();
     let target = words.next().ok_or_else(invalid)?.to_string();
     let mut length = 0;
+    let mut authorization = String::new();
     loop {
         let mut header = String::new();
         if reader.read_line(&mut header)? == 0 || header.trim().is_empty() {
@@ -130,6 +139,8 @@ fn read_request(stream: &TcpStream) -> std::io::Result<HttpRequest> {
         if let Some((name, value)) = header.split_once(':') {
             if name.eq_ignore_ascii_case("content-length") {
                 length = value.trim().parse().map_err(|_| invalid())?;
+            } else if name.eq_ignore_ascii_case("authorization") {
+                authorization = value.trim().to_string();
             }
         }
     }
@@ -141,6 +152,7 @@ fn read_request(stream: &TcpStream) -> std::io::Result<HttpRequest> {
     Ok(HttpRequest {
         method,
         target,
+        authorization,
         body,
     })
 }
@@ -154,6 +166,7 @@ fn serve(state: &State, mut stream: TcpStream) -> std::io::Result<()> {
     }
     let body: Value = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
     if request.target == "/mcp" {
+        locked(&state.mcp_sign_ins).push(request.authorization);
         return write_reply(&mut stream, &mcp_reply(&request.method, &body));
     }
     let Some(asked) = state.agent.read_model_request(&request.target, &body) else {

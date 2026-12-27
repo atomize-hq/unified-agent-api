@@ -11,7 +11,7 @@ use agent_api::{
 
 use super::{
     claude_support::{
-        assert_unsupported_capability, claude_config_env, claude_get_supported,
+        assert_unsupported_capability, claude_config_env, claude_mcp_supported,
         CAPABILITY_MCP_ADD_V1,
     },
     support::McpTestSandbox,
@@ -20,12 +20,10 @@ use super::{
 const ERR_MCP_SERVER_NAME_EMPTY: &str = "mcp server name must be non-empty";
 const ERR_MCP_ADD_STDIO_ITEM_EMPTY: &str = "mcp add stdio.command[0] must be non-empty";
 const ERR_MCP_ADD_URL_INVALID: &str = "mcp add url must be an absolute http or https URL";
-const ERR_CLAUDE_URL_BEARER_ENV_UNSUPPORTED: &str =
-    "claude mcp add url transport does not support bearer_token_env_var";
 
 #[tokio::test]
 async fn direct_claude_mcp_get_rejects_empty_name_without_spawning() {
-    if !claude_get_supported() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -49,7 +47,7 @@ async fn direct_claude_mcp_get_rejects_empty_name_without_spawning() {
 
 #[tokio::test]
 async fn direct_claude_mcp_remove_rejects_empty_name_without_spawning() {
-    if !claude_get_supported() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -73,7 +71,7 @@ async fn direct_claude_mcp_remove_rejects_empty_name_without_spawning() {
 
 #[tokio::test]
 async fn direct_claude_mcp_add_rejects_whitespace_stdio_command_without_spawning() {
-    if !claude_get_supported() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -103,7 +101,7 @@ async fn direct_claude_mcp_add_rejects_whitespace_stdio_command_without_spawning
 
 #[tokio::test]
 async fn direct_claude_mcp_add_rejects_invalid_url_without_spawning() {
-    if !claude_get_supported() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -136,36 +134,8 @@ async fn direct_claude_mcp_add_rejects_invalid_url_without_spawning() {
 }
 
 #[tokio::test]
-async fn direct_claude_mcp_add_rejects_bearer_env_var_without_spawning() {
-    if !claude_get_supported() {
-        return;
-    }
-
-    let sandbox = McpTestSandbox::new("direct_claude_mcp_add_bearer_env").expect("sandbox");
-    let backend = claude_backend(&sandbox, true);
-
-    let err = backend
-        .mcp_add(AgentWrapperMcpAddRequest {
-            name: "demo".to_string(),
-            transport: AgentWrapperMcpAddTransport::Url {
-                url: "https://example.test/mcp".to_string(),
-                bearer_token_env_var: Some("TOKEN".to_string()),
-            },
-            context: AgentWrapperMcpCommandContext::default(),
-        })
-        .await
-        .expect_err("bearer_token_env_var must stay rejected for claude");
-
-    assert_invalid_request(err, ERR_CLAUDE_URL_BEARER_ENV_UNSUPPORTED, &["TOKEN"]);
-    assert!(
-        !sandbox.record_path().exists(),
-        "claude-specific add rejection should happen before spawning the fake claude binary"
-    );
-}
-
-#[tokio::test]
 async fn direct_claude_mcp_add_trims_name_and_stdio_argv_before_spawn() {
-    if !claude_get_supported() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -195,19 +165,18 @@ async fn direct_claude_mcp_add_trims_name_and_stdio_argv_before_spawn() {
         vec![
             "mcp",
             "add",
+            "--scope",
+            "user",
             "--transport",
             "stdio",
             "--env",
             "ALPHA_ENV=1",
+            "--",
             "demo-server",
             "node",
             "server.js",
             "--flag",
         ]
-    );
-    assert!(
-        record.args.iter().all(|arg| arg != "--"),
-        "claude add stdio must not use the codex separator"
     );
 }
 

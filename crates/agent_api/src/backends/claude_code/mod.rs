@@ -59,17 +59,12 @@ const SESSION_HANDLE_ID_BOUND_BYTES: usize = 1024;
 const SESSION_HANDLE_OVERSIZE_WARNING: &str = "session handle omitted: id exceeds 1024 bytes";
 
 #[cfg(test)]
-fn claude_mcp_list_supported_on_target() -> bool {
+fn claude_mcp_supported_on_target() -> bool {
     cfg!(any(
         all(target_os = "linux", target_arch = "x86_64"),
         all(target_os = "macos", target_arch = "aarch64"),
         all(target_os = "windows", target_arch = "x86_64")
     ))
-}
-
-#[cfg(test)]
-fn claude_mcp_get_supported_on_target() -> bool {
-    cfg!(all(target_os = "windows", target_arch = "x86_64"))
 }
 
 mod backend;

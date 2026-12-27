@@ -421,7 +421,7 @@ Legend:
 | Backend | Target availability (pinned) | `list` | `get` | `add` | `remove` |
 | --- | --- | --- | --- | --- | --- |
 | Codex (`codex`) | `cli_manifests/codex/current.json` | ✅ | ✅ | ❌ (requires `allow_mcp_write=true`) | ❌ (requires `allow_mcp_write=true`) |
-| Claude Code (`claude_code`) | `cli_manifests/claude_code/current.json` | ✅ | ✅ on `win32-x64` only | ❌ (requires `win32-x64` and `allow_mcp_write=true`) | ❌ (requires `win32-x64` and `allow_mcp_write=true`) |
+| Claude Code (`claude_code`) | `cli_manifests/claude_code/current.json` | ✅ | ✅ | ❌ (requires `allow_mcp_write=true`) | ❌ (requires `allow_mcp_write=true`) |
 
 Notes:
 - Read operations (`list/get`) have no additional enablement knob in v1. If the upstream CLI exposes the subcommand on
@@ -456,17 +456,26 @@ This section pins argv construction for built-in backends. It does not imply cro
 #### Claude Code backend mapping (`agent_kind == "claude_code"`)
 
 - `mcp_list` MUST invoke: `claude mcp list`
-- `mcp_get` MUST invoke: `claude mcp get <name>` (only when available on this target per the pinned manifest)
-- `mcp_remove` MUST invoke: `claude mcp remove <name>` (only when available on this target per the pinned manifest)
-- `mcp_add` (only when available on this target per the pinned manifest):
+- `mcp_get` MUST invoke: `claude mcp get <name>`
+- `mcp_remove` MUST invoke: `claude mcp remove --scope user <name>`
+- `mcp_add`:
   - `Stdio` MUST invoke:
-    - `claude mcp add --transport stdio [--env KEY=VALUE]* <name> <commandOrUrl> [args...]`
-    - where `<commandOrUrl>` is `argv[0]` and `[args...]` is the remaining items from `argv[1..]`.
+    - `claude mcp add --scope user --transport stdio [--env KEY=VALUE]* -- <name> <argv...>`
+    - where `<argv...>` is the concatenated `command + args` from the request.
   - `Url` MUST invoke:
-    - if `bearer_token_env_var == None`:
-      - `claude mcp add --transport http <name> <url>`
-    - if `bearer_token_env_var == Some(_)`:
-      - reject as `AgentWrapperError::InvalidRequest` (no deterministic/safe mapping to `--header` in v1; fail closed).
+    - `claude mcp add --scope user --transport http [--header "Authorization: Bearer ${<ENV_VAR>}"] -- <name> <url>`
+    - with the header only for `bearer_token_env_var == Some(<ENV_VAR>)`. `${<ENV_VAR>}` is passed on as it stands.
+
+What this means for a caller, tested with Claude Code 2.1.274 on Linux:
+
+- **An added server counts in every folder**, as with Codex. Claude Code would otherwise add it for the working
+  folder only.
+- The token itself is never on the command line and never saved. Claude Code puts the variable's value in when it
+  connects, so the run needs the variable.
+- `--env` and `--header` take every word that follows, so `--` MUST stand before the name.
+- Claude Code replaces `${VAR}` in a server's command, arguments and variables too. Codex takes them as they are.
+- Adding a name that is there already fails with exit code 1 and changes nothing.
+- `mcp_list` and `mcp_get` start the servers to see whether they answer.
 
 ## Verification policy (this repo; v1, pinned)
 

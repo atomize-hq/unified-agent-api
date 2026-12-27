@@ -11,8 +11,8 @@ use agent_api::{AgentWrapperBackend, AgentWrapperGateway};
 
 use super::{
     claude_support::{
-        claude_config_env, claude_gateway, claude_get_supported, claude_list_supported,
-        ALL_RECORDED_ENV_KEYS, FAKE_CLAUDE_SCENARIO_ENV,
+        claude_config_env, claude_gateway, claude_mcp_supported, ALL_RECORDED_ENV_KEYS,
+        FAKE_CLAUDE_SCENARIO_ENV,
     },
     support::{
         collect_fake_mcp_sentinels, fake_mcp_sentinel, process_env_lock,
@@ -29,7 +29,7 @@ const PATH_ENV: &str = "PATH";
 
 #[tokio::test]
 async fn claude_mcp_list_records_pinned_argv_and_request_context_on_supported_targets() {
-    if !claude_list_supported() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -104,7 +104,7 @@ async fn claude_mcp_list_records_pinned_argv_and_request_context_on_supported_ta
 
 #[tokio::test]
 async fn claude_mcp_list_does_not_inherit_ambient_env_outside_resolved_context() {
-    if !claude_list_supported() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -149,7 +149,7 @@ async fn claude_mcp_list_does_not_inherit_ambient_env_outside_resolved_context()
 
 #[tokio::test]
 async fn claude_mcp_list_uses_ambient_claude_home_when_config_home_is_absent() {
-    if !claude_list_supported() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -202,7 +202,7 @@ async fn claude_mcp_list_uses_ambient_claude_home_when_config_home_is_absent() {
 
 #[tokio::test]
 async fn claude_mcp_list_resolves_ambient_path_before_env_clear() {
-    if !claude_list_supported() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -259,8 +259,8 @@ async fn claude_mcp_list_resolves_ambient_path_before_env_clear() {
 }
 
 #[tokio::test]
-async fn claude_mcp_get_records_pinned_argv_on_win32_x64() {
-    if !claude_get_supported() {
+async fn claude_mcp_get_records_pinned_argv() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -294,8 +294,8 @@ async fn claude_mcp_get_records_pinned_argv_on_win32_x64() {
 }
 
 #[tokio::test]
-async fn claude_mcp_add_stdio_records_sorted_env_without_separator_and_writes_sentinel() {
-    if !claude_get_supported() {
+async fn claude_mcp_add_stdio_records_sorted_env_and_writes_sentinel() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -344,20 +344,19 @@ async fn claude_mcp_add_stdio_records_sorted_env_without_separator_and_writes_se
         vec![
             "mcp",
             "add",
+            "--scope",
+            "user",
             "--transport",
             "stdio",
             "--env",
             "ALPHA_ENV=1",
             "--env",
             "ZETA_ENV=2",
+            "--",
             "demo",
             "node",
             "server.js",
         ]
-    );
-    assert!(
-        record.args.iter().all(|arg| arg != "--"),
-        "claude add stdio must not use the codex separator"
     );
     assert!(
         !record.env.contains_key("ALPHA_ENV") && !record.env.contains_key("ZETA_ENV"),
@@ -381,8 +380,8 @@ async fn claude_mcp_add_stdio_records_sorted_env_without_separator_and_writes_se
 }
 
 #[tokio::test]
-async fn claude_mcp_add_url_records_pinned_argv_on_win32_x64() {
-    if !claude_get_supported() {
+async fn claude_mcp_add_url_records_pinned_argv() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -403,7 +402,7 @@ async fn claude_mcp_add_url_records_pinned_argv_on_win32_x64() {
                 name: "demo".to_string(),
                 transport: AgentWrapperMcpAddTransport::Url {
                     url: "https://example.test/mcp".to_string(),
-                    bearer_token_env_var: None,
+                    bearer_token_env_var: Some("TOKEN".to_string()),
                 },
                 context: Default::default(),
             },
@@ -421,8 +420,13 @@ async fn claude_mcp_add_url_records_pinned_argv_on_win32_x64() {
         vec![
             "mcp",
             "add",
+            "--scope",
+            "user",
             "--transport",
             "http",
+            "--header",
+            "Authorization: Bearer ${TOKEN}",
+            "--",
             "demo",
             "https://example.test/mcp",
         ]
@@ -430,8 +434,8 @@ async fn claude_mcp_add_url_records_pinned_argv_on_win32_x64() {
 }
 
 #[tokio::test]
-async fn claude_mcp_remove_records_pinned_argv_and_writes_sentinel_on_win32_x64() {
-    if !claude_get_supported() {
+async fn claude_mcp_remove_records_pinned_argv_and_writes_sentinel() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -461,7 +465,10 @@ async fn claude_mcp_remove_records_pinned_argv_and_writes_sentinel_on_win32_x64(
     let record = sandbox
         .read_single_record()
         .expect("single invocation record");
-    assert_eq!(record.args, vec!["mcp", "remove", "demo"]);
+    assert_eq!(
+        record.args,
+        vec!["mcp", "remove", "--scope", "user", "demo"]
+    );
 
     let expected = fake_mcp_sentinel(sandbox.claude_home(), "remove");
     assert!(
@@ -477,7 +484,7 @@ async fn claude_mcp_remove_records_pinned_argv_and_writes_sentinel_on_win32_x64(
 
 #[tokio::test]
 async fn claude_mcp_add_zero_timeout_fails_before_spawn_or_write() {
-    if !claude_get_supported() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -529,7 +536,7 @@ async fn claude_mcp_add_zero_timeout_fails_before_spawn_or_write() {
 
 #[tokio::test]
 async fn claude_mcp_remove_zero_timeout_fails_before_spawn_or_write() {
-    if !claude_get_supported() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -576,7 +583,7 @@ async fn claude_mcp_remove_zero_timeout_fails_before_spawn_or_write() {
 
 #[tokio::test]
 async fn claude_mcp_oversized_output_is_truncated_and_flagged_on_supported_targets() {
-    if !claude_list_supported() {
+    if !claude_mcp_supported() {
         return;
     }
 

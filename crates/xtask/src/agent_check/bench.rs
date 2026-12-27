@@ -544,6 +544,10 @@ impl<'a> World<'a> {
         self.server.requests()
     }
 
+    pub fn mcp_sign_ins(&self) -> Vec<String> {
+        self.server.mcp_sign_ins()
+    }
+
     pub fn backend(
         &self,
         options: BackendOptions,

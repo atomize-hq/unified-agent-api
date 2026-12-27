@@ -64,15 +64,15 @@ mod claude_code {
         assert_capability_state(
             &capabilities,
             CAPABILITY_MCP_LIST_V1,
-            claude_list_supported(),
+            claude_mcp_supported(),
         );
-        assert_capability_state(&capabilities, CAPABILITY_MCP_GET_V1, claude_get_supported());
+        assert_capability_state(&capabilities, CAPABILITY_MCP_GET_V1, claude_mcp_supported());
         assert_capability_state(&capabilities, CAPABILITY_MCP_ADD_V1, false);
         assert_capability_state(&capabilities, CAPABILITY_MCP_REMOVE_V1, false);
     }
 
     #[test]
-    fn write_capabilities_require_win32_x64_and_opt_in() {
+    fn write_capabilities_require_opt_in_and_target_support() {
         let sandbox =
             McpTestSandbox::new("claude_write_capability_posture").expect("create sandbox");
         let (backend, _record_path) = claude_backend(&sandbox, true);
@@ -81,14 +81,14 @@ mod claude_code {
         assert_capability_state(
             &capabilities,
             CAPABILITY_MCP_LIST_V1,
-            claude_list_supported(),
+            claude_mcp_supported(),
         );
-        assert_capability_state(&capabilities, CAPABILITY_MCP_GET_V1, claude_get_supported());
-        assert_capability_state(&capabilities, CAPABILITY_MCP_ADD_V1, claude_get_supported());
+        assert_capability_state(&capabilities, CAPABILITY_MCP_GET_V1, claude_mcp_supported());
+        assert_capability_state(&capabilities, CAPABILITY_MCP_ADD_V1, claude_mcp_supported());
         assert_capability_state(
             &capabilities,
             CAPABILITY_MCP_REMOVE_V1,
-            claude_get_supported(),
+            claude_mcp_supported(),
         );
     }
 
@@ -119,16 +119,12 @@ mod claude_code {
         }
     }
 
-    fn claude_list_supported() -> bool {
+    fn claude_mcp_supported() -> bool {
         cfg!(any(
             all(target_os = "linux", target_arch = "x86_64"),
             all(target_os = "macos", target_arch = "aarch64"),
             all(target_os = "windows", target_arch = "x86_64")
         ))
-    }
-
-    fn claude_get_supported() -> bool {
-        cfg!(all(target_os = "windows", target_arch = "x86_64"))
     }
 
     fn assert_unsupported_capability(

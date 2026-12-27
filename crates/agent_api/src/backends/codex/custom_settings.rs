@@ -133,9 +133,9 @@ fn check(name: &str, value: &Value, approval_hooks: bool) -> Result<(), AgentWra
     Ok(())
 }
 
-/// A `PermissionRequest` hook answers Codex's approval questions in place of the caller. Then the
-/// model's own command can leave the sandbox. Codex runs it only when it is trusted and turned on, so
-/// neither may come from here, for a hook from any source.
+/// A `PermissionRequest` hook answers Codex's approval questions in place of the caller. Then a tool of an MCP
+/// server runs that Codex would refuse. Codex runs the hook only when it is trusted and turned on, so neither
+/// may come from here, for a hook from any source, unless the caller allows such hooks.
 fn hooks(value: &Value, approval_hooks: bool) -> Result<(), AgentWrapperError> {
     const FOLDERS: &[&str] = &["managed_dir", "windows_managed_dir"];
     let approval = Some(&"PermissionRequest").filter(|_| !approval_hooks);

@@ -113,10 +113,7 @@ impl AgentWrapperBackend for ClaudeCodeBackend {
             Err(err) => return Box::pin(async move { Err(err) }),
         };
         let config = self.config.clone();
-        let argv = match mcp_management::claude_mcp_add_argv(&request.name, &request.transport) {
-            Ok(argv) => argv,
-            Err(err) => return Box::pin(async move { Err(err) }),
-        };
+        let argv = mcp_management::claude_mcp_add_argv(&request.name, &request.transport);
         Box::pin(async move { mcp_management::run_claude_mcp(config, argv, request.context).await })
     }
 
