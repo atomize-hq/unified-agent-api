@@ -89,7 +89,7 @@ fn seeded_registry_parses_successfully() {
     );
     assert_eq!(
         codex.capability_declaration.config_gated.len(),
-        3,
+        4,
         "codex seeded config-gated declarations"
     );
     assert_eq!(

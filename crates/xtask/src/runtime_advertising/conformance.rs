@@ -431,7 +431,10 @@ mod codex_shape_tests {
         let mut files = BTreeMap::from([evaluator]);
         for agent in ["claude_code", "codex"] {
             let folder = format!("crates/agent_api/src/backends/{agent}");
-            let field = format!("    {}\n", super::HOOKS_FIELD);
+            let field = format!(
+                "    /// Whether a request may let hooks answer permission questions. `allow_external_sandbox_exec` permits it too.\n    {}\n",
+                super::HOOKS_FIELD
+            );
             let value = format!("{}\n", super::HOOKS_VALUE);
             files.extend([
                 cut(&format!("{folder}/mod.rs"), &[&field]),
