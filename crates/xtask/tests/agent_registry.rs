@@ -412,7 +412,7 @@ fn malformed_gated_declarations_fail_closed() {
         (
             "empty config-gated targets",
             SEEDED_REGISTRY.replace(
-                "[[agents.capability_declaration.config_gated]]\ncapability_id = \"agent_api.tools.mcp.add.v1\"\nconfig_key = \"allow_mcp_write\"\ntargets = [\"win32-x64\"]",
+                "[[agents.capability_declaration.config_gated]]\ncapability_id = \"agent_api.tools.mcp.add.v1\"\nconfig_key = \"allow_mcp_write\"\ntargets = [\"linux-x64\", \"darwin-arm64\", \"win32-x64\"]",
                 "[[agents.capability_declaration.config_gated]]\ncapability_id = \"agent_api.tools.mcp.add.v1\"\nconfig_key = \"allow_mcp_write\"\ntargets = []",
             ),
             "capability_declaration.config_gated.targets must contain at least one target",

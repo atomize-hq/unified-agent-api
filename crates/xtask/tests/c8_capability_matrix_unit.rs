@@ -199,7 +199,12 @@ mod capability_matrix {
 
     #[test]
     fn registry_driven_mcp_projection_uses_explicit_publication_target() {
-        let registry = seeded_registry();
+        // The published target is not among those of `get` here.
+        let everywhere = "capability_id = \"agent_api.tools.mcp.get.v1\"\ntargets = [\"linux-x64\", \"darwin-arm64\", \"win32-x64\"]";
+        let raw = crate::registry_fixture::stand_in_registry();
+        assert_eq!(raw.matches(everywhere).count(), 1);
+        let elsewhere = everywhere.replace("\"linux-x64\", ", "");
+        let registry = AgentRegistry::parse(&raw.replace(everywhere, &elsewhere)).unwrap();
         let claude = registry
             .find("claude_code")
             .expect("seeded claude_code entry");
