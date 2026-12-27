@@ -39,7 +39,6 @@ async fn wait_for_child_exit_returns_status_when_deadline_has_elapsed() {
         child,
         owner,
         None,
-        false,
         Some(Duration::from_millis(1)),
         StderrMode::Capture { mirror: false },
         ready_tx,

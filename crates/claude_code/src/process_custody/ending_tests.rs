@@ -29,7 +29,6 @@ async fn test_termination_interrupts_first_and_kills_what_does_not_end() {
             child,
             owner,
             None,
-            true,
             None,
             StderrMode::Absent,
             ready_tx,
@@ -74,7 +73,6 @@ async fn test_a_crash_ends_what_the_child_started_and_nothing_else() {
             child,
             owner,
             None,
-            true,
             None,
             StderrMode::Absent,
             ready_tx,
@@ -98,5 +96,29 @@ async fn test_a_crash_ends_what_the_child_started_and_nothing_else() {
     for id in lasting {
         assert!(alive(&id), "the other run's process was ended too");
         Command::new("kill").arg(id).status().await.unwrap();
+    }
+}
+
+/// An agent that ends at once does not read its input. What counts is what it said and how it ended.
+#[tokio::test]
+async fn test_input_that_nobody_reads_is_no_failure_of_its_own() {
+    let more_than_a_pipe_holds = vec![b'x'; 1 << 20];
+    for code in [0, 7] {
+        let custody = ClaudeProcessCustody::new();
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", &format!("echo answer; exit {code}")]);
+        let output = crate::process::run_command_with_custody(
+            command,
+            Path::new("/bin/sh"),
+            Some(more_than_a_pipe_holds.clone()),
+            None,
+            false,
+            false,
+            &custody,
+        );
+        let output = output.await.unwrap();
+        assert_eq!(output.stdout, b"answer\n");
+        assert_eq!(output.status.code(), Some(code));
+        custody.settle().await.unwrap();
     }
 }

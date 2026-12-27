@@ -80,7 +80,6 @@ impl ClaudeClient {
             child,
             owner,
             None,
-            true,
             Some(own_limit.unwrap_or(QUESTION_LIMIT)),
             StderrMode::Capture { mirror: false },
             ready,

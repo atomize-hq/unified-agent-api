@@ -302,7 +302,6 @@ impl ClaudeClient {
                 child,
                 owner,
                 stdin_bytes,
-                false,
                 timeout,
                 if mirror_stderr {
                     crate::process_custody::StderrMode::Mirror

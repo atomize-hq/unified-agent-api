@@ -521,7 +521,6 @@ pub(crate) async fn drive_child<T, F, Fut>(
     mut child: Child,
     owner: ChildOwner,
     input: Option<Vec<u8>>,
-    ignore_broken_pipe: bool,
     timeout: Option<Duration>,
     stderr_mode: StderrMode,
     ready: oneshot::Sender<io::Result<()>>,
@@ -562,9 +561,8 @@ where
                     }
                     .await;
                     match result {
-                        Err(e) if ignore_broken_pipe && e.kind() == io::ErrorKind::BrokenPipe => {
-                            Ok(())
-                        }
+                        // The child ended or closed its input first. How it ended and what it said tell the rest.
+                        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
                         other => other,
                     }
                 } else {
