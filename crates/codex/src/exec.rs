@@ -28,6 +28,7 @@ use crate::{
 
 mod enforced_sandbox;
 mod fork;
+mod plugin_approvals;
 mod sandbox_check;
 mod streaming;
 pub use fork::ForkRequest;

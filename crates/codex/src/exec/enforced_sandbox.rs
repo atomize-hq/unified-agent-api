@@ -5,7 +5,11 @@
 //! own that gives the same access and denies a path that does not exist. Codex does not document this;
 //! `agent check codex` tests it. Settings and administrator limits can change or replace the profile, so
 //! Codex is asked first what would apply.
-use std::{path::Path, process::Stdio, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    process::Stdio,
+    time::Duration,
+};
 
 use serde_json::{json, Map, Value};
 use tokio::{
@@ -14,6 +18,7 @@ use tokio::{
     sync::oneshot,
 };
 
+use super::plugin_approvals::plugins_that_approve;
 use crate::{
     builder::{ApprovalPolicy, ConfigOverride, ResolvedCliOverrides, SafetyOverride, SandboxMode},
     process_custody::drive_child,
@@ -93,7 +98,7 @@ pub(super) async fn enforce(
         keep_user_settings(&mut profile, &effective["sandbox_workspace_write"])?;
     }
     set(overrides, &profile)?;
-    take_back_tool_approvals(overrides, &answers.settings, ignore_user_config)?;
+    take_back_tool_approvals(overrides, &answers, ignore_user_config)?;
     if !client.cli_overrides.approval_hooks {
         turn_off_approval_hooks(overrides, &answers)?;
     }
@@ -175,15 +180,19 @@ fn turn_off_approval_hooks(
     Ok(())
 }
 
-/// The run's own settings keep theirs: whoever started the run has set them.
+/// The run's own settings keep theirs: whoever started the run has set them. A plugin that approves tools in its
+/// own files is turned off for the run, with its skills.
 fn take_back_tool_approvals(
     overrides: &mut ResolvedCliOverrides,
-    answer: &Value,
+    answers: &Answers,
     ignore_user_config: bool,
 ) -> Result<(), CodexError> {
-    let Some(layers) = answer["layers"].as_array() else {
+    let (Some(layers), Some(codex_home)) =
+        (answers.settings["layers"].as_array(), &answers.codex_home)
+    else {
         return refuse(NO_ANSWER);
     };
+    let plugins = plugins_that_approve(codex_home, |settings| asked_again(settings).is_some());
     let kind = |layer: &Value| {
         layer["name"]["type"]
             .as_str()
@@ -221,11 +230,19 @@ fn take_back_tool_approvals(
             merge(&mut taken_back, &asked);
         }
     }
+    if !plugins.is_empty() {
+        merge(&mut taken_back, &json!({"plugins": {}}));
+    }
     for (owner, mut value) in taken_back.as_object().cloned().unwrap_or_default() {
         // Codex takes the last override of a name for all of the run's own, so it has to hold the others too.
         let own = own.map(|own| without_null(&layers[own]["config"][&owner]));
         if let Some(own) = own.filter(|own| !own.is_null()) {
             merge(&mut value, &own);
+        }
+        if owner == "plugins" {
+            for id in &plugins {
+                merge(&mut value, &json!({id: {"enabled": false}}));
+            }
         }
         let Some(value) = crate::config_value(&value) else {
             return refuse("a saved approval of an MCP tool cannot be taken back");
@@ -369,6 +386,7 @@ fn without_null(value: &Value) -> Value {
 
 #[derive(Default)]
 struct Answers {
+    codex_home: Option<PathBuf>,
     settings: Value,
     limits: Value,
     hooks: Value,
@@ -478,6 +496,10 @@ async fn exchange(
         // An error has no `result`. `false` ends the wait for it.
         let result = message.get_mut("result").map(Value::take);
         match message["id"].as_u64() {
+            Some(0) => {
+                let home = result.as_ref().and_then(|it| it["codexHome"].as_str());
+                answers.codex_home = home.map(PathBuf::from);
+            }
             Some(1) => answers.settings = result.unwrap_or(Value::Bool(false)),
             Some(2) => answers.limits = result.unwrap_or(Value::Bool(false)),
             Some(3) => answers.hooks = result.unwrap_or(Value::Bool(false)),

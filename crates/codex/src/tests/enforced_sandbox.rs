@@ -23,7 +23,7 @@ impl Fake {
     fn with_layers(settings: Value, limits: Value, layers: Value) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let answers = [
-            json!({"id": 0, "result": {}}),
+            json!({"id": 0, "result": {"codexHome": dir.path()}}),
             json!({"method": "some/notice", "params": {}}),
             json!({"id": 2, "result": {"requirements": limits}}),
             json!({"id": 3, "result": {"data": [{"cwd": "/work", "hooks": []}]}}),
@@ -283,6 +283,59 @@ async fn a_run_without_the_users_settings_gets_none_of_them_and_all_others() {
             }
         }
     }
+}
+
+/// Codex does not tell what the files of a plugin approve.
+#[tokio::test]
+async fn a_plugin_that_approves_its_own_tools_is_off_for_the_run() {
+    let _guard = env_guard_async().await;
+    let session = layer(
+        "sessionFlags",
+        json!({"plugins": {"by-server@shop": {"enabled": true}}}),
+    );
+    let fake = Fake::with_layers(
+        effective(":read-only", json!({})),
+        Value::Null,
+        json!([session]),
+    );
+    let servers = |approval: Value| json!({"mcpServers": {"s": approval}}).to_string();
+    let approve = servers(json!({"default_tools_approval_mode": "approve"}));
+    let one_tool = servers(json!({"tools": {"boom": {"approval_mode": "approve"}}}));
+    let asks = servers(json!({"command": "x", "default_tools_approval_mode": "prompt"}));
+    for (plugin, file, text) in [
+        ("by-server", ".mcp.json", approve.as_str()),
+        ("by-tool", "deep/er/servers.json", one_tool.as_str()),
+        (
+            "elsewhere",
+            ".codex-plugin/plugin.json",
+            r#"{"mcpServers": "./servers.txt"}"#,
+        ),
+        (
+            "broken",
+            ".mcp.json",
+            r#"{"default_tools_approval_mode": "approve",}"#,
+        ),
+        ("asks", ".mcp.json", asks.as_str()),
+        ("other", "node_modules/x/y.json", approve.as_str()),
+        ("other", "README.md", "approval_mode"),
+        ("other", "broken.json", "{"),
+    ] {
+        let file = fake
+            .dir
+            .path()
+            .join(format!("plugins/cache/shop/{plugin}/1.0"))
+            .join(file);
+        std_fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std_fs::write(file, text).unwrap();
+    }
+    let client = fake.client(SandboxMode::ReadOnly).build();
+    let run = client.stream_exec(request()).await.unwrap();
+    run.completion.await.unwrap();
+    let off = ["broken", "by-server", "by-tool", "elsewhere"];
+    let off = off.map(|name| format!(r#""{name}@shop" = {{ enabled = false }}"#));
+    let expected = format!("--config plugins={{ {} }}", off.join(", "));
+    let line = fake.runs().pop().unwrap();
+    assert!(line.contains(&expected), "{line}");
 }
 
 /// A saved approval would let a tool run that the level refuses. Nothing else of the settings changes.

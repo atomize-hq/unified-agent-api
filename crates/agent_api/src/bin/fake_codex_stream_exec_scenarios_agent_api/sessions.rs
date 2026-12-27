@@ -48,7 +48,7 @@ pub(super) fn serve(out: &mut impl Write) -> io::Result<()> {
             }),
             Some("initialize") => {
                 assert_eq!(params["capabilities"]["experimentalApi"], true);
-                serde_json::json!({"result": {}})
+                serde_json::json!({"result": {"codexHome": env::var("CODEX_HOME").unwrap_or_else(|_| "/not-there".into())}})
             }
             Some("thread/list") => {
                 let cwd = env::current_dir()?;

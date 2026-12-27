@@ -145,6 +145,10 @@ wrapper MUST set each such saved value back to `auto` for the run, with `--confi
 count, and fails the run as above when it cannot tell for a project, or when an administrator set the value, as that
 cannot be taken back. Values that the host gave the crate itself stay. Without a level the saved ones count.
 
+**A plugin can approve the tools of its own servers**, in a file that Codex does not show with its settings. At a chosen
+level the wrapper MUST turn off each such plugin for the run, with its skills. It reads the JSON files of every plugin in
+`plugins/cache` of the folder that Codex names as its home, and in doubt it turns the plugin off.
+
 **Time limits.** The question may take 30 seconds. In the crate the client's own limit counts for it when that is
 shorter and not zero, and the run then gets the client's own in full. A question that takes longer is stopped, and
 the run MUST fail as above and not with `Timeout`, so that the caller knows that no run was started. A time limit
