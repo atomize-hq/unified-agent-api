@@ -62,7 +62,7 @@ says "pass, with an exception".
 | Agent | System | Check | Why |
 |---|---|---|---|
 | Codex | macOS | Row 10: a crash leaves no process behind | macOS does not end a command when the Codex that started it is gone. The run ends as crashed, and whoever started it has to look for what is left. Time limits, cancel and dropped runs do clean up. On Linux the check has to pass |
-| Claude Code | All | Row 11: no log file is written in the user's home | Claude Code writes logs of its MCP servers to `~/.cache/claude-cli-nodejs/<folder>/mcp-logs-<server>/`, with no switch for it. The user accepted that on 2026-12-27, for these files only: any other change in the home fails the row. See "Log files of MCP servers" in `claude-code-session-mapping-contract.md` |
+| Claude Code | All | Row 11: nothing is added to the user's home | Claude Code writes these with no switch for them: logs of its MCP servers in `~/.cache/claude-cli-nodejs/<folder>/mcp-logs-<server>/`, logs of npm in `~/.npm/_logs`, the empty folders `~/.config/anthropic` and `~/.claude/bridge-spawn`, and the line `**/.claude/.cc-writes/` in the user's global git ignore file. The user accepted them on 2026-12-27, and nothing else: any other change in the home fails the row, any other change to the git ignore file too. See "Log files of MCP servers" and "Other files in the user's home" in `claude-code-session-mapping-contract.md` |
 
 ## Known traps when fixing
 

@@ -8,6 +8,7 @@ mod checks;
 mod claude_code;
 mod codex;
 mod example;
+mod home;
 mod names;
 mod outcomes;
 mod protection;
@@ -66,8 +67,8 @@ pub(crate) struct BackendOptions {
 }
 
 /// What differs between agents.
-/// The check of `Agent::is_known_log`.
-pub(crate) const HOME_LOGS: &str = "no log file is written in the user's home";
+/// The check of `Agent::may_change_in_home`.
+pub(crate) const HOME_ADDITIONS: &str = "nothing is added to the user's home";
 
 pub(crate) trait Agent: Sync {
     fn id(&self) -> &'static str;
@@ -123,9 +124,8 @@ pub(crate) trait Agent: Sync {
     fn broken_line(&self) -> Option<&'static Unknown>;
     /// The checks that need not pass on this computer, and why. A maintainer agreed to each one.
     fn not_claimed(&self) -> &'static [(&'static str, &'static str)];
-    /// Whether this is a log file, or a folder of one, that `HOME_LOGS` in `not_claimed` tells about. The path starts
-    /// from the user's home.
-    fn is_known_log(&self, _path: &Path) -> bool {
+    /// Whether this is one of the changes that `HOME_ADDITIONS` in `not_claimed` tells about.
+    fn may_change_in_home(&self, _change: &home::Change) -> bool {
         false
     }
     /// Checks of features only this agent's wrapper has.

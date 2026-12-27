@@ -20,6 +20,7 @@ use serde_json::{json, Value};
 use tokio::time::Instant;
 
 use super::{
+    home,
     recordings::{self, Recording},
     script::{say, ModelRequest, Script},
     server::Server,
@@ -222,7 +223,7 @@ pub struct Bench {
     /// What each run said of events nobody knows, except the made-up ones.
     unknown: Mutex<BTreeSet<(&'static str, String)>>,
     /// What changed in a home, and in which scenario first.
-    changed_homes: Mutex<BTreeMap<String, String>>,
+    changed_homes: Mutex<ChangedHomes>,
     recorded: Mutex<Vec<Recording>>,
 }
 
@@ -284,7 +285,7 @@ impl Bench {
     }
 
     /// What runs added, changed or took away in the user's own home.
-    pub fn changed_homes(&self) -> BTreeMap<String, String> {
+    pub fn changed_homes(&self) -> ChangedHomes {
         locked(&self.changed_homes).clone()
     }
 
@@ -304,6 +305,14 @@ impl Bench {
     }
 }
 
+/// Each changed path, with the first scenario that changed it.
+#[derive(Clone, Default)]
+pub struct ChangedHomes {
+    /// Changes that the agent's list of exceptions names.
+    pub accepted: BTreeMap<String, String>,
+    pub refused: BTreeMap<String, String>,
+}
+
 enum Create {
     /// With the agent's own backend type.
     Own(BackendOptions),
@@ -315,7 +324,7 @@ pub struct World<'a> {
     name: String,
     pub place: Place,
     server: Server,
-    home_before: BTreeMap<PathBuf, Vec<u8>>,
+    home_before: home::Snapshot,
 }
 
 impl<'a> World<'a> {
@@ -355,7 +364,8 @@ impl<'a> World<'a> {
         )?;
         bench.agent.write_settings(&place)?;
         write_launcher(&place, &bench.binary, None)?;
-        let home_before = snapshot(&place.home)?;
+        home::write_own_files(&place.home)?;
+        let home_before = home::snapshot(&place.home)?;
         Ok(Self {
             bench,
             name: name.into(),
@@ -669,10 +679,22 @@ impl Drop for World<'_> {
             let recordings = self.recordings();
             locked(&self.bench.recorded).extend(recordings);
         }
-        let changed = home_changes(&self.place.home, &self.home_before);
         let mut homes = locked(&self.bench.changed_homes);
-        for path in changed {
-            homes.entry(path).or_insert_with(|| self.name.clone());
+        let changes = match home::changes(&self.place.home, &self.home_before) {
+            Ok(changes) => changes,
+            Err(error) => {
+                let what = format!("the home can no longer be read: {error}");
+                homes.refused.insert(what, self.name.clone());
+                return;
+            }
+        };
+        for change in changes {
+            let of_kind = match self.bench.agent.may_change_in_home(&change) {
+                true => &mut homes.accepted,
+                false => &mut homes.refused,
+            };
+            let path = change.path.display().to_string();
+            of_kind.entry(path).or_insert_with(|| self.name.clone());
         }
     }
 }
@@ -683,64 +705,4 @@ fn run_tool(command: &mut Command) -> std::io::Result<()> {
         return Ok(());
     }
     Err(std::io::Error::other(format!("{command:?}: {status}")))
-}
-
-/// An empty `.cache` is no change: some CLIs make it on Linux and leave it unused. `remove_dir` takes
-/// away nothing but an empty folder, so a file, a link or a `.cache` in use still counts.
-fn home_changes(home: &Path, before: &BTreeMap<PathBuf, Vec<u8>>) -> Vec<String> {
-    let _ = fs::remove_dir(home.join(".cache"));
-    let after = match snapshot(home) {
-        Ok(after) => after,
-        Err(error) => return vec![format!("the home can no longer be read: {error}")],
-    };
-    let paths: BTreeSet<_> = before.keys().chain(after.keys()).collect();
-    paths
-        .into_iter()
-        .filter(|path| before.get(*path) != after.get(*path))
-        .map(|path| {
-            path.strip_prefix(home)
-                .unwrap_or(path)
-                .display()
-                .to_string()
-        })
-        .collect()
-}
-
-fn snapshot(folder: &Path) -> std::io::Result<BTreeMap<PathBuf, Vec<u8>>> {
-    let mut files = BTreeMap::new();
-    let mut folders = vec![folder.to_path_buf()];
-    while let Some(folder) = folders.pop() {
-        for entry in fs::read_dir(folder)? {
-            let path = entry?.path();
-            if path.is_dir() {
-                files.insert(path.clone(), Vec::new());
-                folders.push(path);
-            } else {
-                let bytes = fs::read(&path)?;
-                files.insert(path, bytes);
-            }
-        }
-    }
-    Ok(files)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_an_empty_cache_folder_is_no_change_in_the_home() {
-        let home = tempfile::tempdir().unwrap();
-        let home = home.path();
-        let before = snapshot(home).unwrap();
-        fs::create_dir(home.join(".cache")).unwrap();
-        assert!(home_changes(home, &before).is_empty());
-        for made in [".cache/in-use", ".config"] {
-            fs::create_dir_all(home.join(made)).unwrap();
-            assert!(home_changes(home, &before).contains(&made.to_string()));
-            fs::remove_dir(home.join(made)).unwrap();
-        }
-        fs::write(home.join(".cache-file"), "").unwrap();
-        assert_eq!(home_changes(home, &before), [".cache-file"]);
-    }
 }

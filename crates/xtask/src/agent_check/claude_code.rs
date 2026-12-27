@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 
 use super::{
     bench::{Bench, Place, Route, Unknown, World},
+    home::Change,
     protection::{Approval, APPROVED},
     report::Report,
     script::{
@@ -22,7 +23,7 @@ use super::{
         INPUT_TOKENS, OUTPUT_TOKENS, REASONING_TOKENS, SECRET_IN_ERROR, WRITTEN,
     },
     server::{HttpReply, MCP_RESULT},
-    Agent, BackendOptions, HOME_LOGS, KEY_ENV,
+    Agent, BackendOptions, HOME_ADDITIONS, KEY_ENV,
 };
 
 mod names;
@@ -216,24 +217,37 @@ impl Agent for ClaudeCode {
 
     fn not_claimed(&self) -> &'static [(&'static str, &'static str)] {
         &[(
-            HOME_LOGS,
-            "Claude Code writes logs of its MCP servers to ~/.cache/claude-cli-nodejs and has no switch for it. \
-             The user accepted that on 2026-12-27. The contract for its runs says what they hold",
+            HOME_ADDITIONS,
+            "Claude Code has no switch for these: logs of its MCP servers in ~/.cache/claude-cli-nodejs, logs of npm in \
+             ~/.npm/_logs, the empty folders ~/.config/anthropic and ~/.claude/bridge-spawn, and one line in the user's \
+             global git ignore file. The user accepted them on 2026-12-27. The contract for its runs says when they \
+             are written and what they hold",
         )]
     }
 
-    /// `.cache/claude-cli-nodejs/<folder of the run>/mcp-logs-<server>/<time>.jsonl`
-    fn is_known_log(&self, path: &Path) -> bool {
-        let parts: Vec<_> = path.iter().map(|part| part.to_string_lossy()).collect();
+    fn may_change_in_home(&self, change: &Change) -> bool {
+        let parts: Vec<_> = change
+            .path
+            .iter()
+            .map(|part| part.to_string_lossy())
+            .collect();
         let parts: Vec<&str> = parts.iter().map(AsRef::as_ref).collect();
         match parts[..] {
-            [".cache"] | [".cache", "claude-cli-nodejs"] | [".cache", "claude-cli-nodejs", _] => {
-                true
+            [".cache"]
+            | [".cache", "claude-cli-nodejs"]
+            | [".cache", "claude-cli-nodejs", _]
+            | [".npm"]
+            | [".npm", "_logs"]
+            | [".config", "anthropic"]
+            | [".claude", "bridge-spawn"] => change.is_new_folder(),
+            [".cache", "claude-cli-nodejs", _, server] => {
+                server.starts_with("mcp-logs-") && change.is_new_folder()
             }
-            [".cache", "claude-cli-nodejs", _, server] => server.starts_with("mcp-logs-"),
             [".cache", "claude-cli-nodejs", _, server, file] => {
-                server.starts_with("mcp-logs-") && file.ends_with(".jsonl")
+                server.starts_with("mcp-logs-") && file.ends_with(".jsonl") && change.is_new_file()
             }
+            [".npm", "_logs", file] => file.ends_with("-debug-0.log") && change.is_new_file(),
+            [".config", "git", "ignore"] => change.only_adds_line("**/.claude/.cc-writes/"),
             _ => false,
         }
     }
@@ -377,4 +391,56 @@ fn tool_use(call: &Call) -> (String, Value) {
         }
     };
     (name.to_string(), input)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent_check::home::Entry;
+
+    fn accepted(path: &str, before: Option<Entry>, after: Option<Entry>) -> bool {
+        let path = path.into();
+        ClaudeCode.may_change_in_home(&Change {
+            path,
+            before,
+            after,
+        })
+    }
+
+    #[test]
+    fn only_the_accepted_files_may_change_in_the_home() {
+        let file = |text: &str| Some(Entry::File(text.into()));
+        for folder in [
+            ".npm/_logs",
+            ".config/anthropic",
+            ".claude/bridge-spawn",
+            ".cache/claude-cli-nodejs/-work/mcp-logs-check",
+        ] {
+            assert!(accepted(folder, None, Some(Entry::Folder)), "{folder}");
+            assert!(!accepted(folder, None, file("")), "{folder}");
+            assert!(!accepted(folder, Some(Entry::Folder), None), "{folder}");
+            let inside = format!("{folder}/other");
+            assert!(!accepted(&inside, None, file("")), "{inside}");
+        }
+        for log in [
+            ".npm/_logs/2026-12-27T08_08_58_368Z-debug-0.log",
+            ".cache/claude-cli-nodejs/-work/mcp-logs-check/2026-12-27.jsonl",
+        ] {
+            assert!(accepted(log, None, file("log")), "{log}");
+            assert!(!accepted(log, file("log"), file("changed")), "{log}");
+        }
+        for other in [".npm/_cacache", ".config/other", ".claude/projects"] {
+            assert!(!accepted(other, None, Some(Entry::Folder)), "{other}");
+        }
+        let ignore = ".config/git/ignore";
+        let line = "**/.claude/.cc-writes/";
+        assert!(accepted(
+            ignore,
+            file("own\n"),
+            file(&format!("own\n\n{line}\n"))
+        ));
+        assert!(!accepted(ignore, file("own\n"), file(&format!("{line}\n"))));
+        assert!(!accepted(ignore, file("own\n"), file("own\nother\n")));
+        assert!(!accepted(".gitconfig", file(""), file(line)));
+    }
 }

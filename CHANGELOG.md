@@ -152,6 +152,10 @@ revisions may have already encountered some of them.
   `agent_api.exec.approval_hooks.v1` is advertised only when one of the two is on.
 - Claude Code writes logs of its MCP servers to `~/.cache/claude-cli-nodejs`, which other users of the computer can
   read. The [run contract](docs/specs/claude-code-session-mapping-contract.md) says what they hold.
+- **A sandboxed Claude Code run also adds one line, `**/.claude/.cc-writes/`, to the user's global git ignore file**, when
+  its first command starts in a git repository. It writes npm's logs to `~/.npm/_logs` and makes the empty folders
+  `~/.config/anthropic` and `~/.claude/bridge-spawn` too. Claude Code has no switch for any of these. See the same
+  contract.
 - Claude Code's MCP commands `get`, `add` and `remove` work on Linux and macOS too. A server is added for every
   folder, no longer for the working folder only, and can take its token from a variable. An `add` with environment
   values used to fail.

@@ -178,13 +178,26 @@ outside of `claude_home`. Claude Code 2.1.274 has no switch for it. This was acc
 
 ### Other files in the user's home
 
-Claude Code 2.1.274 writes these outside of `claude_home` too, and has no switch for them. **Nobody has accepted them,
-so `agent check claude_code` fails row 11.** Seen in the check:
+Claude Code 2.1.274 writes these outside of `claude_home` too, and has no switch for them. They were accepted on
+2026-12-27, and nothing else: any other change in the home fails row 11 of `agent check claude_code`. **All of them
+come from Claude Code's sandbox**, which the wrapper turns on for a safety level. Without the sandbox none was written.
+
+As soon as a run starts:
 
 - `~/.npm/_logs/<time>-debug-0.log`: logs of npm. Claude Code runs `npm root --global` to look for a helper of its
   sandbox. npm itself keeps the last 10.
-- `~/.config/anthropic` and `~/.claude/bridge-spawn`: empty folders.
-- `~/.config/git/ignore`: one line, `**/.claude/.cc-writes/`, in the user's global list of files that git ignores.
+- `~/.config/anthropic`: an empty folder.
+
+When the first command of a run starts:
+
+- `~/.claude/bridge-spawn`: an empty folder.
+- **One line, `**/.claude/.cc-writes/`, at the end of the user's global git ignore file.** This changes a settings file
+  of the user, for all their repositories: git no longer shows folders with that name. The file is the one that
+  `core.excludesfile` in the user's git settings names, else `git/ignore` in `XDG_CONFIG_HOME` or `~/.config`, and
+  Claude Code makes it when it is missing. The rest of the file stays as it was.
+  - It happens only when the working folder is in a git repository, and git does not ignore `.claude/.cc-writes/`
+    there yet. So it happens once per user, or twice when two first runs start at the same time.
+  - A repository whose own `.gitignore` has the line `.claude/.cc-writes/` does not cause it.
 
 ### What a caller should know
 

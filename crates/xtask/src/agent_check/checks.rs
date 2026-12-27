@@ -110,27 +110,25 @@ pub fn afterwards(bench: &Bench, report: &mut Report) {
             ensure(unknown.is_empty(), || unknown.join("; ")),
         );
     }
-    let homes = bench.changed_homes().into_iter();
-    let (logs, changed): (Vec<_>, Vec<_>) =
-        homes.partition(|(path, _)| bench.agent.is_known_log(path.as_ref()));
+    let super::bench::ChangedHomes { accepted, refused } = bench.changed_homes();
     report.check(
         Row::SideEffects,
         "all",
-        super::HOME_LOGS,
-        ensure(logs.is_empty(), || {
-            format!("{} files and folders", logs.len())
+        super::HOME_ADDITIONS,
+        ensure(accepted.is_empty(), || {
+            format!("{} files and folders", accepted.len())
         }),
     );
     report.check(
         Row::SideEffects,
         "all",
         "the user's own settings folder stays as it was",
-        ensure(changed.is_empty(), || {
-            let shown = changed.iter().take(20);
+        ensure(refused.is_empty(), || {
+            let shown = refused.iter().take(20);
             let shown: Vec<_> = shown
                 .map(|(path, name)| format!("{path} ({name})"))
                 .collect();
-            format!("{} changes: {}", changed.len(), shown.join(", "))
+            format!("{} changes: {}", refused.len(), shown.join(", "))
         }),
     );
     let mut leaks = Vec::new();
