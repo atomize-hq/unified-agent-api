@@ -171,7 +171,10 @@ fn synthetic_status_is_emitted_if_id_first_seen_on_non_status_event() {
 
     assert_eq!(seen.len(), 2);
     assert_eq!(seen[0].kind, AgentWrapperEventKind::ToolCall);
-    assert_eq!(tool_schema(&seen[0]), Some(TOOLS_FACET_SCHEMA));
+    assert_eq!(
+        tool_schema(&seen[0]),
+        Some(super::super::super::tool_events::TOOLS_FACET_SCHEMA)
+    );
     assert_eq!(seen[1].kind, AgentWrapperEventKind::Status);
     assert_eq!(handle_schema(&seen[1]), Some(CAP_SESSION_HANDLE_V1));
     assert_eq!(

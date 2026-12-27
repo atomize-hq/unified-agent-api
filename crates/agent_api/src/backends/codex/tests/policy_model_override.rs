@@ -49,9 +49,11 @@ fn codex_policy_fork_invalid_model_override_is_invalid_request() {
         ..Default::default()
     };
 
-    let err = adapter
-        .validate_and_extract_policy(&request)
-        .expect_err("policy extraction should fail");
+    // No backend sees a model name before this has checked it.
+    let defaults = crate::backend_harness::BackendDefaults::default();
+    let err = crate::backend_harness::normalize_request(&adapter, &defaults, request)
+        .err()
+        .expect("the request should be refused");
     match err {
         AgentWrapperError::InvalidRequest { message } => {
             assert_eq!(message, "invalid agent_api.config.model.v1");

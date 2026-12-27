@@ -35,27 +35,6 @@ pub(super) const RESULT_ERROR: &str =
 pub(super) const ASSISTANT_MESSAGE_TEXT: &str = include_str!(
     "../../../../../claude_code/tests/fixtures/stream_json/v1/assistant_message_text.jsonl"
 );
-pub(super) const ASSISTANT_MESSAGE_TOOL_USE: &str = include_str!(
-    "../../../../../claude_code/tests/fixtures/stream_json/v1/assistant_message_tool_use.jsonl"
-);
-pub(super) const ASSISTANT_MESSAGE_TOOL_RESULT: &str = include_str!(
-    "../../../../../claude_code/tests/fixtures/stream_json/v1/assistant_message_tool_result.jsonl"
-);
-pub(super) const STREAM_EVENT_TEXT_DELTA: &str = include_str!(
-    "../../../../../claude_code/tests/fixtures/stream_json/v1/stream_event_text_delta.jsonl"
-);
-pub(super) const STREAM_EVENT_INPUT_JSON_DELTA: &str = include_str!(
-    "../../../../../claude_code/tests/fixtures/stream_json/v1/stream_event_input_json_delta.jsonl"
-);
-pub(super) const STREAM_EVENT_TOOL_USE_START: &str = include_str!(
-    "../../../../../claude_code/tests/fixtures/stream_json/v1/stream_event_tool_use_start.jsonl"
-);
-pub(super) const STREAM_EVENT_TOOL_RESULT_START: &str = include_str!(
-    "../../../../../claude_code/tests/fixtures/stream_json/v1/stream_event_tool_result_start.jsonl"
-);
-pub(super) const UNKNOWN_OUTER_TYPE: &str = include_str!(
-    "../../../../../claude_code/tests/fixtures/stream_json/v1/unknown_outer_type.jsonl"
-);
 
 pub(super) fn parse_stream_json_fixture(text: &str) -> ClaudeStreamJsonEvent {
     let line = text
@@ -69,20 +48,6 @@ pub(super) fn parse_stream_json_fixture(text: &str) -> ClaudeStreamJsonEvent {
         .expect("fixture yields a typed event")
 }
 
-pub(super) fn map_fixture(text: &str) -> AgentWrapperEvent {
-    let event = parse_stream_json_fixture(text);
-    let mapped = super::super::mapping::map_stream_json_event(event);
-    assert_eq!(
-        mapped.len(),
-        1,
-        "fixture should map to exactly one wrapper event"
-    );
-    mapped
-        .into_iter()
-        .next()
-        .expect("fixture mapping returns at least one event")
-}
-
 pub(super) fn success_exit_status() -> std::process::ExitStatus {
     #[cfg(unix)]
     {
@@ -94,6 +59,25 @@ pub(super) fn success_exit_status() -> std::process::ExitStatus {
         use std::os::windows::process::ExitStatusExt;
         std::process::ExitStatus::from_raw(0)
     }
+}
+
+/// A home in which Claude Code has a session of the folder this test runs in.
+pub(super) fn home_with_session() -> tempfile::TempDir {
+    let home = tempfile::tempdir().unwrap();
+    let folder: String = std::env::current_dir()
+        .unwrap()
+        .to_string_lossy()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let folder = match folder.len() {
+        ..=200 => folder,
+        _ => format!("{}-hash", &folder[..200]),
+    };
+    let sessions = home.path().join("projects").join(folder);
+    std_fs::create_dir_all(&sessions).unwrap();
+    std_fs::write(sessions.join("sess-1.jsonl"), "{}\n").unwrap();
+    home
 }
 
 pub(super) fn exit_status_with_code(code: i32) -> std::process::ExitStatus {

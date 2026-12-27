@@ -69,7 +69,10 @@ fn item_failed_with_tool_item_type_maps_to_tool_result_failed() {
         r#"{"type":"item.failed","thread_id":"thread-1","turn_id":"turn-1","item_id":"item-1","item_type":"command_execution","error":{"message":"tool failed"}}"#,
     );
     assert_eq!(mapped.kind, AgentWrapperEventKind::ToolResult);
-    assert_eq!(tool_schema(&mapped), Some(TOOLS_FACET_SCHEMA));
+    assert_eq!(
+        tool_schema(&mapped),
+        Some(super::super::super::tool_events::TOOLS_FACET_SCHEMA)
+    );
     assert_eq!(
         tool_field(&mapped, "phase").and_then(Value::as_str),
         Some("fail")
@@ -128,7 +131,10 @@ fn command_execution_item_maps_to_tool_call() {
         r#"{"type":"item.started","thread_id":"thread-1","turn_id":"turn-1","item_id":"item-3","item_type":"command_execution","content":{"command":"echo hi"}}"#,
     );
     assert_eq!(mapped.kind, AgentWrapperEventKind::ToolCall);
-    assert_eq!(tool_schema(&mapped), Some(TOOLS_FACET_SCHEMA));
+    assert_eq!(
+        tool_schema(&mapped),
+        Some(super::super::super::tool_events::TOOLS_FACET_SCHEMA)
+    );
     assert_eq!(
         tool_field(&mapped, "phase").and_then(Value::as_str),
         Some("start")
@@ -141,7 +147,10 @@ fn command_execution_item_completed_maps_to_tool_result() {
         r#"{"type":"item.completed","thread_id":"thread-1","turn_id":"turn-1","item_id":"item-3","item_type":"command_execution","content":{"command":"echo hi","stdout":"ok","stderr":"warn","exit_code":0}}"#,
     );
     assert_eq!(mapped.kind, AgentWrapperEventKind::ToolResult);
-    assert_eq!(tool_schema(&mapped), Some(TOOLS_FACET_SCHEMA));
+    assert_eq!(
+        tool_schema(&mapped),
+        Some(super::super::super::tool_events::TOOLS_FACET_SCHEMA)
+    );
     assert_eq!(
         tool_field(&mapped, "phase").and_then(Value::as_str),
         Some("complete")

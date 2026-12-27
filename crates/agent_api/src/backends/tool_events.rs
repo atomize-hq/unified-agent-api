@@ -1,14 +1,16 @@
-//! The one shape in which a tool call is reported.
+//! The one shape in which every agent reports a tool call.
 use serde_json::Value;
 
 use crate::{AgentWrapperEvent, AgentWrapperEventKind, AgentWrapperKind};
 
-use super::TOOLS_FACET_SCHEMA;
+pub(super) const TOOLS_FACET_SCHEMA: &str = "agent_api.tools.structured.v1";
 
 /// In bytes, so that a name never costs an event its data.
 const LONGEST_TOOL_NAME: usize = 256;
 const UNUSUAL_NAME: &str = "(unusual name)";
 
+/// The words of the shared API. Not every agent has a use for all of them.
+#[allow(dead_code)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(super) enum ToolPhase {
     Start,
@@ -17,24 +19,14 @@ pub(super) enum ToolPhase {
     Fail,
 }
 
-/// How a call stands, in the words of the shared API.
+/// How a call stands. Not every agent has a use for all of them.
+#[allow(dead_code)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(super) enum ToolStatus {
     Running,
     Completed,
     Failed,
     Unknown,
-}
-
-impl From<&codex::ItemStatus> for ToolStatus {
-    fn from(status: &codex::ItemStatus) -> Self {
-        match status {
-            codex::ItemStatus::InProgress => Self::Running,
-            codex::ItemStatus::Completed => Self::Completed,
-            codex::ItemStatus::Failed | codex::ItemStatus::Declined => Self::Failed,
-            _ => Self::Unknown,
-        }
-    }
 }
 
 #[derive(Copy, Clone, Debug, Default)]
@@ -47,9 +39,11 @@ pub(super) struct ToolBytes {
 
 /// What one event says about one tool call.
 pub(super) struct ToolEvent<'a> {
-    pub(super) item_id: &'a str,
-    pub(super) thread_id: &'a str,
-    pub(super) turn_id: &'a str,
+    pub(super) agent: &'static str,
+    /// The same in every event of one call.
+    pub(super) item_id: Option<&'a str>,
+    pub(super) thread_id: Option<&'a str>,
+    pub(super) turn_id: Option<&'a str>,
     pub(super) kind: &'a str,
     pub(super) name: Option<String>,
     pub(super) phase: ToolPhase,
@@ -65,7 +59,7 @@ impl ToolEvent<'_> {
             ToolPhase::Complete | ToolPhase::Fail => AgentWrapperEventKind::ToolResult,
         };
         AgentWrapperEvent {
-            agent_kind: AgentWrapperKind("codex".to_string()),
+            agent_kind: AgentWrapperKind(self.agent.to_string()),
             kind,
             channel: Some("tool".to_string()),
             text: None,
@@ -121,24 +115,6 @@ fn bounded_name(name: &str) -> &str {
     }
 }
 
-/// The tool's name as the model knows it, for the kinds that have only one tool. Codex does not
-/// print it for these.
-pub(super) fn fixed_name(kind: &str) -> Option<String> {
-    let name = match kind {
-        "command_execution" | "commandExecution" => "shell",
-        "file_change" | "fileChange" => "apply_patch",
-        "web_search" | "webSearch" => "web_search",
-        "todo_list" => "update_plan",
-        _ => return None,
-    };
-    Some(name.to_string())
-}
-
-/// A tool name alone does not say which server it belongs to.
-pub(super) fn mcp_name(server: &str, tool: &str) -> String {
-    format!("mcp__{server}__{tool}")
-}
-
 pub(super) fn json_bytes(value: Option<&Value>) -> usize {
     let value = value.filter(|value| !value.is_null());
     value.map_or(0, |value| {
@@ -151,20 +127,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_word_codex_has_for_a_status_is_told_apart() {
-        for (word, status) in [
-            ("in_progress", ToolStatus::Running),
-            ("completed", ToolStatus::Completed),
-            ("failed", ToolStatus::Failed),
-            ("declined", ToolStatus::Failed),
-            ("a new word", ToolStatus::Unknown),
-        ] {
-            let known: codex::ItemStatus = serde_json::from_value(word.into()).unwrap();
-            assert_eq!(ToolStatus::from(&known), status, "{word}");
-        }
-    }
-
-    #[test]
     fn names_are_bounded() {
         assert_eq!(bounded_name("shell"), "shell");
         for name in ["mcp__my.server-1__files/read", "mcp__büro__suche"] {
@@ -173,7 +135,7 @@ mod tests {
         let longest = "a".repeat(LONGEST_TOOL_NAME);
         assert_eq!(bounded_name(&longest), longest);
         for name in [
-            &mcp_name("notes", &longest),
+            &format!("mcp__notes__{longest}"),
             "",
             "two\nlines",
             "\u{1b}[31mred",

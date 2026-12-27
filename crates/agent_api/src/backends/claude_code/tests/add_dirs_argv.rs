@@ -23,8 +23,10 @@ async fn run_claude_assertion(
     env.insert("FAKE_CLAUDE_SCENARIO".to_string(), scenario.to_string());
     env.insert("FAKE_CLAUDE_EXPECT_PROMPT".to_string(), prompt.to_string());
 
+    let home = home_with_session();
     let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
+        claude_home: Some(home.path().to_owned()),
         env,
         ..Default::default()
     });

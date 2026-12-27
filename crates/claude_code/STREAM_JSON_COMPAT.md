@@ -10,8 +10,8 @@ Normative contract:
 
 - The parser is tolerant and line-oriented: errors are per-line and do not stop ingestion.
 - Unknown outer `type` strings are treated as `Unknown` events (not errors) to allow upstream drift.
-- `Normalize` is narrowly scoped in v1: it is emitted only for `type=="result"` subtype/is_error
-  cross-check inconsistencies when `is_error` is present.
+- A result is a success only when its subtype is `success` and `is_error` is not `true`. Everything else is
+  a `ResultError`, also a subtype that is new.
 
 ## Field aliases
 

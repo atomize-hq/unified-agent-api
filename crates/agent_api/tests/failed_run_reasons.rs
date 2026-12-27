@@ -129,6 +129,57 @@ async fn a_failed_codex_run_says_why() {
     }
 }
 
+const CLAUDE_STARTED: &str = r#"echo '{"type":"system","subtype":"init","session_id":"s"}'"#;
+const CLAUDE_ANSWER: &str = r#"echo '{"type":"assistant","session_id":"s","parent_tool_use_id":null,"message":{"content":[{"type":"text","text":"done"}]}}'
+echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s","result":"done","modelUsage":{"m":{"inputTokens":1,"cacheReadInputTokens":4,"cacheCreationInputTokens":0,"outputTokens":3,"thinkingTokens":2}}}'"#;
+
+/// The provider's refusal comes as a message with one of Claude Code's own words, and then as a result.
+#[tokio::test]
+async fn a_failed_claude_run_says_why() {
+    let refused = |word: &str| {
+        format!(
+            "{CLAUDE_STARTED}\necho '{{\"type\":\"assistant\",\"session_id\":\"s\",\"parent_tool_use_id\":null,\"error\":\"{word}\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"SECRET\"}}]}}}}'\n\
+             echo '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"session_id\":\"s\",\"result\":\"SECRET\"}}'\nexit 1"
+        )
+    };
+    let ended = |subtype: &str| {
+        format!(
+            "{CLAUDE_STARTED}\necho '{{\"type\":\"result\",\"subtype\":\"{subtype}\",\"is_error\":true,\"session_id\":\"s\",\"errors\":[\"SECRET\"]}}'\nexit 1"
+        )
+    };
+    let cases = [
+        (refused("authentication_failed"), Reason::SignIn),
+        (refused("oauth_org_not_allowed"), Reason::SignIn),
+        (refused("rate_limit"), Reason::UsageLimit),
+        (refused("billing_error"), Reason::UsageLimit),
+        (refused("model_not_found"), Reason::RejectedModel),
+        (refused("server_error"), Reason::Other),
+        (refused("a_new_word"), Reason::Other),
+        (ended("error_during_execution"), Reason::Other),
+        (ended("error_max_turns"), Reason::Other),
+        // What it got over is not why it failed in the end.
+        (
+            refused("rate_limit").replace("exit 1", &ended("error_during_execution")),
+            Reason::Other,
+        ),
+        (format!("{CLAUDE_STARTED}\nkill -9 $$"), Reason::Crashed),
+        (format!("{CLAUDE_STARTED}\nexit 1"), Reason::Other),
+        // It says nothing at all about how the run went.
+        (format!("{CLAUDE_STARTED}\nexit 0"), Reason::Other),
+    ];
+    for (body, expected) in cases {
+        let home = tempfile::tempdir().unwrap();
+        let backend = claude(home.path(), program(home.path(), &body));
+        let ended = run(&backend, request(home.path())).await;
+        let (reason, message) = why(&ended);
+        assert_eq!(reason, expected, "{body}");
+        let last = ended.0.last().unwrap();
+        assert_eq!(last.message.as_ref(), Some(&message), "{body}");
+        let errors = ended.0.iter().filter(|event| event.kind == Kind::Error);
+        assert_eq!(errors.count(), 1, "{body}");
+    }
+}
+
 /// The client itself gives up on output it cannot read. That is no crash of Codex.
 #[tokio::test]
 async fn a_session_list_that_nobody_can_read_is_no_crash_but_a_closed_connection_is() {
@@ -189,29 +240,60 @@ async fn both_agents_tell_a_failed_start_a_timeout_a_cancel_and_a_kill_apart() {
 /// Neither line can be read. The second is not even text. Everything after them still counts.
 #[tokio::test]
 async fn lost_lines_are_counted_and_cost_nothing_else() {
-    let body = format!("{STARTED}\necho 'SECRET {{'\nprintf 'SECRET \\377\\n'\n{ANSWER}");
-    let home = tempfile::tempdir().unwrap();
-    let backend = codex(home.path(), program(home.path(), &body));
-    let (events, completion) = run(&backend, request(home.path())).await;
-    let errors = events.iter().filter(|event| event.kind == Kind::Error);
-    assert_eq!(errors.count(), 2, "{events:?}");
-    assert!(!format!("{events:?}").contains("SECRET"));
-    let check = |completion: AgentWrapperCompletion| {
-        assert_eq!(completion.lost_events, 2);
-        assert_eq!(completion.final_text.as_deref(), Some("done"));
-        assert_eq!(completion.usage.unwrap().input_tokens, 5);
-    };
-    check(completion.unwrap());
+    const LOST: &str = "echo 'SECRET {'\nprintf 'SECRET \\377\\n'";
+    for (started, answer, is_codex) in [
+        (STARTED, ANSWER, true),
+        (CLAUDE_STARTED, CLAUDE_ANSWER, false),
+    ] {
+        for (lost, count) in [(LOST, 2), ("", 0)] {
+            let home = tempfile::tempdir().unwrap();
+            let binary = program(home.path(), &format!("{started}\n{lost}\n{answer}"));
+            let backend: Box<dyn AgentWrapperBackend> = if is_codex {
+                Box::new(codex(home.path(), binary))
+            } else {
+                Box::new(claude(home.path(), binary))
+            };
+            let (events, completion) = run(&*backend, request(home.path())).await;
+            let errors = events.iter().filter(|event| event.kind == Kind::Error);
+            assert_eq!(errors.count(), count, "{events:?}");
+            assert!(!format!("{events:?}").contains("SECRET"));
+            let check = |completion: AgentWrapperCompletion| {
+                assert_eq!(completion.lost_events, count as u64);
+                assert_eq!(completion.final_text.as_deref(), Some("done"));
+                assert_eq!(completion.usage.unwrap().input_tokens, 5);
+            };
+            check(completion.unwrap());
 
-    // Also for a caller that never listened.
-    let run = backend.run(request(home.path())).await.unwrap();
-    drop(run.events);
-    check(run.completion.await.unwrap());
+            // Also for a caller that never listened.
+            let run = backend.run(request(home.path())).await.unwrap();
+            drop(run.events);
+            check(run.completion.await.unwrap());
+        }
+    }
+}
 
-    let whole = codex(
-        home.path(),
-        program(home.path(), &format!("{STARTED}\n{ANSWER}")),
+/// Claude Code does not wait for its reader. This one leaves the rest of its output behind when nobody
+/// has taken it after a second, as the real one does.
+#[tokio::test]
+async fn a_caller_that_reads_late_gets_all_of_claude_code() {
+    let body = format!(
+        "{CLAUDE_STARTED}\n(\nfor i in $(seq 4000); do\n\
+         echo '{{\"type\":\"system\",\"subtype\":\"status\",\"session_id\":\"s\",\"fill\":\"0123456789012345678901234567890123456789\"}}'\n\
+         done\n{CLAUDE_ANSWER}\n) &\nwriter=$!\n\
+         for _ in 1 2 3 4 5 6 7 8 9 10; do sleep 0.1; kill -0 $writer 2>/dev/null || exit 0; done\n\
+         kill $writer\nexit 0"
     );
-    let (_, completion) = self::run(&whole, request(home.path())).await;
-    assert_eq!(completion.unwrap().lost_events, 0);
+    let home = tempfile::tempdir().unwrap();
+    let backend = claude(home.path(), program(home.path(), &body));
+    let run = backend.run(request(home.path())).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let (events, completion) = tokio::join!(run.events.collect::<Vec<_>>(), run.completion);
+    let completion = completion.unwrap();
+    assert_eq!(completion.lost_events, 0);
+    assert_eq!(completion.final_text.as_deref(), Some("done"));
+    let told = Some("system status");
+    let status = events
+        .iter()
+        .filter(|event| event.message.as_deref() == told);
+    assert_eq!(status.count(), 4000);
 }

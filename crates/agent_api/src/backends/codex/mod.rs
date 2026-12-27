@@ -33,8 +33,6 @@ const PINNED_MODEL_RUNTIME_REJECTION: &str =
     "codex backend error: model rejected by runtime (details redacted)";
 const PINNED_STREAM_ERROR: &str = "codex stream error (details redacted)";
 const PINNED_TIMEOUT: &str = "codex backend error: timeout (details redacted when unsafe)";
-const PINNED_NO_SESSION_FOUND: &str = "no session found";
-const PINNED_SESSION_NOT_FOUND: &str = "session not found";
 const PINNED_OTHER_SESSION: &str = "codex resumed a different session";
 const PINNED_NOT_FORKED: &str = "codex continued the session instead of forking it";
 const PINNED_EXTERNAL_SANDBOX_WARNING: &str =
@@ -49,8 +47,6 @@ const CAP_TOOLS_RESULTS_V1: &str = "agent_api.tools.results.v1";
 #[cfg(test)]
 const CAP_ARTIFACTS_FINAL_TEXT_V1: &str = "agent_api.artifacts.final_text.v1";
 const CAP_SESSION_HANDLE_V1: &str = "agent_api.session.handle.v1";
-
-const TOOLS_FACET_SCHEMA: &str = "agent_api.tools.structured.v1";
 
 const SESSION_HANDLE_ID_BOUND_BYTES: usize = 1024;
 const SESSION_HANDLE_OVERSIZE_WARNING_MARKER: &str = "session handle id oversize";
@@ -106,10 +102,13 @@ mod mapping;
 mod mcp_management;
 mod policy;
 mod tool_contents;
-mod tool_events;
+mod tool_names;
 mod usage;
 
-use super::session_selectors::{SessionSelectorV1, EXT_SESSION_FORK_V1, EXT_SESSION_RESUME_V1};
+use super::session_selectors::{
+    SessionSelectorV1, EXT_SESSION_FORK_V1, EXT_SESSION_RESUME_V1, PINNED_NO_SESSION_FOUND,
+    PINNED_SESSION_NOT_FOUND,
+};
 use harness::{
     CodexBackendCompletion, CodexBackendError, CodexBackendEvent, CodexHandleFacetState,
     CodexTerminationHandle,

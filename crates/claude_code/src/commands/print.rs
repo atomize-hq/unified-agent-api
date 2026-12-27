@@ -567,6 +567,8 @@ impl ClaudePrintRequest {
         out.extend(self.extra_args.iter().cloned());
 
         if let Some(prompt) = self.prompt.as_ref() {
+            // A prompt may start with dashes.
+            out.push("--".to_string());
             out.push(prompt.clone());
         }
 

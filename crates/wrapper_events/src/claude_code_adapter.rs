@@ -69,7 +69,6 @@ fn map_code(code: ClaudeStreamJsonErrorCode) -> AdapterErrorCode {
     match code {
         ClaudeStreamJsonErrorCode::JsonParse => AdapterErrorCode::JsonParse,
         ClaudeStreamJsonErrorCode::TypedParse => AdapterErrorCode::TypedParse,
-        ClaudeStreamJsonErrorCode::Normalize => AdapterErrorCode::Normalize,
         ClaudeStreamJsonErrorCode::Unknown => AdapterErrorCode::Unknown,
     }
 }

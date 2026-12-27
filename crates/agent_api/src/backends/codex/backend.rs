@@ -3,7 +3,7 @@ use std::{future::Future, pin::Pin, sync::Arc};
 use super::{
     harness::{new_harness_adapter, CodexTerminationHandle},
     mcp_management,
-    tool_contents::{self, ToolContents},
+    tool_contents::ToolContents,
     CodexBackend,
 };
 use crate::{
@@ -33,7 +33,9 @@ fn unsupported_capability<T>(
 /// A bad value asks for nothing here. The harness refuses it before anything starts.
 fn contents(request: &AgentWrapperRunRequest, private: Option<String>) -> ToolContents {
     ToolContents {
-        limit: tool_contents::requested(request).ok().flatten(),
+        limit: super::super::tool_contents::requested(request)
+            .ok()
+            .flatten(),
         private_mcp_server: private,
     }
 }

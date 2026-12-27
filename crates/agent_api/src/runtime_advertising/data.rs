@@ -15,6 +15,7 @@ pub(crate) static CLAUDE_CODE: BackendModel<'static> = BackendModel {
         "agent_api.session.fork.v1",
         "agent_api.session.handle.v1",
         "agent_api.session.resume.v1",
+        "agent_api.tools.contents.v1",
         "agent_api.tools.results.v1",
         "agent_api.tools.structured.v1",
         "backend.claude_code.print_stream_json",

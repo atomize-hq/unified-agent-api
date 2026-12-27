@@ -28,7 +28,7 @@ Add a public Claude stream-json parser API to `crates/claude_code` that:
 
 1. Parses a single logical line into a typed raw event model (`ClaudeStreamJsonEvent`).
 2. Exposes both `parse_line(&str)` and `parse_json(&Value)` entrypoints.
-3. Emits a narrowly scoped error taxonomy (`JsonParse`, `TypedParse`, `Normalize`).
+3. Emits a narrowly scoped error taxonomy (`JsonParse`, `TypedParse`).
 4. Treats unknown outer `type` strings as `Unknown` events (not errors).
 
 ## Normative reference

@@ -1,12 +1,18 @@
 use codex::ThreadEvent;
 use serde_json::Value;
 
-use crate::{AgentWrapperEvent, AgentWrapperEventKind, AgentWrapperKind};
+use crate::{AgentWrapperEvent, AgentWrapperEventKind};
 
+use super::super::{
+    events,
+    tool_events::{json_bytes, ToolBytes, ToolEvent, ToolPhase, ToolStatus},
+};
 use super::{
-    tool_events::{fixed_name, json_bytes, mcp_name, ToolBytes, ToolEvent, ToolPhase, ToolStatus},
+    tool_names::{fixed_name, mcp_name},
     PINNED_STREAM_ERROR,
 };
+
+const AGENT: &str = "codex";
 
 pub(super) fn map_thread_event(event: &ThreadEvent) -> AgentWrapperEvent {
     match event {
@@ -33,25 +39,11 @@ pub(super) fn map_thread_event(event: &ThreadEvent) -> AgentWrapperEvent {
 }
 
 pub(super) fn status_event(message: Option<String>) -> AgentWrapperEvent {
-    AgentWrapperEvent {
-        agent_kind: AgentWrapperKind("codex".to_string()),
-        kind: AgentWrapperEventKind::Status,
-        channel: Some("status".to_string()),
-        text: None,
-        message,
-        data: None,
-    }
+    events::status(AGENT, message)
 }
 
 pub(super) fn error_event(message: String) -> AgentWrapperEvent {
-    AgentWrapperEvent {
-        agent_kind: AgentWrapperKind("codex".to_string()),
-        kind: AgentWrapperEventKind::Error,
-        channel: Some("error".to_string()),
-        text: None,
-        message: Some(message),
-        data: None,
-    }
+    events::error(AGENT, message)
 }
 
 /// Codex's own words can hold anything, a credential too, so none of them are passed on. What the run
@@ -72,57 +64,12 @@ fn is_toolish_item_type(item_type: &str) -> bool {
     )
 }
 
-/// The longest type name that is passed on. Codex's own are shorter.
-const LONGEST_TYPE_NAME: usize = 64;
-
-/// Whether a name looks like Codex's own, such as `item.completed` or `item/agentMessage/delta`. Keys
-/// and tokens hold digits, dashes or capitals in a row, so they do not.
-fn is_plain_type_name(name: &str) -> bool {
-    let bytes = name.as_bytes();
-    let plain = |byte: &u8| byte.is_ascii_alphabetic() || b"_./".contains(byte);
-    let capitals = |pair: &[u8]| pair.iter().all(u8::is_ascii_uppercase);
-    bytes.len() <= LONGEST_TYPE_NAME
-        && bytes.first().is_some_and(u8::is_ascii_lowercase)
-        && bytes.iter().all(plain)
-        && !bytes.windows(2).any(capitals)
-}
-
-/// Keeps an event nobody here knows. Its content can be private, so only the name of its type is
-/// passed on, and only when it is a plain one.
 pub(super) fn unknown_event(type_name: &str, known: bool) -> AgentWrapperEvent {
-    let name = if is_plain_type_name(type_name) {
-        type_name
-    } else {
-        "(unusual name)"
-    };
-    let why = if known {
-        "codex event with an unexpected shape"
-    } else {
-        "unknown codex event"
-    };
-    AgentWrapperEvent {
-        agent_kind: AgentWrapperKind("codex".to_string()),
-        kind: AgentWrapperEventKind::Unknown,
-        channel: None,
-        text: None,
-        message: Some(format!("{why}: {name}")),
-        data: None,
-    }
+    events::unknown(AGENT, type_name, known)
 }
 
-pub(super) fn text_event(
-    kind: AgentWrapperEventKind,
-    text: &str,
-    data: Option<Value>,
-) -> AgentWrapperEvent {
-    AgentWrapperEvent {
-        agent_kind: AgentWrapperKind("codex".to_string()),
-        kind,
-        channel: Some("assistant".to_string()),
-        text: Some(text.to_string()),
-        message: None,
-        data,
-    }
+fn text_event(kind: AgentWrapperEventKind, text: &str, data: Option<Value>) -> AgentWrapperEvent {
+    events::text(AGENT, kind, text, data)
 }
 
 // Display metadata is not an authority assertion. These IDs are the exact
@@ -215,9 +162,10 @@ fn map_item_snapshot_event(
         _ => return unknown_event("item", false),
     };
     ToolEvent {
-        item_id: &envelope.item.item_id,
-        thread_id: &envelope.thread_id,
-        turn_id: &envelope.turn_id,
+        agent: AGENT,
+        item_id: Some(&envelope.item.item_id),
+        thread_id: Some(&envelope.thread_id),
+        turn_id: Some(&envelope.turn_id),
         kind,
         name: name.or_else(|| fixed_name(kind)),
         phase,
@@ -285,9 +233,10 @@ fn map_item_delta_event(delta: &codex::ItemDelta) -> AgentWrapperEvent {
         _ => return unknown_event("item", false),
     };
     ToolEvent {
-        item_id: &delta.item_id,
-        thread_id: &delta.thread_id,
-        turn_id: &delta.turn_id,
+        agent: AGENT,
+        item_id: Some(&delta.item_id),
+        thread_id: Some(&delta.thread_id),
+        turn_id: Some(&delta.turn_id),
         kind,
         name: name.or_else(|| fixed_name(kind)),
         phase: ToolPhase::Delta,
@@ -307,9 +256,10 @@ fn map_item_failed_event(envelope: &codex::ItemEnvelope<codex::ItemFailure>) -> 
     };
     // Metadata only: no exit code, and all byte counts are zero.
     ToolEvent {
-        item_id: &envelope.item.item_id,
-        thread_id: &envelope.thread_id,
-        turn_id: &envelope.turn_id,
+        agent: AGENT,
+        item_id: Some(&envelope.item.item_id),
+        thread_id: Some(&envelope.thread_id),
+        turn_id: Some(&envelope.turn_id),
         kind: item_type,
         name: fixed_name(item_type),
         phase: ToolPhase::Fail,
@@ -355,9 +305,10 @@ mod world_lane_completed_message_tests_v1 {
                 mapped.data,
                 Some(
                     ToolEvent {
-                        item_id: "item-1",
-                        thread_id: "thread-1",
-                        turn_id: "turn-1",
+                        agent: AGENT,
+                        item_id: Some("item-1"),
+                        thread_id: Some("thread-1"),
+                        turn_id: Some("turn-1"),
                         kind: "mcp_tool_call",
                         name: Some(format!("mcp__job_service__{tool}")),
                         phase: ToolPhase::Complete,

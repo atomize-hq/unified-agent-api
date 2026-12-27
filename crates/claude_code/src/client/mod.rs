@@ -39,6 +39,7 @@ use crate::{
     DynClaudeStreamJsonEventStream, StreamJsonLineOutcome,
 };
 
+mod sessions;
 mod setup_token;
 mod streaming_custody;
 

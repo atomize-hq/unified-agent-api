@@ -7,6 +7,13 @@ mod termination;
 #[cfg(any(feature = "codex", feature = "claude_code", test))]
 pub(crate) mod spawn_path;
 
+#[cfg(any(feature = "codex", feature = "claude_code"))]
+mod events;
+#[cfg(any(feature = "codex", feature = "claude_code"))]
+mod tool_contents;
+#[cfg(any(feature = "codex", feature = "claude_code"))]
+mod tool_events;
+
 #[cfg(test)]
 pub(crate) mod test_support;
 

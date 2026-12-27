@@ -20,8 +20,8 @@ use super::{
 };
 use crate::{
     backend_harness::{
-        accepted_model_override_v1, normalize_add_dirs_v1, BackendHarnessAdapter,
-        BackendHarnessErrorPhase, BackendSpawn, DynBackendEventStream, NormalizedRequest,
+        normalize_add_dirs_v1, BackendHarnessAdapter, BackendHarnessErrorPhase, BackendSpawn,
+        DynBackendEventStream, NormalizedRequest,
     },
     backends::spawn_path::resolve_effective_working_dir,
     AgentWrapperCompletion, AgentWrapperError, AgentWrapperEvent, AgentWrapperEventKind,
@@ -291,8 +291,7 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
         request: &AgentWrapperRunRequest,
     ) -> Result<Self::Policy, AgentWrapperError> {
         let mut exec_policy = validate_and_extract_exec_policy(request)?;
-        super::tool_contents::requested(request)?;
-        accepted_model_override_v1(request)?;
+        super::super::tool_contents::requested(request)?;
         super::launch_settings::apply_safety_level(
             request,
             &mut exec_policy,

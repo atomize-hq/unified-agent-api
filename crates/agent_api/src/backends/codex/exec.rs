@@ -409,7 +409,8 @@ pub(super) async fn spawn_exec_flow(
     let stream_state_for_completion = Arc::clone(&stream_state);
     let has_effective_model_id = effective_model_id.is_some();
     let waits_on_event_classification = has_source || has_add_dirs || has_effective_model_id;
-    let events_observability = waits_on_event_classification.then(EventObservabilitySignal::new);
+    let events_observability =
+        waits_on_event_classification.then(EventObservabilitySignal::default);
     tokio::spawn(async move {
         let mut events_done_rx = Some(events_done_rx);
         let outcome = if budgeted {

@@ -6,7 +6,6 @@ use std::{
 
 use serde_json::json;
 
-pub(crate) const ADD_DIRS_RUNTIME_REJECTION_MESSAGE: &str = "add_dirs rejected by runtime";
 pub(crate) const ADD_DIR_RAW_PATH_SECRET: &str = "ADD_DIR_RAW_PATH_SECRET";
 pub(crate) const ADD_DIR_STDOUT_SECRET: &str = "ADD_DIR_STDOUT_SECRET";
 pub(crate) const ADD_DIR_STDERR_SECRET: &str = "ADD_DIR_STDERR_SECRET";
@@ -33,57 +32,69 @@ pub(crate) fn write_assistant_text(out: &mut (impl Write + ?Sized), text: &str) 
     Ok(())
 }
 
-pub(crate) fn write_result_error_with_message(
-    out: &mut (impl Write + ?Sized),
-    message: &str,
-) -> io::Result<()> {
-    let payload = json!({
-        "type": "result",
-        "subtype": "error",
-        "session_id": "sess-1",
-        "is_error": true,
-        "message": message,
-    });
-    write_line(out, &payload.to_string())?;
-    write_line(out, "\n")?;
-    Ok(())
+fn write_json(out: &mut (impl Write + ?Sized), line: serde_json::Value) -> io::Result<()> {
+    write_line(out, &format!("{line}\n"))
 }
 
-pub(crate) fn write_result_error_with_stderr_detail(
+pub(crate) fn write_result_success(
     out: &mut (impl Write + ?Sized),
-    message: &str,
-    stderr: &str,
+    answer: &str,
 ) -> io::Result<()> {
     let payload = json!({
         "type": "result",
-        "subtype": "error",
+        "subtype": "success",
+        "session_id": "sess-1",
+        "is_error": false,
+        "result": answer,
+    });
+    write_json(out, payload)
+}
+
+/// How Claude Code reports what went wrong with the run itself.
+pub(crate) fn write_result_error(
+    out: &mut (impl Write + ?Sized),
+    errors: &[&str],
+) -> io::Result<()> {
+    let payload = json!({
+        "type": "result",
+        "subtype": "error_during_execution",
         "session_id": "sess-1",
         "is_error": true,
-        "message": message,
-        "details": {
-            "stderr": stderr,
+        "errors": errors,
+    });
+    write_json(out, payload)
+}
+
+/// How Claude Code reports a refusal of the model provider: as a message of its own, then as a result
+/// that says "success".
+pub(crate) fn write_refused_request(
+    out: &mut (impl Write + ?Sized),
+    error: &str,
+    text: &str,
+) -> io::Result<()> {
+    let message = json!({
+        "type": "assistant",
+        "session_id": "sess-1",
+        "parent_tool_use_id": null,
+        "error": error,
+        "message": {
+            "model": "<synthetic>",
+            "content": [{"type": "text", "text": text}],
         },
     });
-    write_line(out, &payload.to_string())?;
-    write_line(out, "\n")?;
-    Ok(())
+    write_json(out, message)?;
+    let result = json!({
+        "type": "result",
+        "subtype": "success",
+        "session_id": "sess-1",
+        "is_error": true,
+        "result": text,
+    });
+    write_json(out, result)
 }
 
 pub(crate) fn write_add_dirs_runtime_rejection(out: &mut (impl Write + ?Sized)) -> io::Result<()> {
-    let payload = json!({
-        "type": "result",
-        "subtype": "error",
-        "session_id": "sess-1",
-        "is_error": true,
-        "message": ADD_DIRS_RUNTIME_REJECTION_MESSAGE,
-        "details": {
-            "raw_path": ADD_DIR_RAW_PATH_SECRET,
-            "stdout": ADD_DIR_STDOUT_SECRET,
-        },
-    });
-    write_line(out, &payload.to_string())?;
-    write_line(out, "\n")?;
-    Ok(())
+    write_result_error(out, &[ADD_DIR_RAW_PATH_SECRET, ADD_DIR_STDOUT_SECRET])
 }
 
 pub(crate) fn exit_add_dirs_runtime_rejection(out: &mut (impl Write + ?Sized)) -> ! {

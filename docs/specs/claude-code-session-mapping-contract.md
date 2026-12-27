@@ -100,7 +100,7 @@ Placement rules (pinned):
 
 - Fresh run argv MUST contain the following ordered subsequence:
 
-`--print --output-format stream-json [--model ID] [--permission-mode bypassPermissions] [--dangerously-skip-permissions] [--allow-dangerously-skip-permissions] [--add-dir <DIR...>] --verbose PROMPT`
+`--print --output-format stream-json [--model ID] [--permission-mode bypassPermissions] [--dangerously-skip-permissions] [--allow-dangerously-skip-permissions] [--add-dir <DIR...>] --verbose -- PROMPT`
 
 - The group MUST appear after any accepted `--model <trimmed-id>` pair.
 - The group MUST appear before `--continue`, `--fork-session`, and `--resume`.
@@ -120,8 +120,8 @@ Runtime rejection parity (pinned):
   already returned a run handle and the consumer-visible events stream is still open, the backend
   MUST:
   - fail the run as `AgentWrapperError::Backend { message }`,
-  - use the backend-owned safe/redacted `message` exactly equal to
-    `add_dirs rejected by runtime`,
+  - use a safe/redacted `message`. Claude Code has no words of its own for a folder it cannot take, so it is
+    that of any failed run,
   - emit exactly one terminal `AgentWrapperEventKind::Error` event carrying that same
     safe/redacted `message`, and
   - close the stream after emitting that terminal error event.
@@ -186,7 +186,7 @@ Unified Agent API run protocol).
 
 The backend MUST spawn an argv containing the following **ordered subsequence**:
 
-`--print --output-format stream-json [--model ID] [--permission-mode bypassPermissions] [--add-dir <DIR...>] --continue --verbose PROMPT`
+`--print --output-format stream-json [--model ID] [--permission-mode bypassPermissions] [--add-dir <DIR...>] --continue --verbose -- PROMPT`
 
 ### selector `"id"`
 
@@ -194,7 +194,7 @@ Let `ID == extensions["agent_api.session.resume.v1"].id` (non-empty after trimmi
 
 The backend MUST spawn an argv containing the following **ordered subsequence**:
 
-`--print --output-format stream-json [--model ID] [--permission-mode bypassPermissions] [--add-dir <DIR...>] --resume ID --verbose PROMPT`
+`--print --output-format stream-json [--model ID] [--permission-mode bypassPermissions] [--add-dir <DIR...>] --resume ID --verbose -- PROMPT`
 
 ## `agent_api.session.fork.v1` mapping (pinned)
 
@@ -207,7 +207,7 @@ Let `PROMPT == AgentWrapperRunRequest.prompt` (non-empty after trimming; validat
 
 The backend MUST spawn an argv containing the following **ordered subsequence**:
 
-`--print --output-format stream-json [--model ID] [--permission-mode bypassPermissions] [--add-dir <DIR...>] --continue --fork-session --verbose PROMPT`
+`--print --output-format stream-json [--model ID] [--permission-mode bypassPermissions] [--add-dir <DIR...>] --continue --fork-session --verbose -- PROMPT`
 
 ### selector `"id"`
 
@@ -215,7 +215,7 @@ Let `ID == extensions["agent_api.session.fork.v1"].id` (non-empty after trimming
 
 The backend MUST spawn an argv containing the following **ordered subsequence**:
 
-`--print --output-format stream-json [--model ID] [--permission-mode bypassPermissions] [--add-dir <DIR...>] --fork-session --resume ID --verbose PROMPT`
+`--print --output-format stream-json [--model ID] [--permission-mode bypassPermissions] [--add-dir <DIR...>] --fork-session --resume ID --verbose -- PROMPT`
 
 ## Error translation requirements (pinned)
 
@@ -233,6 +233,14 @@ The Claude backend MUST:
   equal to the pinned strings from `extensions-spec.md`:
   - `"no session found"` for `selector == "last"`
   - `"session not found"` for `selector == "id"`
+- tell `"session not found"` from the result's `errors`, where Claude Code says
+  `No conversation found with session ID: …`, and only for a run that chose that session.
+- look for a session itself before it starts `--continue`, because Claude Code starts a new session without a
+  word when there is none. It looks for a `.jsonl` file in the project's folder below `projects/` in the
+  settings folder. The folder is named after the real path of the working directory, with every character
+  that is not an ASCII letter or digit replaced by `-`, cut after 200 with a hash behind it. When there is
+  none, nothing is started.
+- MUST NOT take a session id from a result: a session that was not found has one there too.
 - MUST NOT translate a generic resume/fork failure into the pinned selection-failure messages just
   because the run produced no assistant message.
 - MUST NOT embed raw Claude output (stdout/stderr) in error messages or in
@@ -244,6 +252,19 @@ All other Claude backend failures (spawn failures, parse failures, non-zero exit
 selection) MUST be surfaced as `AgentWrapperError::Backend { message }` with a safe/redacted
 message (MUST NOT embed raw Claude output).
 
-The reason is `NotStarted` when the program could not be started, `TimedOut`, `Cancelled`, `Crashed` when a
-signal ended it, and `RejectedModel` when Claude Code reports that. A non-zero exit is otherwise `Other`:
-how Claude Code reports a refused sign-in or a usage limit is not recorded yet.
+The reason is `NotStarted` when the program could not be started, `TimedOut`, `Cancelled`, or `Crashed` when a
+signal ended it. Otherwise it comes from the word in `error` of the last assistant message before a failed
+result, never from a text:
+
+| Word | Reason |
+|---|---|
+| `authentication_failed`, `oauth_org_not_allowed`, `cloud_credential_error` | `SignIn` |
+| `rate_limit`, `billing_error` | `UsageLimit` |
+| `model_not_found` | `RejectedModel` |
+| any other, or none | `Other` |
+
+- The last result of a run decides, also when Claude Code printed several. A run with a failed result has
+  failed whatever its exit code was.
+- A run that ends without any result has failed, unless a line that nobody could read may have been it.
+- The failure is said in exactly one `Error` event, the last one, in the words of the completion error. The
+  provider's refusal itself is a `Status` event without its text, which can hold a credential.

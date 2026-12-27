@@ -35,10 +35,6 @@ struct EventObservabilitySignalInner {
 }
 
 impl EventObservabilitySignal {
-    pub(crate) fn new() -> Self {
-        Self::default()
-    }
-
     pub(crate) fn signal(&self) {
         if self.inner.done.swap(true, Ordering::SeqCst) {
             return;

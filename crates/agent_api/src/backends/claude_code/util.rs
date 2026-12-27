@@ -10,18 +10,14 @@ use tokio::sync::OnceCell;
 use crate::{
     backend_harness::{BackendSpawn, DynBackendEventStream},
     backends::spawn_path::resolve_effective_working_dir,
-    AgentWrapperError, AgentWrapperErrorReason,
+    AgentWrapperError,
 };
 
-use super::super::session_selectors::SessionSelectorV1;
 use super::{
     harness::{ClaudeBackendCompletion, ClaudeBackendError, ClaudeBackendEvent},
     ClaudeCodeBackendConfig,
 };
 
-pub(super) const ADD_DIRS_RUNTIME_REJECTION_MESSAGE: &str = "add_dirs rejected by runtime";
-pub(super) const PINNED_MODEL_RUNTIME_REJECTION: &str =
-    "claude_code backend error: model rejected by runtime (details redacted)";
 pub(super) const PINNED_WORKING_DIR_RESOLUTION_FAILURE: &str =
     "claude backend failed to resolve working directory";
 
@@ -36,98 +32,6 @@ pub(super) fn parse_bool(
         })
 }
 
-fn is_session_not_found_signal(text: &str) -> bool {
-    let text = text.to_ascii_lowercase();
-
-    (text.contains("not found")
-        && (text.contains("session") || text.contains("thread") || text.contains("conversation")))
-        || text.contains("no session")
-        || text.contains("unknown session")
-        || text.contains("no thread")
-        || text.contains("unknown thread")
-        || text.contains("no conversation")
-        || text.contains("unknown conversation")
-}
-
-pub(super) fn json_contains_not_found_signal(raw: &serde_json::Value) -> bool {
-    const MAX_DEPTH: usize = 6;
-    const MAX_STRING_LEAVES: usize = 64;
-
-    fn visit(raw: &serde_json::Value, depth: usize, strings_seen: &mut usize) -> bool {
-        if depth > MAX_DEPTH || *strings_seen >= MAX_STRING_LEAVES {
-            return false;
-        }
-
-        match raw {
-            serde_json::Value::String(s) => {
-                *strings_seen += 1;
-                is_session_not_found_signal(s)
-            }
-            serde_json::Value::Array(arr) => arr
-                .iter()
-                .any(|child| visit(child, depth + 1, strings_seen)),
-            serde_json::Value::Object(obj) => obj
-                .values()
-                .any(|child| visit(child, depth + 1, strings_seen)),
-            _ => false,
-        }
-    }
-
-    let mut strings_seen = 0usize;
-    visit(raw, 0, &mut strings_seen)
-}
-
-pub(super) fn json_contains_add_dirs_runtime_rejection_signal(raw: &serde_json::Value) -> bool {
-    raw.get("message").and_then(serde_json::Value::as_str)
-        == Some(ADD_DIRS_RUNTIME_REJECTION_MESSAGE)
-}
-
-pub(super) fn json_contains_model_runtime_rejection_signal(raw: &serde_json::Value) -> bool {
-    raw.get("message").and_then(serde_json::Value::as_str) == Some("model rejected by runtime")
-}
-
-pub(super) fn generic_non_zero_exit_message(status: &std::process::ExitStatus) -> String {
-    match status.code() {
-        Some(code) => format!("claude_code exited non-zero: code={code} (output redacted)"),
-        None => "claude_code exited non-zero (output redacted)".to_string(),
-    }
-}
-
-pub(super) fn resolve_completion_messages(
-    status: &std::process::ExitStatus,
-    selection_selector: Option<&SessionSelectorV1>,
-    saw_stream_error: bool,
-    saw_not_found_signal: bool,
-    runtime_backend_error_message: Option<String>,
-) -> (Option<String>, Option<String>) {
-    if saw_stream_error {
-        return (None, None);
-    }
-
-    let backend_error_message =
-        if selection_selector.is_some() && !status.success() && saw_not_found_signal {
-            match selection_selector {
-                Some(SessionSelectorV1::Last) => Some("no session found".to_string()),
-                Some(SessionSelectorV1::Id { .. }) => Some("session not found".to_string()),
-                None => None,
-            }
-        } else {
-            runtime_backend_error_message
-        };
-
-    let terminal_error_event_message = backend_error_message.clone().or_else(|| {
-        if !status.success() {
-            selection_selector
-                .as_ref()
-                .map(|_| generic_non_zero_exit_message(status))
-        } else {
-            None
-        }
-    });
-
-    (backend_error_message, terminal_error_event_message)
-}
-
 pub(super) fn render_backend_error_message(err: &ClaudeBackendError) -> String {
     match err {
         ClaudeBackendError::Spawn(err) | ClaudeBackendError::Completion(err) => {
@@ -135,33 +39,7 @@ pub(super) fn render_backend_error_message(err: &ClaudeBackendError) -> String {
         }
         ClaudeBackendError::ExternalSandboxPreflight { message } => message.clone(),
         ClaudeBackendError::StreamParse(err) => err.message.clone(),
-    }
-}
-
-/// Claude Code's own reports are not read yet, so a run it ends itself stays unexplained.
-pub(super) fn exit_reason(status: &std::process::ExitStatus) -> AgentWrapperErrorReason {
-    #[cfg(unix)]
-    if std::os::unix::process::ExitStatusExt::signal(status).is_some() {
-        return AgentWrapperErrorReason::Crashed;
-    }
-    let _ = status;
-    AgentWrapperErrorReason::Other
-}
-
-pub(super) fn error_reason(err: &ClaudeBackendError) -> AgentWrapperErrorReason {
-    use claude_code::ClaudeCodeError as Claude;
-    let (ClaudeBackendError::Spawn(err) | ClaudeBackendError::Completion(err)) = err else {
-        return AgentWrapperErrorReason::Other;
-    };
-    match err {
-        Claude::MissingBinary
-        | Claude::Spawn { .. }
-        | Claude::InvalidRequest(_)
-        | Claude::PrepareClaudeHome { .. }
-        | Claude::ClaudeHomeSeedIo { .. } => AgentWrapperErrorReason::NotStarted,
-        Claude::Timeout { .. } => AgentWrapperErrorReason::TimedOut,
-        Claude::NonZeroExit { status } => exit_reason(status),
-        _ => AgentWrapperErrorReason::Other,
+        ClaudeBackendError::NoSession(failure) => failure.message.clone(),
     }
 }
 

@@ -121,6 +121,17 @@ replacement (`{"dropped": {"reason": "oversize"}}`).
   - The name MUST be built only from the fields that name the server and the tool, never from arguments,
     results or error text. Dots, hyphens, slashes and other printable characters are kept. A name that is
     empty, longer than 256 bytes or holds a control character is replaced as a whole by `(unusual name)`.
+- Claude Code:
+  - `status` is `running` for a call, and for its result `failed` or `completed`, as Claude Code says it.
+  - `tool_use_id` and `backend_item_id` are the id of the call, the same in both events. `thread_id` and
+    `turn_id` are `null`.
+  - `tool_name` is Claude Code's own name (`Bash`, `mcp__<server>__<tool>`), under the same rules as above. A
+    result names no tool, so it has the name of its call, or `null` when the call's line was lost.
+  - `exit_code` is `null` when Claude Code gives no number: for a command in the background, and for a code
+    it does not count as a failure, such as 1 of `grep`.
+  - A call that is still being written is not told. It comes once, whole.
+  - The tools of a sub-agent are told like any other. Its words are `Status` events without text: they are for
+    the agent that started it, and are in the result of that call.
 
 Safety (v1, normative):
 - The tools facet is metadata-only unless the run asked for contents.
@@ -147,6 +158,15 @@ A run asks with [`agent_api.tools.contents.v1`](extensions-spec.md). Then:
 | To-do list | The list | The last list |
 | Sub-agent | The task given to it | The state of each sub-agent. Its answer comes with a later `wait` call |
 | MCP tool | The arguments | The result, or the error |
+
+- Claude Code gives the same, in the same shape, with these differences:
+
+| Tool | `input` | `output` |
+|---|---|---|
+| File change | All arguments, so also the new text | The path and kind, with the text of a new file (`content`) or the diff of a changed one (`unified_diff`) |
+| Web search | The query | The results |
+| Sub-agent | The task given to it | Its answer |
+| Any other tool | The arguments | What the model was given |
 
 `codex exec` prints only the paths and kinds of a file change. The rest is read from the log Codex keeps of
 the session below its home, and only when the run asked for contents. A caller can rely on this:
@@ -185,7 +205,10 @@ deduplication guarantee.
 
 - Codex built-ins: `command_execution`, `file_change`, `mcp_tool_call`, `web_search`, `todo_list`,
   `collab_tool_call` (a call to a sub-agent)
-- Claude built-ins: `tool_use`, `tool_result`
+- Claude Code has the same for its own: `Bash` is a `command_execution`, `Edit`, `Write` and `NotebookEdit` are
+  a `file_change`, `WebSearch` a `web_search`, `TodoWrite` and the `Task…` list tools a `todo_list`, and
+  `Agent` a `collab_tool_call`
+- `tool_use` for every other tool
 
 ## Session handle facet (handle.v1) (v1, normative)
 
@@ -262,7 +285,7 @@ Emission points:
 - If the backend cannot classify an event, it must use `Unknown`.
 - `message` of an `Unknown` event names the native type, because nothing else says what it was. The
   name comes from the CLI's output, so a backend MUST pass on only a short, plain identifier and use fixed
-  text for any other. Codex names pass when they have at most 64 characters, all of them letters or
+  text for any other. Names pass when they have at most 64 characters, all of them letters or
   `_`, `.` and `/`, start with a small letter and have no two capitals in a row. The message says so when
   a known type had an unexpected shape. The native content MUST NOT be passed on.
 - An `Unknown` event is kept, so it is not a lost event, and it does not fail a run. Callers MUST NOT take

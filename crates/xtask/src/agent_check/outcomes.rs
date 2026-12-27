@@ -253,7 +253,8 @@ pub fn tools(bench: &Bench, report: &mut Report, route: Route) -> Result<(), Str
             Script::new("CHILD-MARK", vec![say("child done")]),
             Script::new("use the tool", replies),
         ];
-        let world = bench.world(&format!("{name}-{}", case.name.replace(' ', "-")), scripts)?;
+        let place = format!("{name}-{}", case.name.replace(' ', "-"));
+        let world = bench.world(&place, scripts.clone())?;
         let seen = world.run(Ask::new(route, "use the tool"));
         let what = |rest: &str| format!("{}: {rest}", case.name);
 
@@ -316,7 +317,8 @@ pub fn tools(bench: &Bench, report: &mut Report, route: Route) -> Result<(), Str
             },
         );
         let ask = Ask::new(route, "use the tool").with(CONTENTS, json!(true));
-        let told = world.run(ask);
+        // In a folder of its own: an agent may treat a file that is already there in another way.
+        let told = bench.world(&format!("{place}-told"), scripts)?.run(ask);
         let holds = |kind: Kind, field: &str, wanted: &str| {
             let mut texts = told.of(kind).map(|event| &tool(event, field)["text"]);
             let found = texts.any(|text| text.as_str().is_some_and(|text| text.contains(wanted)));

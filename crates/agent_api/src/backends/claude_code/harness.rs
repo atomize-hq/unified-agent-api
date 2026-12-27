@@ -2,25 +2,21 @@ use std::{
     future::Future,
     path::PathBuf,
     pin::Pin,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
 
+use claude_code::ClaudeStreamJsonEvent as Event;
 use futures_util::{stream, StreamExt};
 use tokio::sync::{oneshot, OnceCell};
 
 use super::{
-    mapping::{
-        error_event, extract_assistant_message_final_text, map_stream_json_event,
-        session_handle_facet, status_event,
-    },
+    failure::Failure,
+    mapping::{error_event, session_handle_facet, status_event, Mapper},
+    outcome::Outcome,
     util::{
-        build_fresh_run_print_request, error_reason, exit_reason, generic_non_zero_exit_message,
-        json_contains_add_dirs_runtime_rejection_signal,
-        json_contains_model_runtime_rejection_signal, json_contains_not_found_signal, parse_bool,
-        preflight_allow_flag_support, render_backend_error_message,
-        resolve_claude_effective_working_dir, resolve_completion_messages, startup_failure_spawn,
-        ADD_DIRS_RUNTIME_REJECTION_MESSAGE, PINNED_MODEL_RUNTIME_REJECTION,
+        build_fresh_run_print_request, parse_bool, preflight_allow_flag_support,
+        render_backend_error_message, resolve_claude_effective_working_dir, startup_failure_spawn,
     },
     ClaudeCodeBackendConfig, AGENT_KIND, CLAUDE_EXEC_POLICY_PREFIX, EXT_ADD_DIRS_V1,
     EXT_EXTERNAL_SANDBOX_V1, EXT_NON_INTERACTIVE, PINNED_EXTERNAL_SANDBOX_WARNING,
@@ -33,12 +29,15 @@ use crate::{
         DynBackendEventStream, NormalizedRequest,
     },
     AgentWrapperCompletion, AgentWrapperError, AgentWrapperErrorReason, AgentWrapperEvent,
-    AgentWrapperEventKind, AgentWrapperKind, AgentWrapperRunRequest,
+    AgentWrapperEventKind, AgentWrapperKind, AgentWrapperRunRequest, AgentWrapperUsage,
 };
 
-use super::super::session_selectors::{
-    parse_session_fork_v1, parse_session_resume_v1, validate_resume_fork_mutual_exclusion,
-    SessionSelectorV1, EXT_SESSION_FORK_V1, EXT_SESSION_RESUME_V1,
+use super::super::{
+    session_selectors::{
+        parse_session_fork_v1, parse_session_resume_v1, validate_resume_fork_mutual_exclusion,
+        SessionSelectorV1, EXT_SESSION_FORK_V1, EXT_SESSION_RESUME_V1,
+    },
+    tool_contents,
 };
 
 #[derive(Clone, Debug)]
@@ -50,6 +49,7 @@ pub(super) struct ClaudeHarnessAdapter {
         Arc<super::super::termination::TerminationState<claude_code::ClaudeTerminationHandle>>,
     >,
     handle_state: Arc<Mutex<ClaudeHandleFacetState>>,
+    mapper: Arc<Mutex<Mapper>>,
     allow_flag_preflight: Arc<OnceCell<bool>>,
 }
 
@@ -67,16 +67,8 @@ pub(super) struct ClaudeExecPolicy {
 pub(super) struct ClaudeBackendCompletion {
     pub(super) status: std::process::ExitStatus,
     pub(super) final_text: Option<String>,
-    pub(super) backend_error_message: Option<String>,
-}
-
-#[derive(Debug, Default)]
-struct ClaudeStreamState {
-    last_assistant_text: Option<String>,
-    saw_assistant_message: bool,
-    saw_stream_error: bool,
-    saw_not_found_signal: bool,
-    backend_error_message: Option<String>,
+    pub(super) usage: Option<AgentWrapperUsage>,
+    pub(super) failure: Option<Failure>,
 }
 
 #[derive(Debug)]
@@ -99,6 +91,11 @@ pub(super) enum ClaudeBackendError {
     StreamParse(claude_code::ClaudeStreamJsonParseError),
     Completion(claude_code::ClaudeCodeError),
     ExternalSandboxPreflight { message: String },
+    NoSession(Failure),
+}
+
+fn lock<T>(shared: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 pub(super) fn new_harness_adapter(
@@ -115,6 +112,7 @@ pub(super) fn new_harness_adapter(
         run_start_cwd,
         termination,
         handle_state: Arc::new(Mutex::new(ClaudeHandleFacetState::default())),
+        mapper: Arc::new(Mutex::new(Mapper::default())),
         allow_flag_preflight,
     }
 }
@@ -157,6 +155,9 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
             .map(|value| parse_bool(value, EXT_NON_INTERACTIVE))
             .transpose()?;
         let non_interactive = non_interactive_requested.unwrap_or(true);
+
+        let contents = tool_contents::requested(request)?;
+        lock(&self.mapper).contents = contents;
 
         let external_sandbox = request
             .extensions
@@ -355,31 +356,24 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
                 &add_dirs,
             );
 
-            let has_model_id = model_id.is_some();
             if let Some(model_id) = model_id {
                 print_req = print_req.model(model_id);
             }
 
-            if let Some(resume) = resume.as_ref() {
-                match resume {
-                    SessionSelectorV1::Last => {
-                        print_req = print_req.continue_session(true);
-                    }
-                    SessionSelectorV1::Id { id } => {
-                        print_req = print_req.resume_value(id.clone());
-                    }
+            print_req = print_req.fork_session(fork.is_some());
+            let selector = resume.or(fork);
+            match &selector {
+                None => {}
+                Some(SessionSelectorV1::Id { id }) => {
+                    print_req = print_req.resume_value(id.clone());
                 }
-            }
-
-            if let Some(fork) = fork.as_ref() {
-                print_req = print_req.fork_session(true);
-                match fork {
-                    SessionSelectorV1::Last => {
-                        print_req = print_req.continue_session(true);
+                Some(last @ SessionSelectorV1::Last) => {
+                    // Claude Code would start a new session without a word.
+                    if !client.has_session_to_continue() {
+                        let missing = Failure::no_session(last);
+                        return Err(ClaudeBackendError::NoSession(missing));
                     }
-                    SessionSelectorV1::Id { id } => {
-                        print_req = print_req.resume_value(id.clone());
-                    }
+                    print_req = print_req.continue_session(true);
                 }
             }
 
@@ -398,199 +392,29 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
                 state.set_handle(handle.termination.clone());
             }
 
-            let selection_selector = resume.clone().or(fork.clone());
-            let has_add_dirs = !add_dirs.is_empty();
-            let stream_state: Arc<Mutex<ClaudeStreamState>> =
-                Arc::new(Mutex::new(ClaudeStreamState::default()));
-            let (events_done_tx, events_done_rx) = oneshot::channel::<()>();
+            let outcome = Arc::new(Mutex::new(Outcome::new(selector)));
+            let (read_tx, read_rx) = oneshot::channel::<()>();
+            let (failed_tx, failed_rx) = oneshot::channel::<String>();
 
-            let monitor_backend_error_tail =
-                selection_selector.is_some() || has_add_dirs || has_model_id;
-            let (tail_tx, tail_rx) = if monitor_backend_error_tail {
-                let (tx, rx) = oneshot::channel::<Option<String>>();
-                (Some(tx), Some(rx))
-            } else {
-                (None, None)
-            };
-
+            let reader = Arc::clone(&outcome);
+            let events = handle.events.map(move |event| match event {
+                Ok(event) => {
+                    lock(&reader).read(&event);
+                    Ok(ClaudeBackendEvent::Stream(event))
+                }
+                Err(err) => {
+                    lock(&reader).has_result = true;
+                    Err(ClaudeBackendError::StreamParse(err))
+                }
+            });
+            // Why the run failed is known only once the program has ended. It is the last event.
+            let last = stream::once(async move {
+                let _ = read_tx.send(());
+                let message = failed_rx.await.ok()?;
+                Some(Ok(ClaudeBackendEvent::TerminalError { message }))
+            });
             let events: DynBackendEventStream<ClaudeBackendEvent, ClaudeBackendError> =
-                Box::pin(stream::unfold(
-                    (
-                        handle.events,
-                        Arc::clone(&stream_state),
-                        Some(events_done_tx),
-                        tail_rx,
-                        selection_selector.clone(),
-                        has_add_dirs,
-                        has_model_id,
-                        false,
-                    ),
-                    |(
-                        mut events,
-                        stream_state,
-                        mut events_done_tx,
-                        mut tail_rx,
-                        selection_selector,
-                        has_add_dirs,
-                        has_model_id,
-                        tail_emitted,
-                    )| async move {
-                        loop {
-                            match events.next().await {
-                                Some(Ok(ev)) => {
-                                    if let claude_code::ClaudeStreamJsonEvent::AssistantMessage {
-                                        raw,
-                                        ..
-                                    } = &ev
-                                    {
-                                        if let Ok(mut state) = stream_state.lock() {
-                                            state.saw_assistant_message = true;
-                                            if let Some(text) =
-                                                extract_assistant_message_final_text(raw)
-                                            {
-                                                state.last_assistant_text = Some(text);
-                                            }
-                                        }
-                                    }
-
-                                    if has_add_dirs
-                                        && matches!(
-                                            ev,
-                                            claude_code::ClaudeStreamJsonEvent::ResultError { .. }
-                                        )
-                                    {
-                                        if let claude_code::ClaudeStreamJsonEvent::ResultError {
-                                            raw,
-                                            ..
-                                        } = &ev
-                                        {
-                                            if json_contains_add_dirs_runtime_rejection_signal(raw)
-                                            {
-                                                if let Ok(mut state) = stream_state.lock() {
-                                                    state.backend_error_message = Some(
-                                                        ADD_DIRS_RUNTIME_REJECTION_MESSAGE
-                                                            .to_string(),
-                                                    );
-                                                }
-                                                continue;
-                                            }
-                                        }
-                                    }
-
-                                    if has_model_id
-                                        && matches!(
-                                            ev,
-                                            claude_code::ClaudeStreamJsonEvent::ResultError { .. }
-                                        )
-                                    {
-                                        if let claude_code::ClaudeStreamJsonEvent::ResultError {
-                                            raw,
-                                            ..
-                                        } = &ev
-                                        {
-                                            if json_contains_model_runtime_rejection_signal(raw) {
-                                                if let Ok(mut state) = stream_state.lock() {
-                                                    state.backend_error_message = Some(
-                                                        PINNED_MODEL_RUNTIME_REJECTION.to_string(),
-                                                    );
-                                                }
-                                                continue;
-                                            }
-                                        }
-                                    }
-
-                                    if selection_selector.is_some()
-                                        && matches!(
-                                            ev,
-                                            claude_code::ClaudeStreamJsonEvent::ResultError { .. }
-                                        )
-                                    {
-                                        if let claude_code::ClaudeStreamJsonEvent::ResultError {
-                                            raw,
-                                            ..
-                                        } = &ev
-                                        {
-                                            if json_contains_not_found_signal(raw) {
-                                                if let Ok(mut state) = stream_state.lock() {
-                                                    state.saw_not_found_signal = true;
-                                                }
-                                                continue;
-                                            }
-                                        }
-                                    }
-
-                                    if selection_selector.is_some()
-                                        && matches!(
-                                            ev,
-                                            claude_code::ClaudeStreamJsonEvent::ResultError { .. }
-                                        )
-                                    {
-                                        continue;
-                                    }
-
-                                    return Some((
-                                        Ok(ClaudeBackendEvent::Stream(ev)),
-                                        (
-                                            events,
-                                            stream_state,
-                                            events_done_tx,
-                                            tail_rx,
-                                            selection_selector,
-                                            has_add_dirs,
-                                            has_model_id,
-                                            tail_emitted,
-                                        ),
-                                    ));
-                                }
-                                Some(Err(err)) => {
-                                    if let Ok(mut state) = stream_state.lock() {
-                                        state.saw_stream_error = true;
-                                    }
-
-                                    return Some((
-                                        Err(ClaudeBackendError::StreamParse(err)),
-                                        (
-                                            events,
-                                            stream_state,
-                                            events_done_tx,
-                                            tail_rx,
-                                            selection_selector,
-                                            has_add_dirs,
-                                            has_model_id,
-                                            tail_emitted,
-                                        ),
-                                    ));
-                                }
-                                None => {
-                                    if let Some(tx) = events_done_tx.take() {
-                                        let _ = tx.send(());
-                                    }
-
-                                    if tail_emitted {
-                                        return None;
-                                    }
-
-                                    let rx = tail_rx.take()?;
-                                    let message = rx.await.ok().flatten()?;
-
-                                    return Some((
-                                        Ok(ClaudeBackendEvent::TerminalError { message }),
-                                        (
-                                            events,
-                                            stream_state,
-                                            events_done_tx,
-                                            tail_rx,
-                                            selection_selector,
-                                            has_add_dirs,
-                                            has_model_id,
-                                            true,
-                                        ),
-                                    ));
-                                }
-                            }
-                        }
-                    },
-                ));
+                Box::pin(events.chain(last.filter_map(std::future::ready)));
 
             let events = if external_sandbox {
                 Box::pin(
@@ -602,47 +426,25 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
             };
 
             let completion = Box::pin(async move {
-                let _ = events_done_rx.await;
-
+                let _ = read_rx.await;
                 let status = handle
                     .completion
                     .await
                     .map_err(ClaudeBackendError::Completion)?;
-
-                let (
-                    final_text,
-                    saw_stream_error,
-                    saw_not_found_signal,
-                    runtime_backend_error_message,
-                ) = stream_state
-                    .lock()
-                    .map(|guard| {
-                        (
-                            guard.last_assistant_text.clone(),
-                            guard.saw_stream_error,
-                            guard.saw_not_found_signal,
-                            guard.backend_error_message.clone(),
-                        )
-                    })
-                    .unwrap_or((None, true, false, None));
-
-                let (backend_error_message, terminal_error_event_message) =
-                    resolve_completion_messages(
-                        &status,
-                        selection_selector.as_ref(),
-                        saw_stream_error,
-                        saw_not_found_signal,
-                        runtime_backend_error_message,
-                    );
-
-                if let Some(tx) = tail_tx {
-                    let _ = tx.send(terminal_error_event_message.clone());
+                let outcome = lock(&outcome);
+                let failure = match &outcome.failure {
+                    Some(failure) => Some(failure.clone()),
+                    None if !status.success() => Some(Failure::of_exit(&status)),
+                    None => (!outcome.has_result).then(Failure::no_result),
+                };
+                if let Some(failure) = &failure {
+                    let _ = failed_tx.send(failure.message.clone());
                 }
-
                 Ok(ClaudeBackendCompletion {
                     status,
-                    final_text,
-                    backend_error_message,
+                    final_text: outcome.final_text(),
+                    usage: outcome.usage,
+                    failure,
                 })
             });
 
@@ -669,8 +471,13 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
 
         let mut emit_oversize_warning = false;
 
+        // A result names a session too, but one that never began has no init.
+        let is_result = matches!(
+            event,
+            Event::ResultSuccess { .. } | Event::ResultError { .. }
+        );
         if let Ok(mut state) = self.handle_state.lock() {
-            if state.session_id.is_none() {
+            if state.session_id.is_none() && !is_result {
                 if let Some(session_id) = event.session_id() {
                     let session_id = session_id.trim();
                     if !session_id.is_empty() {
@@ -685,7 +492,7 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
             }
         }
 
-        let mut mapped = map_stream_json_event(event);
+        let mut mapped = lock(&self.mapper).map(&event);
 
         let emit_handle_facet: Option<String> =
             self.handle_state.lock().ok().and_then(|mut state| {
@@ -727,19 +534,8 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
         &self,
         completion: Self::BackendCompletion,
     ) -> Result<AgentWrapperCompletion, AgentWrapperError> {
-        if let Some(message) = completion.backend_error_message {
-            let reason = if message == PINNED_MODEL_RUNTIME_REJECTION {
-                AgentWrapperErrorReason::RejectedModel
-            } else {
-                AgentWrapperErrorReason::Other
-            };
+        if let Some(Failure { message, reason }) = completion.failure {
             return Err(AgentWrapperError::Backend { message, reason });
-        }
-        if !completion.status.success() {
-            return Err(AgentWrapperError::Backend {
-                message: generic_non_zero_exit_message(&completion.status),
-                reason: exit_reason(&completion.status),
-            });
         }
 
         let handle_facet = self
@@ -753,13 +549,13 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
             status: completion.status,
             final_text: crate::bounds::enforce_final_text_bound(completion.final_text),
             data: handle_facet,
-            usage: None,
+            usage: completion.usage,
             lost_events: 0,
         })
     }
 
     fn error_reason(&self, err: &Self::BackendError) -> AgentWrapperErrorReason {
-        error_reason(err)
+        super::failure::reason(err)
     }
 
     fn redact_error(&self, phase: BackendHarnessErrorPhase, err: &Self::BackendError) -> String {

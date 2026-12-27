@@ -14,8 +14,10 @@ async fn spawn_and_drain(
 ) {
     let _env_lock = test_env_lock();
 
+    let home = home_with_session();
     let adapter = new_adapter_with_config(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
+        claude_home: Some(home.path().to_owned()),
         ..Default::default()
     });
 

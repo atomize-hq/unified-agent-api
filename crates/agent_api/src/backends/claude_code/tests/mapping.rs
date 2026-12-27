@@ -1,300 +1,235 @@
+use claude_code::ClaudeStreamJsonParser;
+use serde_json::{json, Value};
+
+use super::super::mapping::Mapper;
 use super::support::*;
 
+/// Maps lines one after the other, as one run would.
+fn map(contents: Option<usize>, lines: &[Value]) -> Vec<AgentWrapperEvent> {
+    let mut parser = ClaudeStreamJsonParser::new();
+    let mut mapper = Mapper::default();
+    mapper.contents = contents;
+    let mut mapped = Vec::new();
+    for line in lines {
+        let mut line = line.clone();
+        line["session_id"] = json!("s");
+        mapped.extend(mapper.map(&parser.parse_json(&line).unwrap().unwrap()));
+    }
+    mapped
+}
+
+fn one(line: Value) -> AgentWrapperEvent {
+    let mut mapped = map(None, &[line]);
+    assert_eq!(mapped.len(), 1, "{mapped:?}");
+    mapped.remove(0)
+}
+
+fn message(outer: &str, block: Value) -> Value {
+    json!({"type": outer, "parent_tool_use_id": null, "message": {"content": [block]}})
+}
+
+fn piece(delta: Value) -> Value {
+    json!({"type": "stream_event", "event": {"type": "content_block_delta", "delta": delta}})
+}
+
+fn frame(event_type: &str) -> Value {
+    json!({"type": "stream_event", "event": {"type": event_type, "content_block": {"type": "text"}}})
+}
+
+fn said(events: &[AgentWrapperEvent], kind: AgentWrapperEventKind) -> Vec<&str> {
+    let events = events.iter().filter(|event| event.kind == kind);
+    events.filter_map(|event| event.text.as_deref()).collect()
+}
+
+use AgentWrapperEventKind as Kind;
+
 #[test]
-fn system_init_maps_to_status() {
-    let mapped = map_fixture(SYSTEM_INIT);
-    assert_eq!(mapped.agent_kind.as_str(), "claude_code");
-    assert_eq!(mapped.kind, AgentWrapperEventKind::Status);
-    assert_eq!(mapped.text, None);
+fn system_lines_are_status() {
+    for (line, wanted) in [
+        (json!({"type": "system", "subtype": "init"}), "system init"),
+        (
+            json!({"type": "system", "subtype": "task_started"}),
+            "system task_started",
+        ),
+        (json!({"type": "rate_limit_event"}), "rate_limit_event"),
+    ] {
+        let event = one(line);
+        assert_eq!(event.agent_kind.as_str(), "claude_code");
+        assert_eq!(event.kind, Kind::Status);
+        assert_eq!(event.message.as_deref(), Some(wanted));
+        assert_eq!(event.text, None);
+    }
 }
 
 #[test]
-fn system_other_maps_to_status() {
-    let mapped = map_fixture(SYSTEM_OTHER);
-    assert_eq!(mapped.kind, AgentWrapperEventKind::Status);
-    assert_eq!(mapped.text, None);
+fn text_and_thinking_come_once() {
+    let text = json!({"type": "text", "text": "hello you"});
+    let thinking = json!({"type": "thinking", "thinking": "so then", "signature": "x"});
+    let events = map(
+        None,
+        &[
+            frame("message_start"),
+            frame("content_block_start"),
+            piece(json!({"type": "thinking_delta", "thinking": "so "})),
+            piece(json!({"type": "thinking_delta", "thinking": "then"})),
+            piece(json!({"type": "signature_delta", "signature": "x"})),
+            message("assistant", thinking),
+            frame("content_block_stop"),
+            frame("content_block_start"),
+            piece(json!({"type": "text_delta", "text": "hello "})),
+            piece(json!({"type": "text_delta", "text": "you"})),
+            message("assistant", text.clone()),
+            frame("content_block_stop"),
+            frame("message_stop"),
+        ],
+    );
+    assert_eq!(said(&events, Kind::TextOutput), ["hello ", "you"]);
+    assert_eq!(said(&events, Kind::Reasoning), ["so ", "then"]);
+    assert_eq!(events.len(), 4, "{events:?}");
+
+    // Without pieces, and with only the first of them, the rest comes from the whole.
+    let events = map(None, &[message("assistant", text.clone())]);
+    assert_eq!(said(&events, Kind::TextOutput), ["hello you"]);
+    let first = piece(json!({"type": "text_delta", "text": "hello "}));
+    let events = map(None, &[first, message("assistant", text.clone())]);
+    assert_eq!(said(&events, Kind::TextOutput), ["hello ", "you"]);
+    // Two messages with the same words are two messages.
+    let events = map(
+        None,
+        &[
+            message("assistant", text.clone()),
+            message("assistant", text.clone()),
+        ],
+    );
+    assert_eq!(said(&events, Kind::TextOutput).len(), 2);
+    // The first piece was lost. Better twice than never.
+    let second = piece(json!({"type": "text_delta", "text": "you"}));
+    let events = map(None, &[second, message("assistant", text)]);
+    assert_eq!(said(&events, Kind::TextOutput), ["you", "hello you"]);
 }
 
 #[test]
-fn result_error_maps_to_error_with_message() {
-    let mapped = map_fixture(RESULT_ERROR);
-    assert_eq!(mapped.kind, AgentWrapperEventKind::Error);
-    assert_eq!(mapped.text, None);
-    assert!(mapped.message.is_some());
+fn a_call_and_its_result_are_paired_and_named() {
+    let call =
+        json!({"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "SECRET"}});
+    let mut result = message(
+        "user",
+        json!({"type": "tool_result", "tool_use_id": "t1", "content": "Exit code 3\nSECRET",
+               "is_error": true}),
+    );
+    result["tool_use_result"] = json!("Error: Exit code 3\nSECRET");
+    let lines = [message("assistant", call), result];
+    let events = map(None, &lines);
+    let [start, end] = &events[..] else {
+        panic!("{events:?}")
+    };
+    assert_eq!(
+        (&start.kind, &end.kind),
+        (&Kind::ToolCall, &Kind::ToolResult)
+    );
+    let tool = |event: &AgentWrapperEvent| {
+        let data = event.data.clone().unwrap();
+        assert_eq!(data["schema"], CAP_TOOLS_STRUCTURED_V1);
+        assert_eq!(data["tool"]["kind"], "command_execution");
+        assert_eq!(data["tool"]["tool_name"], "Bash");
+        assert_eq!(data["tool"]["tool_use_id"], "t1");
+        assert_eq!(data["tool"]["backend_item_id"], "t1");
+        data["tool"].clone()
+    };
+    let (start, end) = (tool(start), tool(end));
+    assert_eq!(
+        (&start["phase"], &start["status"]),
+        (&json!("start"), &json!("running"))
+    );
+    assert_eq!(
+        (&end["phase"], &end["status"]),
+        (&json!("complete"), &json!("failed"))
+    );
+    assert_eq!(end["exit_code"], 3);
+    assert_eq!(end["bytes"]["stdout"], 6);
+    assert!(!format!("{events:?}").contains("SECRET"));
+
+    let told = map(Some(100), &lines);
+    let text = |event: &AgentWrapperEvent, field: &str| {
+        event.data.as_ref().unwrap()["tool"][field]["text"].clone()
+    };
+    assert_eq!(text(&told[0], "input"), "SECRET");
+    assert_eq!(text(&told[1], "output"), "SECRET");
+}
+
+/// The line with the call was lost, or names nothing.
+#[test]
+fn a_tool_nobody_named_has_no_name() {
+    for (outer, block) in [
+        ("assistant", json!({"type": "tool_use"})),
+        ("user", json!({"type": "tool_result", "tool_use_id": 123})),
+    ] {
+        let tool = one(message(outer, block)).data.unwrap()["tool"].clone();
+        assert!(tool["tool_name"].is_null() && tool["tool_use_id"].is_null());
+        assert_eq!(tool["kind"], "tool_use");
+    }
+}
+
+/// What it says goes to the agent that started it, and is in the result of that call. Its tools are run
+/// on this computer like any other.
+#[test]
+fn a_sub_agent_shows_its_tools_and_not_its_words() {
+    let mut words = message("assistant", json!({"type": "text", "text": "SECRET"}));
+    let mut call = message(
+        "assistant",
+        json!({"type": "tool_use", "id": "t2", "name": "Bash", "input": {}}),
+    );
+    for line in [&mut words, &mut call] {
+        line["parent_tool_use_id"] = json!("t1");
+    }
+    let events = map(None, &[words, call]);
+    assert_eq!(events[0].kind, Kind::Status);
+    assert_eq!(events[1].kind, Kind::ToolCall);
+    assert!(!format!("{events:?}").contains("SECRET"));
+}
+
+/// The provider's own text can hold a credential.
+#[test]
+fn a_refused_request_is_told_without_its_text() {
+    let mut line = message("assistant", json!({"type": "text", "text": "SECRET"}));
+    line["error"] = json!("authentication_failed");
+    let event = one(line);
+    assert_eq!(event.kind, Kind::Status);
+    assert_eq!(event.message.as_deref(), Some("model request failed"));
+    assert_eq!(event.text, None);
 }
 
 #[test]
-fn assistant_message_text_maps_to_text_output_and_uses_text_field() {
-    let mapped = map_fixture(ASSISTANT_MESSAGE_TEXT);
-    assert_eq!(mapped.kind, AgentWrapperEventKind::TextOutput);
-    assert_eq!(mapped.text.as_deref(), Some("hello"));
-    assert_eq!(mapped.message, None);
-}
-
-#[test]
-fn assistant_message_tool_use_maps_to_tool_call() {
-    let mapped = map_fixture(ASSISTANT_MESSAGE_TOOL_USE);
-    assert_eq!(mapped.kind, AgentWrapperEventKind::ToolCall);
-    assert_eq!(mapped.text, None);
-    assert_eq!(mapped.message, None);
-    assert_eq!(mapped.channel.as_deref(), Some(CHANNEL_TOOL));
-    assert!(mapped.data.is_some());
+fn what_nobody_here_knows_is_unknown_and_named() {
+    for (line, name) in [
+        (json!({"type": "brand_new", "text": "SECRET"}), "brand_new"),
+        (
+            json!({"type": "system", "subtype": "brand_new"}),
+            "system/brand_new",
+        ),
+        (frame("brand_new"), "stream_event/brand_new"),
+        (
+            piece(json!({"type": "brand_new"})),
+            "stream_event/brand_new",
+        ),
+        (
+            message("assistant", json!({"type": "brand_new", "text": "SECRET"})),
+            "assistant/brand_new",
+        ),
+        (json!({"type": "sk-SECRET-1"}), "(unusual name)"),
+    ] {
+        let event = one(line);
+        assert_eq!(event.kind, Kind::Unknown);
+        assert_eq!(
+            event.message,
+            Some(format!("unknown claude_code event: {name}"))
+        );
+        assert_eq!((event.text, event.data), (None, None));
+    }
+    let bent = one(json!({"type": "assistant", "message": {"content": 1}}));
+    let message = bent.message.unwrap();
     assert_eq!(
-        mapped
-            .data
-            .as_ref()
-            .and_then(|v| v.get("schema"))
-            .and_then(|v| v.as_str()),
-        Some(CAP_TOOLS_STRUCTURED_V1)
+        message,
+        "claude_code event with an unexpected shape: assistant"
     );
-    assert_eq!(
-        mapped
-            .data
-            .as_ref()
-            .and_then(|v| v.pointer("/tool/kind"))
-            .and_then(|v| v.as_str()),
-        Some("tool_use")
-    );
-    assert_eq!(
-        mapped
-            .data
-            .as_ref()
-            .and_then(|v| v.pointer("/tool/phase"))
-            .and_then(|v| v.as_str()),
-        Some("start")
-    );
-    assert_eq!(
-        mapped
-            .data
-            .as_ref()
-            .and_then(|v| v.pointer("/tool/status"))
-            .and_then(|v| v.as_str()),
-        Some("running")
-    );
-    assert_eq!(
-        mapped
-            .data
-            .as_ref()
-            .and_then(|v| v.pointer("/tool/tool_name"))
-            .and_then(|v| v.as_str()),
-        Some("bash")
-    );
-    assert_eq!(
-        mapped
-            .data
-            .as_ref()
-            .and_then(|v| v.pointer("/tool/tool_use_id"))
-            .and_then(|v| v.as_str()),
-        Some("t1")
-    );
-}
-
-#[test]
-fn assistant_message_tool_result_maps_to_tool_result() {
-    let mapped = map_fixture(ASSISTANT_MESSAGE_TOOL_RESULT);
-    assert_eq!(mapped.kind, AgentWrapperEventKind::ToolResult);
-    assert_eq!(mapped.text, None);
-    assert_eq!(mapped.message, None);
-    assert_eq!(mapped.channel.as_deref(), Some(CHANNEL_TOOL));
-    assert!(mapped.data.is_some());
-    assert_eq!(
-        mapped
-            .data
-            .as_ref()
-            .and_then(|v| v.pointer("/tool/kind"))
-            .and_then(|v| v.as_str()),
-        Some("tool_result")
-    );
-    assert_eq!(
-        mapped
-            .data
-            .as_ref()
-            .and_then(|v| v.pointer("/tool/phase"))
-            .and_then(|v| v.as_str()),
-        Some("complete")
-    );
-    assert_eq!(
-        mapped
-            .data
-            .as_ref()
-            .and_then(|v| v.pointer("/tool/status"))
-            .and_then(|v| v.as_str()),
-        Some("completed")
-    );
-    assert_eq!(
-        mapped
-            .data
-            .as_ref()
-            .and_then(|v| v.pointer("/tool/tool_use_id"))
-            .and_then(|v| v.as_str()),
-        Some("t1")
-    );
-}
-
-#[test]
-fn stream_event_text_delta_maps_to_text_output_and_uses_text_field() {
-    let mapped = map_fixture(STREAM_EVENT_TEXT_DELTA);
-    assert_eq!(mapped.kind, AgentWrapperEventKind::TextOutput);
-    assert_eq!(mapped.text.as_deref(), Some("hel"));
-    assert_eq!(mapped.message, None);
-}
-
-#[test]
-fn stream_event_input_json_delta_maps_to_tool_call() {
-    let mapped = map_fixture(STREAM_EVENT_INPUT_JSON_DELTA);
-    assert_eq!(mapped.kind, AgentWrapperEventKind::ToolCall);
-    assert_eq!(mapped.text, None);
-    assert_eq!(mapped.message, None);
-    assert_eq!(mapped.channel.as_deref(), Some(CHANNEL_TOOL));
-    assert!(mapped.data.is_some());
-    assert_eq!(
-        mapped
-            .data
-            .as_ref()
-            .and_then(|v| v.pointer("/tool/kind"))
-            .and_then(|v| v.as_str()),
-        Some("tool_use")
-    );
-    assert_eq!(
-        mapped
-            .data
-            .as_ref()
-            .and_then(|v| v.pointer("/tool/phase"))
-            .and_then(|v| v.as_str()),
-        Some("delta")
-    );
-    assert_eq!(
-        mapped
-            .data
-            .as_ref()
-            .and_then(|v| v.pointer("/tool/status"))
-            .and_then(|v| v.as_str()),
-        Some("running")
-    );
-    assert!(mapped
-        .data
-        .as_ref()
-        .and_then(|v| v.pointer("/tool/tool_name"))
-        .is_some_and(|v| v.is_null()));
-    assert!(mapped
-        .data
-        .as_ref()
-        .and_then(|v| v.pointer("/tool/tool_use_id"))
-        .is_some_and(|v| v.is_null()));
-}
-
-#[test]
-fn stream_event_tool_use_start_maps_to_tool_call() {
-    let mapped = map_fixture(STREAM_EVENT_TOOL_USE_START);
-    assert_eq!(mapped.kind, AgentWrapperEventKind::ToolCall);
-    assert_eq!(mapped.channel.as_deref(), Some(CHANNEL_TOOL));
-    assert!(mapped.data.is_some());
-    assert_eq!(
-        mapped
-            .data
-            .as_ref()
-            .and_then(|v| v.pointer("/tool/tool_name"))
-            .and_then(|v| v.as_str()),
-        Some("bash")
-    );
-    assert_eq!(
-        mapped
-            .data
-            .as_ref()
-            .and_then(|v| v.pointer("/tool/tool_use_id"))
-            .and_then(|v| v.as_str()),
-        Some("t1")
-    );
-}
-
-#[test]
-fn stream_event_tool_result_start_maps_to_tool_result() {
-    let mapped = map_fixture(STREAM_EVENT_TOOL_RESULT_START);
-    assert_eq!(mapped.kind, AgentWrapperEventKind::ToolResult);
-    assert_eq!(mapped.channel.as_deref(), Some(CHANNEL_TOOL));
-    assert!(mapped.data.is_some());
-    assert_eq!(
-        mapped
-            .data
-            .as_ref()
-            .and_then(|v| v.pointer("/tool/tool_use_id"))
-            .and_then(|v| v.as_str()),
-        Some("t1")
-    );
-}
-
-#[test]
-fn assistant_message_tool_use_missing_name_and_id_emits_tool_call_with_null_tool_ids() {
-    let raw = serde_json::json!({
-        "message": {
-            "content": [
-                { "type": "tool_use" }
-            ]
-        }
-    });
-    let mapped = map_assistant_message(&raw);
-    assert_eq!(mapped.len(), 1);
-    assert_eq!(mapped[0].kind, AgentWrapperEventKind::ToolCall);
-    assert_eq!(mapped[0].channel.as_deref(), Some(CHANNEL_TOOL));
-    assert!(mapped[0].data.is_some());
-    assert!(mapped[0]
-        .data
-        .as_ref()
-        .and_then(|v| v.pointer("/tool/tool_name"))
-        .is_some_and(|v| v.is_null()));
-    assert!(mapped[0]
-        .data
-        .as_ref()
-        .and_then(|v| v.pointer("/tool/tool_use_id"))
-        .is_some_and(|v| v.is_null()));
-}
-
-#[test]
-fn stream_event_tool_result_start_with_non_string_tool_use_id_emits_tool_result_with_null_id() {
-    let raw = serde_json::json!({
-        "type": "content_block_start",
-        "content_block": {
-            "type": "tool_result",
-            "tool_use_id": 123
-        }
-    });
-    let mapped = map_stream_event(&raw);
-    assert_eq!(mapped.len(), 1);
-    assert_eq!(mapped[0].kind, AgentWrapperEventKind::ToolResult);
-    assert_eq!(mapped[0].channel.as_deref(), Some(CHANNEL_TOOL));
-    assert!(mapped[0].data.is_some());
-    assert!(mapped[0]
-        .data
-        .as_ref()
-        .and_then(|v| v.pointer("/tool/tool_use_id"))
-        .is_some_and(|v| v.is_null()));
-}
-
-#[test]
-fn stream_event_unknown_type_maps_to_unknown() {
-    let raw = serde_json::json!({
-        "type": "new_stream_event_type",
-        "foo": "bar",
-    });
-    let mapped = map_stream_event(&raw);
-    assert_eq!(mapped.len(), 1);
-    assert_eq!(mapped[0].kind, AgentWrapperEventKind::Unknown);
-}
-
-#[test]
-fn stream_event_content_block_start_unknown_block_type_maps_to_unknown() {
-    let raw = serde_json::json!({
-        "type": "content_block_start",
-        "content_block": { "type": "new_block_type" },
-    });
-    let mapped = map_stream_event(&raw);
-    assert_eq!(mapped.len(), 1);
-    assert_eq!(mapped[0].kind, AgentWrapperEventKind::Unknown);
-}
-
-#[test]
-fn unknown_outer_type_maps_to_unknown() {
-    let mapped = map_fixture(UNKNOWN_OUTER_TYPE);
-    assert_eq!(mapped.kind, AgentWrapperEventKind::Unknown);
-    assert_eq!(mapped.text, None);
 }
