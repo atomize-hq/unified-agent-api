@@ -16,11 +16,14 @@ const REFUSED: &[&str] = &[
     "fallbackModel",
     "modelOverrides",
     "availableModels",
+    "availableModelsMatch",
+    "deniedModels",
     "enforceAvailableModels",
     "switchModelsOnFlag",
     "fastMode",
     "agent",
     "effortLevel",
+    "lockedEffortLevel",
     "maxEffortLevel",
     "modelSettings",
     "ultracode",
@@ -44,6 +47,7 @@ const REFUSED: &[&str] = &[
     "appendPlugins",
     "extraKnownMarketplaces",
     "additionalMarketplaces",
+    "pluginRedirects",
     // Someone else could answer or prompt in the caller's place.
     "crossSessionInbound",
     "channelsEnabled",
@@ -51,6 +55,10 @@ const REFUSED: &[&str] = &[
     "remoteControlAtStartup",
     "remoteControl",
     "remoteTools",
+    "disableReplyCheck",
+    "allowClaudeInChromeWithManagedMcp",
+    "allowNestedModelAccessUnderForceLogin",
+    "allowedProviders",
     // Project switch.
     "enableAllProjectMcpServers",
     "enabledMcpjsonServers",
@@ -73,6 +81,7 @@ pub(super) const REFUSED_HOOKS: &[&str] = &[
     "PermissionDenied",
     "Elicitation",
     "ElicitationResult",
+    "PreSkillShellCommand",
 ];
 
 /// The settings, or why the run is refused. `approval_hooks` lets hooks in that can answer a permission
@@ -104,6 +113,31 @@ pub(super) fn requested(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn new_model_approval_and_plugin_controls_are_refused_without_their_values() {
+        for name in [
+            "availableModelsMatch",
+            "deniedModels",
+            "lockedEffortLevel",
+            "allowNestedModelAccessUnderForceLogin",
+            "allowedProviders",
+            "allowClaudeInChromeWithManagedMcp",
+            "pluginRedirects",
+            "disableReplyCheck",
+        ] {
+            assert_eq!(
+                ask(json!({name: "SECRET"})),
+                Err(format!("{EXT_CLAUDE_CONFIG_V1} must not set {name}"))
+            );
+        }
+        assert_eq!(
+            ask(json!({"hooks": {"PreSkillShellCommand": []}})),
+            Err(format!(
+                "{EXT_CLAUDE_CONFIG_V1} must not set hooks.PreSkillShellCommand"
+            ))
+        );
+    }
 
     fn ask(value: Value) -> Result<Map<String, Value>, String> {
         let request = AgentWrapperRunRequest {

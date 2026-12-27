@@ -147,3 +147,163 @@ fn shared_temp_folders(temp_dir: &Path) -> Vec<PathBuf> {
         .map(|entry| entry.path())
         .collect()
 }
+
+// Empty sandbox mount points in the user's home, including those made beside an isolated config.
+const EMPTY_HOME_FOLDERS: &[&str] = &[
+    ".cache",
+    ".cache/claude",
+    ".cache/claude/staging",
+    ".claude",
+    ".claude/cache",
+    ".claude/cache/model-catalog",
+    ".claude/child-logs",
+    ".claude/daemon",
+    ".claude/debug",
+    ".claude/file-history",
+    ".claude/remote",
+    ".claude/ssh",
+    ".claude/telemetry",
+    ".ssh",
+];
+
+#[derive(Debug)]
+pub(super) struct EmptyPaths {
+    folders: Vec<PathBuf>,
+    gitconfig: Option<PathBuf>,
+}
+
+impl EmptyPaths {
+    pub(super) fn before(home: Option<&Path>, working_dir: Option<&Path>) -> Self {
+        // An unreadable path is not proof of absence. symlink_metadata also keeps dangling links.
+        let absent = |path: &Path| {
+            fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        };
+        let git = working_dir
+            .into_iter()
+            .flat_map(git_folders)
+            .map(|git| git.join("worktrees"));
+        let mut folders: Vec<_> = home
+            .into_iter()
+            .flat_map(|home| EMPTY_HOME_FOLDERS.iter().map(|name| home.join(name)))
+            .chain(git)
+            .filter(|path| absent(path))
+            .collect();
+        folders.sort_by_key(|path| std::cmp::Reverse(path.components().count()));
+        let gitconfig = home
+            .map(|home| home.join(".gitconfig"))
+            .filter(|path| absent(path));
+        Self { folders, gitconfig }
+    }
+}
+
+impl Drop for EmptyPaths {
+    fn drop(&mut self) {
+        for path in &self.folders {
+            // Does not follow symlinks and never removes a directory with content.
+            if fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) {
+                let _ = fs::remove_dir(path);
+            }
+        }
+        if let Some(path) = &self.gitconfig {
+            if fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.len() == 0) {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod empty_paths_tests {
+    use super::*;
+
+    #[test]
+    fn only_new_empty_sandbox_paths_are_removed() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path();
+        fs::create_dir_all(root.join(".claude/debug")).unwrap();
+        let paths = EmptyPaths::before(Some(root), None);
+        for name in EMPTY_HOME_FOLDERS {
+            fs::create_dir_all(root.join(name)).unwrap();
+        }
+        fs::write(root.join(".gitconfig"), "").unwrap();
+        // These belong to the caller, even when created while the run was underway.
+        fs::write(root.join(".claude/cache/model-catalog/own"), "keep").unwrap();
+        fs::create_dir(root.join("other")).unwrap();
+        drop(paths);
+        assert!(
+            root.join(".claude/debug").is_dir(),
+            "pre-existing directory"
+        );
+        assert!(root.join(".claude/cache/model-catalog/own").is_file());
+        assert!(root.join("other").is_dir());
+        for name in [
+            ".cache",
+            ".claude/child-logs",
+            ".claude/daemon",
+            ".claude/file-history",
+            ".claude/remote",
+            ".claude/ssh",
+            ".claude/telemetry",
+            ".ssh",
+            ".gitconfig",
+        ] {
+            assert!(!root.join(name).exists(), "left {name}");
+        }
+    }
+
+    #[test]
+    fn only_a_new_empty_worktree_mount_point_is_removed() {
+        let work = tempfile::tempdir().unwrap();
+        let git = work.path().join(".git");
+        fs::create_dir(&git).unwrap();
+        let mount = git.join("worktrees");
+        let paths = EmptyPaths::before(None, Some(work.path()));
+        fs::create_dir(&mount).unwrap();
+        drop(paths);
+        assert!(!mount.exists());
+        assert!(git.is_dir());
+
+        // Pre-existing empty metadata belongs to the user, too.
+        fs::create_dir(&mount).unwrap();
+        drop(EmptyPaths::before(None, Some(work.path())));
+        assert!(mount.is_dir());
+        fs::remove_dir(&mount).unwrap();
+
+        let paths = EmptyPaths::before(None, Some(work.path()));
+        fs::create_dir_all(mount.join("a-worktree")).unwrap();
+        fs::write(mount.join("a-worktree/gitdir"), "keep").unwrap();
+        drop(paths);
+        assert!(mount.join("a-worktree/gitdir").is_file());
+    }
+
+    #[test]
+    fn existing_or_nonempty_gitconfig_is_kept() {
+        let home = tempfile::tempdir().unwrap();
+        let file = home.path().join(".gitconfig");
+        fs::write(&file, "").unwrap();
+        drop(EmptyPaths::before(Some(home.path()), None));
+        assert!(file.exists());
+        fs::remove_file(&file).unwrap();
+        let paths = EmptyPaths::before(Some(home.path()), None);
+        fs::write(&file, "[user]\nname = caller\n").unwrap();
+        drop(paths);
+        assert_eq!(fs::read_to_string(file).unwrap(), "[user]\nname = caller\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_and_their_targets_are_kept() {
+        let home = tempfile::tempdir().unwrap();
+        let target = home.path().join("target");
+        fs::write(&target, "").unwrap();
+        let paths = EmptyPaths::before(Some(home.path()), None);
+        for name in [".gitconfig", ".ssh"] {
+            std::os::unix::fs::symlink(&target, home.path().join(name)).unwrap();
+        }
+        drop(paths);
+        assert!(target.exists());
+        for name in [".gitconfig", ".ssh"] {
+            assert!(home.path().join(name).is_symlink());
+        }
+    }
+}

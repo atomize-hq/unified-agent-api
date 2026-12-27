@@ -8,7 +8,7 @@ const CLAUDE_CODE_RUNTIME_SUPPORT: &[EmbeddedRuntimeSupportRecord] = &[
     },
     EmbeddedRuntimeSupportRecord {
         target_triple: "linux-x64",
-        latest_validated: Some("2.1.274"),
+        latest_validated: Some("2.1.352"),
     },
     EmbeddedRuntimeSupportRecord {
         target_triple: "win32-x64",

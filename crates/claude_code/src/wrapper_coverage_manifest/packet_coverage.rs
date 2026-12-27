@@ -36,6 +36,14 @@ fn command(path: &[&str], flags: &[&str], args: &[&str], note: &str) -> WrapperC
 /// New command paths from the 2.1.274 packet that have no prior declaration.
 pub(super) fn new_command_coverage() -> Vec<WrapperCommandCoverageV1> {
     vec![
+        WrapperCommandCoverageV1 {
+            path: vec!["accept-program".into()],
+            level: CoverageLevel::IntentionallyUnsupported,
+            note: Some("Trusting newly installed or moved executables is a host administration operation outside the wrapper.".into()),
+            scope: None,
+            flags: None,
+            args: None,
+        },
         command(
             &["agents"],
             &["--all", "--cwd", "--json"],
@@ -67,7 +75,7 @@ pub(super) fn new_command_coverage() -> Vec<WrapperCommandCoverageV1> {
             NEW_COMMAND_NOTE,
         ),
         command(&["auto-mode", "reset"], &["--yes"], &[], NEW_COMMAND_NOTE),
-        command(&["gateway"], &["--config"], &[], NEW_COMMAND_NOTE),
+        command(&["gateway"], &["--config", "--check"], &[], NEW_COMMAND_NOTE),
         command(&["import"], &["--dry-run", "--yes"], &[], NEW_COMMAND_NOTE),
         command(&["logs"], &[], &["id"], NEW_COMMAND_NOTE),
         command(
@@ -78,12 +86,14 @@ pub(super) fn new_command_coverage() -> Vec<WrapperCommandCoverageV1> {
         ),
         command(&["mcp", "logout"], &[], &["name"], NEW_COMMAND_NOTE),
         command(&["plugin", "details"], &[], &["name"], NEW_COMMAND_NOTE),
+        command(&["plugin", "configure"], &["--json", "--values-stdin"], &["plugin"], NEW_COMMAND_NOTE),
         command(
             &["plugin", "eval"],
             &[
                 "--ablation",
                 "--allow-real-servers",
                 "--allow-tools",
+                "--disallow-tools",
                 "--case",
                 "--concurrency",
                 "--eval-dir",
@@ -136,6 +146,8 @@ pub(super) fn new_command_coverage() -> Vec<WrapperCommandCoverageV1> {
             &[],
             NEW_COMMAND_NOTE,
         ),
+        command(&["plugin", "restore-set-aside"], &["--discard"], &["plugin"], NEW_COMMAND_NOTE),
+        command(&["plugin", "test"], &[], &[], NEW_COMMAND_NOTE),
         command(&["project"], &[], &[], NEW_COMMAND_NOTE),
         command(
             &["project", "purge"],
@@ -144,11 +156,12 @@ pub(super) fn new_command_coverage() -> Vec<WrapperCommandCoverageV1> {
             NEW_COMMAND_NOTE,
         ),
         command(&["respawn"], &[], &[], NEW_COMMAND_NOTE),
+        command(&["purge"], &["--all", "--dry-run", "--interactive", "--yes"], &[], NEW_COMMAND_NOTE),
         command(&["rm"], &[], &["id"], NEW_COMMAND_NOTE),
         command(&["stop"], &[], &["id"], NEW_COMMAND_NOTE),
         command(
             &["ultrareview"],
-            &["--json", "--no-post", "--post", "--timeout"],
+            &["--json", "--no-post", "--post", "--timeout", "--trust-workspace"],
             &[],
             NEW_COMMAND_NOTE,
         ),
@@ -162,6 +175,7 @@ pub(super) fn extend_existing_coverage(coverage: &mut [WrapperCommandCoverageV1]
             &[],
             &[
                 "--autocompact",
+                "--allow-account-switch",
                 "--ax-screen-reader",
                 "--bare",
                 "--bg",
@@ -197,15 +211,27 @@ pub(super) fn extend_existing_coverage(coverage: &mut [WrapperCommandCoverageV1]
         (&["plugin", "enable"], &["--json"], &[]),
         (
             &["plugin", "install"],
-            &["--accept-command", "--config", "--json", "--yes"],
+            &[
+                "--accept-command",
+                "--config",
+                "--json",
+                "--yes",
+                "--marketplace",
+            ],
             &[],
         ),
         (
             &["plugin", "marketplace", "add"],
-            &["--claudeai", "--scope", "--sparse"],
+            &["--claudeai", "--scope", "--sparse", "--json"],
             &[],
         ),
-        (&["plugin", "marketplace", "remove"], &["--scope"], &[]),
+        (
+            &["plugin", "marketplace", "remove"],
+            &["--scope", "--json"],
+            &[],
+        ),
+        (&["plugin", "marketplace", "update"], &["--json"], &[]),
+        (&["plugin", "list"], &["--data-size"], &[]),
         (
             &["plugin", "uninstall"],
             &["--json", "--keep-data", "--prune", "--yes"],
@@ -216,7 +242,11 @@ pub(super) fn extend_existing_coverage(coverage: &mut [WrapperCommandCoverageV1]
             &["--accept-command", "--json", "--yes"],
             &[],
         ),
-        (&["plugin", "validate"], &["--json", "--strict"], &[]),
+        (
+            &["plugin", "validate"],
+            &["--json", "--strict", "--profile"],
+            &[],
+        ),
     ];
 
     for (path, flags, args) in extensions {
@@ -243,4 +273,14 @@ pub(super) fn extend_existing_coverage(coverage: &mut [WrapperCommandCoverageV1]
             }
         }
     }
+    let root = coverage
+        .iter_mut()
+        .find(|entry| entry.path.is_empty())
+        .expect("root coverage");
+    let mut desktop = flag(
+        "--desktop",
+        "Launching the Claude Desktop UI is outside this non-interactive wrapper.",
+    );
+    desktop.level = CoverageLevel::IntentionallyUnsupported;
+    root.flags.get_or_insert_with(Vec::new).push(desktop);
 }

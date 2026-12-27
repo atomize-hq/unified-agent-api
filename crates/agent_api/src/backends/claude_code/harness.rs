@@ -46,6 +46,8 @@ use super::super::{
 #[derive(Clone, Debug)]
 pub(super) struct ClaudeHarnessAdapter {
     custody: claude_code::ClaudeProcessCustody,
+    /// Outlives a cancelled startup future and is released only after all child/stdio owners settle.
+    files: Arc<Mutex<Option<Arc<protection::RunFiles>>>>,
     config: ClaudeCodeBackendConfig,
     run_start_cwd: Option<PathBuf>,
     termination: Option<
@@ -118,6 +120,7 @@ pub(super) fn new_harness_adapter(
 ) -> ClaudeHarnessAdapter {
     ClaudeHarnessAdapter {
         custody: claude_code::ClaudeProcessCustody::new(),
+        files: Arc::new(Mutex::new(None)),
         config,
         run_start_cwd,
         termination,
@@ -251,6 +254,7 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
         let settle = self.custody.clone();
         let observed = self.custody.clone();
         let admission_observed = self.custody.clone();
+        let files = self.files.clone();
         Some(crate::backend_harness::BackendAttemptCustody {
             observe_closed_before_any_spawn: Some(Arc::new(move || {
                 admission_observed.observed_closed_before_any_spawn()
@@ -269,14 +273,18 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
             })),
             settle: Arc::new(move || {
                 let settle = settle.clone();
+                let files = files.clone();
                 Box::pin(async move {
-                    settle
+                    let settled = settle
                         .settle()
                         .await
                         .map_err(|_| AgentWrapperError::Backend {
                             message: "claude process settlement failed".to_string(),
                             reason: crate::AgentWrapperErrorReason::Other,
-                        })
+                        });
+                    // A CLI process can create mount points until it and its pipes are gone.
+                    lock(&files).take();
+                    settled
                 })
             }),
         })
@@ -302,6 +310,7 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
     > {
         let config = self.config.clone();
         let custody = self.custody.clone();
+        let files = self.files.clone();
         let termination = self.termination.clone();
         let allow_flag_preflight = Arc::clone(&self.allow_flag_preflight);
         let NormalizedRequest {
@@ -350,6 +359,15 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
                 started_at,
                 limit: timeout,
             };
+            // Snapshot before the first helper or CLI query, and retain cleanup beyond startup cancellation.
+            let client = limit.client(&builder).map_err(ClaudeBackendError::Spawn)?;
+            let run_files = protection::RunFiles::new(
+                resolved_working_dir.as_deref(),
+                client.home_dir().as_deref(),
+            )
+            .map_err(protection::no_files)?;
+            let run_files = Arc::new(run_files);
+            *lock(&files) = Some(run_files.clone());
             let selector = resume.or(fork.clone());
             if let Some(selector) = &selector {
                 let there = match selector {
@@ -409,9 +427,17 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
                 working_dir: resolved_working_dir.as_deref(),
                 add_dirs,
             };
-            let protected =
-                protect(run, &mut builder, limit, &custody, print_req, &mut warnings).await;
-            let (mut print_req, files) = match protected {
+            let protected = protect(
+                run,
+                &mut builder,
+                limit,
+                &custody,
+                print_req,
+                &mut warnings,
+                &run_files,
+            )
+            .await;
+            let mut print_req = match protected {
                 Ok(protected) => protected,
                 Err(err) if !warnings.is_empty() => {
                     return Ok(startup_failure_spawn(err, &warnings));
@@ -443,6 +469,14 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
                 }
                 Err(err) => return Err(ClaudeBackendError::Spawn(limit.error(err))),
             };
+
+            // This is the last CLI launch. Seal admission and clean up when its child/stdio owners
+            // settle, independently of buffered events and the completion future that waits for them.
+            let cleanup = custody.clone();
+            tokio::spawn(async move {
+                let _ = cleanup.settle().await;
+                lock(&files).take();
+            });
 
             if let Some(state) = termination.as_ref() {
                 state.set_handle(handle.termination.clone());
@@ -481,7 +515,6 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
             let completion = Box::pin(async move {
                 let _ = read_rx.await;
                 let status = handle.completion.await;
-                drop(files);
                 let status =
                     status.map_err(|err| ClaudeBackendError::Completion(limit.error(err)))?;
                 let outcome = lock(&outcome);
@@ -620,3 +653,7 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests/run_files.rs"]
+mod run_files_tests;

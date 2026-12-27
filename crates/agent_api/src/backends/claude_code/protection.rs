@@ -28,13 +28,13 @@ mod plugins;
 /// Commands run in the sandbox. `WebFetch` is not here: it reaches the network from outside of it.
 const ALLOWED: &[&str] = &["Bash", "Read", "Skill", "WebSearch"];
 
-/// All that `read_only` has. Others write without a question and outside the sandbox, such as `EnterWorktree`
-/// and `CronCreate`, and a new version can bring more.
+/// Discovery only: a model can still send Agent under its Task alias. Keep agents visible, and block their
+/// execution with a plugin PreToolUse hook before worktree setup can leave git metadata behind.
 const READ_ONLY_TOOLS: &str = "Agent,Bash,Glob,Grep,ListAgents,Monitor,Read,ReportFindings,SendMessage,Skill,\
-    TaskCreate,TaskGet,TaskList,TaskOutput,TaskStop,TaskUpdate,TodoWrite,ToolSearch,WebFetch,WebSearch";
+    Task,TaskCreate,TaskGet,TaskList,TaskOutput,TaskStop,TaskUpdate,TodoWrite,ToolSearch,WebFetch,WebSearch";
 
 /// A sub-agent can ask for a copy of the project. Claude Code itself writes it, outside the sandbox.
-const NO_COPIES: &str = "echo 'a read_only run makes no copy of the project' >&2; exit 1";
+const NO_COPIES: &str = "echo 'a read_only run makes no copy of the project' >&2; exit 2";
 const COPIES: &str = "WorktreeCreate";
 
 const NOT_ENFORCED: &str =
@@ -84,16 +84,18 @@ impl Limit {
 }
 
 /// What a run needs on disk while it lasts.
+#[derive(Debug)]
 pub(super) struct RunFiles {
     dir: tempfile::TempDir,
     /// For the temporary files of a `read_only` run.
     temp: tempfile::TempDir,
     /// The sandbox leaves this folder behind, with nothing but an empty one in it.
     leftover: Option<PathBuf>,
+    _empty_home_paths: folders::EmptyPaths,
 }
 
 impl RunFiles {
-    fn new(working_dir: Option<&Path>) -> io::Result<Self> {
+    pub(super) fn new(working_dir: Option<&Path>, home: Option<&Path>) -> io::Result<Self> {
         let dir = tempfile::Builder::new()
             .prefix("unified-agent-api-")
             .tempdir()?;
@@ -102,6 +104,7 @@ impl RunFiles {
             dir,
             temp: short_temp_folder()?,
             leftover: settings.filter(|folder| !folder.exists()),
+            _empty_home_paths: folders::EmptyPaths::before(home, working_dir),
         })
     }
 
@@ -165,12 +168,12 @@ fn not_started(message: impl Into<String>) -> ClaudeBackendError {
     }
 }
 
-fn no_files(error: io::Error) -> ClaudeBackendError {
+pub(super) fn no_files(error: io::Error) -> ClaudeBackendError {
     not_started(format!("the files of the run cannot be written: {error}"))
 }
 
 /// Tests the sandbox when the run needs one, and puts everything about its protection into the request and
-/// into the client. The files must stay until the run has ended.
+/// into the client. The files must stay until every process of the attempt has settled.
 pub(super) async fn protect(
     mut run: Run<'_>,
     builder: &mut ClaudeClientBuilder,
@@ -178,7 +181,8 @@ pub(super) async fn protect(
     custody: &ClaudeProcessCustody,
     mut request: ClaudePrintRequest,
     warnings: &mut Vec<Warning>,
-) -> Result<(ClaudePrintRequest, Option<RunFiles>), ClaudeBackendError> {
+    files: &RunFiles,
+) -> Result<ClaudePrintRequest, ClaudeBackendError> {
     let failed = |error| ClaudeBackendError::Spawn(limit.error(error));
     let mut open = run.external_sandbox || run.protection.level == Some(SafetyLevel::FullAccess);
     request = request.setting_sources(run.launch.sources());
@@ -206,7 +210,6 @@ pub(super) async fn protect(
         settings["sandbox"]["autoAllowBashIfSandboxed"] = Value::Bool(true);
     }
 
-    let files = RunFiles::new(run.working_dir).map_err(no_files)?;
     let level = run.protection.level.filter(|_| !open);
     // The user's settings can hold others, and they beat the environment.
     let mut env: Vec<(&str, String)> = Vec::new();
@@ -223,7 +226,7 @@ pub(super) async fn protect(
         let env = settings.entry("env").or_insert_with(|| Map::new().into());
         env[name] = Value::String(value);
     }
-    let mut managed = level.map(|level| managed(level, run.protection.approval_hooks, &files));
+    let mut managed = level.map(|level| managed(level, run.protection.approval_hooks, files));
     let mut answer = Value::Null;
     if !open || run.launch.has_custom() {
         let mut question = request.clone().settings(text(&settings));
@@ -232,7 +235,14 @@ pub(super) async fn protect(
         }
         let client = limit.client(builder).map_err(failed)?;
         let asked = client.settings_of_run_with_custody(&question, custody);
-        answer = asked.await.map_err(failed)?;
+        answer = match asked.await {
+            Err(ClaudeCodeError::SettingsRejected) if run.launch.has_custom() => {
+                return Err(not_started(format!(
+                    "{EXT_CLAUDE_CONFIG_V1} has a value that Claude Code does not accept"
+                )));
+            }
+            other => other.map_err(failed)?,
+        };
         // One wrong value, and Claude Code goes on without any of them.
         if run.launch.has_custom() && source(&answer, "flagSettings").is_none() {
             return Err(not_started(format!(
@@ -242,7 +252,7 @@ pub(super) async fn protect(
     }
     if open {
         request = request.permission_mode("bypassPermissions");
-        return Ok((request.settings(text(&settings)), None));
+        return Ok(request.settings(text(&settings)));
     }
 
     if let Some(shell) = limit.client(builder).map_err(failed)?.shell_for_sandbox() {
@@ -251,20 +261,20 @@ pub(super) async fn protect(
     let client = limit.client(builder).map_err(failed)?;
     let config_dir = client.config_dir();
     // Theirs can turn off the hooks of the run, and the question hides one of the two switches.
-    let mut administrators = false;
     if let Some(managed) = &managed {
-        let mut found = source(&answer, "policySettings").cloned();
-        let found = found.get_or_insert(Value::Null);
+        let found = source(&answer, "policySettings").unwrap_or(&Value::Null);
         if !holds(managed, found) {
             return Err(not_started(OTHER_MANAGED));
         }
-        if let Some(found) = found.as_object_mut() {
-            found.remove("allowManagedHooksOnly");
-        }
-        administrators = !holds(found, managed);
     }
     if !holds(&sandbox, &answer["effective"]["sandbox"]) {
         return Err(not_started(NOT_ENFORCED));
+    }
+    if level == Some(SafetyLevel::ReadOnly) && without_hooks(&answer) {
+        return Err(not_started(
+            "the sandbox cannot be enforced: read_only requires its tool-blocking hooks, \
+             but the user's settings disable all hooks",
+        ));
     }
 
     let mut hooks = Map::new();
@@ -285,6 +295,18 @@ pub(super) async fn protect(
             }
         }
         if level == SafetyLevel::ReadOnly {
+            // --managed-settings filters out hook commands. The run's plugin supplies the guards,
+            // including when the caller allows approval hooks. Its WorktreeCreate guard replaces
+            // any user hook that could create a copy instead of refusing one.
+            let refuse = serde_json::json!([{"type": "command", "command": NO_COPIES}]);
+            add(
+                &mut hooks,
+                "PreToolUse",
+                vec![serde_json::json!({
+                    "matcher": "Agent|Task|EnterWorktree|ExitWorktree", "hooks": refuse,
+                })],
+            );
+            hooks.insert(COPIES.into(), serde_json::json!([{"hooks": refuse}]));
             let temp = files.temp.path();
             let open = open_folders(&run, &answer, &client);
             if let Some(reason) = open.conflict(run.working_dir, temp) {
@@ -294,18 +316,7 @@ pub(super) async fn protect(
             // Claude Code opens only its own folder in there, and `TMPDIR` of a command is this one.
             let writable = edits_in(temp);
             push(&mut managed["permissions"]["allow"], writable);
-            let refuse =
-                serde_json::json!([{"hooks": [{"type": "command", "command": NO_COPIES}]}]);
-            hooks.insert(COPIES.into(), refuse);
-            let tools = match without_hooks(&answer)
-                || administrators
-                || settings.get("disableAllHooks") == Some(&Value::Bool(true))
-            {
-                // Then nothing would refuse the copy.
-                true => READ_ONLY_TOOLS.trim_start_matches("Agent,"),
-                false => READ_ONLY_TOOLS,
-            };
-            request = request.permission_mode("dontAsk").tools([tools]);
+            request = request.permission_mode("dontAsk").tools([READ_ONLY_TOOLS]);
         }
         request = request.managed_settings(managed.to_string());
     } else {
@@ -329,7 +340,7 @@ pub(super) async fn protect(
         files.write_plugin(hooks).map_err(no_files)?;
         request = request.plugin_dirs([files.plugin().display().to_string()]);
     }
-    Ok((request, Some(files)))
+    Ok(request)
 }
 
 /// Claude Code lets the `Write` tool keep notes here for later sessions, outside of the working folder. Any of the

@@ -29,6 +29,8 @@ pub enum ClaudeCodeError {
     Join(String),
     #[error("request is invalid: {0}")]
     InvalidRequest(String),
+    #[error("the settings of the run have a value that Claude Code does not accept")]
+    SettingsRejected,
     /// Nothing was started that could run the model.
     #[error("the sandbox cannot start: {reason}")]
     SandboxUnavailable { reason: String },

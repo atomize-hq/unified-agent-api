@@ -7,8 +7,8 @@ use super::super::session_selectors::SessionSelectorV1;
 use super::{failure::Failure, mapping::is_from_sub_agent, usage};
 use crate::AgentWrapperUsage;
 
-/// One run can print several results: work in the background gives the model another turn. Each result
-/// speaks for everything before it, so the last one decides.
+/// One run can print several results: work in the background gives the model another turn. The last
+/// result decides the outcome; new builds provide usage deltas that accumulate within this process.
 #[derive(Debug, Default)]
 pub(super) struct Outcome {
     selector: Option<SessionSelectorV1>,
@@ -19,6 +19,7 @@ pub(super) struct Outcome {
     /// Whether a result was printed, or may have been in a line that nobody could read.
     pub(super) has_result: bool,
     pub(super) usage: Option<AgentWrapperUsage>,
+    usage_lost: bool,
     pub(super) failure: Option<Failure>,
 }
 
@@ -41,7 +42,7 @@ impl Outcome {
             Event::ResultSuccess { raw, .. } => {
                 self.has_result = true;
                 self.failure = None;
-                self.usage = usage::of_result(raw);
+                self.read_usage(raw);
                 let answer = raw["result"].as_str().filter(|answer| !answer.is_empty());
                 if let Some(answer) = answer {
                     self.answer = Some(answer.to_string());
@@ -49,12 +50,31 @@ impl Outcome {
             }
             Event::ResultError { raw, .. } => {
                 self.has_result = true;
-                self.usage = usage::of_result(raw);
+                self.read_usage(raw);
                 let refused = self.refused.take();
                 let failure = Failure::of_result(raw, refused.as_deref(), self.selector.as_ref());
                 self.failure = Some(failure);
             }
             _ => {}
+        }
+    }
+
+    fn read_usage(&mut self, raw: &Value) {
+        let next = usage::of_result(raw);
+        if raw.get("model_usage_since_last_result").is_none() {
+            self.usage = next;
+            return;
+        }
+        self.usage_lost |= next.is_none();
+        if self.usage_lost {
+            self.usage = None;
+        } else if let (Some(total), Some(next)) = (&mut self.usage, &next) {
+            total.input_tokens += next.input_tokens;
+            total.cached_input_tokens += next.cached_input_tokens;
+            total.output_tokens += next.output_tokens;
+            total.reasoning_output_tokens += next.reasoning_output_tokens;
+        } else {
+            self.usage = next;
         }
     }
 
@@ -77,6 +97,42 @@ mod tests {
     use crate::AgentWrapperErrorReason as Reason;
     use claude_code::ClaudeStreamJsonParser;
     use serde_json::json;
+
+    #[test]
+    fn recorded_result_deltas_accumulate_within_one_process_only() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../xtask/tests/recordings/claude_code/2.1.352");
+        let mut parser = ClaudeStreamJsonParser::new();
+        let mut outcome = Outcome::default();
+        for (index, name) in ["run-session", "run-session-2"].iter().enumerate() {
+            let text = std::fs::read_to_string(root.join(format!("{name}.jsonl"))).unwrap();
+            let result = text
+                .lines()
+                .find_map(|line| {
+                    let event = parser.parse_line(line).unwrap()?;
+                    matches!(event, Event::ResultSuccess { .. }).then_some(event)
+                })
+                .unwrap();
+            // These recorded deltas also describe two consecutive results in one process.
+            outcome.read(&result);
+            let usage = outcome.usage.as_ref().unwrap();
+            assert_eq!(usage.input_tokens, 48_611 * (index as u64 + 1));
+            assert_eq!(usage.output_tokens, 7_393 * (index as u64 + 1));
+            if index == 0 {
+                let mut incomplete = result.raw().clone();
+                incomplete["model_usage_since_last_result"] = Value::Null;
+                outcome.read(&parser.parse_json(&incomplete).unwrap().unwrap());
+                assert!(outcome.usage.is_none());
+                outcome.read(&result);
+                assert!(
+                    outcome.usage.is_none(),
+                    "a later delta cannot fill a missing count"
+                );
+                outcome = Outcome::default();
+                outcome.read(&result);
+            }
+        }
+    }
 
     fn read(lines: &[Value]) -> Outcome {
         let mut parser = ClaudeStreamJsonParser::new();

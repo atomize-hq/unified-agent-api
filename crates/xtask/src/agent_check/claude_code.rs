@@ -89,10 +89,10 @@ impl Agent for ClaudeCode {
     fn setting_names(
         &self,
         program: &Path,
-        _home: &Path,
+        home: &Path,
         _known: &BTreeSet<&str>,
     ) -> Result<BTreeSet<String>, String> {
-        names::read(program)
+        names::read(program, home)
     }
 
     fn sorted_setting_names(&self) -> &'static str {

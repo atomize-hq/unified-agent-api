@@ -116,6 +116,7 @@ pub(super) fn reason(err: &ClaudeBackendError) -> Reason {
         Claude::MissingBinary
         | Claude::Spawn { .. }
         | Claude::InvalidRequest(_)
+        | Claude::SettingsRejected
         | Claude::SandboxUnavailable { .. }
         | Claude::SandboxNotEnforced { .. }
         | Claude::PrepareClaudeHome { .. }

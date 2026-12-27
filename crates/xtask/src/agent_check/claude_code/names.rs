@@ -1,8 +1,9 @@
-//! Reads the names of all settings from Claude Code itself. No command lists them, but the program is
-//! JavaScript, so the objects that describe its settings can be read from it: a large one, some small ones
-//! beside it, and the list of hook events.
+//! Reads setting names from Claude Code's exported native schema, or from the JavaScript settings
+//! objects and hook-event list in older builds.
 
-use std::{collections::BTreeSet, fs, path::Path};
+use std::{collections::BTreeSet, fs, path::Path, process::Command};
+
+use serde_json::Value;
 
 const MAIN: &[u8] = b"{$schema:";
 /// Each group of settings that can be left out of a build has this before its object.
@@ -12,11 +13,54 @@ const HOOK_EVENTS: &[u8] = b"[\"PreToolUse\",\"PostToolUse\"";
 /// No object is longer. It keeps a wrong start from reading the whole program.
 const LONGEST: usize = 300_000;
 
-pub fn read(program: &Path) -> Result<BTreeSet<String>, String> {
-    names_in(&fs::read(program).map_err(|error| error.to_string())?)
+pub fn read(program: &Path, home: &Path) -> Result<BTreeSet<String>, String> {
+    let bytes = fs::read(program).map_err(|error| error.to_string())?;
+    // Native builds no longer contain JavaScript source. This early, model-free switch is embedded in
+    // builds that export their schema; never send it to an older build that does not have it.
+    if places(&bytes, b"--settings-schema").next().is_some() {
+        let output = Command::new(program)
+            .arg("--settings-schema")
+            .env("HOME", home)
+            .env("CLAUDE_CONFIG_DIR", home)
+            .env("DISABLE_AUTOUPDATER", "1")
+            .output()
+            .map_err(|error| error.to_string())?;
+        if !output.status.success() {
+            return Err("Claude Code could not export its settings schema".into());
+        }
+        return names_in(&output.stdout);
+    }
+    names_in(&bytes)
 }
 
 fn names_in(program: &[u8]) -> Result<BTreeSet<String>, String> {
+    if let Ok(schema) = serde_json::from_slice::<Value>(program) {
+        let properties = schema["properties"]
+            .as_object()
+            .ok_or("Claude Code's settings schema has no properties")?;
+        let events = schema["properties"]["hooks"]["propertyNames"]["enum"]
+            .as_array()
+            .ok_or("Claude Code's settings schema has no hook names")?;
+        let mut names: BTreeSet<_> = properties.keys().cloned().collect();
+        for event in events {
+            let event = event
+                .as_str()
+                .ok_or("Claude Code's settings schema has an invalid hook name")?;
+            names.insert(format!("hooks.{event}"));
+        }
+        if ![
+            "permissions",
+            "sandbox",
+            "cleanupPeriodDays",
+            "hooks.PermissionRequest",
+        ]
+        .iter()
+        .all(|name| names.contains(*name))
+        {
+            return Err("Claude Code's settings schema is incomplete".into());
+        }
+        return Ok(names);
+    }
     let missing = |what: &str| format!("Claude Code's {what} is not where it was in 2.1.274");
     let objects = places(program, MAIN).filter_map(|at| keys(&program[at..]));
     let mut objects = objects.map(|(names, _)| names);
@@ -130,6 +174,27 @@ fn end_of_text(text: &[u8], start: usize, quote: u8) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_settings_schema_lists_every_setting_and_hook() {
+        let schema =
+            include_bytes!("../../../tests/fixtures/claude_code/settings-schema-2.1.352.json");
+        let names = names_in(schema).unwrap();
+        let sorted: BTreeSet<_> = include_str!("setting_names.txt")
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .filter_map(|line| line.split_whitespace().nth(1))
+            .map(str::to_string)
+            .collect();
+        assert_eq!(names, sorted);
+        for name in [
+            "lockedEffortLevel",
+            "hooks.Interrupt",
+            "hooks.PreSkillShellCommand",
+        ] {
+            assert!(names.contains(name));
+        }
+    }
 
     const HOOKS: &str =
         r#"x=["PreToolUse","PostToolUse"];y=["PreToolUse","PostToolUse","PermissionRequest"];"#;

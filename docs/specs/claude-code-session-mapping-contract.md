@@ -81,9 +81,17 @@ What is said here about Claude Code was tested with 2.1.274 on Linux, except whe
   the main repository, so these are closed too. No network rule of the user counts. Claude Code gets a temporary
   folder of the run's own, where commands can write, and those of its other sessions are closed. **It has only a
   fixed list of tools** (`--tools`), because others write without a question and outside the sandbox
-  (`EnterWorktree`, `CronCreate`), and a new version can bring more. A sub-agent gets no copy of the project: a
-  hook of the run refuses it. Where the user turned all hooks off, or an administrator has settings of their own that
-  are merged with the run's, there are no sub-agents instead.
+  (`EnterWorktree`, `CronCreate`), and a new version can bring more. Sub-agents (`Agent`, also named `Task`)
+  remain in the discovery list so that the user's agent descriptions reach the model. Their execution MUST be
+  blocked by a `PreToolUse` hook in the run's plugin, matching both names and `EnterWorktree`/`ExitWorktree`,
+  which exits 2. Discovery MUST NOT be the enforcement boundary. In 2.1.352, git worktree metadata remains even
+  with a blocking `WorktreeCreate` hook, so that hook alone is too late. The backend MUST also retain the
+  plugin's `WorktreeCreate` guard, replacing any copied user hook for that event. Both guards MUST be installed
+  even when the host and caller permit approval hooks. If the user's settings disable all hooks,
+  `read_only` MUST be refused before the model runs. An administrator's policy replacing the run's managed
+  settings MUST also refuse the run, including a policy that permits only managed hooks.
+  Claude Code 2.1.352 filters `hooks` and `disableAllHooks` out of `--managed-settings`; the backend MUST NOT
+  rely on them there. Sandbox and permission rules MUST still be verified against the settings read back.
 - **At `read_only` the open folders must lie apart, on Linux.** When one lies inside another and both hold or are the
   working folder, Claude Code's sandbox cannot start any command, and the run would still end as a success. An extra
   folder of the request inside the working folder, or around it, is left out: it can be read anyway. Where the user's
@@ -112,6 +120,25 @@ MCP servers:
    an MCP server. See "The tools of MCP servers".
 
 A step may take 30 seconds. A time limit of the caller covers all of them and the run together.
+
+When 2.1.352 reports invalid sandbox settings as a startup result before answering `get_settings`, the
+backend MUST report the custom-settings refusal described in `claude-code-custom-settings-contract.md`.
+
+### Empty sandbox mount points
+
+The sandbox can create empty paths in the user's home even with a separate `claude_home`: `.cache/claude/staging`,
+`.claude/cache/model-catalog`, `.claude/child-logs`, `.claude/daemon`, `.claude/debug`, `.claude/file-history`,
+`.claude/remote`, `.claude/ssh`, `.claude/telemetry`, `.ssh`, and an empty `.gitconfig`.
+It can also leave an empty `worktrees` directory in the working repository's git metadata. The backend MUST
+track and remove that directory under the same rules, including git directories named by a linked worktree.
+Before its first helper or CLI query, the backend MUST remember which of these paths and their parent
+directories were absent. After all processes and their pipes have settled, including after startup cancellation,
+a dropped run or a startup error, it MUST remove only newly created empty directories and a newly created empty
+regular `.gitconfig`. Dropping the startup or completion future MUST NOT release the cleanup guard before
+process settlement. After the final CLI launch, cleanup MUST follow process and pipe settlement independently
+of buffered event consumption or polling backend completion; a dropped run MUST NOT leave mount points while
+that output drains. Existing paths, symlinks, directories with content and nonempty files MUST remain.
+This cleanup adds no exception to the side-effects contract.
 
 ### When the sandbox cannot start
 
@@ -209,6 +236,15 @@ When the first command of a run starts:
   `.git`, which commits need. On
   macOS, sockets and proxies that the user's settings name stay open at `read_only` too.
 - Protection covers the run. A setting that changes while it goes on can still count.
+
+## Token usage
+
+Completion usage MUST cover only this run, including sub-agents, on fresh, resumed and forked sessions.
+For 2.1.274, `modelUsage` repeats this run's cumulative counts, so its last result decides.
+For 2.1.352, `modelUsage` includes earlier session turns; the backend MUST instead accumulate
+`model_usage_since_last_result` across the results of this process. It MUST NOT fall back to session totals
+when that field exists but is incomplete. Counts include cache reads and cache creation in input tokens,
+and expose cache reads separately. Incomplete counts yield no usage rather than a partial total.
 
 ## `agent_api.exec.external_sandbox.v1` mapping (dangerous; pinned)
 

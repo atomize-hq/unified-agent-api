@@ -342,7 +342,8 @@ impl ClaudePrintRequest {
 
     /// Settings from the program that starts Claude Code, for `--managed-settings`. They can only restrict, and
     /// beat the user's. Claude Code ignores them where an administrator has settings of their own, and does
-    /// not list this flag in its help.
+    /// not list this flag in its help. In 2.1.352 it filters out `hooks` and `disableAllHooks`; use a
+    /// plugin for hook commands instead.
     pub fn managed_settings(mut self, json: impl Into<String>) -> Self {
         self.managed_settings = Some(json.into());
         self

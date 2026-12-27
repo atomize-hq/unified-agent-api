@@ -5,7 +5,7 @@ Scope: `backend.claude_code.config.v1`, and how the Claude Code backend applies
 `agent_api.exec.project_settings.v1` and `agent_api.config.effort.v1`, on every way to start a run.
 
 This document uses the RFC 2119 words `MUST`, `MUST NOT`, `SHOULD` and `MAY`. What it says about Claude Code was
-tested with Claude Code 2.1.274 on Linux, except where it says otherwise.
+tested with Claude Code 2.1.274 and 2.1.352 on Linux, except where it says otherwise.
 
 ## `backend.claude_code.config.v1` (object)
 
@@ -21,14 +21,20 @@ no safety level holds back.
 
 - Absent, or `{}`: nothing is added.
 - An object larger than 32 KiB is refused.
-- **One wrong value makes Claude Code ignore all of these settings, without a word**, for example a number
-  where it wants a text. The backend cannot see that. A name Claude Code does not know does no harm.
+- **One wrong value makes Claude Code ignore all of these settings**, for example a number where it wants
+  text. The backend MUST check which settings count before starting the model and refuse a dropped custom
+  settings object as `NotStarted`, naming `backend.claude_code.config.v1` without repeating values.
+  In 2.1.352, invalid settings that configure the sandbox instead produce a startup result with
+  `startup_failure_reason: "sandbox_required_unavailable"` and a validation error; this MUST produce the
+  same refusal. A name Claude Code does not know does no harm.
 - **No secrets.** The settings are on Claude Code's command line, where other users of the computer can read
   them. Put a secret in the run's environment.
 - MCP servers are not part of `settings.json`, so they cannot be given here.
 
-Every refusal happens before any program starts, as `AgentWrapperError::InvalidRequest`. It names the
-refused setting, and never repeats a value or a name that is not in the lists below.
+Refusals for size, shape and forbidden names happen before any program starts, as
+`AgentWrapperError::InvalidRequest`. They name the refused setting, and never repeat a value or a name
+that is not in the lists below. CLI value validation uses the model-free settings query and fails as
+`NotStarted` as described above.
 
 ### Order
 
@@ -44,12 +50,13 @@ and `_`.
 
 | What it would decide | Refused |
 |---|---|
-| Model and effort | `model`, `fallbackModel`, `modelOverrides`, `availableModels`, `enforceAvailableModels`, `switchModelsOnFlag`, `fastMode`, `agent`, `effortLevel`, `maxEffortLevel`, `modelSettings`, `ultracode` |
+| Model and effort | `model`, `fallbackModel`, `modelOverrides`, `availableModels`, `availableModelsMatch`, `deniedModels`, `enforceAvailableModels`, `switchModelsOnFlag`, `fastMode`, `agent`, `effortLevel`, `lockedEffortLevel`, `maxEffortLevel`, `modelSettings`, `ultracode` |
 | All of it, through the environment | `env`. A run has an environment of its own |
 | Safety level and extra folders | `permissions`, `sandbox`, `processWrapper` |
 | Approvals | `autoMode`, `useAutoModeDuringPlan`, `skipAutoPermissionPrompt`, `skipDangerousModePermissionPrompt`, `askUserQuestionTimeout` |
 | Approvals, through a hook | See the next section |
-| Who else can prompt or answer | `crossSessionInbound`, `channelsEnabled`, `allowedChannelPlugins`, `remoteControlAtStartup`, `remoteControl`, `remoteTools` |
+| Who else can prompt or answer | `crossSessionInbound`, `channelsEnabled`, `allowedChannelPlugins`, `remoteControlAtStartup`, `remoteControl`, `remoteTools`, `disableReplyCheck` |
+| Model access or safety policy, also when honored only from managed settings | `allowedProviders`, `allowNestedModelAccessUnderForceLogin`, `allowClaudeInChromeWithManagedMcp` |
 | The project switch | `enableAllProjectMcpServers`, `enabledMcpjsonServers` |
 | Any of them, from another place | `policyHelper`, `policyHelpers`, `parentSettingsBehavior`, `managedSourcesBehavior`, `wslInheritsWindowsSettings`, `managedMcpServers` |
 | How long sessions are kept | `cleanupPeriodDays` |
@@ -59,7 +66,9 @@ What most of them do was judged from their names and from the program's own desc
 A new version can add a name that belongs here and is not in the list. It would be passed on. So every name
 that the pinned version knows, and every hook event, is in
 `crates/xtask/src/agent_check/claude_code/setting_names.txt`, as allowed or refused, and
-`agent check claude_code` fails for one that is not. Whoever updates the pinned version MUST sort the new ones,
+`agent check claude_code` fails for one that is not. Native builds that expose `--settings-schema` supply
+the names from that schema, including `hooks.propertyNames.enum`; older builds retain source extraction.
+Whoever updates the pinned version MUST sort the new ones,
 and refuse those in doubt.
 
 ### Approval hooks
@@ -71,16 +80,17 @@ Every hook event of 2.1.274 was tried with a hook that says yes to everything. `
 - `hooks.PreToolUse` and `hooks.PermissionRequest`;
 - `hooks.PermissionDenied`, `hooks.Elicitation` and `hooks.ElicitationResult`, which are about questions too. No
   effect was seen in the test.
+- `hooks.PreSkillShellCommand` (2.1.352), which can decide whether a skill's command runs.
 
 These are refused with that option too:
 
 - `disableAllHooks`, which could turn on hooks that the user turned off;
-- `enabledPlugins`, `prependPlugins`, `appendPlugins`, `extraKnownMarketplaces` and `additionalMarketplaces`. A
-  plugin can hold such a hook.
+- `enabledPlugins`, `prependPlugins`, `appendPlugins`, `extraKnownMarketplaces`, `additionalMarketplaces` and
+  `pluginRedirects`. A plugin can hold such a hook.
 
 Every other hook is allowed. **Claude Code runs a hook without asking whether it is trusted.**
 
-The five hook events above are the approval hooks of `agent_api.exec.approval_hooks.v1`. What happens to those that
+The six hook events above are the approval hooks of `agent_api.exec.approval_hooks.v1`. What happens to those that
 the user, the project or a plugin has is in `docs/specs/claude-code-session-mapping-contract.md`, "Approval hooks".
 
 ### Settings that start programs
@@ -91,6 +101,17 @@ network:
 
 - hooks;
 - `apiKeyHelper` and the other settings that name a program for a sign-in, and `otelHeadersHelper`.
+
+### Other new settings in 2.1.352
+
+These do not replace a shared option and are allowed: `attributionProject`, `attributionProjectPolicy`
+(usage attribution, not the local project switch); `customHeadersHelper`, `inferenceIdpOidc` (authentication);
+`desktopMcpServersListScope`, `disableDirectMcpSkills`, `disableMcpEvents`, `disableWindowsBashCommandSplit`,
+`downloadsMirrorUrl`, `sshHostCommands` (desktop or managed configuration); `idleCompaction`, `maxProseWidth`
+(conversation maintenance and display); and `hooks.Interrupt` (an ordinary lifecycle hook).
+The CLI may honor a setting only from its managed or desktop sources; allowing it here does not change that.
+Names absent from the new schema are removed from the pinned inventory; historical refused names remain
+refused by the backend for older versions.
 
 ## The project switch
 

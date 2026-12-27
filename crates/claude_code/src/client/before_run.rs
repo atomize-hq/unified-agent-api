@@ -147,7 +147,21 @@ impl ClaudeClient {
         let answers = answers
             .lines()
             .filter_map(|line| serde_json::from_str::<Value>(line).ok());
+        let answers: Vec<_> = answers.collect();
+        // 2.1.352 refuses startup before get_settings when an invalid --settings object also
+        // configures the sandbox. Do not echo its validation text: it can contain the caller's values.
+        let rejected = answers.iter().any(|answer| {
+            answer["type"] == "result"
+                && answer["startup_failure_reason"] == "sandbox_required_unavailable"
+                && answer["errors"].as_array().into_iter().flatten()
+                    .filter_map(Value::as_str)
+                    .any(|text| text.starts_with("Sandbox required but unavailable: the settings passed with --settings or the SDK's settings option configure the sandbox but failed validation"))
+        });
+        if rejected {
+            return Err(ClaudeCodeError::SettingsRejected);
+        }
         let mut answers = answers
+            .into_iter()
             .filter(|answer| answer["type"] == "control_response")
             .map(|mut answer| answer["response"]["response"].take());
         let answer = answers.find(|it| it["effective"].is_object() && it["sources"].is_array());

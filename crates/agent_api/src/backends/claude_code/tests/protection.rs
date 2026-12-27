@@ -4,6 +4,17 @@ use serde_json::{json, Value};
 
 use super::*;
 
+#[cfg(unix)]
+#[test]
+fn worktree_creation_hook_uses_the_blocking_exit_code() {
+    let output = std::process::Command::new("/bin/sh")
+        .args(["-c", NO_COPIES])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+}
+
 #[test]
 fn a_rule_keeps_its_folder_when_it_moves_to_another_file() {
     let home = Some(Path::new("/home/me/.claude"));
@@ -196,7 +207,7 @@ fn no_level_lets_the_model_write_notes_for_later_sessions() {
 /// Without this a run would go on with the administrator's settings only, and the user's rules.
 #[test]
 fn managed_settings_that_were_left_out_or_changed_are_noticed() {
-    let files = RunFiles::new(None).unwrap();
+    let files = RunFiles::new(None, None).unwrap();
     let wanted = managed(SafetyLevel::ReadOnly, false, &files);
     let answer =
         |settings: &Value| json!({"sources": [{"source": "policySettings", "settings": settings}]});
@@ -208,7 +219,7 @@ fn managed_settings_that_were_left_out_or_changed_are_noticed() {
     more["allowManagedHooksOnly"] = json!(true);
     assert!(found(&wanted) && found(&more));
     // Those of an administrator who wants the same are still not ours: they say nothing about this run.
-    let other_files = RunFiles::new(None).unwrap();
+    let other_files = RunFiles::new(None, None).unwrap();
     assert!(!found(&managed(SafetyLevel::ReadOnly, false, &other_files)));
     for name in wanted.as_object().unwrap().keys() {
         let mut other = wanted.clone();
@@ -227,4 +238,33 @@ fn a_user_without_hooks_gets_none_from_here() {
     let user = json!({"disableAllHooks": true, "hooks": {"SessionStart": [{"hooks": []}]}});
     let answer = json!({"sources": [{"source": "userSettings", "settings": user}]});
     assert!(ordinary_hooks(&answer).is_empty());
+}
+
+/// 2.1.352 filters launcher-managed hooks and disableAllHooks rather than applying them.
+/// Every setting needed by the level must survive that filtering.
+#[test]
+fn read_only_managed_settings_survive_the_recorded_cli_filter() {
+    let recording = include_str!("../../../../tests/fixtures/claude-managed-hooks-2.1.352.jsonl");
+    let answer = recording
+        .lines()
+        .find_map(|line| {
+            let value: Value = serde_json::from_str(line).unwrap();
+            (value["type"] == "control_response").then(|| value["response"]["response"].clone())
+        })
+        .unwrap();
+    let files = RunFiles::new(None, None).unwrap();
+    for approval_hooks in [false, true] {
+        let mut wanted = managed(SafetyLevel::ReadOnly, approval_hooks, &files);
+        // The marker in the recorded request; an actual run uses its own temporary folder.
+        *wanted["permissions"]["deny"]
+            .as_array_mut()
+            .unwrap()
+            .last_mut()
+            .unwrap() = json!("Edit(//run-specific-probe/**)");
+        let found = source(&answer, "policySettings").unwrap();
+        assert!(
+            holds(&wanted, found),
+            "requested {wanted}, retained {found}"
+        );
+    }
 }
