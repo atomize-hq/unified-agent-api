@@ -9,18 +9,18 @@ pub fn expected(agent: &str, os: &str, arch: &str, write: bool, sandbox: bool) -
         "agent_api.events.live",
         "agent_api.config.model.v1",
     ]);
-    // Added on purpose after that revision, like the contents of tools for both.
+    // Added on purpose after that revision, like what both have below.
     if agent == "codex" {
-        ids.extend([
-            "agent_api.config.effort.v1",
-            "agent_api.exec.safety_level.v1",
-            "agent_api.exec.project_settings.v1",
-            "backend.codex.config.v1",
-        ]);
+        ids.extend(["agent_api.exec.safety_level.v1", "backend.codex.config.v1"]);
+    }
+    if agent == "claude_code" {
+        ids.insert("backend.claude_code.config.v1");
     }
     if matches!(agent, "codex" | "claude_code") {
         ids.extend([
             "agent_api.tools.contents.v1",
+            "agent_api.config.effort.v1",
+            "agent_api.exec.project_settings.v1",
             "agent_api.session.resume.v1",
             "agent_api.session.fork.v1",
             "agent_api.control.cancel.v1",

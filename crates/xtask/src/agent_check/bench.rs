@@ -442,7 +442,12 @@ impl<'a> World<'a> {
         if let Some(parent) = own.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::write(own, bench.agent.settings_with_model("users-own-model"))?;
+        fs::write(
+            own,
+            bench
+                .agent
+                .settings_text(&json!({"model": "users-own-model"})),
+        )?;
         bench.agent.write_settings(&place)?;
         write_launcher(&place, &bench.binary, None)?;
         let home_before = snapshot(&place.home)?;

@@ -88,6 +88,10 @@ revisions may have already encountered some of them.
   `#[non_exhaustive]`. Git consumers matching every known command must add
   a fallback arm to avoid `E0004`. In command policies, deny unfamiliar
   commands because `ClaudeNonTuiCommand::all()` can grow.
+- `ClaudeClientBuilder::claude_home` sets `CLAUDE_CONFIG_DIR` only, no longer `HOME` and the `XDG_*` folders, and
+  `seed_profile_from` and `seed_profile_from_current_user_home` are gone. Nothing copies a user's sign-in.
+- Streaming runs read Claude Code's output as fast as it writes, whatever the consumer does, and keep it in
+  memory until it is read. Claude Code does not wait for its reader, and used to lose the end of a long run.
 
 #### `unified-agent-api`
 
@@ -125,6 +129,18 @@ revisions may have already encountered some of them.
   failed items of no known tool kind say
   `codex stream error (details redacted)`, so notices such as a usage limit are
   no longer readable there.
+- **A Claude Code run no longer takes the project's settings, `CLAUDE.md`, skills, agents, hooks and MCP servers**
+  unless `agent_api.exec.project_settings.v1` is `true`. The user's own still apply.
+- Claude Code takes `agent_api.config.effort.v1`, `agent_api.exec.project_settings.v1`,
+  `agent_api.tools.contents.v1`, and settings of its own in `backend.claude_code.config.v1`. See the
+  [custom settings contract](docs/specs/claude-code-custom-settings-contract.md).
+- Claude Code runs report usage, the reason of a failure, thinking, and the status of tools like Codex runs do.
+  A failure that Claude Code reports with exit code 0 is a failure. A line that cannot be read is a lost event
+  and does not end the run.
+- `claude_home` is Claude Code's settings folder (`CLAUDE_CONFIG_DIR`) now, and `HOME` stays as it is. It was the
+  home folder before, so move the sessions and settings that are in its `.claude` folder.
+- Claude Code runs that resume or fork the `last` session fail when the working directory has none. Claude Code
+  itself would start a new one.
 - The refusal of an unknown Codex sandbox mode lists what is allowed and no longer
   repeats the value.
 

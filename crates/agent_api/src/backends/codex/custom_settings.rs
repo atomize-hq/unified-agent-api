@@ -4,14 +4,13 @@
 //! refused here, also when the run doesn't use that option.
 use std::collections::BTreeMap;
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 
+use super::super::custom_settings::{keys, same, CustomSettings};
 use crate::{AgentWrapperError, AgentWrapperRunRequest};
 
 pub(super) const EXT_CODEX_CONFIG_V1: &str = "backend.codex.config.v1";
-
-/// All of it goes on Codex's command line.
-const MAX_BYTES: usize = 32 * 1024;
+const OPTION: CustomSettings = CustomSettings(EXT_CODEX_CONFIG_V1);
 
 const REFUSED: &[&str] = &[
     // Model and effort.
@@ -82,42 +81,23 @@ const OTHER_HOOKS: &[&str] = &[
     "interrupt",
 ];
 
-fn invalid(what: &str) -> AgentWrapperError {
-    AgentWrapperError::InvalidRequest {
-        message: format!("{EXT_CODEX_CONFIG_V1} {what}"),
-    }
-}
-
-/// Only names from the lists above get here, so no error repeats what a caller wrote.
-fn refused(name: &str) -> AgentWrapperError {
-    invalid(&format!("must not set {name}"))
-}
-
 /// The settings by top-level name, or why the run is refused.
 pub(super) fn requested(
     request: &AgentWrapperRunRequest,
 ) -> Result<BTreeMap<String, Value>, AgentWrapperError> {
-    let Some(value) = request.extensions.get(EXT_CODEX_CONFIG_V1) else {
+    let Some(settings) = OPTION.requested(request)? else {
         return Ok(BTreeMap::new());
     };
-    let settings = value
-        .as_object()
-        .ok_or_else(|| invalid("must be an object"))?;
-    if value.to_string().len() > MAX_BYTES {
-        return Err(invalid("must not be larger than 32 KiB"));
-    }
     for (name, value) in settings {
         // Codex trims a name on the command line and splits it at dots, even inside quotes.
         let plain = |byte: u8| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_');
         if name.is_empty() || !name.bytes().all(plain) {
-            return Err(invalid(
-                "must have only plain names at the top: a-z, 0-9 and _",
-            ));
+            return Err(OPTION.invalid("must have only plain names at the top: a-z, 0-9 and _"));
         }
         check(name, value)?;
         if codex::config_value(value).is_none() {
             // Without the name: it can be anything, also something pasted by mistake.
-            return Err(invalid("has a value that TOML cannot hold"));
+            return Err(OPTION.invalid("has a value that TOML cannot hold"));
         }
     }
     Ok(settings.clone().into_iter().collect())
@@ -125,25 +105,25 @@ pub(super) fn requested(
 
 fn check(name: &str, value: &Value) -> Result<(), AgentWrapperError> {
     if let Some(name) = REFUSED.iter().find(|refused| same(refused, name)) {
-        return Err(refused(name));
+        return Err(OPTION.refused(name));
     }
     match name {
         "features" => {
             for feature in keys(value) {
                 if let Some(name) = REFUSED_FEATURES.iter().find(|name| same(name, feature)) {
-                    return Err(refused(&format!("features.{name}")));
+                    return Err(OPTION.refused(&format!("features.{name}")));
                 }
             }
         }
         "agents" => {
             if find(value, &["config_file"]).is_some() {
-                return Err(refused("agents.<name>.config_file"));
+                return Err(OPTION.refused("agents.<name>.config_file"));
             }
         }
         "hooks" => hooks(value)?,
         owner if TOOL_OWNERS.contains(&owner) => {
             if let Some(name) = find(value, TOOL_APPROVAL) {
-                return Err(refused(&format!("{name} in {owner}")));
+                return Err(OPTION.refused(&format!("{name} in {owner}")));
             }
         }
         _ => {}
@@ -159,7 +139,7 @@ fn hooks(value: &Value) -> Result<(), AgentWrapperError> {
     for key in keys(value) {
         for name in ["PermissionRequest"].iter().chain(FOLDERS) {
             if same(name, key) {
-                return Err(refused(&format!("hooks.{name}")));
+                return Err(OPTION.refused(&format!("hooks.{name}")));
             }
         }
     }
@@ -169,9 +149,9 @@ fn hooks(value: &Value) -> Result<(), AgentWrapperError> {
             .as_object()
             .is_some_and(|hooks| hooks.keys().all(|key| is_other_hook(key)));
         if !clear {
-            return Err(refused(
-                "hooks.state for an approval hook, or for one it cannot tell apart",
-            ));
+            return Err(
+                OPTION.refused("hooks.state for an approval hook, or for one it cannot tell apart")
+            );
         }
     }
     Ok(())
@@ -193,11 +173,6 @@ fn is_other_hook(key: &str) -> bool {
         && source.is_some_and(|source| !source.is_empty())
 }
 
-fn keys(value: &Value) -> impl Iterator<Item = &str> {
-    let keys = value.as_object().into_iter().flat_map(Map::keys);
-    keys.map(String::as_str)
-}
-
 /// The first of `names` that is a name anywhere in `value`.
 fn find<'a>(value: &Value, names: &[&'a str]) -> Option<&'a str> {
     match value {
@@ -208,15 +183,6 @@ fn find<'a>(value: &Value, names: &[&'a str]) -> Option<&'a str> {
         Value::Array(items) => items.iter().find_map(|item| find(item, names)),
         _ => None,
     }
-}
-
-/// Reads a name more widely than Codex does: case, spaces and `-` or `_` change nothing.
-fn same(refused: &str, name: &str) -> bool {
-    let plain = |name: &str| -> Vec<u8> {
-        let bytes = name.bytes().filter(u8::is_ascii_alphanumeric);
-        bytes.map(|byte| byte.to_ascii_lowercase()).collect()
-    };
-    plain(refused) == plain(name)
 }
 
 #[cfg(test)]

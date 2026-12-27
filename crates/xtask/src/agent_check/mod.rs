@@ -71,11 +71,12 @@ pub(crate) trait Agent: Sync {
     /// Two model names the CLI knows. The first is the one in the settings.
     fn models(&self) -> [&'static str; 2];
     fn write_settings(&self, place: &Place) -> io::Result<()>;
-    fn settings_with_model(&self, model: &str) -> String;
+    /// What a settings file with these says. The values are plain ones.
+    fn settings_text(&self, settings: &Value) -> String;
     /// The file with a project's instructions to the agent.
     fn instructions_file(&self) -> &'static str;
-    /// The option for settings in the agent's own format, a harmless setting, and the value that the
-    /// model's server then gets and does not get otherwise.
+    /// The option for settings in the agent's own format, a harmless setting, and how a line starts
+    /// that the model's server then gets and does not get otherwise.
     fn custom_settings(&self) -> (&'static str, Value, &'static str);
     /// The names of all settings this program knows, from the program itself. A name below a table has a
     /// dot. `home` is an empty folder, and `known` are names it probably has.

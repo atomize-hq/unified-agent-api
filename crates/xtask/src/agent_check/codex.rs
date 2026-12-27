@@ -101,8 +101,11 @@ url = "{url}/mcp"
         )
     }
 
-    fn settings_with_model(&self, model: &str) -> String {
-        format!("model = \"{model}\"\n")
+    fn settings_text(&self, settings: &Value) -> String {
+        let settings = settings.as_object().into_iter().flatten();
+        settings
+            .map(|(name, value)| format!("{name} = {value}\n"))
+            .collect()
     }
 
     fn instructions_file(&self) -> &'static str {

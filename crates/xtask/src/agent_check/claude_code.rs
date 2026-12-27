@@ -24,6 +24,9 @@ use super::{
     Agent, BackendOptions, KEY_ENV,
 };
 
+mod names;
+mod settings;
+
 pub struct ClaudeCode;
 
 const CUSTOM_SETTINGS: &str = "backend.claude_code.config.v1";
@@ -67,8 +70,8 @@ impl Agent for ClaudeCode {
         fs::write(place.settings.join(".claude.json"), state.to_string())
     }
 
-    fn settings_with_model(&self, model: &str) -> String {
-        json!({ "model": model }).to_string()
+    fn settings_text(&self, settings: &Value) -> String {
+        settings.to_string()
     }
 
     fn instructions_file(&self) -> &'static str {
@@ -77,16 +80,16 @@ impl Agent for ClaudeCode {
 
     fn custom_settings(&self) -> (&'static str, Value, &'static str) {
         let settings = json!({"language": "SETTING-MARK"});
-        (CUSTOM_SETTINGS, settings, "SETTING-MARK")
+        (CUSTOM_SETTINGS, settings, "Always respond in SETTING-MARK")
     }
 
     fn setting_names(
         &self,
-        _program: &Path,
+        program: &Path,
         _home: &Path,
         _known: &BTreeSet<&str>,
     ) -> Result<BTreeSet<String>, String> {
-        Err("missing: nothing here reads the names of Claude Code's settings yet".into())
+        names::read(program)
     }
 
     fn sorted_setting_names(&self) -> &'static str {
@@ -180,8 +183,9 @@ impl Agent for ClaudeCode {
         &[]
     }
 
-    fn own_checks(&self, _bench: &Bench, _report: &mut Report) -> Result<(), String> {
-        Ok(())
+    fn own_checks(&self, bench: &Bench, report: &mut Report) -> Result<(), String> {
+        settings::effort_words(bench, report)?;
+        settings::hooks(bench, report)
     }
 }
 

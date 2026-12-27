@@ -390,7 +390,7 @@ pub(crate) fn maybe_write_env_snapshot() {
     };
 
     let mut snapshot = String::new();
-    for key in ["CLAUDE_CONFIG_DIR", "HOME"] {
+    for key in ["CLAUDE_CONFIG_DIR", "HOME", "CLAUDE_CODE_EFFORT_LEVEL"] {
         let value = env::var(key).unwrap_or_default();
         snapshot.push_str(key);
         snapshot.push('=');
@@ -398,5 +398,8 @@ pub(crate) fn maybe_write_env_snapshot() {
         snapshot.push('\n');
     }
 
+    // One line per snapshot entry, so the arguments are one JSON list.
+    let args: Vec<String> = env::args().skip(1).collect();
+    snapshot.push_str(&format!("ARGS={}\n", serde_json::json!(args)));
     fs::write(path, snapshot).expect("write FAKE_CLAUDE_ENV_SNAPSHOT_PATH");
 }

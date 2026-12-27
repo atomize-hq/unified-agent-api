@@ -23,6 +23,7 @@ pub mod codex;
 #[cfg(feature = "claude_code")]
 pub mod claude_code;
 
-// Codex only until Claude Code has these options too.
-#[cfg(feature = "codex")]
+#[cfg(any(feature = "codex", feature = "claude_code"))]
+mod custom_settings;
+#[cfg(any(feature = "codex", feature = "claude_code"))]
 mod run_options;

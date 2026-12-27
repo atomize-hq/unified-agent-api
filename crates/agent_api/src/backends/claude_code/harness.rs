@@ -12,6 +12,7 @@ use tokio::sync::{oneshot, OnceCell};
 
 use super::{
     failure::Failure,
+    launch_settings::LaunchSettings,
     mapping::{error_event, session_handle_facet, status_event, Mapper},
     outcome::Outcome,
     util::{
@@ -61,6 +62,7 @@ pub(super) struct ClaudeExecPolicy {
     pub(super) fork: Option<SessionSelectorV1>,
     pub(super) resolved_working_dir: Option<PathBuf>,
     pub(super) add_dirs: Vec<PathBuf>,
+    pub(super) launch: LaunchSettings,
 }
 
 #[derive(Clone, Debug)]
@@ -220,6 +222,7 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
             fork,
             resolved_working_dir,
             add_dirs,
+            launch: LaunchSettings::requested(request)?,
         })
     }
 
@@ -304,6 +307,7 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
             fork,
             resolved_working_dir,
             add_dirs,
+            launch,
         } = policy;
         Box::pin(async move {
             let mut builder = claude_code::ClaudeClient::builder();
@@ -326,6 +330,9 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
 
             for (k, v) in &env {
                 builder = builder.env(k.clone(), v.clone());
+            }
+            if let Some((name, value)) = launch.env() {
+                builder = builder.env(name, value);
             }
 
             let client = builder.build();
@@ -358,6 +365,10 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
 
             if let Some(model_id) = model_id {
                 print_req = print_req.model(model_id);
+            }
+            print_req = print_req.setting_sources(launch.sources());
+            if let Some(settings) = launch.json() {
+                print_req = print_req.settings(settings);
             }
 
             print_req = print_req.fork_session(fork.is_some());

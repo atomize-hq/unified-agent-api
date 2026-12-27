@@ -1,12 +1,15 @@
-//! Shared options for one run that more than one agent will have.
+//! Shared options for one run that more than one agent has.
 use crate::{AgentWrapperError, AgentWrapperRunRequest};
 
 pub(super) const EXT_EFFORT_V1: &str = "agent_api.config.effort.v1";
+// Codex only until Claude Code has safety levels too, like the two items below.
+#[cfg(feature = "codex")]
 pub(super) const EXT_SAFETY_LEVEL_V1: &str = "agent_api.exec.safety_level.v1";
 pub(super) const EXT_PROJECT_SETTINGS_V1: &str = "agent_api.exec.project_settings.v1";
 
 const EFFORT_MAX_BYTES: usize = 32;
 
+#[cfg(feature = "codex")]
 /// What the agent's own tools may change on this computer.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum SafetyLevel {
@@ -38,6 +41,7 @@ pub(super) fn effort(
     }
 }
 
+#[cfg(feature = "codex")]
 pub(super) fn safety_level(
     request: &AgentWrapperRunRequest,
 ) -> Result<Option<SafetyLevel>, AgentWrapperError> {

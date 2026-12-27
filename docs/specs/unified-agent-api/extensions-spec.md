@@ -200,7 +200,7 @@ What the agent's own tools may change on this computer. The same word means the 
 Owner: this spec (`extensions-spec.md`).
 
 Whether the project in the working folder may change the run with settings and instructions of its own,
-for example a settings file or `AGENTS.md` in the repository.
+for example a settings file, `AGENTS.md` or `CLAUDE.md` in the repository.
 
 - Absent or `false`: they MUST NOT change the run. The user's own settings and instructions still apply.
 - `true`: both apply. **The caller then trusts the project.** Its settings can add writable folders and
@@ -219,6 +219,8 @@ How hard the model should think, in the agent's own word, such as `"high"`.
   `AgentWrapperError::InvalidRequest`, without the value that was sent.
 - The backend MUST pass the word on unchanged, for new, resumed and forked sessions. It does not know
   which words a model takes. A wrong one fails later, as an ordinary failure of the run.
+- Where the agent would ignore an unknown word without failing, the backend MUST refuse every word that the
+  pinned version does not know, before spawn. The backend's contract lists the known ones.
 - Absent: the backend MUST NOT send an effort of its own.
 
 ### `agent_api.config.model.v1` (string)

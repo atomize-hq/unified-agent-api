@@ -5,12 +5,14 @@ pub(crate) static CLAUDE_CODE: BackendModel<'static> = BackendModel {
     agent_id: "claude_code",
     unconditional: &[
         "agent_api.artifacts.final_text.v1",
+        "agent_api.config.effort.v1",
         "agent_api.config.model.v1",
         "agent_api.control.cancel.v1",
         "agent_api.events",
         "agent_api.events.live",
         "agent_api.exec.add_dirs.v1",
         "agent_api.exec.non_interactive",
+        "agent_api.exec.project_settings.v1",
         "agent_api.run",
         "agent_api.session.fork.v1",
         "agent_api.session.handle.v1",
@@ -18,6 +20,7 @@ pub(crate) static CLAUDE_CODE: BackendModel<'static> = BackendModel {
         "agent_api.tools.contents.v1",
         "agent_api.tools.results.v1",
         "agent_api.tools.structured.v1",
+        "backend.claude_code.config.v1",
         "backend.claude_code.print_stream_json",
     ],
     gates: &[

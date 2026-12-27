@@ -22,6 +22,9 @@ const SUPPORTED_EXTENSION_KEYS_DEFAULT: &[&str] = &[
     EXT_NON_INTERACTIVE,
     EXT_TOOLS_CONTENTS_V1,
     EXT_AGENT_API_CONFIG_MODEL_V1,
+    EXT_EFFORT_V1,
+    EXT_PROJECT_SETTINGS_V1,
+    EXT_CLAUDE_CONFIG_V1,
     EXT_SESSION_RESUME_V1,
     EXT_SESSION_FORK_V1,
 ];
@@ -31,6 +34,9 @@ const SUPPORTED_EXTENSION_KEYS_EXTERNAL_SANDBOX_OPT_IN: &[&str] = &[
     EXT_NON_INTERACTIVE,
     EXT_TOOLS_CONTENTS_V1,
     EXT_AGENT_API_CONFIG_MODEL_V1,
+    EXT_EFFORT_V1,
+    EXT_PROJECT_SETTINGS_V1,
+    EXT_CLAUDE_CONFIG_V1,
     EXT_SESSION_RESUME_V1,
     EXT_SESSION_FORK_V1,
     EXT_EXTERNAL_SANDBOX_V1,
@@ -64,8 +70,10 @@ fn claude_mcp_get_supported_on_target() -> bool {
 }
 
 mod backend;
+mod custom_settings;
 mod failure;
 mod harness;
+mod launch_settings;
 mod mapping;
 mod mcp_management;
 mod outcome;
@@ -73,7 +81,10 @@ mod tools;
 mod usage;
 mod util;
 
+use custom_settings::EXT_CLAUDE_CONFIG_V1;
+
 use super::{
+    run_options::{EXT_EFFORT_V1, EXT_PROJECT_SETTINGS_V1},
     session_selectors::{EXT_SESSION_FORK_V1, EXT_SESSION_RESUME_V1},
     tool_contents::EXT_TOOLS_CONTENTS_V1,
 };

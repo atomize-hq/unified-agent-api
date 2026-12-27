@@ -54,6 +54,7 @@ async fn claude_runtime_model_rejection_is_safely_redacted_and_parity_is_preserv
                 fork: None,
                 resolved_working_dir: None,
                 add_dirs: Vec::new(),
+                launch: Default::default(),
             },
         })
         .await

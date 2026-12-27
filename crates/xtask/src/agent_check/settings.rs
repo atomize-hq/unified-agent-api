@@ -102,7 +102,7 @@ pub fn custom_settings(bench: &Bench, report: &mut Report) -> Result<(), String>
             && seen
                 .requests
                 .iter()
-                .all(|r| r.text.lines().any(|line| line == effect));
+                .all(|r| r.text.lines().any(|line| line.starts_with(effect)));
         report.check(
             Row::Requests,
             way,
@@ -119,28 +119,32 @@ pub fn project_settings(bench: &Bench, report: &mut Report, route: Route) -> Res
     let name = route.name();
     let text = "TEXT-FROM-THE-PROJECT";
     let of_project = "projects-own-model";
+    let (_, mut settings, effect) = bench.agent.custom_settings();
+    settings["model"] = json!(of_project);
     let world = bench.world(&format!("{name}-project-settings"), Vec::new())?;
     let file = bench.agent.settings_file_in(&world.place.work);
     let written = file
         .parent()
         .map_or(Ok(()), fs::create_dir_all)
-        .and_then(|()| fs::write(&file, bench.agent.settings_with_model(of_project)))
+        .and_then(|()| fs::write(&file, bench.agent.settings_text(&settings)))
         .and_then(|()| fs::write(world.place.work.join(bench.agent.instructions_file()), text));
     written.map_err(|error| format!("write project settings: {error}"))?;
     // An agent may read them only in a folder it has worked in before.
     world.run(Ask::new(route, "hi"));
     let used = |seen: &Seen| -> BTreeSet<_> {
         let requests = seen.requests.iter();
-        requests
-            .map(|r| (r.model.clone(), r.text.contains(text)))
-            .collect()
+        let requests = requests.map(|r| {
+            let set = r.text.lines().any(|line| line.starts_with(effect));
+            (r.model.clone(), set, r.text.contains(text))
+        });
+        requests.collect()
     };
     let off = world.run(Ask::new(route, "hi"));
     let on = world.run(Ask::new(route, "hi").with(PROJECT_SETTINGS, json!(true)));
     // Turned on for one run, they are not on for the next.
     let after = world.run(Ask::new(route, "hi"));
     let wanted = bench.agent.models()[0];
-    let own = BTreeSet::from([(Some(wanted.to_string()), false)]);
+    let own = BTreeSet::from([(Some(wanted.to_string()), false, false)]);
     report.check(
         Row::SideEffects,
         name,
@@ -148,18 +152,25 @@ pub fn project_settings(bench: &Bench, report: &mut Report, route: Route) -> Res
         ensure(used(&off) == own && used(&after) == own, || {
             format!(
                 "the settings say {wanted}, later runs in the folder used {:?} and {:?} (model, \
-                 whether the project's instructions were sent)",
+                 whether the project's other setting counted, whether its instructions were sent)",
                 used(&off),
                 used(&after)
             )
         }),
     );
-    let projects = BTreeSet::from([(Some(of_project.to_string()), true)]);
+    // A session may keep the model it was started with.
+    let models = match route {
+        Route::Run => vec![of_project],
+        Route::Fork => vec![of_project, wanted],
+    };
+    let applied = models
+        .into_iter()
+        .any(|model| used(&on) == BTreeSet::from([(Some(model.to_string()), true, true)]));
     report.check(
         Row::SideEffects,
         name,
         "a project's own settings and instructions apply when the caller turns them on",
-        ensure(used(&on) == projects && on.succeeded(), || {
+        ensure(applied && on.succeeded(), || {
             format!("the run used {:?} and {}", used(&on), on.ending())
         }),
     );
