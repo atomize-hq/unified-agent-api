@@ -667,7 +667,17 @@
       "available_on": [
         "linux-x64"
       ],
-      "usage": "claude attach <id|name>"
+      "usage": "claude attach <id|name>",
+      "args": [
+        {
+          "name": "id|name",
+          "required": true,
+          "variadic": false,
+          "available_on": [
+            "linux-x64"
+          ]
+        }
+      ]
     },
     {
       "path": [
@@ -923,7 +933,17 @@
       "available_on": [
         "linux-x64"
       ],
-      "usage": "claude logs <id|name>"
+      "usage": "claude logs <id|name>",
+      "args": [
+        {
+          "name": "id|name",
+          "required": true,
+          "variadic": false,
+          "available_on": [
+            "linux-x64"
+          ]
+        }
+      ]
     },
     {
       "path": [

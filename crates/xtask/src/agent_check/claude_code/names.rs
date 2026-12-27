@@ -17,6 +17,7 @@ use serde_json::{json, Map, Value};
 
 /// So many at once. The program needs less than a tenth of a second for them.
 const AT_ONCE: usize = 1500;
+const KNOWN_EVENT: &str = "PreToolUse";
 const QUESTION: &str =
     "{\"type\":\"control_request\",\"request_id\":\"names\",\"request\":{\"subtype\":\"get_settings\"}}\n";
 
@@ -49,10 +50,17 @@ pub fn read(
         })?;
     }
     for some in events.chunks(AT_ONCE) {
-        // An event that it does not know is left out.
-        let given: Map<_, _> = some.iter().map(|name| (name.clone(), json!([]))).collect();
-        let answer = taken(program, home, &json!({ "hooks": given }))?;
-        let answer = answer.ok_or("Claude Code took none of the names of hook events")?;
+        // An event that it does not know is left out. One that it does know shows that it took the others.
+        let known = [KNOWN_EVENT.to_string()];
+        let given: Map<_, _> = some
+            .iter()
+            .chain(&known)
+            .map(|name| (name.clone(), json!([])))
+            .collect();
+        let answer = taken(program, home, &json!({ "hooks": given }))?.unwrap_or_default();
+        if !answer["hooks"][KNOWN_EVENT].is_array() {
+            return Err("Claude Code did not say which hook events it knows".into());
+        }
         let events = answer["hooks"].as_object().into_iter().flatten();
         names.extend(events.map(|(event, _)| format!("hooks.{event}")));
     }

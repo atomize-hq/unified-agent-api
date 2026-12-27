@@ -345,7 +345,7 @@
       "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest.",
       "args": [
         {
-          "name": "id",
+          "name": "id|name",
           "level": "passthrough",
           "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
         }
@@ -535,7 +535,7 @@
       "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest.",
       "args": [
         {
-          "name": "id",
+          "name": "id|name",
           "level": "passthrough",
           "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
         }

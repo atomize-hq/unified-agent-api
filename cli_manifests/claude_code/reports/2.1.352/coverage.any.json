@@ -467,30 +467,6 @@
         "wrapper_level": "passthrough",
         "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
       }
-    ],
-    "wrapper_only_args": [
-      {
-        "path": [
-          "attach"
-        ],
-        "name": "id",
-        "upstream_available_on": [
-          "linux-x64"
-        ],
-        "wrapper_level": "passthrough",
-        "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
-      },
-      {
-        "path": [
-          "logs"
-        ],
-        "name": "id",
-        "upstream_available_on": [
-          "linux-x64"
-        ],
-        "wrapper_level": "passthrough",
-        "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
-      }
     ]
   }
 }

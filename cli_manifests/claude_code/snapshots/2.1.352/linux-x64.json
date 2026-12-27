@@ -431,7 +431,14 @@
       "path": [
         "attach"
       ],
-      "usage": "claude attach <id|name>"
+      "usage": "claude attach <id|name>",
+      "args": [
+        {
+          "name": "id|name",
+          "required": true,
+          "variadic": false
+        }
+      ]
     },
     {
       "path": [
@@ -675,7 +682,14 @@
       "path": [
         "logs"
       ],
-      "usage": "claude logs <id|name>"
+      "usage": "claude logs <id|name>",
+      "args": [
+        {
+          "name": "id|name",
+          "required": true,
+          "variadic": false
+        }
+      ]
     },
     {
       "path": [
