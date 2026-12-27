@@ -7,6 +7,7 @@ mod bench;
 mod checks;
 mod claude_code;
 mod codex;
+mod example;
 mod names;
 mod outcomes;
 mod protection;
@@ -171,6 +172,8 @@ fn check(args: &CheckArgs) -> Result<bool, String> {
     let version = version.trim();
     let folder = repo.join("target/agent-check");
     let program = pinned_program(agent, &manifests, version, &folder)?;
+    // Before the environment goes, which cargo needs.
+    let example = example::build(&repo)?;
 
     let root = tempfile::Builder::new()
         .prefix("run-")
@@ -189,6 +192,7 @@ fn check(args: &CheckArgs) -> Result<bool, String> {
     )?;
     let mut report = Report::default();
     checks::run(&bench, &mut report)?;
+    example::run(&bench, &example, &mut report)?;
     checks::afterwards(&bench, &mut report);
     report.leave_out(agent.not_claimed());
 

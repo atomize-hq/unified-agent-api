@@ -37,5 +37,8 @@ async fn ask() -> Result<Option<String>, AgentWrapperError> {
 }
 ```
 
+[`examples/any_agent.rs`](examples/any_agent.rs) shows events, tools, usage, errors, a resumed session and a
+cancelled run. It works with every agent: only the name changes.
+
 See the repository contracts under `docs/specs/unified-agent-api/` for the
 canonical behavior and compatibility expectations.

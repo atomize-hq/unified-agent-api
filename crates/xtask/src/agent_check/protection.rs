@@ -1,6 +1,6 @@
 //! The checks of what a caller may change about a run's protection: a run without a sandbox, and hooks that
 //! answer permission questions.
-use std::{fs, io, os::unix::fs::symlink, path::PathBuf};
+use std::{fs, io, os::unix::fs::symlink, path::Path};
 
 use agent_api::{AgentWrapperErrorReason, AgentWrapperEventKind};
 use serde_json::json;
@@ -137,7 +137,7 @@ pub fn sandbox_unavailable(bench: &Bench, report: &mut Report) -> Result<(), Str
 }
 
 /// A program that leaves a file and, as a hook, says yes. Both agents read the same answer.
-pub fn yes(mark: &PathBuf) -> String {
+pub fn yes(mark: &Path) -> String {
     let yes = json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest",
                      "decision": {"behavior": "allow"}}});
     format!("echo ran > '{}'; echo '{yes}'", mark.display())

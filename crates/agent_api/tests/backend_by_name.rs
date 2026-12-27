@@ -99,14 +99,19 @@ fn what_is_dangerous_or_writes_is_off_until_asked_for() {
         };
         let open = capabilities(name, options);
         assert!(open.contains(SANDBOX) && !open.contains(ADD), "{name}");
+        let options = AgentWrapperBackendOptions {
+            allow_mcp_write: true,
+            ..Default::default()
+        };
+        let writer = capabilities(name, options);
+        assert!(!writer.contains(SANDBOX), "{name}");
+        // The systems that the recorded help of each program covers.
+        let known = cfg!(any(
+            all(target_os = "linux", target_arch = "x86_64"),
+            all(target_os = "macos", target_arch = "aarch64")
+        ));
+        assert_eq!(writer.contains(ADD), known, "{name}");
     }
-    // Claude Code offers this on some platforms only.
-    let options = AgentWrapperBackendOptions {
-        allow_mcp_write: true,
-        ..Default::default()
-    };
-    let writer = capabilities("codex", options);
-    assert!(writer.contains(ADD) && !writer.contains(SANDBOX));
 }
 
 #[test]

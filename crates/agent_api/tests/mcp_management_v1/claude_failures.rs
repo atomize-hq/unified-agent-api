@@ -7,7 +7,7 @@ use agent_api::{
         AgentWrapperMcpAddRequest, AgentWrapperMcpAddTransport, AgentWrapperMcpCommandContext,
         AgentWrapperMcpListRequest,
     },
-    AgentWrapperBackend, AgentWrapperError,
+    AgentWrapperBackend,
 };
 
 use super::{

@@ -33,3 +33,7 @@ tokio = { workspace = true, optional = true }
 [dev-dependencies]
 tempfile = { workspace = true }
 tokio = { workspace = true }
+
+[[example]]
+name = "any_agent"
+required-features = ["codex", "claude_code"]
