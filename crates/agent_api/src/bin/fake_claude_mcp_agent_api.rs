@@ -12,7 +12,7 @@ use std::{
 const RECORD_PATH_ENV: &str = "FAKE_CLAUDE_MCP_RECORD_PATH";
 const RECORD_ENV_KEYS_ENV: &str = "FAKE_CLAUDE_MCP_RECORD_ENV_KEYS";
 const SCENARIO_ENV: &str = "FAKE_CLAUDE_MCP_SCENARIO";
-const CLAUDE_HOME_ENV: &str = "CLAUDE_HOME";
+const CLAUDE_HOME_ENV: &str = "CLAUDE_CONFIG_DIR";
 const HOME_ENV: &str = "HOME";
 const XDG_CONFIG_HOME_ENV: &str = "XDG_CONFIG_HOME";
 const XDG_DATA_HOME_ENV: &str = "XDG_DATA_HOME";
@@ -187,7 +187,7 @@ fn maybe_write_sentinel(args: &[String], scenario: &str) -> io::Result<()> {
 }
 
 fn sentinel_root() -> Option<PathBuf> {
-    nonempty_env_path(HOME_ENV).or_else(|| nonempty_env_path(CLAUDE_HOME_ENV))
+    nonempty_env_path(CLAUDE_HOME_ENV).or_else(|| nonempty_env_path(HOME_ENV))
 }
 
 fn invocation_subcommand(args: &[String]) -> Option<&str> {

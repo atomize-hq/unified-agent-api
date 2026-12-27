@@ -12,26 +12,16 @@ mod resolve;
 mod runner;
 
 const CLAUDE_BINARY_ENV: &str = "CLAUDE_BINARY";
-const CLAUDE_HOME_ENV: &str = "CLAUDE_HOME";
+const CLAUDE_HOME_ENV: &str = "CLAUDE_CONFIG_DIR";
 const DISABLE_AUTOUPDATER_ENV: &str = "DISABLE_AUTOUPDATER";
-const HOME_ENV: &str = "HOME";
 const PATH_ENV: &str = "PATH";
-const XDG_CACHE_HOME_ENV: &str = "XDG_CACHE_HOME";
-const XDG_CONFIG_HOME_ENV: &str = "XDG_CONFIG_HOME";
-const XDG_DATA_HOME_ENV: &str = "XDG_DATA_HOME";
-#[cfg(windows)]
-const USERPROFILE_ENV: &str = "USERPROFILE";
-#[cfg(windows)]
-const APPDATA_ENV: &str = "APPDATA";
-#[cfg(windows)]
-const LOCALAPPDATA_ENV: &str = "LOCALAPPDATA";
 
 const PINNED_CAPTURE_FAILURE: &str =
     "claude_code backend error: capture (details redacted when unsafe)";
 const PINNED_MCP_RUNTIME_CONFLICT: &str =
     "claude_code backend error: installed claude does not support pinned mcp management command shape (details redacted)";
 const PINNED_PREPARE_CLAUDE_HOME_FAILURE: &str =
-    "claude_code backend error: prepare CLAUDE_HOME (details redacted when unsafe)";
+    "claude_code backend error: prepare the settings folder (details redacted when unsafe)";
 const PINNED_SPAWN_FAILURE: &str =
     "claude_code backend error: spawn (details redacted when unsafe)";
 const PINNED_TIMEOUT_FAILURE: &str =

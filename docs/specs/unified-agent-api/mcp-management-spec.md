@@ -276,7 +276,7 @@ Backends MUST determine an effective process context before spawning any backend
 - Effective environment:
   - `request.context.env` applies only to the spawned backend process (never to the parent process).
   - When keys collide, `request.context.env` MUST win over any backend-provided environment, including isolated-home
-    injection (e.g., `CODEX_HOME`, `CLAUDE_HOME`, `HOME`, `XDG_*`, and Windows equivalents).
+    injection (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`).
   - If a caller explicitly overrides isolation-related keys via `request.context.env`, that override is honored (caller
     assumes responsibility for defeating isolation).
 
@@ -371,7 +371,7 @@ Requirements:
     the upstream CLI such that its persistent state/config is read/written beneath the configured
     root (while still honoring request-level env overrides per “Context precedence and absence
     semantics (pinned)”).
-  - Claude-specific caveat (pinned): `claude_home` is wrapper-managed user-home isolation only; it
+  - Claude-specific caveat (pinned): `claude_home` is the CLI's `CLAUDE_CONFIG_DIR` and leaves `HOME` alone; it
     does not isolate project-local `.claude/` content or `.mcp.json`.
 - Write operations (`add/remove`) MUST require explicit enablement.
   - Built-in backends MUST expose explicit host-facing write enablement via public config:

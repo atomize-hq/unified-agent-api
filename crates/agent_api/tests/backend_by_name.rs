@@ -12,7 +12,10 @@ use agent_api::{
 };
 
 /// The name of each agent, and the variable that tells its program where its home is.
-const AGENTS: [(&str, &str); 2] = [("codex", "CODEX_HOME"), ("claude_code", "HOME")];
+const AGENTS: [(&str, &str); 2] = [
+    ("codex", "CODEX_HOME"),
+    ("claude_code", "CLAUDE_CONFIG_DIR"),
+];
 
 fn kind(name: &str) -> AgentWrapperKind {
     AgentWrapperKind::new(name).unwrap()

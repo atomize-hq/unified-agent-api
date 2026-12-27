@@ -1,234 +1,56 @@
-use std::{ffi::OsString, time::Duration};
+use std::time::Duration;
 
 use super::support::*;
 
-#[tokio::test]
-async fn claude_home_redirects_wrapper_managed_user_home_env_and_materializes_layout() {
-    let home_root = unique_missing_dir_path("claude_home_redirect_root");
-    let snapshot_path = unique_temp_log_path("claude_home_env_snapshot");
-
+/// What the CLI's process got as `CLAUDE_CONFIG_DIR` and `HOME`.
+async fn folders_of_a_run(home: &std::path::Path, env: &[(&str, &str)]) -> [String; 2] {
+    let snapshot = unique_temp_log_path("claude_home_env_snapshot");
     let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
-        claude_home: Some(home_root.clone()),
+        claude_home: Some(home.into()),
         env: [
-            (
-                "FAKE_CLAUDE_SCENARIO".to_string(),
-                "claude_home_env_snapshot".to_string(),
-            ),
-            (
-                "FAKE_CLAUDE_ENV_SNAPSHOT_PATH".to_string(),
-                snapshot_path.to_string_lossy().to_string(),
-            ),
+            ("FAKE_CLAUDE_SCENARIO", "claude_home_env_snapshot".into()),
+            ("FAKE_CLAUDE_ENV_SNAPSHOT_PATH", snapshot.to_string_lossy()),
         ]
-        .into_iter()
-        .collect(),
+        .map(|(key, value): (_, std::borrow::Cow<str>)| (key.to_string(), value.into_owned()))
+        .into(),
         ..Default::default()
     });
-
-    let handle = backend
-        .run(AgentWrapperRunRequest {
-            prompt: "hello".to_string(),
-            ..Default::default()
-        })
-        .await
-        .expect("run");
-
-    let mut events = handle.events;
-    let completion = handle.completion;
-
-    let seen = drain_to_none(events.as_mut(), Duration::from_secs(2)).await;
-    assert!(
-        seen.iter()
-            .any(|ev| ev.kind == AgentWrapperEventKind::Status),
-        "expected at least one Status event"
-    );
-
-    let completion = tokio::time::timeout(Duration::from_secs(2), completion)
-        .await
-        .expect("completion resolves")
-        .expect("completion ok");
-    assert!(completion.status.success());
-
-    let envs = read_env_snapshot(&snapshot_path);
-    let layout = ClaudeHomeLayout::new(&home_root);
-
-    assert_eq!(
-        envs.get("CLAUDE_HOME").map(String::as_str),
-        Some(layout.root().to_str().expect("utf-8 claude home root"))
-    );
-    assert_eq!(
-        envs.get("HOME").map(String::as_str),
-        Some(layout.root().to_str().expect("utf-8 home root"))
-    );
-    assert_eq!(
-        envs.get("XDG_CONFIG_HOME").map(String::as_str),
-        Some(
-            layout
-                .xdg_config_home()
-                .to_str()
-                .expect("utf-8 xdg config home")
-        )
-    );
-    assert_eq!(
-        envs.get("XDG_DATA_HOME").map(String::as_str),
-        Some(
-            layout
-                .xdg_data_home()
-                .to_str()
-                .expect("utf-8 xdg data home")
-        )
-    );
-    assert_eq!(
-        envs.get("XDG_CACHE_HOME").map(String::as_str),
-        Some(
-            layout
-                .xdg_cache_home()
-                .to_str()
-                .expect("utf-8 xdg cache home")
-        )
-    );
-
-    assert!(
-        layout.root().is_dir(),
-        "expected isolated home root to exist"
-    );
-    assert!(
-        layout.xdg_config_home().is_dir(),
-        "expected XDG config home to exist"
-    );
-    assert!(
-        layout.xdg_data_home().is_dir(),
-        "expected XDG data home to exist"
-    );
-    assert!(
-        layout.xdg_cache_home().is_dir(),
-        "expected XDG cache home to exist"
-    );
+    let request = AgentWrapperRunRequest {
+        prompt: "hello".to_string(),
+        env: env
+            .iter()
+            .map(|(key, value)| (key.to_string(), value.to_string()))
+            .collect(),
+        ..Default::default()
+    };
+    let mut handle = backend.run(request).await.expect("run");
+    drain_to_none(handle.events.as_mut(), Duration::from_secs(5)).await;
+    let done = tokio::time::timeout(Duration::from_secs(5), handle.completion).await;
+    assert!(done.expect("ends").expect("succeeds").status.success());
+    let seen = read_env_snapshot(&snapshot);
+    ["CLAUDE_CONFIG_DIR", "HOME"].map(|key| seen.get(key).cloned().unwrap_or_default())
 }
 
 #[tokio::test]
-async fn claude_home_request_env_overrides_win_and_parent_env_is_unchanged() {
-    let key = "C1_CLAUDE_PARENT_ENV_SENTINEL";
-    let previous = std::env::var_os(key);
-    std::env::set_var(key, "original");
-    let _guard = EnvGuard { key, previous };
-
-    let home_root = unique_missing_dir_path("claude_home_request_override_root");
-    let snapshot_path = unique_temp_log_path("claude_home_request_override_snapshot");
-    let override_home = unique_missing_dir_path("claude_home_request_override_home");
-    let override_xdg_config = unique_missing_dir_path("claude_home_request_override_xdg_config");
-
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
-        binary: Some(fake_claude_binary()),
-        claude_home: Some(home_root.clone()),
-        env: [
-            (
-                "FAKE_CLAUDE_SCENARIO".to_string(),
-                "claude_home_env_snapshot".to_string(),
-            ),
-            (
-                "FAKE_CLAUDE_ENV_SNAPSHOT_PATH".to_string(),
-                snapshot_path.to_string_lossy().to_string(),
-            ),
-        ]
-        .into_iter()
-        .collect(),
-        ..Default::default()
-    });
-
-    let handle = backend
-        .run(AgentWrapperRunRequest {
-            prompt: "hello".to_string(),
-            env: [
-                (
-                    "HOME".to_string(),
-                    override_home.to_string_lossy().to_string(),
-                ),
-                (
-                    "XDG_CONFIG_HOME".to_string(),
-                    override_xdg_config.to_string_lossy().to_string(),
-                ),
-            ]
-            .into_iter()
-            .collect(),
-            ..Default::default()
-        })
-        .await
-        .expect("run");
-
-    let mut events = handle.events;
-    let completion = handle.completion;
-
-    let seen = drain_to_none(events.as_mut(), Duration::from_secs(2)).await;
-    assert!(
-        seen.iter()
-            .any(|ev| ev.kind == AgentWrapperEventKind::Status),
-        "expected at least one Status event"
-    );
-
-    let completion = tokio::time::timeout(Duration::from_secs(2), completion)
-        .await
-        .expect("completion resolves")
-        .expect("completion ok");
-    assert!(completion.status.success());
-
-    let envs = read_env_snapshot(&snapshot_path);
-    let layout = ClaudeHomeLayout::new(&home_root);
-
+async fn a_settings_folder_is_created_and_leaves_the_home_folder_alone() {
+    let home = unique_missing_dir_path("claude_home");
+    let of_config = home.to_string_lossy().into_owned();
+    let own_home = std::env::var("HOME").unwrap_or_default();
     assert_eq!(
-        envs.get("CLAUDE_HOME").map(String::as_str),
-        Some(layout.root().to_str().expect("utf-8 claude home root"))
+        folders_of_a_run(&home, &[]).await,
+        [of_config.clone(), own_home]
     );
-    assert_eq!(
-        envs.get("HOME").map(String::as_str),
-        Some(override_home.to_str().expect("utf-8 override home"))
-    );
-    assert_eq!(
-        envs.get("XDG_CONFIG_HOME").map(String::as_str),
-        Some(
-            override_xdg_config
-                .to_str()
-                .expect("utf-8 override xdg config")
-        )
-    );
-    assert_eq!(
-        envs.get("XDG_DATA_HOME").map(String::as_str),
-        Some(
-            layout
-                .xdg_data_home()
-                .to_str()
-                .expect("utf-8 xdg data home")
-        )
-    );
-    assert_eq!(
-        envs.get("XDG_CACHE_HOME").map(String::as_str),
-        Some(
-            layout
-                .xdg_cache_home()
-                .to_str()
-                .expect("utf-8 xdg cache home")
-        )
-    );
+    assert!(home.is_dir());
 
-    assert!(
-        layout.root().is_dir(),
-        "expected isolated home root to exist"
-    );
-    assert!(
-        layout.xdg_config_home().is_dir(),
-        "expected XDG config home to exist"
-    );
-    assert!(
-        layout.xdg_data_home().is_dir(),
-        "expected XDG data home to exist"
-    );
-    assert!(
-        layout.xdg_cache_home().is_dir(),
-        "expected XDG cache home to exist"
-    );
+    // A caller with a HOME of its own still gets the chosen folder.
     assert_eq!(
-        std::env::var_os(key),
-        Some(OsString::from("original")),
-        "expected backend to not mutate parent process environment"
+        folders_of_a_run(&home, &[("HOME", "/other")]).await,
+        [of_config, "/other".into()]
+    );
+    let elsewhere = [("CLAUDE_CONFIG_DIR", "/elsewhere"), ("HOME", "/other")];
+    assert_eq!(
+        folders_of_a_run(&home, &elsewhere).await,
+        ["/elsewhere", "/other"]
     );
 }

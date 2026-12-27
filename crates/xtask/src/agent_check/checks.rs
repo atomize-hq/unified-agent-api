@@ -111,7 +111,8 @@ pub fn afterwards(bench: &Bench, report: &mut Report) {
         "all",
         "the user's own settings folder stays as it was",
         ensure(changed.is_empty(), || {
-            format!("changed in: {}", changed.join(", "))
+            let changed: Vec<_> = changed.into_iter().collect();
+            format!("changed: {}", changed.join(", "))
         }),
     );
     let mut leaks = Vec::new();

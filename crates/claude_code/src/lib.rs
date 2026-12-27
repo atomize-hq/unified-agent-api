@@ -54,9 +54,7 @@ pub use commands::print::{
 pub use commands::setup_token::ClaudeSetupTokenRequest;
 pub use commands::update::ClaudeUpdateRequest;
 pub use error::{ClaudeCodeError, StreamJsonLineError};
-pub use home::{
-    ClaudeHomeLayout, ClaudeHomeSeedLevel, ClaudeHomeSeedOutcome, ClaudeHomeSeedRequest,
-};
+pub use home::{ClaudeHomeLayout, ClaudeHomeSeedOutcome};
 pub use stream_json::{parse_stream_json_lines, StreamJsonLine, StreamJsonLineOutcome};
 pub use stream_json::{
     ClaudeStreamEvent, ClaudeStreamJsonErrorCode, ClaudeStreamJsonEvent,

@@ -1,6 +1,5 @@
 use std::{
     collections::BTreeMap,
-    ffi::OsString,
     path::{Path, PathBuf},
     pin::Pin,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -11,7 +10,6 @@ pub(super) use agent_api::{
     AgentWrapperBackend, AgentWrapperError, AgentWrapperEvent, AgentWrapperEventKind,
     AgentWrapperRunRequest,
 };
-pub(super) use claude_code::ClaudeHomeLayout;
 pub(super) use futures_core::Stream;
 pub(super) use serde_json::json;
 
@@ -141,19 +139,4 @@ pub(super) fn count(lines: &[String], needle: &str) -> usize {
 
 pub(super) fn first_index(lines: &[String], needle: &str) -> Option<usize> {
     lines.iter().position(|line| line.as_str() == needle)
-}
-
-pub(super) struct EnvGuard {
-    pub(super) key: &'static str,
-    pub(super) previous: Option<OsString>,
-}
-
-impl Drop for EnvGuard {
-    fn drop(&mut self) {
-        if let Some(value) = self.previous.take() {
-            std::env::set_var(self.key, value);
-        } else {
-            std::env::remove_var(self.key);
-        }
-    }
 }

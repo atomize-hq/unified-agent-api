@@ -32,7 +32,7 @@ use crate::{
     },
     commands::print::{ClaudeOutputFormat, ClaudePrintRequest},
     commands::update::ClaudeUpdateRequest,
-    home::{ClaudeHomeLayout, ClaudeHomeSeedRequest},
+    home::ClaudeHomeLayout,
     parse_stream_json_lines, process, ClaudeCodeError, ClaudePrintStreamJsonControlHandle,
     ClaudePrintStreamJsonHandle, ClaudeStreamJsonEvent, ClaudeStreamJsonParseError,
     ClaudeTerminationHandle, CommandOutput, DynClaudeStreamJsonCompletion,
@@ -51,7 +51,7 @@ pub struct ClaudeClient {
     pub(crate) env: BTreeMap<String, String>,
     pub(crate) claude_home: Option<ClaudeHomeLayout>,
     pub(crate) create_home_dirs: bool,
-    pub(crate) home_seed: Option<ClaudeHomeSeedRequest>,
+    pub(crate) home_seed: Option<PathBuf>,
     pub(crate) home_materialize_status: Arc<std::sync::OnceLock<Result<(), String>>>,
     pub(crate) home_seed_status: Arc<std::sync::OnceLock<Result<(), String>>>,
     pub(crate) timeout: Option<Duration>,
@@ -582,13 +582,13 @@ impl ClaudeClient {
             let Some(layout) = self.claude_home.as_ref() else {
                 return Ok(());
             };
-            let Some(seed_req) = self.home_seed.as_ref() else {
+            let Some(seed_home) = self.home_seed.as_ref() else {
                 return Ok(());
             };
             // Seeding implies directories must exist even when the caller disabled auto-creation.
             let _ = layout.materialize(true);
             layout
-                .seed_from_user_home(&seed_req.seed_user_home, seed_req.level)
+                .seed_from_user_home(seed_home)
                 .map(|_| ())
                 .map_err(|e| e.to_string())
         });

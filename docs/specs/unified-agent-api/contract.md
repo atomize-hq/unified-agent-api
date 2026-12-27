@@ -538,8 +538,8 @@ any additional permission for what an MCP server can do during a normal run. Rea
 - Backend config provides defaults.
 - `AgentWrapperRunRequest` fields MUST override backend config defaults for that run.
 - The backend MUST apply `AgentWrapperRunRequest.env` on top of backend config env (request keys win).
-- `agent_api::backends::claude_code::ClaudeCodeBackendConfig.claude_home` is wrapper-managed
-  user-home isolation only; it does not imply isolation of project-local `.claude/` content or
+- `agent_api::backends::claude_code::ClaudeCodeBackendConfig.claude_home` is the CLI's
+  `CLAUDE_CONFIG_DIR` and leaves `HOME` alone; it does not imply isolation of project-local `.claude/` content or
   `.mcp.json`.
 
 ## Working directory resolution (effective working directory) (v1, normative)

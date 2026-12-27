@@ -379,13 +379,7 @@ pub(crate) fn maybe_write_env_snapshot() {
     };
 
     let mut snapshot = String::new();
-    for key in [
-        "CLAUDE_HOME",
-        "HOME",
-        "XDG_CONFIG_HOME",
-        "XDG_DATA_HOME",
-        "XDG_CACHE_HOME",
-    ] {
+    for key in ["CLAUDE_CONFIG_DIR", "HOME"] {
         let value = env::var(key).unwrap_or_default();
         snapshot.push_str(key);
         snapshot.push('=');

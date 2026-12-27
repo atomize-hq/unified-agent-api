@@ -323,7 +323,7 @@ pub struct Bench {
     given: Mutex<Vec<(String, String)>>,
     /// What each run said of events nobody knows, except the made-up ones.
     unknown: Mutex<BTreeSet<(&'static str, String)>>,
-    changed_homes: Mutex<Vec<String>>,
+    changed_homes: Mutex<BTreeSet<String>>,
     recorded: Mutex<Vec<Recording>>,
 }
 
@@ -378,7 +378,8 @@ impl Bench {
         here.map(|(_, what)| what.clone()).collect()
     }
 
-    pub fn changed_homes(&self) -> Vec<String> {
+    /// What runs added, changed or took away in the user's own home.
+    pub fn changed_homes(&self) -> BTreeSet<String> {
         locked(&self.changed_homes).clone()
     }
 
@@ -743,10 +744,8 @@ impl Drop for World<'_> {
             let recordings = self.recordings();
             locked(&self.bench.recorded).extend(recordings);
         }
-        if home_changed(&self.place.home, &self.home_before) {
-            let name = self.name.clone();
-            locked(&self.bench.changed_homes).push(name);
-        }
+        let changed = home_changes(&self.place.home, &self.home_before);
+        locked(&self.bench.changed_homes).extend(changed);
     }
 }
 
@@ -760,9 +759,23 @@ fn run_tool(command: &mut Command) -> std::io::Result<()> {
 
 /// An empty `.cache` is no change: some CLIs make it on Linux and leave it unused. `remove_dir` takes
 /// away nothing but an empty folder, so a file, a link or a `.cache` in use still counts.
-fn home_changed(home: &Path, before: &BTreeMap<PathBuf, Vec<u8>>) -> bool {
+fn home_changes(home: &Path, before: &BTreeMap<PathBuf, Vec<u8>>) -> Vec<String> {
     let _ = fs::remove_dir(home.join(".cache"));
-    snapshot(home).ok().as_ref() != Some(before)
+    let after = match snapshot(home) {
+        Ok(after) => after,
+        Err(error) => return vec![format!("the home can no longer be read: {error}")],
+    };
+    let paths: BTreeSet<_> = before.keys().chain(after.keys()).collect();
+    paths
+        .into_iter()
+        .filter(|path| before.get(*path) != after.get(*path))
+        .map(|path| {
+            path.strip_prefix(home)
+                .unwrap_or(path)
+                .display()
+                .to_string()
+        })
+        .collect()
 }
 
 fn snapshot(folder: &Path) -> std::io::Result<BTreeMap<PathBuf, Vec<u8>>> {
@@ -793,13 +806,13 @@ mod tests {
         let home = home.path();
         let before = snapshot(home).unwrap();
         fs::create_dir(home.join(".cache")).unwrap();
-        assert!(!home_changed(home, &before));
+        assert!(home_changes(home, &before).is_empty());
         for made in [".cache/in-use", ".config"] {
             fs::create_dir_all(home.join(made)).unwrap();
-            assert!(home_changed(home, &before), "{made}");
+            assert!(home_changes(home, &before).contains(&made.to_string()));
             fs::remove_dir(home.join(made)).unwrap();
         }
         fs::write(home.join(".cache-file"), "").unwrap();
-        assert!(home_changed(home, &before));
+        assert_eq!(home_changes(home, &before), [".cache-file"]);
     }
 }

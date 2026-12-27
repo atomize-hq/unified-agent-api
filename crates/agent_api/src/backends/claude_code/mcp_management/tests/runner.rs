@@ -107,7 +107,7 @@ touch "$MARKER_PATH"
     );
     assert!(
         !isolated_home.exists(),
-        "zero-timeout runner path must not materialize CLAUDE_HOME"
+        "zero-timeout runner path must not create the settings folder"
     );
 
     fs::remove_dir_all(temp_dir).expect("temp dir should be removed");
@@ -124,13 +124,13 @@ async fn run_claude_mcp_clears_ambient_env_before_spawn() {
         &script_path,
         r#"#!/usr/bin/env bash
 printf "AMBIENT_ONLY=%s\n" "${AMBIENT_ONLY-unset}" 1>&2
-printf "CLAUDE_HOME=%s\n" "${CLAUDE_HOME-unset}" 1>&2
+printf "CLAUDE_CONFIG_DIR=%s\n" "${CLAUDE_CONFIG_DIR-unset}" 1>&2
 printf "HOME=%s\n" "${HOME-unset}" 1>&2
 printf "PATH=%s\n" "${PATH-unset}" 1>&2
 "#,
     );
     let _ambient_only = EnvGuard::set("AMBIENT_ONLY", "ambient-value");
-    let _ambient_home = EnvGuard::set("CLAUDE_HOME", "/tmp/ambient-claude-home");
+    let _ambient_home = EnvGuard::set("CLAUDE_CONFIG_DIR", "/tmp/ambient-claude-home");
 
     let result = run_claude_mcp(
         super::super::super::ClaudeCodeBackendConfig {
@@ -151,8 +151,8 @@ printf "PATH=%s\n" "${PATH-unset}" 1>&2
         result.stderr.lines().collect::<Vec<_>>(),
         vec![
             "AMBIENT_ONLY=unset".to_string(),
-            "CLAUDE_HOME=/tmp/resolved-claude-home".to_string(),
-            "HOME=/tmp/resolved-claude-home".to_string(),
+            "CLAUDE_CONFIG_DIR=/tmp/resolved-claude-home".to_string(),
+            "HOME=unset".to_string(),
             format!("PATH={UNIX_TEST_PATH}"),
         ]
     );

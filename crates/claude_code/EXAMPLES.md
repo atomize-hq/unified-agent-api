@@ -7,7 +7,7 @@ The Cargo package name is `unified-agent-api-claude-code`; the Rust library crat
 ## Common environment variables
 
 - `CLAUDE_BINARY`: Path to the `claude` binary. If unset, examples fall back to a repo-local `./claude-<target>` when present, else `claude` from `PATH`.
-- `CLAUDE_HOME`: Wrapper-managed “home root” for Claude CLI state/config (redirects `HOME` + `XDG_*` per subprocess).
+- `CLAUDE_CONFIG_DIR`: The CLI's folder for settings, sign-in and sessions.
 - `CLAUDE_EXAMPLE_ISOLATED_HOME=1`: Runs examples with an isolated Claude home under `target/` to avoid touching your real config.
 - `CLAUDE_EXAMPLE_LIVE=1`: Enables examples that may require network/auth (e.g. `print_*`, `setup_token_flow`).
 - `CLAUDE_EXAMPLE_ALLOW_MUTATION=1`: Enables examples that may mutate local state (e.g. `update`, `plugin_manage`, `mcp_manage`).
@@ -29,7 +29,7 @@ The Cargo package name is `unified-agent-api-claude-code`; the Rust library crat
 | --- | --- | --- |
 | `cargo run -p unified-agent-api-claude-code --example help_version` | `claude --help` and `claude --version` | Safe, non-auth, non-mutating. |
 | `cargo run -p unified-agent-api-claude-code --example doctor` | `claude doctor` | Safe, non-auth, non-mutating. |
-| `cargo run -p unified-agent-api-claude-code --example claude_home` | `claude --version` | Demonstrates wrapper-managed `CLAUDE_HOME` (isolated CLI state). |
+| `cargo run -p unified-agent-api-claude-code --example claude_home` | `claude --version` | Demonstrates a settings folder of the app's own. |
 | `cargo run -p unified-agent-api-claude-code --example env_binary` | `claude --version` | Shows how examples resolve the `claude` binary. |
 | `cargo run -p unified-agent-api-claude-code --example mirror_output` | `claude --version` | Demonstrates wrapper stdout/stderr mirroring options. |
 
