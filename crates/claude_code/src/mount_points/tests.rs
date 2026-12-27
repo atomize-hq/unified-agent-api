@@ -209,11 +209,15 @@ fn a_run_does_not_wait_for_whoever_keeps_the_lock_to_itself() {
 
 /// A command of the run may do it, and would wait for ever.
 #[test]
-fn a_command_can_lock_the_working_folder() {
+fn a_command_can_lock_the_working_folder_and_the_git_folder() {
     let work = tempfile::tempdir().unwrap();
-    let run = ClaudeMountPoints::before_run(None, Some(work.path()), &[]);
-    let folder = fs::File::open(work.path()).unwrap();
-    flock(&folder, FlockOperation::NonBlockingLockExclusive).unwrap();
+    let git = [work.path().join(".git")];
+    fs::create_dir(&git[0]).unwrap();
+    let run = ClaudeMountPoints::before_run(None, Some(work.path()), &git);
+    for folder in [work.path(), &git[0]] {
+        let folder = fs::File::open(folder).unwrap();
+        flock(&folder, FlockOperation::NonBlockingLockExclusive).unwrap();
+    }
     drop(run);
 }
 

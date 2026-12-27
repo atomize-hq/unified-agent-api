@@ -134,11 +134,11 @@ mod unix {
                 about.dev(),
                 about.ino()
             ));
-            // On the place itself, as every run sees that one, also with a `/tmp` of its own. Only a command
-            // may lock the folder of a project for its own purposes, and would wait for the run.
+            // On the home itself, as every run sees that one, also with a `/tmp` of its own. Only a command may
+            // lock the folder of a project or its git folder for its own purposes, and would wait for the run.
             let lock_path = match kind {
-                "work" => list_path.with_extension("lock"),
-                _ => place.to_path_buf(),
+                "home" => place.to_path_buf(),
+                _ => list_path.with_extension("lock"),
             };
             (1..=TRIES).find_map(|at| {
                 let joined = Self::join(place, names, &lock_path, &list_path, at == TRIES);

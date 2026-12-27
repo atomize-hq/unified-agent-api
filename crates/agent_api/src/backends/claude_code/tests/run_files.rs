@@ -25,6 +25,7 @@ async fn settled_cli_cleans_home_without_consuming_events(cancel: bool, sandbox:
     fs::write(
         &binary,
         "#!/bin/sh\n\
+         PATH=/usr/bin:/bin\n\
          input=$(cat)\n\
          case $input in *get_settings*)\n\
          echo \"$SETTINGS\"; exit;;\n\

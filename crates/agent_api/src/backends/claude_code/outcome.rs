@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use super::super::session_selectors::SessionSelectorV1;
 use super::{failure::Failure, mapping::is_from_sub_agent, usage};
-use crate::AgentWrapperUsage;
+use crate::{AgentWrapperUsage, AgentWrapperUsageScope};
 
 /// One run can print several results: work in the background gives the model another turn. The last
 /// result decides the outcome; new builds provide usage deltas that accumulate within this process.
@@ -73,14 +73,18 @@ impl Outcome {
         // The numbers show when one did not arrive, and its usage is in no other.
         let is_next = raw["result_index"].as_u64() == Some(self.counted);
         self.counted += 1;
-        // Claude Code used nothing.
-        if is_next
-            && since_last
-                .as_object()
-                .is_some_and(|models| models.is_empty())
-        {
-            return;
-        }
+        // It says that nothing was used, which is not the same as saying nothing.
+        let nothing = AgentWrapperUsage {
+            input_tokens: 0,
+            cached_input_tokens: 0,
+            output_tokens: 0,
+            reasoning_output_tokens: 0,
+            covers: AgentWrapperUsageScope::Run,
+        };
+        let is_empty = since_last
+            .as_object()
+            .is_some_and(|models| models.is_empty());
+        let next = next.or(is_empty.then_some(nothing));
         self.usage_lost |= next.is_none() || !is_next;
         if self.usage_lost {
             self.usage = None;
@@ -150,7 +154,7 @@ mod tests {
         // This one used nothing, which is not the same as unknown.
         assert_eq!(input_tokens(&[failed(0), good(1)]), Some(48_611));
         assert_eq!(input_tokens(&[good(0), failed(1)]), Some(48_611));
-        assert_eq!(input_tokens(&[failed(0)]), None);
+        assert_eq!(input_tokens(&[failed(0)]), Some(0));
     }
 
     #[test]

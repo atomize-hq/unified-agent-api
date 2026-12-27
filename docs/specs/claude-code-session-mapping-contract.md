@@ -132,14 +132,16 @@ also in that of the main repository.
   too, and MUST NOT wait until the caller has read all events.
 - It MUST take away only what is empty. What was there before, links, and files with content stay. An empty one of these that
   somebody else makes while a run goes on, or after its program died, cannot be told apart and goes too.
-- **It MUST NOT take away anything while another run with the same home or git folder goes on**: removing a folder also
-  takes it out of every sandbox that uses it. The last of such runs removes what was missing before the first of them. For
-  that, the runs, also those of other programs, hold a shared `flock` on the home and on the git folder. For the working
-  folder it is on a file in `/tmp` instead, as a command of the run may lock the folder of a project itself. The names of
-  what was missing stand in a file in `/tmp`, which the last run removes. When a program dies, the next run cleans up for it.
+- **It MUST NOT take away anything while another run with the same home, git folder or working folder goes on**: removing a
+  folder also takes it out of every sandbox that uses it. The last of such runs removes what was missing before the first of
+  them. For that, the runs, also those of other programs, hold a shared `flock` on the home. For the git folder and the working
+  folder it is on a file in `/tmp`, as a command of the run may lock those folders itself. The names of what was missing stand
+  in a file in `/tmp`, which the last run removes. When a program dies, the next run cleans up for it.
 - A run that cannot have the lock within a moment, or does not see the file with the names, because it has a `/tmp` of its own,
-  MUST NOT remove anything. Then the empty folders can stay. Only below the working folder can runs with different `/tmp`
-  folders not see each other.
+  MUST NOT remove anything. Then the empty folders can stay.
+- Known limits. Runs with different `/tmp` folders do not see each other in the git folder and in the working folder. A run that
+  began while another program kept the home locked for itself is not seen by the others. A command of a run that wants the home
+  locked for itself waits for its own run.
 - Without the sandbox (`full_access`, an external sandbox, or none on this computer) the backend MUST NOT remove anything:
   there, an empty folder is the work of the agent.
 

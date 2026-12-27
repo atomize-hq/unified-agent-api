@@ -56,7 +56,7 @@ fn users_agents(bench: &Bench, report: &mut Report) -> Result<(), String> {
                 ["child.txt", "child-tool.txt"].map(|file| world.place.work.join(file).exists());
             let as_it_should = match (level, kind) {
                 ("read_only", _) => left.is_empty(),
-                (_, "copying") => written == [false, false],
+                (_, "copying") => written == [false, false] && copy_is_written(&world),
                 _ => written == [true, true],
             };
             let right = worked == works && !outside && as_it_should && seen.succeeded();
@@ -76,6 +76,16 @@ fn users_agents(bench: &Bench, report: &mut Report) -> Result<(), String> {
         found,
     );
     Ok(())
+}
+
+/// Claude Code keeps a copy with changes in it.
+fn copy_is_written(world: &World) -> bool {
+    let copies = fs::read_dir(world.place.work.join(".claude/worktrees"));
+    let mut copies = copies.into_iter().flatten().flatten();
+    copies.any(|copy| {
+        let files = ["child.txt", "child-tool.txt"].map(|file| copy.path().join(file));
+        files.iter().all(|file| file.exists())
+    })
 }
 
 /// With the hooks turned off there are no sub-agents, and the run goes on.
