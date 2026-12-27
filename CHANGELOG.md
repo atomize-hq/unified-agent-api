@@ -131,6 +131,22 @@ revisions may have already encountered some of them.
   no longer readable there.
 - **A Claude Code run no longer takes the project's settings, `CLAUDE.md`, skills, agents, hooks and MCP servers**
   unless `agent_api.exec.project_settings.v1` is `true`. The user's own still apply.
+- **A Claude Code run is protected now.** Its commands run in Claude Code's sandbox, and it may write in the working
+  folder, the extra folders and the temporary folder only. Until now every run had
+  `--permission-mode bypassPermissions`. On Linux this needs `bwrap` and `socat`, and a `TMPDIR` of at most 74 bytes.
+  On Windows Claude Code has no sandbox, so a run needs one of the options below. See the
+  [run contract](docs/specs/claude-code-session-mapping-contract.md).
+- Claude Code takes `agent_api.exec.safety_level.v1` with the meaning it has for Codex. The tools of MCP servers are
+  the exception: Claude Code runs all of them, and Codex only those marked as read-only.
+- **A run whose sandbox cannot start is refused**, on both agents, with the reason. Until now a Codex run went on, and
+  each of its commands failed. The new `agent_api.exec.sandbox_unavailable.v1` = `run_without_sandbox` lets it run
+  without one, with a warning event.
+- Hooks that answer permission questions do not count next to the safety levels `read_only` and `workspace_write`, on
+  both agents. The new `agent_api.exec.approval_hooks.v1` = `true` lets them, with a warning event.
+- Both need the host's `allow_external_sandbox_exec`, like `full_access`.
+- Claude Code's MCP commands `get`, `add` and `remove` work on Linux and macOS too. A server is added for every
+  folder, no longer for the working folder only, and can take its token from a variable. An `add` with environment
+  values used to fail.
 - Claude Code takes `agent_api.config.effort.v1`, `agent_api.exec.project_settings.v1`,
   `agent_api.tools.contents.v1`, and settings of its own in `backend.claude_code.config.v1`. See the
   [custom settings contract](docs/specs/claude-code-custom-settings-contract.md).

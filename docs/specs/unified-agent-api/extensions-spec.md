@@ -103,7 +103,7 @@ Backend mapping requirements:
   contract/spec docs (examples):
   - Codex: map to an explicit approval policy that never prompts, and refuse `false` (see
     `docs/specs/codex-streaming-exec-contract.md`).
-  - Claude Code: map to `--permission-mode bypassPermissions` (see
+  - Claude Code: map to a permission mode and rules under which no question is left (see
     `docs/specs/claude-code-session-mapping-contract.md`).
 
 ### `agent_api.exec.external_sandbox.v1` (boolean; dangerous)
@@ -129,6 +129,8 @@ Validation rules:
   same request (and both keys are supported per R0), the backend MUST fail before spawn with
   `AgentWrapperError::InvalidRequest` (contradictory intent).
 - It MUST NOT be combined with `agent_api.exec.safety_level.v1`, whatever either value is.
+- `agent_api.exec.sandbox_unavailable.v1` and `agent_api.exec.approval_hooks.v1` MAY be given with it. The
+  first then has no effect, as no sandbox is started.
 - If this key is `true`, the request MUST NOT include any backend-scoped exec-policy keys under
   `backend.<agent_kind>.exec.*` (ambiguous precedence). If such a key is present (and supported per
   R0), the backend MUST fail before spawn with `AgentWrapperError::InvalidRequest`.
@@ -180,6 +182,10 @@ What the agent's own tools may change on this computer. The same word means the 
 
 - Absent: `workspace_write` protection, except for commands that the user's saved rules allow. A backend that
   cannot give that protection MUST NOT advertise this key.
+- **Commands of the model run in the agent's own sandbox** at `"read_only"`, at `"workspace_write"` and without a
+  level. `agent_api.exec.sandbox_unavailable.v1` says what happens when it cannot start.
+- **Folders and network access that the user's own settings add still count at `"workspace_write"`** and without
+  a level. At `"read_only"` they do not.
 - **`"read_only"` and `"workspace_write"` beat what the user once allowed.** A saved rule that allows a command
   MUST NOT let it do more than the table says. A rule that forbids a command still holds. A backend that can tell
   that the level would not hold MUST fail the run before it starts, and MUST NOT run it with less protection.
@@ -190,10 +196,55 @@ What the agent's own tools may change on this computer. The same word means the 
 - **The level covers only what the model does with the agent's own tools.** Programs that come from
   settings, such as MCP servers, notifiers and hooks, can run outside it at every level, `read_only`
   included. The backend's contract MUST say which.
+- **The tools of MCP servers are not the same on every agent.** At `"read_only"`, at `"workspace_write"` and
+  without a level, Codex runs only those that their server marks as read-only (`readOnlyHint`), and Claude Code
+  runs all of them. Whoever turns on an MCP server for Claude Code lets the model use all it can do.
 - It MUST NOT be combined with `agent_api.exec.external_sandbox.v1` or with a backend key for the same
   thing. Any other value, and each conflict, MUST fail before spawn with
   `AgentWrapperError::InvalidRequest`, without the value that was sent.
 - The key works with new, resumed and forked sessions.
+
+### `agent_api.exec.sandbox_unavailable.v1` (string)
+
+Owner: this spec (`extensions-spec.md`).
+
+What to do when the agent's sandbox cannot start on this computer, for example because `bwrap` is missing or a
+container forbids it.
+
+- Absent or `"refuse"`: the run MUST fail before anything of the model starts, with the reason `NotStarted` and a
+  message that says what is missing. It MUST NOT run with less protection than was asked for.
+- `"run_without_sandbox"`: the run goes on **without any sandbox, as with `"full_access"`**, whatever level was
+  chosen. When the sandbox can start, it is used and this value changes nothing.
+- `"run_without_sandbox"` MUST fail before spawn unless the host allowed it in the backend's configuration, with
+  the setting that `contract.md` names for the external sandbox.
+- A run that goes on without a sandbox MUST say so in one `Status` event, before any `TextOutput`, `ToolCall`,
+  `ToolResult` or session handle:
+  `"DANGEROUS: the sandbox cannot start, so this run has none (agent_api.exec.sandbox_unavailable.v1=run_without_sandbox)"`.
+- The backend finds out by starting the sandbox once before the run. Nothing is started twice with other options.
+- On a system where the agent has no sandbox, or where nobody tested its sandbox, the backend's contract MUST say
+  what happens.
+- Any other value MUST fail before spawn with `AgentWrapperError::InvalidRequest`, without the value that was sent.
+
+### `agent_api.exec.approval_hooks.v1` (boolean)
+
+Owner: this spec (`extensions-spec.md`).
+
+Whether a hook may answer a permission question in the caller's place. Agents let the user, a plugin or the
+caller's own settings add such hooks.
+
+- Absent or `false`: no such hook MUST count next to `"read_only"` or `"workspace_write"`. The user's are turned off
+  for the run, and the caller's own custom settings MUST be refused when they hold one. Other hooks keep working.
+- `true`: they count. **A safety level then may not hold: a hook can allow what the level forbids.**
+- Without a safety level the user's own approval hooks count either way, like the user's saved rules do. The
+  caller's custom settings are still refused.
+- `true` lifts nothing else. Every other refused setting stays refused.
+- `true` MUST fail before spawn unless the host allowed it in the backend's configuration, with the setting that
+  `contract.md` names for the external sandbox.
+- A run with `true` MUST say so in one `Status` event, before any `TextOutput`, `ToolCall`, `ToolResult` or
+  session handle:
+  `"DANGEROUS: approval hooks are allowed, so a safety level may not hold (agent_api.exec.approval_hooks.v1=true)"`.
+- Any other value MUST fail before spawn with `AgentWrapperError::InvalidRequest`.
+- The backend's contract MUST name the hooks that count as approval hooks.
 
 ### `agent_api.exec.project_settings.v1` (boolean)
 

@@ -64,21 +64,27 @@ ones, and refuse those in doubt.
 
 ### Approval hooks
 
-A `PermissionRequest` hook answers Codex's approval questions in place of the caller. The model's own
-command then runs outside the sandbox, at `read_only` and `workspace_write` too. So these are refused:
+A `PermissionRequest` hook answers Codex's approval questions in place of the caller. No run asks for approval,
+and Codex then calls the hook for the tools of MCP servers only, never for a command: **a tool that Codex would
+refuse runs.** These are refused, unless `agent_api.exec.approval_hooks.v1` is `true`:
 
 - `hooks.PermissionRequest`;
 - an entry of `hooks.state` for such a hook, wherever the hook is from. The entry could trust it, or turn it
   on again. An entry whose event is not clearly one of the other events is refused too. They are
   `pre_tool_use`, `post_tool_use`, `pre_compact`, `post_compact`, `session_start`, `session_end`,
-  `subagent_start`, `subagent_stop`, `user_prompt_submit`, `stop` and `interrupt`;
+  `subagent_start`, `subagent_stop`, `user_prompt_submit`, `stop` and `interrupt`.
+
+These are refused with that option too:
+
 - `features.hooks` and its older name `features.codex_hooks`, which could turn on hooks that the user turned
   off;
 - `hooks.managed_dir` and `hooks.windows_managed_dir`, which name a folder with more hooks. No effect was
   seen in the test.
 
-**A hook that the user trusted in their own Codex settings keeps working. If it is an approval hook, it can
-answer in the caller's place.** A run without such a hook asks nobody: what needs an approval is refused.
+**The user's own hooks keep working, except approval hooks at the safety levels `read_only` and `workspace_write`.**
+Without `agent_api.exec.approval_hooks.v1` those are turned off for such a run, see "Approval hooks" in
+`codex-streaming-exec-contract.md`. Without a safety level a trusted approval hook of the user can answer in the
+caller's place. A run without such a hook asks nobody: what needs an approval is refused.
 
 ### Settings that start programs
 
@@ -95,7 +101,7 @@ the model does with Codex's own tools:
 - Such a program can write anywhere the user can, and use the network.
 - To make a hook run, add `hooks.state.<key>.trusted_hash`. Codex's `hooks/list` gives the key and the hash.
 - An MCP server can start and still be of no use: no run asks for approval, so Codex refuses each of its tools
-  that does not say `readOnlyHint`, except at full access.
+  that does not say `readOnlyHint`, except at full access and where an approval hook says yes.
 - A `PreToolUse` hook that says "allow" does not replace an approval, and a command it changes stays in the
   sandbox.
 

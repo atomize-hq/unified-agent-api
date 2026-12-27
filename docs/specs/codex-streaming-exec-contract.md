@@ -109,7 +109,8 @@ that could run the model MUST fail.
   `--sandbox`: working folder, `.git`, `.codex`, `.agents`, `/tmp`, `$TMPDIR`, home and network.
 
 **The question before the run.** One `codex app-server`, a process of the run with the same settings, folder and
-environment, is sent `config/read` (with `includeLayers`) and `configRequirements/read`. It opens no session.
+environment, is sent `config/read` (with `includeLayers`), `configRequirements/read` and `hooks/list`. It opens no
+session.
 `codex app-server` has no option to ignore the user's settings, so for `ignore_user_config` the wrapper MUST leave
 the layer of type `user` out of the answer and join the others itself. The run MUST fail with
 `the sandbox cannot be enforced: <reason>` (`NotStarted`), and MUST NOT fall back to `--sandbox`, when:
@@ -130,6 +131,12 @@ The crate also refuses, before any program: a sandbox mode other than these two,
 own `default_permissions`, `permissions`, `profile`, `sandbox_mode` or `sandbox_workspace_write`. The shared API
 refuses these settings already, see `codex-custom-settings-contract.md`. It has no `ignore_user_config`, and it
 always says whether the project is trusted.
+
+**Approval hooks.** Codex asks a trusted `PermissionRequest` hook about the tools of MCP servers, also with the
+approval policy `never`, and runs a tool that it would refuse. So the wrapper MUST turn off each such hook that is on,
+with `--config hooks.state={...}`. It repeats the other entries of the user's `hooks.state`, because Codex takes only
+the last one. The run MUST fail as above when an administrator set the hook, as it cannot be turned off. With
+`CodexClientBuilder::approval_hooks(true)`, which is `agent_api.exec.approval_hooks.v1`, all of them stay on.
 
 **Time limits.** The question may take 30 seconds. In the crate the client's own limit counts for it when that is
 shorter and not zero, and the run then gets the client's own in full. A question that takes longer is stopped, and
@@ -154,6 +161,25 @@ What an administrator sets was tested by hand with 0.156.1 on Linux, from `confi
 `requirements.toml` in `/etc/codex`, at both levels and with an allow rule. Codex turns a `sandbox_mode` in
 `managed_config.toml` into a limit, also next to a `requirements.toml` that allows every mode, so
 `allowedSandboxModes` tells of it. Settings from a cloud account or from macOS device management were not tested.
+
+## The sandbox is started once before a run (pinned)
+
+Without `bwrap`, or where it is not allowed to work, every command of the model fails and Codex still ends as a
+success. So the shared API MUST start the sandbox before every run that has one, on Linux and macOS, with
+`codex --version` in it:
+
+```text
+codex sandbox --config sandbox_mode="workspace-write" -- <codex> --version
+```
+
+- It is a process of the run, in the run's folder and environment. It may take 30 seconds. A time limit of the
+  caller covers it and the run together.
+- When it fails, the run fails with `codex backend error: the sandbox cannot start: <reason>` (`NotStarted`). The
+  reason says that `bwrap` is missing (package `bubblewrap`), or has the first line that `bwrap` itself printed.
+  Codex's other words can hold a setting, so they are not passed on.
+- With `agent_api.exec.sandbox_unavailable.v1` = `run_without_sandbox` the run then gets `--sandbox danger-full-access`,
+  and a warning event.
+- On Windows nothing is started and the run goes on as before. Nobody tested Codex's sandbox there.
 
 ## Failures Codex reports itself (pinned)
 
@@ -250,7 +276,7 @@ codex [--config <name>=<value>]... <safety> exec --color never --skip-git-repo-c
 - The prompt goes to stdin with one line break after it.
 - A new run is the same command without `fork <session id> -`. A resumed one has `resume` for `fork`.
 
-**Before the run.** Extra folders make the wrapper ask what this Codex can do: `--version`,
+**Before the run.** The sandbox is started once, unless the run has none. Extra folders make the wrapper ask what this Codex can do: `--version`,
 `features list --json`, `features list` and `--help`, each a process of the run. For the last session one
 `codex app-server` lists the sessions, as described below for resume. The safety levels `read_only` and
 `workspace_write` make it ask one `codex app-server` what applies. Nothing else is started.
@@ -393,6 +419,6 @@ request: the checks that extra folders need, the lookup, the start of exec and e
 begins once it has passed, and whatever was running is gone before the timeout is reported. Every
 other streaming run counts its timeout from the start of exec's process, except that with the safety levels
 `read_only` and `workspace_write` it counts from the caller's request too. Cancellation stops the
-lookup, and process observations report its process before the run's own. An id that names no
+lookup, and process observations report its process before the one that starts the sandbox, and that one before the run's own. An id that names no
 session, including one that disappears after the lookup, is recognised by Codex's `no rollout found`
 as well as by its earlier wording.

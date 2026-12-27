@@ -2,8 +2,9 @@
 
 Status: **Normative**  
 Scope: concrete `claude --print` spawn/mapping rules for Unified Agent API session semantics
-(`agent_api.session.resume.v1`, `agent_api.session.fork.v1`) and non-interactive policy
-(`agent_api.exec.non_interactive`).
+(`agent_api.session.resume.v1`, `agent_api.session.fork.v1`), non-interactive policy
+(`agent_api.exec.non_interactive`) and protection (`agent_api.exec.safety_level.v1`,
+`agent_api.exec.sandbox_unavailable.v1`, `agent_api.exec.approval_hooks.v1`).
 
 ## Normative language
 
@@ -43,12 +44,93 @@ Default policy is owned by `docs/specs/unified-agent-api/extensions-spec.md`:
 
 When `agent_api.exec.non_interactive == true`, the Claude backend MUST:
 
-- include `--permission-mode bypassPermissions` in argv, and
+- include `--permission-mode <MODE>` in argv, with the mode that "Protection of a run" gives, and
 - MUST NOT fall back to an interactive invocation if the CLI rejects this flag/value.
+
+Print mode never asks a person. What the mode and the rules do not allow is refused to the model.
 
 If the CLI exits non-zero due to rejecting the pinned non-interactive flag/value, the backend MUST
 fail the run as `AgentWrapperError::Backend { message }` with a safe/redacted `message` (MUST NOT
 embed raw backend output).
+
+## Protection of a run (pinned)
+
+What is said here about Claude Code was tested with 2.1.274 on Linux, except where it says otherwise.
+`docs/specs/unified-agent-api/extensions-spec.md` owns the options.
+
+### What the run gets
+
+| Asked for | `--permission-mode` | Sandbox | Managed settings |
+|---|---|---|---|
+| no level | `acceptEdits` | on | none |
+| `workspace_write` | `acceptEdits` | on | yes |
+| `read_only` | `dontAsk` | on | yes, stricter |
+| `full_access`, external sandbox, or no sandbox and `run_without_sandbox` | `bypassPermissions` | off | none |
+
+- **The sandbox** is set in `--settings`: it fails when it is unavailable, no command may leave it, its file
+  rules stay on, and on macOS commands may not send Apple events.
+- **Without a level** the tools `Bash`, `Read`, `Skill` and `WebSearch` are allowed with `--allowedTools`, and the
+  user's own rules count beside them.
+- **With a level** the same tools are allowed in `--managed-settings`, and only the rules there count
+  (`allowManagedPermissionRulesOnly`). So no allow rule of the user, the project or a skill opens anything.
+  Claude Code drops the rules that forbid something or ask too, so the backend MUST copy those of the user and of a
+  trusted project into the managed settings.
+- **`read_only`** forbids `Edit`, `Write` and `NotebookEdit`. Every folder that the sandbox would leave open is
+  named and closed: the working folder, extra folders, those of the user's settings, and those Claude Code always
+  opens. No network rule of the user counts. Claude Code gets a temporary folder of the run's own, where commands
+  can write. **It has only a fixed list of tools** (`--tools`), because others write without a question and
+  outside the sandbox (`EnterWorktree`, `CronCreate`), and a new version can bring more.
+- `WebFetch` is not allowed at any of them. It reaches the network from outside the sandbox.
+- Managed settings that an administrator put on the computer replace the run's. The backend MUST read back what
+  counts, and fail the run (`NotStarted`) when its own do not.
+
+### Before the run
+
+Each of these is a process of the run, starts no model, no hook and no MCP server, and saves no session:
+
+1. **The sandbox is started once** with nothing to do, unless the run has none. Claude Code itself only looks for
+   the programs. Where they cannot start a sandbox, every command fails and the run still ends as a success. When
+   the user set `sandbox.enableWeakerNestedSandbox`, the weaker way is tried too.
+2. **Claude Code is asked for its settings** (`get_settings`), when there is a level or a custom setting.
+3. **The user's plugins are listed**, when there is a level, a plugin is on and approval hooks are not allowed.
+
+A step may take 30 seconds. A time limit of the caller covers all of them and the run together.
+
+### When the sandbox cannot start
+
+The message is `the sandbox cannot start: <reason>`, with the reason `NotStarted`. The reason names what is
+missing:
+
+- **Linux:** `bwrap` (package `bubblewrap`) and `socat` MUST be there. The path of the temporary folder (`TMPDIR`)
+  MUST NOT be longer than 74 bytes, because Claude Code's sandbox makes sockets there.
+- **macOS:** `sandbox-exec` is part of the system. Not tested yet.
+- **Windows: Claude Code has no sandbox.** Every run there is refused, except with `full_access`, with an external
+  sandbox, or with `agent_api.exec.sandbox_unavailable.v1` = `run_without_sandbox`.
+
+On Linux the run gets `CLAUDE_CODE_SHELL` with the path of `bash`, unless the caller set it. In `zsh`, Claude Code's
+sandbox loses the exit code of a command, and one that failed is a success for the model.
+
+### Approval hooks
+
+`docs/specs/claude-code-custom-settings-contract.md` lists the hooks that count as approval hooks. With a level, and
+without `agent_api.exec.approval_hooks.v1`:
+
+- the user's, the project's and those of skills and agents do not run. Ordinary hooks are given back to Claude
+  Code in a plugin of the run;
+- **a plugin that names such a hook anywhere is turned off for the run, with its skills, agents and MCP servers.**
+  So is one whose files cannot be read.
+
+### What a caller should know
+
+- **Every tool of every MCP server that counts for the run is allowed at every level**, also those that write. A
+  hook in the run's plugin says yes to them. Codex refuses the tools that are not marked `readOnlyHint`.
+- MCP servers, ordinary hooks and sign-in commands run outside the sandbox at every level.
+- **With a level, a command that the user keeps out of the sandbox (`sandbox.excludedCommands`) is refused.**
+  It would run outside of it, and no setting takes that back.
+- At `workspace_write` and without a level, folders and network access in the user's settings still count. On
+  macOS, sockets and proxies that the user's settings name stay open at `read_only` too.
+- `disableAllHooks` in the user's settings also stops the hook that allows MCP tools, so they are refused.
+- Protection covers the run. A setting that changes while it goes on can still count.
 
 ## `agent_api.exec.external_sandbox.v1` mapping (dangerous; pinned)
 
@@ -100,7 +182,7 @@ Placement rules (pinned):
 
 - Fresh run argv MUST contain the following ordered subsequence:
 
-`--print --output-format stream-json [--model ID] [--permission-mode bypassPermissions] [--dangerously-skip-permissions] [--allow-dangerously-skip-permissions] [--add-dir <DIR...>] --verbose -- PROMPT`
+`--print --output-format stream-json [--model ID] [--allowedTools ...] [--permission-mode MODE] [--dangerously-skip-permissions] [--allow-dangerously-skip-permissions] [--add-dir <DIR...>] --verbose -- PROMPT`
 
 - The group MUST appear after any accepted `--model <trimmed-id>` pair.
 - The group MUST appear before `--continue`, `--fork-session`, and `--resume`.
@@ -186,7 +268,7 @@ Unified Agent API run protocol).
 
 The backend MUST spawn an argv containing the following **ordered subsequence**:
 
-`--print --output-format stream-json [--model ID] [--permission-mode bypassPermissions] [--add-dir <DIR...>] --continue --verbose -- PROMPT`
+`--print --output-format stream-json [--model ID] [--allowedTools ...] [--permission-mode MODE] [--add-dir <DIR...>] --continue --verbose -- PROMPT`
 
 ### selector `"id"`
 
@@ -194,7 +276,7 @@ Let `ID == extensions["agent_api.session.resume.v1"].id` (non-empty after trimmi
 
 The backend MUST spawn an argv containing the following **ordered subsequence**:
 
-`--print --output-format stream-json [--model ID] [--permission-mode bypassPermissions] [--add-dir <DIR...>] --resume ID --verbose -- PROMPT`
+`--print --output-format stream-json [--model ID] [--allowedTools ...] [--permission-mode MODE] [--add-dir <DIR...>] --resume ID --verbose -- PROMPT`
 
 ## `agent_api.session.fork.v1` mapping (pinned)
 
@@ -207,7 +289,7 @@ Let `PROMPT == AgentWrapperRunRequest.prompt` (non-empty after trimming; validat
 
 The backend MUST spawn an argv containing the following **ordered subsequence**:
 
-`--print --output-format stream-json [--model ID] [--permission-mode bypassPermissions] [--add-dir <DIR...>] --continue --fork-session --verbose -- PROMPT`
+`--print --output-format stream-json [--model ID] [--allowedTools ...] [--permission-mode MODE] [--add-dir <DIR...>] --continue --fork-session --verbose -- PROMPT`
 
 ### selector `"id"`
 
@@ -215,7 +297,7 @@ Let `ID == extensions["agent_api.session.fork.v1"].id` (non-empty after trimming
 
 The backend MUST spawn an argv containing the following **ordered subsequence**:
 
-`--print --output-format stream-json [--model ID] [--permission-mode bypassPermissions] [--add-dir <DIR...>] --fork-session --resume ID --verbose -- PROMPT`
+`--print --output-format stream-json [--model ID] [--allowedTools ...] [--permission-mode MODE] [--add-dir <DIR...>] --fork-session --resume ID --verbose -- PROMPT`
 
 ## Error translation requirements (pinned)
 

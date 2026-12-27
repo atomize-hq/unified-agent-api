@@ -160,6 +160,10 @@ A failed run ends in an error without a completion. Its exit status is then in t
 `process_settlement()`: Codex and Claude Code MUST publish them however the run ended, also after a
 non-zero exit. Only a run started with `run_control` has a handle to ask, so `run` does not offer this.
 
+A run can start helper processes before the agent itself: a lookup of the last session, one start of the sandbox, a
+question about settings or plugins. They are processes of the run and none of them runs a model. `process_settlement()`
+lists them before the agent's own.
+
 An absent observation means the backend supplied no such evidence. These
 observations do not establish descendant cleanup, delivery or authority.
 

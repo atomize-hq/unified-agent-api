@@ -65,16 +65,23 @@ and refuse those in doubt.
 ### Approval hooks
 
 Every hook event of 2.1.274 was tried with a hook that says yes to everything. `PreToolUse` and
-`PermissionRequest` answered Claude Code's permission question in place of the caller. So these are refused:
+`PermissionRequest` answered Claude Code's permission question in place of the caller. So these are refused, unless
+`agent_api.exec.approval_hooks.v1` is `true`:
 
 - `hooks.PreToolUse` and `hooks.PermissionRequest`;
 - `hooks.PermissionDenied`, `hooks.Elicitation` and `hooks.ElicitationResult`, which are about questions too. No
-  effect was seen in the test;
+  effect was seen in the test.
+
+These are refused with that option too:
+
 - `disableAllHooks`, which could turn on hooks that the user turned off;
 - `enabledPlugins`, `prependPlugins`, `appendPlugins`, `extraKnownMarketplaces` and `additionalMarketplaces`. A
   plugin can hold such a hook.
 
 Every other hook is allowed. **Claude Code runs a hook without asking whether it is trusted.**
+
+The five hook events above are the approval hooks of `agent_api.exec.approval_hooks.v1`. What happens to those that
+the user, the project or a plugin has is in `docs/specs/claude-code-session-mapping-contract.md`, "Approval hooks".
 
 ### Settings that start programs
 

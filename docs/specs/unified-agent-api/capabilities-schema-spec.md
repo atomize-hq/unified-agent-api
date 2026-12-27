@@ -265,7 +265,8 @@ This section defines stable universal capability ids and their minimum semantics
     - `claude_code` MAY advertise globally once its print exec/resume/fork flows all emit exactly
       one `--model <trimmed-id>` pair per
       `docs/specs/claude-code-session-mapping-contract.md`.
-- `agent_api.config.effort.v1`, `agent_api.exec.safety_level.v1` and `agent_api.exec.project_settings.v1`:
+- `agent_api.config.effort.v1`, `agent_api.exec.safety_level.v1`, `agent_api.exec.sandbox_unavailable.v1`,
+  `agent_api.exec.approval_hooks.v1` and `agent_api.exec.project_settings.v1`:
   - The stable capability ids and R0 gates for the options of the same names.
     `docs/specs/unified-agent-api/extensions-spec.md` owns them.
   - A backend MUST advertise one only when it does what that document says on every way to start a run.

@@ -500,9 +500,11 @@ When `allow_external_sandbox_exec == true` for a backend instance:
 - the backend MUST accept the key for further validation/mapping (still validated before spawn; type
   errors and contradiction errors are `AgentWrapperError::InvalidRequest` per `extensions-spec.md`).
 
-The same setting is the host's permission for full access by any other key. Without it, these requests
-MUST fail before spawn with `AgentWrapperError::InvalidRequest`:
-- `agent_api.exec.safety_level.v1` with `"full_access"`, and
+The same setting is the host's permission for whatever else can leave a run unprotected. Without it, these
+requests MUST fail before spawn with `AgentWrapperError::InvalidRequest`:
+- `agent_api.exec.safety_level.v1` with `"full_access"`,
+- `agent_api.exec.sandbox_unavailable.v1` with `"run_without_sandbox"`,
+- `agent_api.exec.approval_hooks.v1` with `true`, and
 - a backend key for the same thing, such as `backend.codex.exec.sandbox_mode` with
   `"danger-full-access"`.
 
