@@ -10,7 +10,8 @@ use std::{
 };
 
 use claude_code::{
-    ClaudeClient, ClaudeClientBuilder, ClaudeCodeError, ClaudePrintRequest, ClaudeProcessCustody,
+    ClaudeClient, ClaudeClientBuilder, ClaudeCodeError, ClaudeMountPoints, ClaudePrintRequest,
+    ClaudeProcessCustody,
 };
 use serde_json::{Map, Value};
 
@@ -28,13 +29,13 @@ mod plugins;
 /// Commands run in the sandbox. `WebFetch` is not here: it reaches the network from outside of it.
 const ALLOWED: &[&str] = &["Bash", "Read", "Skill", "WebSearch"];
 
-/// Discovery only: a model can still send Agent under its Task alias. Keep agents visible, and block their
-/// execution with a plugin PreToolUse hook before worktree setup can leave git metadata behind.
+/// All that `read_only` has. Others write without a question and outside the sandbox, such as `EnterWorktree`
+/// and `CronCreate`, and a new version can bring more.
 const READ_ONLY_TOOLS: &str = "Agent,Bash,Glob,Grep,ListAgents,Monitor,Read,ReportFindings,SendMessage,Skill,\
-    Task,TaskCreate,TaskGet,TaskList,TaskOutput,TaskStop,TaskUpdate,TodoWrite,ToolSearch,WebFetch,WebSearch";
+    TaskCreate,TaskGet,TaskList,TaskOutput,TaskStop,TaskUpdate,TodoWrite,ToolSearch,WebFetch,WebSearch";
 
 /// A sub-agent can ask for a copy of the project. Claude Code itself writes it, outside the sandbox.
-const NO_COPIES: &str = "echo 'a read_only run makes no copy of the project' >&2; exit 2";
+const NO_COPIES: &str = "echo 'a read_only run makes no copy of the project' >&2; exit 1";
 const COPIES: &str = "WorktreeCreate";
 
 const NOT_ENFORCED: &str =
@@ -89,22 +90,23 @@ pub(super) struct RunFiles {
     dir: tempfile::TempDir,
     /// For the temporary files of a `read_only` run.
     temp: tempfile::TempDir,
-    /// The sandbox leaves this folder behind, with nothing but an empty one in it.
-    leftover: Option<PathBuf>,
-    _empty_home_paths: folders::EmptyPaths,
+    _mount_points: ClaudeMountPoints,
 }
 
 impl RunFiles {
     pub(super) fn new(working_dir: Option<&Path>, home: Option<&Path>) -> io::Result<Self> {
+        let git: Vec<_> = working_dir
+            .map(folders::git_folders)
+            .into_iter()
+            .flatten()
+            .collect();
         let dir = tempfile::Builder::new()
             .prefix("unified-agent-api-")
             .tempdir()?;
-        let settings = working_dir.map(|dir| dir.join(".claude"));
         Ok(Self {
             dir,
             temp: short_temp_folder()?,
-            leftover: settings.filter(|folder| !folder.exists()),
-            _empty_home_paths: folders::EmptyPaths::before(home, working_dir),
+            _mount_points: ClaudeMountPoints::before_run(home, working_dir, &git),
         })
     }
 
@@ -139,16 +141,6 @@ fn short_temp_folder() -> io::Result<tempfile::TempDir> {
     match short {
         Some(Ok(short)) => Ok(short),
         _ => folder(&std::env::temp_dir()),
-    }
-}
-
-impl Drop for RunFiles {
-    fn drop(&mut self) {
-        if let Some(folder) = &self.leftover {
-            // Only when it is empty.
-            let _ = fs::remove_dir(folder.join(".cc-writes"));
-            let _ = fs::remove_dir(folder);
-        }
     }
 }
 
@@ -261,20 +253,20 @@ pub(super) async fn protect(
     let client = limit.client(builder).map_err(failed)?;
     let config_dir = client.config_dir();
     // Theirs can turn off the hooks of the run, and the question hides one of the two switches.
+    let mut administrators = false;
     if let Some(managed) = &managed {
-        let found = source(&answer, "policySettings").unwrap_or(&Value::Null);
+        let mut found = source(&answer, "policySettings").cloned();
+        let found = found.get_or_insert(Value::Null);
         if !holds(managed, found) {
             return Err(not_started(OTHER_MANAGED));
         }
+        if let Some(found) = found.as_object_mut() {
+            found.remove("allowManagedHooksOnly");
+        }
+        administrators = !holds(found, managed);
     }
     if !holds(&sandbox, &answer["effective"]["sandbox"]) {
         return Err(not_started(NOT_ENFORCED));
-    }
-    if level == Some(SafetyLevel::ReadOnly) && without_hooks(&answer) {
-        return Err(not_started(
-            "the sandbox cannot be enforced: read_only requires its tool-blocking hooks, \
-             but the user's settings disable all hooks",
-        ));
     }
 
     let mut hooks = Map::new();
@@ -295,18 +287,6 @@ pub(super) async fn protect(
             }
         }
         if level == SafetyLevel::ReadOnly {
-            // --managed-settings filters out hook commands. The run's plugin supplies the guards,
-            // including when the caller allows approval hooks. Its WorktreeCreate guard replaces
-            // any user hook that could create a copy instead of refusing one.
-            let refuse = serde_json::json!([{"type": "command", "command": NO_COPIES}]);
-            add(
-                &mut hooks,
-                "PreToolUse",
-                vec![serde_json::json!({
-                    "matcher": "Agent|Task|EnterWorktree|ExitWorktree", "hooks": refuse,
-                })],
-            );
-            hooks.insert(COPIES.into(), serde_json::json!([{"hooks": refuse}]));
             let temp = files.temp.path();
             let open = open_folders(&run, &answer, &client);
             if let Some(reason) = open.conflict(run.working_dir, temp) {
@@ -316,7 +296,18 @@ pub(super) async fn protect(
             // Claude Code opens only its own folder in there, and `TMPDIR` of a command is this one.
             let writable = edits_in(temp);
             push(&mut managed["permissions"]["allow"], writable);
-            request = request.permission_mode("dontAsk").tools([READ_ONLY_TOOLS]);
+            let refuse =
+                serde_json::json!([{"hooks": [{"type": "command", "command": NO_COPIES}]}]);
+            hooks.insert(COPIES.into(), refuse);
+            let tools = match without_hooks(&answer)
+                || administrators
+                || settings.get("disableAllHooks") == Some(&Value::Bool(true))
+            {
+                // Then nothing would refuse the copy.
+                true => READ_ONLY_TOOLS.trim_start_matches("Agent,"),
+                false => READ_ONLY_TOOLS,
+            };
+            request = request.permission_mode("dontAsk").tools([tools]);
         }
         request = request.managed_settings(managed.to_string());
     } else {

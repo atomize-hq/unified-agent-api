@@ -99,42 +99,6 @@ async fn started(home: &Path, options: Value, env: &[(&str, String)], opted_in: 
     launched.unwrap_or_else(|error| panic!("{options}: {error}"))
 }
 
-/// `--tools` controls discovery; the checker sends Agent calls even when it is absent from that list.
-/// Keep the user's agent descriptions visible, but stop delegation before it can create a worktree.
-#[tokio::test]
-async fn read_only_keeps_agent_discovery_and_blocks_delegation_before_execution() {
-    let home = tempfile::tempdir().unwrap();
-    for approval_hooks in [false, true] {
-        let read = started(
-            home.path(),
-            json!({LEVEL: "read_only", APPROVAL_HOOKS: approval_hooks}),
-            &[],
-            true,
-        )
-        .await;
-        let tools: Vec<_> = after(&read.args, "--tools")[0].split(',').collect();
-        for tool in ["Agent", "Task"] {
-            assert!(
-                tools.contains(&tool),
-                "agent descriptions are hidden: {tools:?}"
-            );
-        }
-        let hooks = read.hooks();
-        let hook = &hooks["PreToolUse"][0];
-        let names: Vec<_> = hook["matcher"].as_str().unwrap().split('|').collect();
-        for tool in ["Agent", "Task", "EnterWorktree", "ExitWorktree"] {
-            assert!(names.contains(&tool), "unguarded {tool}");
-        }
-        let command = hook["hooks"][0]["command"].as_str().unwrap();
-        let output = std::process::Command::new("/bin/sh")
-            .args(["-c", command])
-            .output()
-            .unwrap();
-        assert_eq!(output.status.code(), Some(2));
-        assert!(output.stdout.is_empty());
-    }
-}
-
 fn not_started(ended: Result<Launched, AgentWrapperError>) -> String {
     match ended {
         Err(AgentWrapperError::Backend { message, reason }) => {
@@ -229,24 +193,23 @@ async fn each_level_has_its_own_mode_and_rules() {
     assert_eq!(&read.json("--settings")["env"]["CLAUDE_CODE_TMPDIR"], temp);
     let hooks = read.hooks();
     assert!(
-        hooks["WorktreeCreate"].to_string().contains("exit 2"),
+        hooks["WorktreeCreate"].to_string().contains("exit 1"),
         "{hooks}"
     );
-    // Without its blocking hook, read_only cannot enforce the boundary before a sub-agent starts.
+    // Without hooks nothing would stop a sub-agent from copying the project.
     let off = [(
         "FAKE_CLAUDE_USER_SETTINGS",
         r#"{"disableAllHooks": true}"#.into(),
     )];
-    let refused = not_started(run(home, json!({LEVEL: "read_only"}), &off, false).await);
-    assert!(refused.contains("disable all hooks"), "{refused}");
+    let without_hooks = started(home, json!({LEVEL: "read_only"}), &off, false).await;
+    assert!(tools.contains(&"Agent"));
+    assert!(!after(&without_hooks.args, "--tools")[0].contains("Agent,"));
 
-    // An administrator's policy replaces --managed-settings, so the run must stop.
-    let theirs = [(
-        "FAKE_CLAUDE_ADMINISTRATOR",
-        json!({"allowManagedHooksOnly": true}).to_string(),
-    )];
-    let refused = not_started(run(home, json!({LEVEL: "read_only"}), &theirs, false).await);
-    assert!(refused.contains("an administrator's settings"), "{refused}");
+    // Nor would the hook of the run count with an administrator who allows only their own.
+    let theirs = json!({"parentSettingsBehavior": "merge", "allowManagedHooksOnly": true});
+    let theirs = [("FAKE_CLAUDE_ADMINISTRATOR_ADDS", theirs.to_string())];
+    let with_theirs = started(home, json!({LEVEL: "read_only"}), &theirs, false).await;
+    assert!(!after(&with_theirs.args, "--tools")[0].contains("Agent,"));
 
     let full = started(home, json!({LEVEL: "full_access"}), &[], true).await;
     assert_eq!(full.mode(), "bypassPermissions");
@@ -256,39 +219,6 @@ async fn each_level_has_its_own_mode_and_rules() {
     );
     for run in [&by_default, &write, &read, &full] {
         assert!(run.warnings.is_empty(), "{:?}", run.warnings);
-    }
-}
-
-/// Discovery must preserve agent descriptions, while execution must be guarded under both names
-/// before worktree setup, also when the caller allows approval hooks.
-#[tokio::test]
-async fn read_only_guards_subagents_even_when_approval_hooks_are_enabled() {
-    let home = tempfile::tempdir().unwrap();
-    for approval_hooks in [false, true] {
-        let read = started(
-            home.path(),
-            json!({LEVEL: "read_only", APPROVAL_HOOKS: approval_hooks}),
-            &[],
-            true,
-        )
-        .await;
-        let tools: Vec<_> = after(&read.args, "--tools")[0].split(',').collect();
-        // The recordings use Agent in calls and Task in the init event's tool list.
-        let hooks = read.hooks();
-        let matcher = hooks["PreToolUse"][0]["matcher"].as_str().unwrap();
-        for tool in ["Agent", "Task"] {
-            assert!(
-                tools.contains(&tool),
-                "{tool} descriptions are hidden: {tools:?}"
-            );
-            assert!(
-                matcher.split('|').any(|name| name == tool),
-                "unguarded {tool}"
-            );
-        }
-        assert!(tools.contains(&"Bash"), "{tools:?}");
-        assert!(tools.contains(&"Read"), "{tools:?}");
-        assert_eq!(read.mode(), "dontAsk");
     }
 }
 
@@ -349,9 +279,8 @@ async fn the_users_settings_can_only_close_more_at_a_chosen_level() {
         let hooks = run.hooks();
         assert_eq!(hooks["SessionStart"], hook("greet"), "{level}");
         assert!(!hooks.to_string().contains("yes"), "{level}: {hooks}");
-        for event in ["WorktreeCreate", "PreToolUse"] {
-            assert_eq!(hooks[event].is_array(), level == "read_only", "{event}");
-        }
+        assert_eq!(hooks["WorktreeCreate"].is_array(), level == "read_only");
+        assert_eq!(hooks["PreToolUse"], Value::Null);
     }
 }
 

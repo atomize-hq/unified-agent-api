@@ -24,6 +24,7 @@ mod error;
 mod home;
 mod interrupt;
 mod leftovers;
+mod mount_points;
 mod process;
 mod process_custody;
 mod stderr_mode;
@@ -57,6 +58,7 @@ pub use commands::setup_token::ClaudeSetupTokenRequest;
 pub use commands::update::ClaudeUpdateRequest;
 pub use error::{ClaudeCodeError, StreamJsonLineError};
 pub use home::{ClaudeHomeLayout, ClaudeHomeSeedOutcome};
+pub use mount_points::ClaudeMountPoints;
 pub use stream_json::{parse_stream_json_lines, StreamJsonLine, StreamJsonLineOutcome};
 pub use stream_json::{
     ClaudeStreamEvent, ClaudeStreamJsonErrorCode, ClaudeStreamJsonEvent,

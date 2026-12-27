@@ -4,17 +4,6 @@ use serde_json::{json, Value};
 
 use super::*;
 
-#[cfg(unix)]
-#[test]
-fn worktree_creation_hook_uses_the_blocking_exit_code() {
-    let output = std::process::Command::new("/bin/sh")
-        .args(["-c", NO_COPIES])
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(2));
-    assert!(output.stdout.is_empty());
-}
-
 #[test]
 fn a_rule_keeps_its_folder_when_it_moves_to_another_file() {
     let home = Some(Path::new("/home/me/.claude"));

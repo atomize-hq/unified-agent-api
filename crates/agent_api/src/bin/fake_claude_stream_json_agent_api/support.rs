@@ -337,7 +337,7 @@ pub(crate) fn permission_mode(args: &[String]) -> &'static str {
 
 /// Answers as Claude Code does, from the arguments and `FAKE_CLAUDE_USER_SETTINGS`. A setting with the name
 /// `wrong` has a value that Claude Code does not accept, and `FAKE_CLAUDE_ADMINISTRATOR` replaces the managed
-/// settings. `FAKE_CLAUDE_MCP_SERVERS` is the answer to the question for the MCP servers.
+/// settings, while `FAKE_CLAUDE_ADMINISTRATOR_ADDS` is merged into them. `FAKE_CLAUDE_MCP_SERVERS` is the answer to the question for the MCP servers.
 pub(crate) fn answer_question(args: &[String], out: &mut dyn Write) -> io::Result<()> {
     let mut question = String::new();
     io::stdin().read_line(&mut question)?;
@@ -373,6 +373,9 @@ fn settings_answer(
         managed.remove("disableAllHooks");
     }
     let mut managed = given("FAKE_CLAUDE_ADMINISTRATOR").or(managed);
+    if let (Some(managed), Some(theirs)) = (&mut managed, given("FAKE_CLAUDE_ADMINISTRATOR_ADDS")) {
+        merge(managed, &theirs);
+    }
     // The real program takes this one out.
     if let Some(sandbox) = managed
         .as_mut()
