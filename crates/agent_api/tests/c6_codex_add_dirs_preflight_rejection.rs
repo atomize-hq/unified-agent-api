@@ -99,7 +99,7 @@ async fn exec_add_dirs_preflight_rejection_beats_external_sandbox_startup_stream
 
 #[cfg(unix)]
 #[tokio::test]
-async fn exec_add_dirs_slow_supported_probe_is_not_limited_by_run_timeout() {
+async fn exec_add_dirs_slow_probe_counts_in_the_time_limit_of_the_run() {
     let fixture = add_dirs_fixture();
     let fixture_backend =
         build_probe_only_backend(AddDirProbeMode::SlowSupported, base_env(), None, false);
@@ -107,39 +107,24 @@ async fn exec_add_dirs_slow_supported_probe_is_not_limited_by_run_timeout() {
     // Shorter than the three slow answers together, and long enough for the test of the sandbox.
     request.timeout = Some(std::time::Duration::from_millis(400));
 
-    let handle = tokio::time::timeout(
-        std::time::Duration::from_secs(1),
-        fixture_backend.backend.run(request),
-    )
-    .await
-    .expect("slow probe should still let backend.run return a handle")
-    .expect("slow supported probe should not preflight-reject add-dirs");
-
-    let mut events = handle.events;
-    let seen = drain_to_none(events.as_mut(), STREAM_TIMEOUT).await;
-    assert!(
-        !seen
-            .iter()
-            .any(|event| { event.message.as_deref() == Some(ADD_DIRS_RUNTIME_REJECTION_MESSAGE) }),
-        "slow supported probes must not be misclassified as add-dir runtime rejection"
-    );
-
+    let handle = fixture_backend.backend.run(request).await.unwrap();
+    drop(handle.events);
     let completion = tokio::time::timeout(STREAM_TIMEOUT, handle.completion)
         .await
         .expect("completion resolves")
-        .expect_err("the spawned program exits non-zero");
+        .expect_err("the limit is over before the run can start");
     assert!(
-        matches!(&completion, AgentWrapperError::Backend { message, reason: AgentWrapperErrorReason::Crashed }
-            if message.starts_with("codex exited non-zero:")),
-        "the program's own non-zero exit proves that it ran: {completion:?}"
+        matches!(
+            &completion,
+            AgentWrapperError::Backend {
+                reason: AgentWrapperErrorReason::TimedOut,
+                ..
+            }
+        ),
+        "{completion:?}"
     );
-
-    let exec_log = std::fs::read_to_string(&fixture_backend.exec_log)
-        .expect("spawned exec path should be recorded");
-    assert!(
-        exec_log.contains("exec"),
-        "expected fake codex exec path to run after successful probe"
-    );
+    let exec_log = std::fs::read_to_string(&fixture_backend.exec_log).unwrap_or_default();
+    assert!(!exec_log.contains("exec"), "{exec_log}");
 }
 
 #[cfg(unix)]

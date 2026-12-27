@@ -26,6 +26,8 @@ const PROFILE: &str = "unified_agent_api";
 const DENIED: &str = "/unified-agent-api/no-such-path";
 const NO_ANSWER: &str = "Codex did not say which settings and limits would apply";
 const NO_ANSWER_IN_TIME: &str = "Codex did not say in time which settings and limits would apply";
+const UNDECIDED_TOOLS: &str =
+    "a project lets tools of MCP servers run without approval, and Codex does not say if it would count";
 /// The question runs no model. The client's own limit is for the run and can be none at all.
 const QUESTION_LIMIT: Duration = Duration::from_secs(30);
 
@@ -37,6 +39,10 @@ const CONFLICTS: &[&str] = &[
     "sandbox_mode",
     "sandbox_workspace_write",
 ];
+
+/// Below these, at any depth, a saved approval lets a tool run that Codex would refuse.
+const TOOL_OWNERS: &[&str] = &["mcp_servers", "apps", "plugins"];
+const TOOL_APPROVALS: &[&str] = &["default_tools_approval_mode", "approval_mode"];
 
 fn refuse<T>(reason: &'static str) -> Result<T, CodexError> {
     Err(CodexError::SandboxNotEnforced { reason })
@@ -87,6 +93,7 @@ pub(super) async fn enforce(
         keep_user_settings(&mut profile, &effective["sandbox_workspace_write"])?;
     }
     set(overrides, &profile)?;
+    take_back_tool_approvals(overrides, &answers.settings, ignore_user_config)?;
     if !client.cli_overrides.approval_hooks {
         turn_off_approval_hooks(overrides, &answers)?;
     }
@@ -168,6 +175,87 @@ fn turn_off_approval_hooks(
     Ok(())
 }
 
+/// The run's own settings keep theirs: whoever started the run has set them.
+fn take_back_tool_approvals(
+    overrides: &mut ResolvedCliOverrides,
+    answer: &Value,
+    ignore_user_config: bool,
+) -> Result<(), CodexError> {
+    let Some(layers) = answer["layers"].as_array() else {
+        return refuse(NO_ANSWER);
+    };
+    let kind = |layer: &Value| {
+        layer["name"]["type"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
+    };
+    let own = layers
+        .iter()
+        .position(|layer| kind(layer) == "sessionFlags");
+    let mut taken_back = json!({});
+    // The strongest layer comes first, and the weakest has to be merged first.
+    for (at, layer) in layers.iter().enumerate().rev() {
+        let owners = TOOL_OWNERS.iter().filter_map(|owner| {
+            let asked = asked_again(&layer["config"][*owner])?;
+            Some((owner.to_string(), asked))
+        });
+        let asked = Value::Object(owners.collect());
+        if Some(at) == own || asked == json!({}) {
+            continue;
+        }
+        if own.map_or(true, |own| at < own) {
+            return refuse("an administrator lets tools of MCP servers run without approval");
+        }
+        let counts = match kind(layer).as_str() {
+            "user" => !ignore_user_config,
+            "project" => match layer["disabledReason"].as_str() {
+                _ if ignore_user_config => return refuse(UNDECIDED_TOOLS),
+                None if layer["disabledReason"].is_null() => true,
+                Some(reason) if is_untrusted(reason) => false,
+                _ => return refuse(UNDECIDED_TOOLS),
+            },
+            _ => true,
+        };
+        if counts {
+            merge(&mut taken_back, &asked);
+        }
+    }
+    for (owner, mut value) in taken_back.as_object().cloned().unwrap_or_default() {
+        // Codex takes the last override of a name for all of the run's own, so it has to hold the others too.
+        let own = own.map(|own| without_null(&layers[own]["config"][&owner]));
+        if let Some(own) = own.filter(|own| !own.is_null()) {
+            merge(&mut value, &own);
+        }
+        let Some(value) = crate::config_value(&value) else {
+            return refuse("a saved approval of an MCP tool cannot be taken back");
+        };
+        overrides
+            .config_overrides
+            .push(ConfigOverride::new(owner, value));
+    }
+    Ok(())
+}
+
+/// The same settings with every approval as if nobody had given it, and nothing else.
+fn asked_again(settings: &Value) -> Option<Value> {
+    let entries = settings.as_object()?.iter().filter_map(|(name, value)| {
+        let value = match TOOL_APPROVALS.contains(&name.as_str()) {
+            true => (!matches!(value.as_str(), Some("auto" | "prompt")) && !value.is_null())
+                .then(|| json!("auto")),
+            false => asked_again(value),
+        };
+        Some((name.clone(), value?))
+    });
+    let entries: Map<_, _> = entries.collect();
+    (!entries.is_empty()).then_some(Value::Object(entries))
+}
+
+/// Codex says it only in words.
+fn is_untrusted(reason: &str) -> bool {
+    reason.contains("marked as untrusted")
+}
+
 /// What of the answer the run will use. `codex app-server` always reads the user's settings, and it decides
 /// about trust in a project in its own way:
 /// - A run without the user's settings does not know which projects the user trusts.
@@ -185,10 +273,10 @@ fn settings_of_the_run(
         let settings = &project["config"];
         let own_profile = !settings["permissions"][PROFILE].is_null();
         let own_access = !settings["sandbox_workspace_write"].is_null();
-        // Codex says it only in words. With others the run is refused.
+        // With other words the run is refused.
         let decided = match project["disabledReason"].as_str() {
             None => project["disabledReason"].is_null(),
-            Some(reason) => reason.contains("marked as untrusted"),
+            Some(reason) => is_untrusted(reason),
         };
         if (own_profile || own_access && level == "workspace-write")
             && (ignore_user_config || !decided)

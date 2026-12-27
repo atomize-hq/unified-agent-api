@@ -325,10 +325,7 @@ pub(super) async fn spawn_exec_flow(
                 &working_dir,
                 Some(&custody),
             );
-        let capabilities = match continued.as_ref().map(Continued::selector) {
-            Some(super::SessionSelectorV1::Last) => budget.bounds(&custody, probe).await?,
-            _ => probe.await,
-        };
+        let capabilities = budget.bounds(&custody, probe).await?;
         if !capabilities.guard_add_dir().is_supported() {
             return Err(super::CodexBackendError::AddDirsRejectedByRuntime);
         }
@@ -340,7 +337,7 @@ pub(super) async fn spawn_exec_flow(
 
     // Codex crate treats `Duration::ZERO` as “no timeout”. It counts from the moment the program
     // exists, so a run of several programs leaves the limit to the budget.
-    let mut looked_up = false;
+    builder = builder.timeout(Duration::ZERO);
     let source = match continued.as_ref().map(Continued::selector) {
         None => None,
         Some(super::SessionSelectorV1::Id { id }) => Some(id.clone()),
@@ -353,16 +350,9 @@ pub(super) async fn spawn_exec_flow(
                 lookup_custody,
                 budget,
             );
-            let id = id.await?;
-            looked_up = true;
-            Some(id)
+            Some(id.await?)
         }
     };
-    let budgeted = looked_up || enforced;
-    builder = builder.timeout(match effective_timeout {
-        Some(limit) if !budgeted => limit,
-        _ => Duration::ZERO,
-    });
     builder = builder.add_dirs(add_dirs);
 
     let client = builder.build();
@@ -407,12 +397,10 @@ pub(super) async fn spawn_exec_flow(
             }
         }
     };
-    let handle = if budgeted {
-        budget.bounds(&custody, run).await?
-    } else {
-        run.await
-    }
-    .map_err(super::CodexBackendError::Exec)?;
+    let handle = budget
+        .bounds(&custody, run)
+        .await?
+        .map_err(super::CodexBackendError::Exec)?;
 
     let codex::ExecStreamControl {
         events,
@@ -437,12 +425,7 @@ pub(super) async fn spawn_exec_flow(
         waits_on_event_classification.then(EventObservabilitySignal::default);
     tokio::spawn(async move {
         let mut events_done_rx = Some(events_done_rx);
-        let outcome = if budgeted {
-            budget.bounds(&custody, completion).await
-        } else {
-            Ok(completion.await)
-        };
-        let outcome = match outcome {
+        let outcome = match budget.bounds(&custody, completion).await {
             Ok(outcome) => outcome,
             Err(error) => {
                 let _ = completion_tx.send(Err(error));

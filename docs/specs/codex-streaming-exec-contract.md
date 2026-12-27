@@ -138,6 +138,13 @@ with `--config hooks.state={...}`. It repeats the other entries of the user's `h
 the last one. The run MUST fail as above when an administrator set the hook, as it cannot be turned off. With
 `CodexClientBuilder::approval_hooks(true)`, which is `agent_api.exec.approval_hooks.v1`, all of them stay on.
 
+**Tools of MCP servers.** With the approval policy `never`, Codex runs a tool only when its server says that it just
+reads, or says that it is neither destructive nor open to the world. A `default_tools_approval_mode` or
+`approval_mode` of `approve`, below `mcp_servers`, `apps` or `plugins`, lets every tool run. At a chosen level the
+wrapper MUST set each such saved value back to `auto` for the run, with `--config`. It leaves out layers that do not
+count, and fails the run as above when it cannot tell for a project, or when an administrator set the value, as that
+cannot be taken back. Values that the host gave the crate itself stay. Without a level the saved ones count.
+
 **Time limits.** The question may take 30 seconds. In the crate the client's own limit counts for it when that is
 shorter and not zero, and the run then gets the client's own in full. A question that takes longer is stopped, and
 the run MUST fail as above and not with `Timeout`, so that the caller knows that no run was started. A time limit
@@ -414,11 +421,10 @@ no setting. Without a match the run fails with `no session found` and exec is ne
 lookup itself fails, which includes exiting badly, so does the run; it MUST NOT fall back to `--last`.
 An id that is blank or starts with `-`, from the lookup or from the caller, MUST NOT reach exec,
 which could read it as an option. A Codex without `thread/list`
-therefore cannot resume `last`. One time limit covers the whole run, counted from the caller's
-request: the checks that extra folders need, the lookup, the start of exec and exec itself. Nothing
-begins once it has passed, and whatever was running is gone before the timeout is reported. Every
-other streaming run counts its timeout from the start of exec's process, except that with the safety levels
-`read_only` and `workspace_write` it counts from the caller's request too. Cancellation stops the
+therefore cannot resume `last`. One time limit covers every run as a whole, counted from the caller's
+request: the test of the sandbox, the checks that extra folders need, the lookup, the start of exec and exec
+itself. Nothing begins once it has passed, and whatever was running is gone before the timeout is reported.
+Cancellation stops the
 lookup, and process observations report its process before the one that starts the sandbox, and that one before the run's own. An id that names no
 session, including one that disappears after the lookup, is recognised by Codex's `no rollout found`
 as well as by its earlier wording.

@@ -14,7 +14,7 @@ const NAME: &str = "UNIFIED_AGENT_API_PROCESS";
 
 /// What only the processes of one child have in their environment.
 #[derive(Debug)]
-pub(crate) struct Mark(String);
+pub(crate) struct Mark(#[cfg_attr(not(target_os = "linux"), allow(dead_code))] String);
 
 impl Mark {
     pub(crate) fn put_on(command: &mut Command) -> Self {
@@ -30,10 +30,10 @@ impl Mark {
         Self(value)
     }
 
-    /// Ends what is left when the child did not end by itself. A child that did has cleaned up, and what it
-    /// left running was meant to stay.
-    pub(crate) fn end_leftovers(&self, status: Option<&ExitStatus>) {
-        if status.is_some_and(|status| status.code().is_some()) {
+    /// Ends what is left when the child did not end by itself, or only because it was `stopped`. A child that
+    /// did has cleaned up, and what it left running was meant to stay.
+    pub(crate) fn end_leftovers(&self, status: Option<&ExitStatus>, stopped: bool) {
+        if !stopped && status.is_some_and(|status| status.code().is_some()) {
             return;
         }
         // What is found could start something else before it ends.
