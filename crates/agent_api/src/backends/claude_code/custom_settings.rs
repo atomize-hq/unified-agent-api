@@ -27,6 +27,7 @@ const REFUSED: &[&str] = &[
     "effortLevel",
     "lockedEffortLevel",
     "maxEffortLevel",
+    "alwaysThinkingEnabled",
     "modelSettings",
     "ultracode",
     // The run has an environment of its own, and names in here decide the model, the effort and more.
@@ -42,6 +43,8 @@ const REFUSED: &[&str] = &[
     "skipAutoPermissionPrompt",
     "skipDangerousModePermissionPrompt",
     "askUserQuestionTimeout",
+    "dialogExpiry",
+    "isolatePeerMachines",
     // Turning hooks on again also brings back an approval hook.
     "disableAllHooks",
     // A plugin can hold an approval hook, and Claude Code asks nobody whether to trust it.
@@ -130,6 +133,9 @@ mod tests {
             "allowClaudeInChromeWithManagedMcp",
             "pluginRedirects",
             "disableReplyCheck",
+            "alwaysThinkingEnabled",
+            "dialogExpiry",
+            "isolatePeerMachines",
             // Not in the program's own list of settings.
             "additionalDirectoryConfigRoots",
             "allowedAdminConsoleOrgUUIDs",

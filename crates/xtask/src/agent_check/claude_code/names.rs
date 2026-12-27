@@ -51,7 +51,8 @@ pub fn read(
     for some in events.chunks(AT_ONCE) {
         // An event that it does not know is left out.
         let given: Map<_, _> = some.iter().map(|name| (name.clone(), json!([]))).collect();
-        let answer = taken(program, home, &json!({ "hooks": given }))?.unwrap_or_default();
+        let answer = taken(program, home, &json!({ "hooks": given }))?;
+        let answer = answer.ok_or("Claude Code took none of the names of hook events")?;
         let events = answer["hooks"].as_object().into_iter().flatten();
         names.extend(events.map(|(event, _)| format!("hooks.{event}")));
     }

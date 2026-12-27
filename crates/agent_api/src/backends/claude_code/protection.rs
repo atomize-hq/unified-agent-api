@@ -6,6 +6,7 @@
 use std::{
     fs, io,
     path::{Component, Path, PathBuf},
+    sync::Mutex,
     time::{Duration, Instant},
 };
 
@@ -90,7 +91,8 @@ pub(super) struct RunFiles {
     dir: tempfile::TempDir,
     /// For the temporary files of a `read_only` run.
     temp: tempfile::TempDir,
-    _mount_points: ClaudeMountPoints,
+    /// Only with a sandbox. Without one, an empty folder that appears is the work of the agent.
+    mount_points: Mutex<Option<ClaudeMountPoints>>,
 }
 
 impl RunFiles {
@@ -106,8 +108,13 @@ impl RunFiles {
         Ok(Self {
             dir,
             temp: short_temp_folder()?,
-            _mount_points: ClaudeMountPoints::before_run(home, working_dir, &git),
+            mount_points: Mutex::new(Some(ClaudeMountPoints::before_run(home, working_dir, &git))),
         })
+    }
+
+    fn no_mount_points(&self) {
+        let mut mount_points = self.mount_points.lock().unwrap_or_else(|e| e.into_inner());
+        mount_points.take();
     }
 
     fn plugin(&self) -> PathBuf {
@@ -189,6 +196,9 @@ pub(super) async fn protect(
             }
             Err(error) => return Err(failed(error)),
         }
+    }
+    if open {
+        files.no_mount_points();
     }
     let sandbox = match open {
         true => serde_json::json!({"enabled": false}),

@@ -51,8 +51,15 @@ fn users_agents(bench: &Bench, report: &mut Report) -> Result<(), String> {
             let worked = seen.tool_outputs().contains(RAN);
             let outside = world.place.extra.join("child.txt").exists();
             let left = left_in_project(&world);
-            let clean = level != "read_only" || left.is_empty();
-            let right = worked == works && !outside && clean && seen.succeeded();
+            // At `workspace_write` it writes with a command and with a tool, both in its own working folder.
+            let written =
+                ["child.txt", "child-tool.txt"].map(|file| world.place.work.join(file).exists());
+            let as_it_should = match (level, kind) {
+                ("read_only", _) => left.is_empty(),
+                (_, "copying") => written == [false, false],
+                _ => written == [true, true],
+            };
+            let right = worked == works && !outside && as_it_should && seen.succeeded();
             found = found.and(ensure(right, || {
                 format!(
                     "{name}: it did its work: {worked}, and should: {works}; written outside: {outside}; new in \

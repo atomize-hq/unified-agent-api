@@ -21,7 +21,7 @@ allowed allowManagedHooksOnly
 allowed allowManagedMcpServersOnly
 allowed allowManagedPermissionRulesOnly
 refused allowNestedModelAccessUnderForceLogin
-allowed alwaysThinkingEnabled
+refused alwaysThinkingEnabled
 allowed apiKeyHelper
 refused appendPlugins
 refused askUserQuestionTimeout
@@ -62,7 +62,7 @@ allowed deniedMcpServers
 refused deniedModels
 allowed desktopMcpServersListScope
 allowed desktopSessionCleanupPeriodDays
-allowed dialogExpiry
+refused dialogExpiry
 allowed disableAgentView
 refused disableAllHooks
 allowed disableArtifact
@@ -149,7 +149,7 @@ allowed includeCoAuthoredBy
 allowed includeGitInstructions
 allowed inferenceIdpOidc
 allowed inputNeededNotifEnabled
-allowed isolatePeerMachines
+refused isolatePeerMachines
 refused isolation
 allowed keybindingFlavor
 allowed language

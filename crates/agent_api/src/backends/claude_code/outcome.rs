@@ -18,8 +18,12 @@ pub(super) struct Outcome {
     refused: Option<String>,
     /// Whether a result was printed, or may have been in a line that nobody could read.
     pub(super) has_result: bool,
-    pub(super) usage: Option<AgentWrapperUsage>,
+    usage: Option<AgentWrapperUsage>,
     usage_lost: bool,
+    /// How many results that count only for themselves were read.
+    counted: u64,
+    /// Since the last result.
+    line_lost: bool,
     pub(super) failure: Option<Failure>,
 }
 
@@ -60,12 +64,24 @@ impl Outcome {
     }
 
     fn read_usage(&mut self, raw: &Value) {
+        self.line_lost = false;
         let next = usage::of_result(raw);
-        if raw.get("model_usage_since_last_result").is_none() {
+        let Some(since_last) = raw.get("model_usage_since_last_result") else {
             self.usage = next;
             return;
+        };
+        // The numbers show when one did not arrive, and its usage is in no other.
+        let is_next = raw["result_index"].as_u64() == Some(self.counted);
+        self.counted += 1;
+        // Claude Code used nothing.
+        if is_next
+            && since_last
+                .as_object()
+                .is_some_and(|models| models.is_empty())
+        {
+            return;
         }
-        self.usage_lost |= next.is_none();
+        self.usage_lost |= next.is_none() || !is_next;
         if self.usage_lost {
             self.usage = None;
         } else if let (Some(total), Some(next)) = (&mut self.usage, &next) {
@@ -76,6 +92,17 @@ impl Outcome {
         } else {
             self.usage = next;
         }
+    }
+
+    /// It may have been a result.
+    pub(super) fn lose_line(&mut self) {
+        self.has_result = true;
+        self.line_lost = true;
+    }
+
+    /// Of the whole run, or nothing.
+    pub(super) fn usage(&self) -> Option<AgentWrapperUsage> {
+        self.usage.filter(|_| !self.line_lost)
     }
 
     /// The answer as Claude Code names it, or else the last thing the model said.
@@ -98,40 +125,50 @@ mod tests {
     use claude_code::ClaudeStreamJsonParser;
     use serde_json::json;
 
+    /// The result of a recording, as the one with this number of its process.
+    fn recorded(name: &str, index: u64) -> Value {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../xtask/tests/recordings/claude_code/2.1.352")
+            .join(format!("{name}.jsonl"));
+        let text = std::fs::read_to_string(file).unwrap();
+        let mut result: Value = serde_json::from_str(text.lines().next_back().unwrap()).unwrap();
+        assert_eq!(result["type"], "result");
+        result["result_index"] = index.into();
+        result
+    }
+
+    fn input_tokens(lines: &[Value]) -> Option<u64> {
+        read(lines).usage().map(|usage| usage.input_tokens)
+    }
+
     #[test]
-    fn recorded_result_deltas_accumulate_within_one_process_only() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../xtask/tests/recordings/claude_code/2.1.352");
-        let mut parser = ClaudeStreamJsonParser::new();
-        let mut outcome = Outcome::default();
-        for (index, name) in ["run-session", "run-session-2"].iter().enumerate() {
-            let text = std::fs::read_to_string(root.join(format!("{name}.jsonl"))).unwrap();
-            let result = text
-                .lines()
-                .find_map(|line| {
-                    let event = parser.parse_line(line).unwrap()?;
-                    matches!(event, Event::ResultSuccess { .. }).then_some(event)
-                })
-                .unwrap();
-            // These recorded deltas also describe two consecutive results in one process.
-            outcome.read(&result);
-            let usage = outcome.usage.as_ref().unwrap();
-            assert_eq!(usage.input_tokens, 48_611 * (index as u64 + 1));
-            assert_eq!(usage.output_tokens, 7_393 * (index as u64 + 1));
-            if index == 0 {
-                let mut incomplete = result.raw().clone();
-                incomplete["model_usage_since_last_result"] = Value::Null;
-                outcome.read(&parser.parse_json(&incomplete).unwrap().unwrap());
-                assert!(outcome.usage.is_none());
-                outcome.read(&result);
-                assert!(
-                    outcome.usage.is_none(),
-                    "a later delta cannot fill a missing count"
-                );
-                outcome = Outcome::default();
-                outcome.read(&result);
-            }
-        }
+    fn results_that_count_only_for_themselves_add_up() {
+        let good = |index| recorded("run-session", index);
+        let failed = |index| recorded("run-server-error", index);
+        assert_eq!(input_tokens(&[good(0)]), Some(48_611));
+        assert_eq!(input_tokens(&[good(0), good(1)]), Some(2 * 48_611));
+        // This one used nothing, which is not the same as unknown.
+        assert_eq!(input_tokens(&[failed(0), good(1)]), Some(48_611));
+        assert_eq!(input_tokens(&[good(0), failed(1)]), Some(48_611));
+        assert_eq!(input_tokens(&[failed(0)]), None);
+    }
+
+    #[test]
+    fn a_result_that_is_missing_or_incomplete_leaves_no_usage() {
+        let good = |index| recorded("run-session", index);
+        let mut incomplete = good(1);
+        incomplete["model_usage_since_last_result"] = Value::Null;
+        assert_eq!(input_tokens(&[good(0), incomplete, good(2)]), None);
+        assert_eq!(input_tokens(&[good(1)]), None);
+        assert_eq!(input_tokens(&[good(0), good(2), good(3)]), None);
+
+        let mut outcome = read(&[good(0)]);
+        outcome.lose_line();
+        assert!(outcome.usage().is_none(), "it may have been a result");
+        // The next number tells that it was none.
+        let event = ClaudeStreamJsonParser::new().parse_json(&good(1)).unwrap();
+        outcome.read(&event.unwrap());
+        assert_eq!(outcome.usage().unwrap().input_tokens, 2 * 48_611);
     }
 
     fn read(lines: &[Value]) -> Outcome {
@@ -166,7 +203,7 @@ mod tests {
             result("", 3),
         ]);
         assert_eq!(outcome.final_text().as_deref(), Some("done"));
-        assert_eq!(outcome.usage.unwrap().input_tokens, 3);
+        assert_eq!(outcome.usage().unwrap().input_tokens, 3);
         assert_eq!(outcome.failure, None);
         // An earlier count is not the one of the whole run.
         let mut last = result("done", 4);
@@ -174,7 +211,7 @@ mod tests {
             .as_object_mut()
             .unwrap()
             .remove("thinkingTokens");
-        assert!(read(&[result("done", 2), last]).usage.is_none());
+        assert!(read(&[result("done", 2), last]).usage().is_none());
     }
 
     #[test]

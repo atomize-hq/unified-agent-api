@@ -50,10 +50,10 @@ and `_`.
 
 | What it would decide | Refused |
 |---|---|
-| Model and effort | `model`, `fallbackModel`, `modelOverrides`, `availableModels`, `availableModelsMatch`, `deniedModels`, `modelCatalogUrl`, `modelCatalogPublicKey`, `enforceAvailableModels`, `switchModelsOnFlag`, `fastMode`, `agent`, `effortLevel`, `lockedEffortLevel`, `maxEffortLevel`, `modelSettings`, `ultracode` |
+| Model and effort | `model`, `fallbackModel`, `modelOverrides`, `availableModels`, `availableModelsMatch`, `deniedModels`, `modelCatalogUrl`, `modelCatalogPublicKey`, `enforceAvailableModels`, `switchModelsOnFlag`, `fastMode`, `agent`, `effortLevel`, `lockedEffortLevel`, `maxEffortLevel`, `alwaysThinkingEnabled`, `modelSettings`, `ultracode` |
 | All of it, through the environment | `env`. A run has an environment of its own |
 | Safety level and extra folders | `permissions`, `sandbox`, `isolation`, `processWrapper` |
-| Approvals | `autoMode`, `useAutoModeDuringPlan`, `skipAutoPermissionPrompt`, `skipDangerousModePermissionPrompt`, `askUserQuestionTimeout` |
+| Approvals | `autoMode`, `useAutoModeDuringPlan`, `skipAutoPermissionPrompt`, `skipDangerousModePermissionPrompt`, `askUserQuestionTimeout`, `dialogExpiry`, `isolatePeerMachines` |
 | Approvals, through a hook | See the next section |
 | Who else can prompt or answer | `crossSessionInbound`, `channelsEnabled`, `allowedChannelPlugins`, `remoteControlAtStartup`, `remoteControl`, `remoteTools`, `disableReplyCheck` |
 | Model access or safety policy, also when honored only from managed settings | `allowedProviders`, `allowedAdminConsoleOrgUUIDs`, `allowNestedModelAccessUnderForceLogin`, `allowClaudeInChromeWithManagedMcp` |

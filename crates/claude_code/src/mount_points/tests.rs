@@ -1,6 +1,8 @@
 #![cfg(unix)]
 use std::{fs, os::unix::fs::symlink, path::Path};
 
+use rustix::fs::{flock, FlockOperation};
+
 use super::*;
 
 fn begin(home: &Path) -> Leftovers {
@@ -119,11 +121,10 @@ fn the_home_can_be_the_working_folder() {
 fn the_next_run_cleans_up_after_one_that_died() {
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
-    let mut died = begin(home);
+    let died = begin(home);
     make_all(home);
     // Stands for the end of the whole program: the lock goes, and nobody cleans up.
-    let list = died.list_for_test();
-    rustix::fs::flock(&list, rustix::fs::FlockOperation::Unlock).unwrap();
+    flock(&died.lock, FlockOperation::Unlock).unwrap();
     std::mem::forget(died);
     drop(begin(home));
     assert!(there(home).is_empty());
@@ -145,4 +146,89 @@ fn the_folder_for_copies_goes_only_when_it_is_new_and_empty() {
     fs::create_dir_all(copies.join("one")).unwrap();
     drop(run);
     assert!(copies.join("one").is_dir());
+}
+
+/// As a service with a private `/tmp`, or one in a container.
+#[test]
+fn a_run_with_another_folder_for_temporary_files_takes_nothing_from_one_that_goes_on() {
+    let (home, own, other) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let home = home.path();
+    let begin_in = |shared: &Path| Leftovers::before_with(shared, home, "home", IN_HOME).unwrap();
+    let first = begin_in(own.path());
+    // It begins before anything was made, so for itself all of it would be new.
+    let second = begin_in(other.path());
+    make_all(home);
+    let all = there(home);
+    drop(second);
+    assert_eq!(there(home), all);
+    drop(first);
+    assert!(there(home).is_empty());
+
+    // The one that ends last knows nothing. The next one that does cleans up.
+    let first = begin_in(own.path());
+    let second = begin_in(other.path());
+    make_all(home);
+    drop(first);
+    drop(second);
+    assert_eq!(there(home), all);
+    drop(begin_in(own.path()));
+    assert!(there(home).is_empty());
+    for shared in [own, other] {
+        assert_eq!(fs::read_dir(shared.path()).unwrap().count(), 0);
+    }
+}
+
+#[test]
+fn a_file_of_the_user_with_a_second_name_in_the_shared_folder_stays_as_it_is() {
+    let (home, shared) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let begin = || Leftovers::before_with(shared.path(), home.path(), "home", IN_HOME).unwrap();
+    let run = begin();
+    let list = fs::read_dir(shared.path()).unwrap().next().unwrap();
+    let list = list.unwrap().path();
+    drop(run);
+    let own = shared.path().join("own");
+    fs::write(&own, "a key").unwrap();
+    fs::hard_link(&own, &list).unwrap();
+    drop(begin());
+    assert_eq!(fs::read_to_string(&own).unwrap(), "a key");
+}
+
+#[test]
+fn a_run_does_not_wait_for_whoever_keeps_the_lock_to_itself() {
+    let home = tempfile::tempdir().unwrap();
+    let held = fs::File::open(home.path()).unwrap();
+    flock(&held, FlockOperation::NonBlockingLockExclusive).unwrap();
+    let started = std::time::Instant::now();
+    assert!(Leftovers::before(home.path(), "home", IN_HOME).is_none());
+    assert!(started.elapsed() < std::time::Duration::from_secs(3));
+}
+
+/// A command of the run may do it, and would wait for ever.
+#[test]
+fn a_command_can_lock_the_working_folder() {
+    let work = tempfile::tempdir().unwrap();
+    let run = ClaudeMountPoints::before_run(None, Some(work.path()), &[]);
+    let folder = fs::File::open(work.path()).unwrap();
+    flock(&folder, FlockOperation::NonBlockingLockExclusive).unwrap();
+    drop(run);
+}
+
+/// As in two linked worktrees of one project.
+#[test]
+fn runs_in_different_folders_can_share_a_git_folder() {
+    let (first, second) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let git = [first.path().join(".git")];
+    fs::create_dir(&git[0]).unwrap();
+    let begin = |work: &Path| ClaudeMountPoints::before_run(None, Some(work), &git);
+    let (one, other) = (begin(first.path()), begin(second.path()));
+    let copies = git[0].join("worktrees");
+    fs::create_dir(&copies).unwrap();
+    drop(one);
+    assert!(copies.exists());
+    drop(other);
+    assert!(!copies.exists());
 }

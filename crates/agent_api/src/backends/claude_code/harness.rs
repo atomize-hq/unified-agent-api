@@ -493,7 +493,7 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
                     Ok(ClaudeBackendEvent::Stream(event))
                 }
                 Err(err) => {
-                    lock(&reader).has_result = true;
+                    lock(&reader).lose_line();
                     Err(ClaudeBackendError::StreamParse(err))
                 }
             });
@@ -531,7 +531,7 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
                 Ok(ClaudeBackendCompletion {
                     status,
                     final_text: outcome.final_text(),
-                    usage: outcome.usage,
+                    usage: outcome.usage(),
                     failure,
                 })
             });

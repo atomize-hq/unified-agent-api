@@ -1,7 +1,7 @@
 use super::*;
 
 #[cfg(unix)]
-async fn settled_cli_cleans_home_without_consuming_events(cancel: bool) {
+async fn settled_cli_cleans_home_without_consuming_events(cancel: bool, sandbox: bool) {
     use std::{fs, os::unix::fs::PermissionsExt, time::Duration};
 
     let root = tempfile::tempdir().unwrap();
@@ -25,6 +25,10 @@ async fn settled_cli_cleans_home_without_consuming_events(cancel: bool) {
     fs::write(
         &binary,
         "#!/bin/sh\n\
+         input=$(cat)\n\
+         case $input in *get_settings*)\n\
+         echo \"$SETTINGS\"; exit;;\n\
+         esac\n\
          for folder in $MOUNT_POINTS; do mkdir -p \"$HOME/$folder\"; done\n\
          if [ \"$WAIT_FOR_CANCEL\" = true ]; then exec tail -f /dev/null; fi\n\
          cat \"$RECORDING\"\n",
@@ -39,15 +43,22 @@ async fn settled_cli_cleans_home_without_consuming_events(cancel: bool) {
     let request = AgentWrapperRunRequest {
         prompt: "go".into(),
         working_dir: Some(root.path().into()),
-        extensions: [(
-            "agent_api.exec.safety_level.v1".into(),
-            "full_access".into(),
-        )]
-        .into(),
+        extensions: match sandbox {
+            true => [].into(),
+            false => [(
+                "agent_api.exec.safety_level.v1".into(),
+                "full_access".into(),
+            )]
+            .into(),
+        },
         ..Default::default()
     };
     let recording = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../xtask/tests/recordings/claude_code/2.1.352/fork.jsonl");
+    let effective = serde_json::json!({"sandbox": {"enabled": true, "failIfUnavailable": true,
+        "allowUnsandboxedCommands": false, "filesystem": {"disabled": false}, "allowAppleEvents": false}});
+    let answer = serde_json::json!({"type": "control_response",
+        "response": {"response": {"effective": effective, "sources": []}}});
     let normalized = NormalizedRequest {
         agent_kind: adapter.kind(),
         prompt: request.prompt.clone(),
@@ -56,6 +67,11 @@ async fn settled_cli_cleans_home_without_consuming_events(cancel: bool) {
         effective_timeout: Some(Duration::from_secs(10)),
         env: [
             ("HOME".into(), home.display().to_string()),
+            (
+                "PATH".into(),
+                crate::backends::test_support::fake_sandbox::path(),
+            ),
+            ("SETTINGS".into(), answer.to_string()),
             ("MOUNT_POINTS".into(), folders.join(" ")),
             ("WAIT_FOR_CANCEL".into(), cancel.to_string()),
             ("RECORDING".into(), recording.display().to_string()),
@@ -78,6 +94,16 @@ async fn settled_cli_cleans_home_without_consuming_events(cancel: bool) {
         .await
         .expect("the CLI and its pipes settle")
         .unwrap();
+    if !sandbox {
+        // The sandbox makes none here, so these are the work of the agent.
+        drop(spawned);
+        drop(adapter);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        for name in folders {
+            assert!(home.join(name).is_dir(), "took {name} away");
+        }
+        return;
+    }
     // Neither the typed events nor backend completion has been polled. Cleanup must not wait for them.
     tokio::time::timeout(Duration::from_secs(2), async {
         while folders.iter().any(|name| home.join(name).exists()) {
@@ -98,13 +124,19 @@ async fn settled_cli_cleans_home_without_consuming_events(cancel: bool) {
 #[cfg(unix)]
 #[tokio::test]
 async fn finished_cli_cleans_home_before_buffered_events_are_consumed() {
-    settled_cli_cleans_home_without_consuming_events(false).await;
+    settled_cli_cleans_home_without_consuming_events(false, true).await;
 }
 
 #[cfg(unix)]
 #[tokio::test]
 async fn cancelled_cli_cleans_home_before_buffered_events_are_consumed() {
-    settled_cli_cleans_home_without_consuming_events(true).await;
+    settled_cli_cleans_home_without_consuming_events(true, true).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn without_a_sandbox_empty_folders_are_the_agents_and_stay() {
+    settled_cli_cleans_home_without_consuming_events(false, false).await;
 }
 
 /// A cancelled startup future can end before an admitted CLI process finishes writing its mount points.

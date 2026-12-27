@@ -50,7 +50,7 @@ pub(super) fn new_command_coverage() -> Vec<WrapperCommandCoverageV1> {
             &[],
             NEW_COMMAND_NOTE,
         ),
-        command(&["attach"], &[], &["id"], NEW_COMMAND_NOTE),
+        command(&["attach"], &[], &["id|name"], NEW_COMMAND_NOTE),
         command(&["auth"], &[], &[], NEW_COMMAND_NOTE),
         command(
             &["auth", "login"],
@@ -77,7 +77,7 @@ pub(super) fn new_command_coverage() -> Vec<WrapperCommandCoverageV1> {
         command(&["auto-mode", "reset"], &["--yes"], &[], NEW_COMMAND_NOTE),
         command(&["gateway"], &["--config", "--check"], &[], NEW_COMMAND_NOTE),
         command(&["import"], &["--dry-run", "--yes"], &[], NEW_COMMAND_NOTE),
-        command(&["logs"], &[], &["id"], NEW_COMMAND_NOTE),
+        command(&["logs"], &[], &["id|name"], NEW_COMMAND_NOTE),
         command(
             &["mcp", "login"],
             &["--no-browser"],

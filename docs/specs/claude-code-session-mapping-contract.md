@@ -130,12 +130,18 @@ also in that of the main repository.
 - The backend MUST take away those that were missing before the run started any program, with the folders around them, when
   all processes of the run and their pipes are gone. That holds for a run that failed to start, was cancelled or was dropped
   too, and MUST NOT wait until the caller has read all events.
-- It MUST take away only what is empty. What was there before, links, and files with content stay.
-- **It MUST NOT take away anything while another run with the same home or folder goes on**: removing a folder also takes it
-  out of every sandbox that uses it. The last of such runs removes what was missing before the first of them. For that, the
-  runs, also those of other programs, hold a lock on a file in `/tmp`, named after the user and the folder, which the last run
-  removes too. When a program dies, the next run cleans up for it.
-- Where no such file can be made, or the runs do not see the same `/tmp`, the empty folders stay.
+- It MUST take away only what is empty. What was there before, links, and files with content stay. An empty one of these that
+  somebody else makes while a run goes on, or after its program died, cannot be told apart and goes too.
+- **It MUST NOT take away anything while another run with the same home or git folder goes on**: removing a folder also
+  takes it out of every sandbox that uses it. The last of such runs removes what was missing before the first of them. For
+  that, the runs, also those of other programs, hold a shared `flock` on the home and on the git folder. For the working
+  folder it is on a file in `/tmp` instead, as a command of the run may lock the folder of a project itself. The names of
+  what was missing stand in a file in `/tmp`, which the last run removes. When a program dies, the next run cleans up for it.
+- A run that cannot have the lock within a moment, or does not see the file with the names, because it has a `/tmp` of its own,
+  MUST NOT remove anything. Then the empty folders can stay. Only below the working folder can runs with different `/tmp`
+  folders not see each other.
+- Without the sandbox (`full_access`, an external sandbox, or none on this computer) the backend MUST NOT remove anything:
+  there, an empty folder is the work of the agent.
 
 This adds no exception to the side-effects contract. A session that the user started without this library holds no lock.
 
@@ -247,8 +253,9 @@ Completion usage MUST cover only this run, including sub-agents, on fresh, resum
 For 2.1.274, `modelUsage` repeats this run's cumulative counts, so its last result decides.
 For 2.1.352, `modelUsage` includes earlier session turns; the backend MUST instead accumulate
 `model_usage_since_last_result` across the results of this process. It MUST NOT fall back to session totals
-when that field exists but is incomplete. Counts include cache reads and cache creation in input tokens,
-and expose cache reads separately. Incomplete counts yield no usage rather than a partial total.
+when that field exists but is incomplete. An empty one means that nothing was used. When `result_index` shows that
+a result did not arrive, or a line after the last result could not be read, there is no usage.
+Counts include cache reads and cache creation in input tokens, and expose cache reads separately. Incomplete counts yield no usage rather than a partial total.
 
 ## `agent_api.exec.external_sandbox.v1` mapping (dangerous; pinned)
 
