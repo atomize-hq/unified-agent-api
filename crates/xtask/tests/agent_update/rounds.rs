@@ -249,6 +249,10 @@ fn a_run_goes_on_from_the_failed_one_on_the_code_of_now() {
     assert_eq!(files["docs/newer.md"], "newer\n");
     assert_eq!(head(&world, &branch("")), failed);
     assert_eq!(world.branches(), [&branch(""), &branch("_2"), "main"]);
+
+    let output = world.update(&[OLD, "--continue"]);
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output));
+    assert!(text(&output).contains("_2 has passed already"));
     let logs = world.path("repo/target/agent-update");
     for run in ["", "_2"] {
         assert!(logs.join(format!("codex-{OLD}{run}/summary.md")).exists());

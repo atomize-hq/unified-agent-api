@@ -87,6 +87,11 @@ fn names(root: &Path, first: &str, go_on: bool) -> Result<(String, Option<String
     }
 }
 
+/// The first line of the commit that a run leaves when the version passes.
+pub fn passed_title(agent: &str, version: &semver::Version) -> String {
+    format!("feat({agent}): support {version}")
+}
+
 pub struct Place {
     pub root: PathBuf,
     pub copy: PathBuf,
@@ -106,6 +111,14 @@ impl Place {
         go_on: bool,
     ) -> Result<Self, String> {
         let (name, from) = names(&root, &format!("{agent}-{version}"), go_on)?;
+        if let Some(from) = &from {
+            let title = git(&root, &["log", "-1", "--format=%s", from], &[])?;
+            if title.trim() == passed_title(agent, version) {
+                return Err(format!(
+                    "{from} has passed already, so there is nothing to continue"
+                ));
+            }
+        }
         let logs = root.join("target/agent-update").join(&name);
         // Of a run that left no branch.
         if logs.exists() {

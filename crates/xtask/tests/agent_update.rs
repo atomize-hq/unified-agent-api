@@ -239,6 +239,8 @@ fn the_time_limit_ends_codex_and_all_it_started() {
         "{}",
         text(&output)
     );
+    // Each time, and it still gets another go.
+    assert_eq!(world.count("codex.log", "exec"), 3, "{}", text(&output));
     // What a command printed last is no count.
     assert!(text(&output).contains("Codex gave no number of tokens."));
     let child = world.left("child");

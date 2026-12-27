@@ -100,7 +100,7 @@ impl Work<'_> {
         }
         if !self.attempts.is_empty() {
             let attempts = (1..).zip(&self.attempts);
-            let attempts = attempts.map(|(number, attempt)| attempt.told(number, MOST_LINES));
+            let attempts = attempts.map(|(number, attempt)| attempt.told(number, MOST_LINES, MOST));
             page.push(format!(
                 "## What was tried\n\n{}\n\n{}",
                 self.worker,
@@ -146,7 +146,7 @@ impl Work<'_> {
             ),
         ] {
             if !items.is_empty() {
-                lines.push(format!("- {what}:\n  - {}", named(&items, "\n  - ")));
+                lines.push(format!("- {what}:\n  - {}", named(&items, MOST, "\n  - ")));
             }
         }
         for (what, names) in [
@@ -217,7 +217,7 @@ impl Work<'_> {
 
 impl Attempt {
     /// What it did, by itself and by the checks after it.
-    pub(super) fn told(&self, number: usize, lines: usize) -> String {
+    pub(super) fn told(&self, number: usize, lines: usize, names: usize) -> String {
         let mut parts = vec![format!(
             "### Attempt {number}\n\n{}",
             cost(self.took, self.tokens)
@@ -228,7 +228,7 @@ impl Attempt {
         parts.push(format!("It says:\n\n{}", quote(&self.said, lines)));
         parts.push(match self.files.is_empty() {
             true => "It changed no file.".into(),
-            false => format!("It changed: {}", some(&self.files, MOST, ", ")),
+            false => format!("It changed: {}", some(&self.files, names, ", ")),
         });
         match &self.change {
             None => parts.push("The checks did not run after it.".into()),
@@ -247,8 +247,9 @@ impl Attempt {
                     ),
                 ];
                 let results = results.iter().filter(|(_, items)| !items.is_empty());
-                let results = results
-                    .map(|(what, items)| format!("- {what}:\n  - {}", named(items, "\n  - ")));
+                let results = results.map(|(what, items)| {
+                    format!("- {what}:\n  - {}", named(items, names, "\n  - "))
+                });
                 parts.push(results.collect::<Vec<_>>().join("\n"));
             }
         }
@@ -256,12 +257,12 @@ impl Attempt {
     }
 }
 
-fn named(items: &[Item], between: &str) -> String {
+fn named(items: &[Item], most: usize, between: &str) -> String {
     let names = items.iter().map(|(check, what)| match what.is_empty() {
         true => format!("{check}: did not get to its end"),
         false => format!("{check}: {what}"),
     });
-    some(&names.collect::<Vec<_>>(), MOST, between)
+    some(&names.collect::<Vec<_>>(), most, between)
 }
 
 /// As one word of a shell.

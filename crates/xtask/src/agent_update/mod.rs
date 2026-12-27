@@ -39,8 +39,9 @@ use version::Version;
 
 /// So many rounds in a row may bring nothing new.
 const STALLED: usize = 3;
-/// So many lines of what each attempt said go to Codex, and so many bytes about earlier runs.
+/// So much goes to Codex: lines of what each attempt said, names in each list, and bytes about earlier runs.
 const SAID: usize = 40;
+const NAMES: usize = 200;
 const EARLIER: usize = 20_000;
 const SKILL: &str = ".claude/skills/update-agent/SKILL.md";
 
@@ -486,7 +487,8 @@ impl<'a> Work<'a> {
             attempt.tokens = answer.tokens;
             attempt.at_the_limit = matches!(answer.ended, process::Ended::AtTheLimit);
             attempt.said = answer.said;
-            if did_nothing && !answer.ended.well() {
+            // Without a sign-in or quota, another round ends the same way. At its limit it may do better next time.
+            if did_nothing && !answer.ended.well() && !attempt.at_the_limit {
                 self.gave_up = Some(format!(
                     "Codex failed and changed nothing. The end of its log:\n{}",
                     end_of(&logs.join("codex.log"))
@@ -525,7 +527,7 @@ impl<'a> Work<'a> {
         ];
         if !self.attempts.is_empty() {
             let attempts = (1..).zip(&self.attempts);
-            let attempts = attempts.map(|(number, attempt)| attempt.told(number, SAID));
+            let attempts = attempts.map(|(number, attempt)| attempt.told(number, SAID, NAMES));
             let attempts = attempts.collect::<Vec<_>>().join("\n\n");
             parts.push(format!(
                 "## What was tried in this run\n\nThe changes are in the repo. What each attempt says itself is no \
@@ -570,14 +572,13 @@ impl<'a> Work<'a> {
         let is_changed = !self.repo.changed(before, &self.repo.tree()?)?.is_empty();
         let summary = self.summary(version, passed, is_changed)?;
         let summary = if is_changed {
-            let title = if passed {
-                "support"
-            } else {
-                "failed update to"
-            };
-            let kind = if passed { "feat" } else { "wip" };
             let (agent, version) = (&self.args.agent, &self.args.version);
-            let mut message = format!("{kind}({agent}): {title} {version}\n\n{summary}");
+            let title = if passed {
+                place::passed_title(agent, version)
+            } else {
+                format!("wip({agent}): failed update to {version}")
+            };
+            let mut message = format!("{title}\n\n{summary}");
             if !self.earlier.is_empty() {
                 message += &format!("\n## Before this run\n\n{}\n", self.earlier);
             }
