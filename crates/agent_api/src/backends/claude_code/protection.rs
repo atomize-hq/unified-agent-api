@@ -292,7 +292,7 @@ pub(super) async fn protect(
             }
             managed["sandbox"]["filesystem"]["denyWrite"] = serde_json::json!(open.names());
             // Claude Code opens only its own folder in there, and `TMPDIR` of a command is this one.
-            let writable = no_edits(temp);
+            let writable = edits_in(temp);
             push(&mut managed["permissions"]["allow"], writable);
             let refuse =
                 serde_json::json!([{"hooks": [{"type": "command", "command": NO_COPIES}]}]);
@@ -358,7 +358,7 @@ fn memory_folders(answer: &Value, client: &ClaudeClient) -> Vec<String> {
     for folder in usual.chain(named).filter(|folder| folder.is_absolute()) {
         // Links on the way there have a second name.
         for folder in [plain(&folder), real(&folder)] {
-            let rule = no_edits(&folder);
+            let rule = edits_in(&folder);
             if !rules.contains(&rule) {
                 rules.push(rule);
             }
@@ -391,7 +391,7 @@ fn real(folder: &Path) -> PathBuf {
     plain(&there.unwrap_or_else(|| folder.into()))
 }
 
-fn no_edits(folder: &Path) -> String {
+fn edits_in(folder: &Path) -> String {
     format!("Edit(/{}/**)", folder.display())
 }
 
@@ -423,7 +423,7 @@ fn managed(level: SafetyLevel, approval_hooks: bool, files: &RunFiles) -> Value 
         "sandbox": sandbox(),
     });
     // No other settings have this one, so it also shows whose settings count.
-    let own = no_edits(files.dir.path());
+    let own = edits_in(files.dir.path());
     push(&mut managed["permissions"]["deny"], own);
     if read_only {
         managed["sandbox"]["network"] =

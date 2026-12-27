@@ -222,6 +222,19 @@ async fn each_level_has_its_own_mode_and_rules() {
     }
 }
 
+/// The allowed tools, without the one folder where commands can write at `read_only`: the run's temporary one.
+fn allowed(managed: &Value, level: &str) -> Value {
+    let mut rules = managed["permissions"]["allow"].clone();
+    let all = rules.as_array_mut().unwrap();
+    let folders = all
+        .iter()
+        .position(|rule| rule.as_str().unwrap().starts_with("Edit("));
+    let folder = folders.map(|at| all.remove(at));
+    assert_eq!(folder.is_some(), level == "read_only");
+    assert!(folder.map_or(true, |rule| rule.as_str().unwrap().contains("/uaa-")));
+    rules
+}
+
 #[tokio::test]
 async fn the_users_settings_can_only_close_more_at_a_chosen_level() {
     let home = tempfile::tempdir().unwrap();
@@ -243,10 +256,8 @@ async fn the_users_settings_can_only_close_more_at_a_chosen_level() {
         let run = started(home.path(), json!({LEVEL: level}), &env, false).await;
         let managed = run.json("--managed-settings");
         let rules = &managed["permissions"];
-        assert_eq!(
-            rules["allow"],
-            json!(["Bash", "Read", "Skill", "WebSearch"])
-        );
+        let own = ["Bash", "Read", "Skill", "WebSearch"];
+        assert_eq!(allowed(&managed, level), json!(own));
         assert_eq!(rules["ask"], json!(["Bash(git push:*)"]));
         let deny = rules["deny"].as_array().unwrap();
         for rule in [
@@ -508,15 +519,16 @@ async fn mcp_tools_that_only_read_need_no_question() {
     let without = started(home, json!({LEVEL: "workspace_write"}), &env, false).await;
     assert_eq!(programs(), 2, "the settings and the run");
     let own = ["Bash", "Read", "Skill", "WebSearch"];
-    let allowed = |run: &Launched| run.json("--managed-settings")["permissions"]["allow"].clone();
-    assert_eq!(allowed(&without), json!(own));
+    let allowed = |run: &Launched, level| allowed(&run.json("--managed-settings"), level);
+    assert_eq!(allowed(&without, "workspace_write"), json!(own));
 
     std::fs::write(&list, r#"{"mcpServers": {"one": {}}}"#).unwrap();
     let mcp = ["mcp__my_two__a_b", "mcp__one__look"];
     for level in ["read_only", "workspace_write"] {
         let run = started(home, json!({LEVEL: level}), &env, false).await;
         assert_eq!(programs(), 3, "{level}");
-        assert_eq!(allowed(&run), json!([&own[..], &mcp].concat()), "{level}");
+        let expected = json!([&own[..], &mcp].concat());
+        assert_eq!(allowed(&run, level), expected, "{level}");
     }
     let run = started(home, json!({}), &env, false).await;
     let at = run.args.iter().position(|arg| arg == "--allowedTools");
