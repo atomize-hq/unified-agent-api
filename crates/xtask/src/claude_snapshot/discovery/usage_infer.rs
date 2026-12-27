@@ -73,10 +73,9 @@ pub(super) fn infer_args_from_usage(
             if name.is_empty() {
                 continue;
             }
-            if name
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-            {
+            if name.chars().all(|c| {
+                c.is_ascii_alphanumeric() || c == '_' || c == '-' || (required && c == '|')
+            }) {
                 out.push(ArgSnapshot {
                     name,
                     required,
@@ -88,4 +87,24 @@ pub(super) fn infer_args_from_usage(
     }
 
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::infer_args_from_usage;
+
+    #[test]
+    fn one_argument_can_have_two_names_and_a_choice_between_commands_is_none() {
+        let args = |usage: &str, command: &str| -> Vec<(String, bool)> {
+            infer_args_from_usage(usage, &[command.to_string()], false)
+                .into_iter()
+                .map(|arg| (arg.name, arg.required))
+                .collect()
+        };
+        assert_eq!(
+            args("claude attach <id|name>", "attach"),
+            [("id|name".to_string(), true)]
+        );
+        assert!(args("claude respawn <id>|--all", "respawn").is_empty());
+    }
 }
