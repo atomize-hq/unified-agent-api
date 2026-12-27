@@ -213,6 +213,9 @@ struct Work<'a> {
     results: Results,
     progress: Progress,
     quick_checks_took: Duration,
+    slow_checks_took: Duration,
+    /// What Codex may not change could not be put back, so nothing here may be committed.
+    not_put_back: bool,
     gave_up: Option<String>,
 }
 
@@ -255,6 +258,8 @@ impl<'a> Work<'a> {
             results: Results::default(),
             progress: Progress::default(),
             quick_checks_took: Duration::ZERO,
+            slow_checks_took: Duration::ZERO,
+            not_put_back: false,
             gave_up: None,
         })
     }
@@ -314,8 +319,12 @@ impl<'a> Work<'a> {
                 return Ok(());
             }
             // What is not checked is worth little, so the time for that is not Codex's. Twice as much as the last
-            // checks took, as changed code has to be built again.
-            let left = process::time_left().saturating_sub(2 * self.quick_checks_took);
+            // quick checks took, as changed code has to be built again.
+            let mut checks = 2 * self.quick_checks_took;
+            if self.results.not_run.is_empty() {
+                checks += self.slow_checks_took;
+            }
+            let left = process::time_left().saturating_sub(checks);
             if left < self.quick_checks_took {
                 self.gave_up = Some(
                     "The time that is left (--hours) is not enough for Codex and the checks after it.".into(),
@@ -331,40 +340,31 @@ impl<'a> Work<'a> {
             };
             self.worker = worker.describe();
             self.with = (worker.model.clone(), worker.effort.clone());
-            let did_something = self.repair(version, worker, self.limit.min(left))?;
+            self.repair(version, worker, self.limit.min(left))?;
             if self.gave_up.is_some() {
                 return Ok(());
             }
-            // The same code gives the same results, but for a test that fails only now and then.
-            if did_something || self.results.not_run.is_empty() {
-                self.check(version)?;
-            } else {
-                self.note_change(rounds::compare(&self.results, &self.results));
-                self.progress.see(&self.results);
-            }
+            // Also when it changed nothing: some checks fail only now and then.
+            self.check(version)?;
         }
         Ok(())
-    }
-
-    fn note_change(&mut self, change: Change) {
-        if let Some(attempt) = self.attempts.last_mut() {
-            println!(
-                "Fixed: {}. Still failing: {}. New failures: {}",
-                change.fixed.len(),
-                change.still.len(),
-                change.new.len()
-            );
-            attempt.change = Some(change);
-        }
     }
 
     /// Makes the version's files again and runs the checks. What they say is all that counts.
     fn check(&mut self, version: &Version) -> Result<(), String> {
         let before = self.repo.tree()?;
-        let last = std::mem::take(&mut self.results);
+        self.results = Results::default();
         let ended = self.record_and_check(version);
-        self.note_change(rounds::compare(&last, &self.results));
-        self.progress.see(&self.results);
+        let change = self.progress.see(&self.results);
+        if let Some(attempt) = self.attempts.last_mut() {
+            println!(
+                "Fixed: {}. Still failing: {}. Broken: {}",
+                change.fixed.len(),
+                change.still.len(),
+                change.broken.len()
+            );
+            attempt.change = Some(change);
+        }
         // Also when it was stopped, as a failed run has to take these back.
         self.note_generated(&before)?;
         write(&self.place.logs.join("failures.md"), &self.what_fails())?;
@@ -390,19 +390,22 @@ impl<'a> Work<'a> {
 
         println!("Recording its commands and support tables");
         let name = "recording the version".to_string();
-        match version.record() {
+        let recorded = version.record();
+        if let Some(why) = process::interrupted() {
+            self.results.not_run.insert(0, name);
+            return Err(why);
+        }
+        match recorded {
             Ok(()) => self.results.passed.push(name),
             Err(why) => {
                 println!("FAILED");
                 self.results.failures.push(Failure {
                     name,
                     found: Vec::new(),
+                    complete: false,
                     why,
                 });
             }
-        }
-        if let Some(why) = process::interrupted() {
-            return Err(why);
         }
         if version.is_new() {
             // Without its commands there is nothing to compare, and that is a failure already.
@@ -418,12 +421,15 @@ impl<'a> Work<'a> {
             // Some checks and tests see only the files that git lists. New ones are to count as they will on
             // the branch.
             self.repo.git(&["add", "--all"])?;
+            let before = Instant::now();
             let failed = check
                 .run(&self.place.copy, self.scratch, &logs)
                 .inspect_err(|_| println!(", stopped"))?;
             self.results.not_run.retain(|name| name != check.name);
             if check.quick {
                 self.quick_checks_took = started.elapsed();
+            } else {
+                self.slow_checks_took = before.elapsed();
             }
             match failed {
                 None => {
@@ -439,63 +445,70 @@ impl<'a> Work<'a> {
         Ok(())
     }
 
-    /// Has Codex work once, and says whether it changed anything.
+    /// Has Codex work once.
     fn repair(
         &mut self,
         version: &Version,
         worker: &Worker,
         limit: Duration,
-    ) -> Result<bool, String> {
+    ) -> Result<(), String> {
         let number = self.attempts.len() + 1;
         let logs = self.place.logs.join(format!("attempt-{number}"));
         fs::create_dir_all(&logs).map_err(|error| error.to_string())?;
         println!("Attempt {number}: {}", self.worker);
         let before = self.repo.tree()?;
+        let prompt = self.prompt(version)?;
         let started = Instant::now();
         let answer = worker.launch(&Job {
             copy: &self.place.copy,
             scratch: self.scratch,
-            prompt: &self.prompt(version)?,
+            prompt: &prompt,
             logs: &logs,
             limit,
         });
-        let mut changed = self.repo.changed(&before, &self.repo.tree()?)?;
-        let agent = &self.args.agent;
-        let mut kept = changed.clone();
-        kept.retain(|path, _| is_kept(path, agent, version.manifests()));
-        self.repo.put_back(&before, &kept)?;
-        changed.retain(|path, _| !kept.contains_key(path));
-        self.put_back.extend(kept.into_keys());
-        let files = changed.into_keys().collect::<Vec<_>>();
-        let did_something = !files.is_empty();
-        let mut attempt = Attempt {
+        // Noted first, whatever goes wrong now: what it did so far is worth keeping.
+        self.attempts.push(Attempt {
             said: String::new(),
             took: started.elapsed(),
             tokens: None,
             at_the_limit: false,
-            files,
+            files: Vec::new(),
             change: None,
-        };
-        // Also when it was stopped: what it did so far is worth keeping.
-        let answer = match answer {
-            Ok(answer) => answer,
-            Err(error) => {
-                self.attempts.push(attempt);
-                return Err(error);
+        });
+        self.not_put_back = true;
+        let files = self.put_back_what_is_ours(version, &before)?;
+        self.not_put_back = false;
+        let did_nothing = files.is_empty();
+        if let Some(attempt) = self.attempts.last_mut() {
+            attempt.files = files;
+            let answer = answer?;
+            attempt.took = answer.took;
+            attempt.tokens = answer.tokens;
+            attempt.at_the_limit = matches!(answer.ended, process::Ended::AtTheLimit);
+            attempt.said = answer.said;
+            if did_nothing && !answer.ended.well() {
+                self.gave_up = Some(format!(
+                    "Codex failed and changed nothing. The end of its log:\n{}",
+                    end_of(&logs.join("codex.log"))
+                ));
             }
-        };
-        attempt.took = answer.took;
-        attempt.tokens = answer.tokens;
-        attempt.at_the_limit = matches!(answer.ended, process::Ended::AtTheLimit);
-        attempt.said = answer.said;
-        if !did_something && !answer.ended.well() {
-            self.gave_up = Some(format!(
-                "Codex failed and changed nothing. The end of its log:\n{}",
-                end_of(&logs.join("codex.log"))
-            ));
         }
-        self.attempts.push(attempt);
-        Ok(did_something)
+        Ok(())
+    }
+
+    /// Takes back what Codex may not change, and returns the files it did change.
+    fn put_back_what_is_ours(
+        &mut self,
+        version: &Version,
+        before: &str,
+    ) -> Result<Vec<String>, String> {
+        let mut changed = self.repo.changed(before, &self.repo.tree()?)?;
+        let mut ours = changed.clone();
+        ours.retain(|path, _| is_kept(path, &self.args.agent, version.manifests()));
+        self.repo.put_back(before, &ours)?;
+        changed.retain(|path, _| !ours.contains_key(path));
+        self.put_back.extend(ours.into_keys());
+        Ok(changed.into_keys().collect())
     }
 
     fn prompt(&self, version: &Version) -> Result<String, String> {
@@ -538,6 +551,12 @@ impl<'a> Work<'a> {
 
     /// Leaves a branch and a summary. A version that does not pass is not marked as supported there.
     fn hand_over(&mut self, version: &Version) -> Result<bool, String> {
+        if self.not_put_back {
+            let why = self.gave_up.take().unwrap_or_default();
+            return Err(format!(
+                "what Codex may not change could not be put back, so nothing was committed: {why}"
+            ));
+        }
         let results = &self.results;
         let passed =
             results.failures.is_empty() && results.not_run.is_empty() && self.gave_up.is_none();

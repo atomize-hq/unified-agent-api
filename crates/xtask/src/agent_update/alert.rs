@@ -14,8 +14,8 @@ pub fn show(title: &str, text: &str) {
         let mut command = Command::new("osascript");
         // The words come as arguments, so that nothing in them is read as a script.
         for line in [
-            "on run words",
-            "display notification (item 2 of words) with title (item 1 of words)",
+            "on run argv",
+            "display notification (item 2 of argv) with title (item 1 of argv)",
             "end run",
         ] {
             command.args(["-e", line]);

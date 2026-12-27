@@ -4,15 +4,17 @@ use std::{fs, path::Path, process::Command, time::Duration};
 
 use super::{
     process::{self, Ended},
-    text::what_failed,
+    text::{has_crashed_tests, what_failed},
 };
 
 const LIMIT: Duration = Duration::from_secs(90 * 60);
 
 pub struct Failure {
     pub name: String,
-    /// The rows or tests that failed. Empty when the check broke before it could name any.
+    /// The rows or tests that failed.
     pub found: Vec<String>,
+    /// Whether the check looked at everything and named all that failed.
+    pub complete: bool,
     /// What a person needs to know to repair it.
     pub why: String,
 }
@@ -78,9 +80,12 @@ impl Check {
             .map(|file| file.len())
             .unwrap_or_default();
         let (found, said) = what_failed(&log);
+        let complete =
+            matches!(ended, Ended::Itself(_)) && !found.is_empty() && !has_crashed_tests(&log);
         Ok(Some(Failure {
             name: self.name.into(),
             found,
+            complete,
             why: format!(
                 "`{}` {how}. From {} ({size} bytes):\n{}",
                 self.command.join(" "),

@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 
 use super::checks::Failure;
 
-/// The name of a check, and what failed in it. The second is empty when the check as a whole broke, as after a
-/// compile error.
+/// The name of a check, and what failed in it. The second is empty when the check itself broke, as after a compile
+/// error or at a time limit.
 pub type Item = (String, String);
 
 #[derive(Default)]
@@ -19,7 +19,7 @@ impl Results {
     pub fn items(&self) -> BTreeSet<Item> {
         let mut items = BTreeSet::new();
         for failure in &self.failures {
-            let whole = failure.found.is_empty().then(String::new);
+            let whole = (!failure.complete).then(String::new);
             let found = failure.found.iter().cloned().chain(whole);
             items.extend(found.map(|what| (failure.name.clone(), what)));
         }
@@ -28,37 +28,33 @@ impl Results {
 
     /// Whether this check looked at everything, so that what it does not name is in order.
     fn is_full(&self, check: &str) -> bool {
-        let failed = |failure: &Failure| failure.name == check && !failure.found.is_empty();
+        let failed = |failure: &Failure| failure.name == check && failure.complete;
         self.passed.iter().any(|name| name == check) || self.failures.iter().any(failed)
     }
 }
 
-/// What an attempt did to the results.
+/// What the checks say after an attempt, against all that was known before it.
 pub struct Change {
     pub fixed: Vec<Item>,
     pub still: Vec<Item>,
-    pub new: Vec<Item>,
-    /// Failed before, and its check did not run to its end since.
+    /// It was in order when its check last looked.
+    pub broken: Vec<Item>,
+    /// Its check had never looked at everything, so nobody knows since when it fails.
+    pub first_seen: Vec<Item>,
+    /// Failed before, and its check did not look at everything since.
     pub unknown: Vec<Item>,
 }
 
-pub fn compare(before: &Results, after: &Results) -> Change {
-    let (old, now) = (before.items(), after.items());
-    let gone = old.difference(&now).cloned();
-    let (fixed, unknown) = gone.partition(|item| after.is_full(&item.0));
-    Change {
-        fixed,
-        unknown,
-        still: old.intersection(&now).cloned().collect(),
-        new: now.difference(&old).cloned().collect(),
-    }
-}
-
-/// Something new is a repair of what was broken before Codex came, and each of these counts once. What an attempt
-/// broke itself does not count, or breaking and repairing could go on until the time is over.
+/// What is known from all rounds of a run.
+///
+/// A round brings something new when it repairs, for the first time, what was broken before Codex came. What an
+/// attempt broke itself does not count, or breaking and repairing could go on until the time is over.
 #[derive(Default)]
 pub struct Progress {
+    /// Failed when its check last looked.
     open: BTreeSet<Item>,
+    /// Those of them that were there before Codex, and that no round has repaired yet.
+    old: BTreeSet<Item>,
     /// Checks that have looked at everything once. What fails in them later was broken on the way.
     known: BTreeSet<String>,
     begun: bool,
@@ -67,23 +63,40 @@ pub struct Progress {
 }
 
 impl Progress {
-    pub fn see(&mut self, results: &Results) {
-        let items = results.items();
-        let before = self.open.len();
-        self.open
-            .retain(|item| items.contains(item) || !results.is_full(&item.0));
-        let is_new = !self.begun || self.open.len() < before;
+    pub fn see(&mut self, results: &Results) -> Change {
+        let now = results.items();
+        let gone = self.open.difference(&now).cloned();
+        let (fixed, unknown): (Vec<_>, Vec<_>) = gone.partition(|item| results.is_full(&item.0));
+        let more = now.difference(&self.open).cloned();
+        let (broken, first_seen): (Vec<_>, Vec<_>) =
+            more.partition(|item| self.known.contains(&item.0));
+        let still = self.open.intersection(&now).cloned().collect();
+
+        let before = self.old.len();
+        self.old.retain(|item| !fixed.contains(item));
+        let is_new = !self.begun || self.old.len() < before;
         self.stalled = if is_new { 0 } else { self.stalled + 1 };
         self.begun = true;
-        let first = items
-            .into_iter()
-            .filter(|item| !self.known.contains(&item.0));
-        self.open.extend(first);
+        self.old.extend(first_seen.iter().cloned());
+
+        self.open.retain(|item| !fixed.contains(item));
+        self.open.extend(now);
         let failed = results.failures.iter().map(|failure| &failure.name);
         let full = failed
             .chain(&results.passed)
             .filter(|check| results.is_full(check));
         self.known.extend(full.cloned());
+        Change {
+            fixed,
+            still,
+            broken,
+            first_seen,
+            unknown,
+        }
+    }
+
+    pub fn open(&self) -> &BTreeSet<Item> {
+        &self.open
     }
 }
 
@@ -91,10 +104,12 @@ impl Progress {
 mod tests {
     use super::*;
 
+    /// A check that failed without a name did not look at everything.
     fn results(passed: &[&str], failed: &[(&str, &[&str])]) -> Results {
         let failure = |(name, found): &(&str, &[&str])| Failure {
             name: name.to_string(),
             found: found.iter().map(ToString::to_string).collect(),
+            complete: !found.is_empty(),
             why: String::new(),
         };
         Results {
@@ -109,16 +124,36 @@ mod tests {
     }
 
     #[test]
-    fn an_attempt_fixes_leaves_and_breaks_and_a_check_that_broke_says_nothing() {
-        let before = results(&["lint"], &[("cli", &["a", "b"]), ("tests", &["t"])]);
-        let change = compare(&before, &results(&["lint"], &[("cli", &["b", "c"])]));
+    fn an_attempt_fixes_leaves_and_breaks() {
+        let mut progress = Progress::default();
+        let first = progress.see(&results(&[], &[("cli", &["a", "b"])]));
+        assert_eq!(names(&first.first_seen), ["a", "b"]);
+        let change = progress.see(&results(&[], &[("cli", &["b", "c"])]));
         assert_eq!(names(&change.fixed), ["a"]);
         assert_eq!(names(&change.still), ["b"]);
-        assert_eq!(names(&change.new), ["c"]);
+        assert_eq!(names(&change.broken), ["c"]);
+        assert!(change.first_seen.is_empty() && change.unknown.is_empty());
+    }
+
+    #[test]
+    fn what_a_check_could_not_look_at_is_neither_fixed_nor_broken_later() {
+        let mut progress = Progress::default();
+        progress.see(&results(&["cli"], &[("tests", &["t"])]));
+        // The tests do not run, as another check broke.
+        let change = progress.see(&results(&[], &[("cli", &["a"])]));
         assert_eq!(names(&change.unknown), ["t"]);
-        let change = compare(&before, &results(&[], &[("cli", &[])]));
+        assert_eq!(names(&change.broken), ["a"]);
+        // Two rounds later it is still the same failure.
+        let change = progress.see(&results(&["cli"], &[("tests", &["t"])]));
+        assert_eq!(names(&change.still), ["t"]);
+        assert!(change.broken.is_empty() && change.first_seen.is_empty());
+        // The tests are stopped after they named another one.
+        let mut stopped = results(&["cli"], &[("tests", &["early"])]);
+        stopped.failures[0].complete = false;
+        let change = progress.see(&stopped);
+        assert_eq!(names(&change.unknown), ["t"]);
+        assert_eq!(names(&change.broken), ["", "early"]);
         assert!(change.fixed.is_empty());
-        assert_eq!(names(&change.unknown), ["a", "b", "t"]);
     }
 
     #[test]
@@ -143,16 +178,20 @@ mod tests {
     fn a_repaired_compile_error_is_something_new_and_so_is_what_shows_only_then() {
         let mut progress = Progress::default();
         progress.see(&results(&["format"], &[("cli", &[])]));
-        progress.see(&results(&["format"], &[("cli", &["a", "b"])]));
+        let change = progress.see(&results(&["format"], &[("cli", &["a", "b"])]));
+        assert_eq!(names(&change.fixed), [""]);
+        assert_eq!(names(&change.first_seen), ["a", "b"]);
         assert_eq!(progress.stalled, 0);
         progress.see(&results(&["format"], &[("cli", &["b"])]));
         assert_eq!(progress.stalled, 0);
         // The slow tests run for the first time.
-        progress.see(&results(&["format", "cli"], &[("tests", &["t"])]));
+        let change = progress.see(&results(&["format", "cli"], &[("tests", &["t"])]));
+        assert_eq!(names(&change.first_seen), ["t"]);
         assert_eq!(progress.stalled, 0);
         progress.see(&results(&["format"], &[("cli", &[])]));
         assert_eq!(progress.stalled, 1);
         progress.see(&results(&["format", "cli", "tests"], &[]));
         assert_eq!(progress.stalled, 0);
+        assert!(progress.open().is_empty());
     }
 }

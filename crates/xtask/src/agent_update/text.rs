@@ -23,6 +23,14 @@ pub fn what_failed(log: &Path) -> (Vec<String>, String) {
         .unwrap_or_else(|| (Vec::new(), end_of(log)))
 }
 
+/// Cargo goes on after a test program that a signal ended, and nobody knows what else would have failed in it.
+pub fn has_crashed_tests(log: &Path) -> bool {
+    let bytes = fs::read(log).unwrap_or_default();
+    String::from_utf8_lossy(&bytes).lines().any(|line| {
+        line.contains("process didn't exit successfully: ") && line.contains("(signal: ")
+    })
+}
+
 /// The rows below the last `Failed:` of an `agent check`. What passed is above and says nothing new.
 fn failed_rows(log: &str) -> Option<(Vec<String>, String)> {
     let is_row = |line: &&str| {
@@ -126,6 +134,16 @@ mod tests {
             "1 tests failed:\na::bad\n\n---- a::bad stdout ----\nleft: 1\n\n"
         );
         assert_eq!(failed_tests("test a ... ok\nerror: no\n"), None);
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("log");
+        let ended = "  process didn't exit successfully: `/x/deps/a` ";
+        for (how, crashed) in [
+            ("(exit status: 101)", false),
+            ("(signal: 6, SIGABRT)", true),
+        ] {
+            fs::write(&file, format!("{log}{ended}{how}\n")).unwrap();
+            assert_eq!(has_crashed_tests(&file), crashed, "{how}");
+        }
     }
 
     #[test]

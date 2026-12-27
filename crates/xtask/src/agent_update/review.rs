@@ -106,10 +106,21 @@ impl Repo<'_> {
         ))
     }
 
-    /// What the commits of a branch say that are not part of the code here, oldest first.
+    /// The folder where a branch is checked out.
+    pub fn folder_of(&self, branch: &str) -> Option<String> {
+        let list = self.git(&["worktree", "list", "--porcelain"]).ok()?;
+        let branch = format!("branch refs/heads/{branch}");
+        let mut all = list.split("\n\n");
+        let its = all.find(|its| its.lines().any(|line| line == branch))?;
+        its.lines()
+            .find_map(|line| line.strip_prefix("worktree "))
+            .map(str::to_string)
+    }
+
+    /// What the commits of a branch say that are not part of the code here, newest first.
     pub fn told(&self, branch: &str) -> Result<String, String> {
         let new = format!("HEAD..{branch}");
-        let told = self.git(&["log", "--reverse", "--no-merges", "--format=%B", &new])?;
+        let told = self.git(&["log", "--no-merges", "--format=%B", &new])?;
         Ok(told.trim().to_string())
     }
 

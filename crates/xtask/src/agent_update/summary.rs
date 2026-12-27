@@ -1,8 +1,8 @@
 //! The one page a person reads, which is also the commit's text, and the facts for Codex.
 
-use std::{collections::BTreeSet, time::Duration};
+use std::{collections::BTreeSet, path::Path, time::Duration};
 
-use super::{rounds::Item, version::Version, Attempt, Work};
+use super::{review::is_kept, rounds::Item, version::Version, Attempt, Work};
 
 /// One page. The rest is in the logs and in the commit.
 const MOST: usize = 25;
@@ -61,12 +61,18 @@ impl Work<'_> {
 
         let now = self.repo.tree()?;
         let weakened = self.repo.weakened(&self.start, &now, &self.generated)?;
+        let mut by_hand = self.repo.changed(&self.start, &self.base)?;
+        by_hand.retain(|path, _| is_kept(path, agent, version.manifests()));
         let sorted = self.repo.newly_sorted(agent, &self.start, &now);
         let put_back: Vec<_> = self.put_back.iter().cloned().collect();
         let first = [
             (
                 "Existing tests or checks that Codex changed or removed",
                 weakened,
+            ),
+            (
+                "Changed on the branch this goes on from, which Codex may not. Someone else has to have done that",
+                by_hand.into_keys().collect(),
             ),
             ("Settings that Codex sorted into allowed or refused", sorted),
             (
@@ -123,18 +129,24 @@ impl Work<'_> {
             );
         }
         let failing = results.items();
-        let fixed = self
+        let open = self.progress.open();
+        let changes = self
             .attempts
             .iter()
             .filter_map(|attempt| attempt.change.as_ref());
-        let fixed: BTreeSet<_> = fixed
+        let fixed: BTreeSet<_> = changes
             .flat_map(|change| change.fixed.iter().cloned())
             .collect();
-        let fixed: Vec<_> = fixed.difference(&failing).cloned().collect();
-        let failing: Vec<_> = failing.into_iter().collect();
-        for (what, items) in [("Fixed", &fixed), ("Still fails", &failing)] {
+        for (what, items) in [
+            ("Fixed", fixed.difference(open).cloned().collect::<Vec<_>>()),
+            ("Still fails", failing.iter().cloned().collect()),
+            (
+                "Failed when it was last looked at, which is not on this code",
+                open.difference(&failing).cloned().collect(),
+            ),
+        ] {
             if !items.is_empty() {
-                lines.push(format!("- {what}:\n  - {}", named(items, "\n  - ")));
+                lines.push(format!("- {what}:\n  - {}", named(&items, "\n  - ")));
             }
         }
         for (what, names) in [
@@ -175,11 +187,20 @@ impl Work<'_> {
         }
         let start = match branch {
             Some(branch) => {
-                let folder = branch.rsplit('/').next().unwrap_or(branch);
-                format!(
-                    "The changes so far are on the branch {branch}. Get them in a folder of their own, repair and \
-                     commit there:\n\n    git worktree add wt/{folder} {branch}"
-                )
+                let get = match self.repo.folder_of(branch) {
+                    // The copy of this run is about to go.
+                    Some(folder) if Path::new(&folder) != place.copy => {
+                        format!("It is checked out in {folder}, so repair and commit there.")
+                    }
+                    _ => {
+                        let folder = branch.rsplit('/').next().unwrap_or(branch);
+                        format!(
+                            "Get them in a folder of their own, repair and commit there:\n\n    git worktree add \
+                             wt/{folder} {branch}"
+                        )
+                    }
+                };
+                format!("The changes so far are on the branch {branch}. {get}")
             }
             None => "Nothing was changed yet, so repair the code as it is and commit.".into(),
         };
@@ -215,7 +236,11 @@ impl Attempt {
                 let results = [
                     ("Fixed", &change.fixed),
                     ("Still failing after it", &change.still),
-                    ("New failures after it", &change.new),
+                    ("In order before it, and failing after it", &change.broken),
+                    (
+                        "Failing after it, and never looked at before",
+                        &change.first_seen,
+                    ),
                     (
                         "Failed before it, and could not be looked at after it",
                         &change.unknown,
@@ -233,7 +258,7 @@ impl Attempt {
 
 fn named(items: &[Item], between: &str) -> String {
     let names = items.iter().map(|(check, what)| match what.is_empty() {
-        true => format!("{check}, as a whole"),
+        true => format!("{check}: did not get to its end"),
         false => format!("{check}: {what}"),
     });
     some(&names.collect::<Vec<_>>(), MOST, between)

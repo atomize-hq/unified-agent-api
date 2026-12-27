@@ -1,7 +1,9 @@
 //! What happens from one round to the next, and from one run to the next.
 
 use std::{
-    fs, thread,
+    fs,
+    path::Path,
+    thread,
     time::{Duration, Instant},
 };
 
@@ -44,10 +46,10 @@ fn the_slow_tests_run_only_when_the_quick_checks_pass_and_what_fails_there_goes_
         "## What was tried in this run",
         "said in run 1",
         "- Fixed:\n  - real CLI: 2 [run] an unknown event",
-        "- New failures after it:\n  - real CLI: 2 [run] row",
+        "- In order before it, and failing after it:\n  - real CLI: 2 [run] row",
         "said in run 2",
         "- Fixed:\n  - real CLI: 2 [run] row",
-        "- New failures after it:\n  - tests: a::new",
+        "- Failing after it, and never looked at before:\n  - tests: a::new",
     ];
     let order = order.map(place);
     assert!(order.windows(2).all(|two| two[0] < two[1]), "{prompt}");
@@ -136,7 +138,7 @@ fn codex_is_stopped_early_enough_for_its_work_to_be_checked() {
     assert_eq!(output.status.code(), Some(1), "{shown}");
     assert!(shown.contains("stopped at its time limit"), "{shown}");
     assert!(
-        shown.contains("- New failures after it:\n  - real CLI: 2 [run] other"),
+        shown.contains("- In order before it, and failing after it:\n  - real CLI: 2 [run] other"),
         "{shown}"
     );
     world.assert_tidy();
@@ -175,6 +177,32 @@ fn a_run_that_is_stopped_keeps_the_work_and_leaves_no_program_behind() {
     // Whoever stopped it knows.
     assert_eq!(world.left("alert.log"), "");
     world.assert_tidy();
+}
+
+/// What Codex may not change must never get on a branch, and what it did must not get lost.
+#[test]
+fn work_that_cannot_be_cleaned_up_is_kept_and_not_committed() {
+    let world = World::new(
+        "echo fixed > crates/codex/src/lib.rs\nmkdir -p .github/x\necho x > .github/x/y\nchmod 555 .github/x\n",
+    );
+    let output = world.update(&[OLD]);
+    let shown = text(&output);
+    assert_eq!(output.status.code(), Some(2), "{shown}");
+    let copy = shown.trim_end().rsplit("The copy is still at ").next();
+    let copy = Path::new(copy.unwrap());
+    assert!(copy.ends_with("repo"), "{shown}");
+    assert_eq!(
+        fs::read_to_string(copy.join(LIBRARY)).unwrap(),
+        "fixed\n",
+        "{shown}"
+    );
+    assert_eq!(head(&world, &branch("")), head(&world, "main"));
+    let open = std::process::Command::new("chmod")
+        .arg("755")
+        .arg(copy.join(".github/x"))
+        .status();
+    assert!(open.unwrap().success());
+    fs::remove_dir_all(copy.parent().unwrap()).unwrap();
 }
 
 /// A world whose first run failed, with `bad b` on its branch, and with a newer commit on `main` since.
@@ -249,6 +277,22 @@ fn a_second_failure_loses_neither_run_and_work_by_hand_can_end_it_without_codex(
 
     let folder = format!("wt/codex-{OLD}_2");
     world.git(&["worktree", "add", "--quiet", &folder, &branch("_2")]);
+    world.put(&format!("repo/{folder}/{LIBRARY}"), "bad half\n");
+    world.git(&[
+        "-C",
+        &folder,
+        "commit",
+        "--quiet",
+        "--all",
+        "--message",
+        "by hand",
+    ]);
+    // It is not enough yet, and the folder is there already.
+    let output = world.update(&[OLD, "--continue", "--no-ai"]);
+    let shown = text(&output);
+    assert_eq!(output.status.code(), Some(1), "{shown}");
+    assert!(shown.contains("It is checked out in ") && !shown.contains("git worktree add"));
+
     world.put(&format!("repo/{folder}/{LIBRARY}"), "fixed\nby hand\n");
     world.git(&[
         "-C",
