@@ -11,18 +11,23 @@ const LIMIT: Duration = Duration::from_secs(90 * 60);
 
 pub struct Failure {
     pub name: String,
+    /// The rows or tests that failed. Empty when the check broke before it could name any.
+    pub found: Vec<String>,
     /// What a person needs to know to repair it.
     pub why: String,
 }
 
 pub struct Check {
     pub name: &'static str,
+    /// Takes minutes at most. The others run only when all of these pass.
+    pub quick: bool,
     command: Vec<String>,
 }
 
 pub fn all(agent: &str, manifests: &str, record: bool) -> Vec<Check> {
     let check = |name, command: &str| Check {
         name,
+        quick: true,
         command: command.split(' ').map(str::to_string).collect(),
     };
     let record = if record { " --record" } else { "" };
@@ -30,12 +35,8 @@ pub fn all(agent: &str, manifests: &str, record: bool) -> Vec<Check> {
     vec![
         check("format", "make fmt-check"),
         check("lint", "make clippy"),
-        // First of the tests, as others read what it records.
+        // Before the tests, which read what it records.
         check("real CLI", &format!("{xtask} agent check {agent}{record}")),
-        check(
-            "tests",
-            "cargo test --workspace --all-targets --all-features --no-fail-fast",
-        ),
         check(
             "script tests",
             "python3 -m unittest discover -s scripts -p test_*.py",
@@ -49,6 +50,13 @@ pub fn all(agent: &str, manifests: &str, record: bool) -> Vec<Check> {
         check("publish rules", "make publish-guards"),
         check("file sizes", "make loc-check"),
         check("repo hygiene", "make hygiene"),
+        Check {
+            quick: false,
+            ..check(
+                "tests",
+                "cargo test --workspace --all-targets --all-features --no-fail-fast",
+            )
+        },
     ]
 }
 
@@ -69,13 +77,15 @@ impl Check {
         let size = fs::metadata(&log)
             .map(|file| file.len())
             .unwrap_or_default();
+        let (found, said) = what_failed(&log);
         Ok(Some(Failure {
             name: self.name.into(),
+            found,
             why: format!(
                 "`{}` {how}. From {} ({size} bytes):\n{}",
                 self.command.join(" "),
                 log.display(),
-                what_failed(&log)
+                said
             ),
         }))
     }

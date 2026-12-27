@@ -6,7 +6,10 @@ use std::{
     os::unix::process::CommandExt,
     path::Path,
     process::{Command, ExitStatus, Stdio},
-    sync::atomic::{AtomicBool, AtomicU32, Ordering},
+    sync::{
+        atomic::{AtomicBool, AtomicU32, Ordering},
+        OnceLock,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -53,6 +56,7 @@ const MARK: &str = "UAA_STARTED_BY";
 const GRACE: Duration = Duration::from_secs(5);
 
 static STOPPED: AtomicBool = AtomicBool::new(false);
+static UNTIL: OnceLock<Instant> = OnceLock::new();
 static RUNS: AtomicU32 = AtomicU32::new(0);
 
 /// Started programs have a process group of their own, so Ctrl-C does not reach them.
@@ -83,6 +87,29 @@ pub fn stop_on_signal() -> Result<(), String> {
 
 pub fn stopped() -> bool {
     STOPPED.load(Ordering::SeqCst)
+}
+
+/// Whatever still runs when this time is over is ended.
+pub fn end_after(limit: Duration) {
+    if let Some(until) = Instant::now().checked_add(limit) {
+        let _ = UNTIL.set(until);
+    }
+}
+
+pub fn time_left() -> Duration {
+    let until = UNTIL.get();
+    until.map_or(Duration::MAX, |until| {
+        until.saturating_duration_since(Instant::now())
+    })
+}
+
+/// Why nothing more may run, if so.
+pub fn interrupted() -> Option<String> {
+    if stopped() {
+        return Some("stopped by the user".into());
+    }
+    let over = time_left().is_zero();
+    over.then(|| "the time limit of the whole run is over (--hours)".into())
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -123,6 +150,9 @@ pub fn run(
 ) -> Result<Ended, String> {
     let name = command.get_program().to_string_lossy().into_owned();
     let fail = |error: std::io::Error| format!("{name}: {error}");
+    if let Some(why) = interrupted() {
+        return Err(why);
+    }
     let output = OpenOptions::new()
         .create(true)
         .append(true)
@@ -149,8 +179,8 @@ pub fn run(
         if let Some(status) = child.try_wait().map_err(fail)? {
             break Ok(Ended::Itself(status));
         }
-        if stopped() {
-            break Err("stopped by the user".to_string());
+        if let Some(why) = interrupted() {
+            break Err(why);
         }
         if started.elapsed() > limit {
             break Ok(Ended::AtTheLimit);

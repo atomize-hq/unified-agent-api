@@ -214,7 +214,8 @@ impl<'a> Version<'a> {
         let root = &self.plan.manifest_root;
         let changed = git(
             self.copy,
-            &["diff", "--name-only", "--diff-filter=M", "--", root],
+            // Not against the index: from the second round on, new files are in it and not in `HEAD`.
+            &["diff", "HEAD", "--name-only", "--diff-filter=M", "--", root],
             &[],
         )?;
         for path in changed.lines() {

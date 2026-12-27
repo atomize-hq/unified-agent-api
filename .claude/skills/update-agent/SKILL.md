@@ -9,8 +9,10 @@ description: Repair this repo's wrapper for an agent CLI after `agent update` fo
 and some failed. It started you in a copy of the repo. Your work is to change our code until the checks pass.
 Below, it adds what failed.
 
-The command decides what passed. When you end, it runs all checks again and hands you what still fails, three
-times at most. Never start `agent update` yourself.
+The command decides what passed. When you end, it runs the quick checks again, with the real CLI among them, and all
+tests only when those pass. What still fails comes back to you in a new session, with what was tried and what that
+changed. It gives up when its time is over, or when three rounds in a row repair nothing that was broken before
+you came. Never start `agent update` yourself.
 
 ## What to rely on
 
@@ -25,7 +27,9 @@ times at most. Never start `agent update` yourself.
    the number of its row. Begin with compile errors and with "recording the version", as they make other checks
    fail too.
 2. Find what the CLI does now. Compare the recordings of this version with those of the one before. Look at the
-   new and gone commands, flags and settings below.
+   new and gone commands, flags and settings below. If something was tried already, read what it changed. When the
+   same thing still fails after a repair, look for another cause and do not refine that repair. If the repair broke
+   something else, consider taking it back.
 3. Find where our code reads or sends it:
    - `crates/<agent>/src`: builds the command line and reads the output.
    - `crates/agent_api/src/backends/<agent>`: turns that into the shared API's requests, events and errors.
@@ -77,9 +81,9 @@ You can write only in the repo and in `$TMPDIR`, not in `/tmp`. Nothing can conn
 
 The real CLI check cannot run here. The command runs it after you, with all tests, outside the sandbox.
 
-Some tests fail only because of the sandbox. Before you began, the command ran the same tests outside it. If "What
-failed" below has no "tests", they all passed there. If it has, its log names all that failed; after a compile error
-or a time limit, some did not run at all. Another test that fails here is one of these when its message shows the cause:
+Some tests fail only because of the sandbox. The command runs the same tests outside it, but only once the quick
+checks pass. If "What failed" below has "tests", its log names all that failed there; after a compile error or a time
+limit, some did not run at all. Another test that fails here is one of these when its message shows the cause:
 
 - **No sockets.** "Operation not permitted" or `PermissionDenied` where a program binds, connects or
   writes, also with a socket file or a pair of sockets in one program. What waits for that socket then reports a

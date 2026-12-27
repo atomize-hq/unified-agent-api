@@ -90,6 +90,29 @@ impl Repo<'_> {
         Ok(())
     }
 
+    /// Puts the changes of an earlier run on the code as it is here. The branch itself stays as it is.
+    pub fn take_over(&self, branch: &str) -> Result<(), String> {
+        let merge = ["merge", "--squash", "--ff", "--quiet", branch];
+        let Err(error) = self.git(&merge) else {
+            return Ok(());
+        };
+        let files = self.git(&["diff", "--name-only", "--diff-filter=U"])?;
+        if files.is_empty() {
+            return Err(error);
+        }
+        Err(format!(
+            "the changes of {branch} do not fit the code as it is now, in:\n{files}Nothing was changed. Merge the \
+             code as it is now into {branch}, repair these files, commit, and run the same command again"
+        ))
+    }
+
+    /// What the commits of a branch say that are not part of the code here, oldest first.
+    pub fn told(&self, branch: &str) -> Result<String, String> {
+        let new = format!("HEAD..{branch}");
+        let told = self.git(&["log", "--reverse", "--no-merges", "--format=%B", &new])?;
+        Ok(told.trim().to_string())
+    }
+
     pub fn has(&self, tree: &str, path: &str) -> bool {
         self.git(&["cat-file", "-e", &format!("{tree}:{path}")])
             .is_ok()

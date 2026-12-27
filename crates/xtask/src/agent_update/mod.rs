@@ -2,11 +2,17 @@
 //! fails. This command decides what is run and what passed. Codex gets `.claude/skills/update-agent/SKILL.md`.
 //!
 //! All work is done in a copy of the repo on a new local branch. Nothing is pushed.
+//!
+//! A round is quick: the slow tests run only when all other checks pass. Codex gets what failed until all checks
+//! pass on the same code, the time is over, or it brings nothing new.
 
+mod alert;
 mod checks;
 mod launcher;
+mod place;
 mod process;
 mod review;
+mod rounds;
 mod summary;
 mod text;
 mod version;
@@ -17,7 +23,7 @@ use std::{
     fs,
     io::{self, Write as _},
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use clap::Args as ClapArgs;
@@ -25,12 +31,17 @@ use clap::Args as ClapArgs;
 use crate::agent_check;
 use checks::Failure;
 use launcher::{Job, Worker};
+use place::Place;
 use review::{git, is_kept, Repo};
+use rounds::{Change, Progress, Results};
 use text::{end_of, read, write};
 use version::Version;
 
-const ATTEMPTS: usize = 3;
-const COPIES: &str = "/var/tmp";
+/// So many rounds in a row may bring nothing new.
+const STALLED: usize = 3;
+/// So many lines of what each attempt said go to Codex, and so many bytes about earlier runs.
+const SAID: usize = 40;
+const EARLIER: usize = 20_000;
 const SKILL: &str = ".claude/skills/update-agent/SKILL.md";
 
 #[derive(Debug, ClapArgs)]
@@ -49,10 +60,21 @@ pub struct UpdateArgs {
     /// Its effort. The default is the one in your Codex settings.
     #[arg(long)]
     effort: Option<String>,
-    /// How long Codex may work in each of its three attempts. Then it is stopped with all it started. On a Mac,
-    /// a program that cut itself loose from Codex can be left running, also when you stop the run yourself.
+    /// How long the whole run may take. Then all it started is stopped, and what was done is kept on a branch. It
+    /// ends sooner when three rounds in a row bring nothing new.
+    #[arg(long, default_value_t = 4.0)]
+    hours: f64,
+    /// How long Codex may work each time before the checks run again. Then it is stopped with all it started. On a
+    /// Mac, a program that cut itself loose from Codex can be left running, also when you stop the run yourself.
     #[arg(long, default_value_t = 60.0)]
     minutes: f64,
+    /// Go on from the branch of the last run that failed, with its changes on the code as it is here. That branch
+    /// stays, and the new run gets one of its own. Good with another --model or --effort, or after work by hand.
+    #[arg(long = "continue")]
+    go_on: bool,
+    /// Only run the checks, and start no Codex.
+    #[arg(long)]
+    no_ai: bool,
     /// How much room `/var/tmp` must have. A run fills about 12 GB there, and more when Codex builds too.
     #[arg(long, default_value_t = 25)]
     free_gb: u64,
@@ -72,43 +94,46 @@ pub fn run(args: &UpdateArgs) -> i32 {
 
 fn update(args: &UpdateArgs) -> Result<bool, String> {
     launcher::refuse_inside()?;
-    let limit = Duration::try_from_secs_f64(args.minutes * 60.0);
-    let limit = limit.map_err(|error| format!("--minutes: {error}"))?;
+    let time = |name: &str, seconds| {
+        Duration::try_from_secs_f64(seconds).map_err(|error| format!("--{name}: {error}"))
+    };
+    let limit = time("minutes", args.minutes * 60.0)?;
+    let whole = time("hours", args.hours * 3600.0)?;
     agent_check::agent(&args.agent)?;
     let here = std::env::current_dir().map_err(|error| error.to_string())?;
     let root = git(&here, &["rev-parse", "--show-toplevel"], &[])?;
     let root = PathBuf::from(root.trim());
-    let _alone = lock(&root)?;
+    let _alone = place::lock(&root)?;
     process::stop_on_signal()?;
     let worker = Worker::find(
         args.codex.as_deref(),
         args.model.clone(),
         args.effort.clone(),
     );
-    if let Err(error) = &worker {
+    if let (Err(error), false) = (&worker, args.no_ai) {
         eprintln!("Codex cannot be started, which matters only if a check fails: {error}");
     }
     if !git(&root, &["status", "--porcelain"], &[])?.is_empty() {
         eprintln!("Changes that are not committed are not part of this run.");
     }
 
-    enough_room(args.free_gb)?;
-    let name = format!("{}-{}", args.agent, args.version);
+    place::enough_room(args.free_gb)?;
     // Short, as some tests make sockets there, whose paths have a small limit. On disk, as builds need room.
     // And not in the repo: tools and agents also read what is in the folders above theirs.
-    let folder = tempfile::Builder::new().prefix("uaa-").tempdir_in(COPIES);
+    let folder = tempfile::Builder::new()
+        .prefix("uaa-")
+        .tempdir_in(place::COPIES);
     let folder = folder.map_err(|error| error.to_string())?;
     let scratch = folder.path().join("tmp");
     fs::create_dir(&scratch).map_err(|error| error.to_string())?;
-    let place = Place {
-        copy: folder.path().join("repo"),
-        logs: root.join("target/agent-update").join(&name),
-        branch: format!("agent-update/{name}"),
-        root,
-    };
-    place.make()?;
+    let copy = folder.path().join("repo");
+    let place = Place::make(root, copy, &args.agent, &args.version, args.go_on)?;
+    process::end_after(whole);
     let worked = Cell::new(false);
     let run = || {
+        if let Some(from) = &place.from {
+            println!("Going on from {from}");
+        }
         let mut work = Work::new(args, limit, &place, &scratch)?;
         let version = work.get()?;
         let ended = work.until_it_passes(&version, worker);
@@ -123,6 +148,16 @@ fn update(args: &UpdateArgs) -> Result<bool, String> {
         work.hand_over(&version)
     };
     let passed = run();
+    if !process::stopped() {
+        let summary = place.logs.join("summary.md").display().to_string();
+        let text = match &passed {
+            Ok(true) => format!("It passes. {summary}"),
+            Ok(false) => format!("It gave up. What to do now: {summary}"),
+            Err(error) => format!("It could not go on: {error}"),
+        };
+        let title = format!("agent update {} {}", args.agent, args.version);
+        alert::show(&title, &text);
+    }
     if let Err(error) = &passed {
         if worked.get() {
             // Its work could not be committed, so the copy is all there is of it.
@@ -139,90 +174,16 @@ fn update(args: &UpdateArgs) -> Result<bool, String> {
     passed
 }
 
-/// Two runs would use the same files. The lock is in the `.git` folder, which Codex's sandbox makes
-/// read-only, so a Codex that was launched here cannot get past it.
-fn lock(root: &Path) -> Result<fs::File, String> {
-    let folder = git(
-        root,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-        &[],
-    )?;
-    let path = Path::new(folder.trim()).join("agent-update.lock");
-    let file = fs::OpenOptions::new().create(true).append(true).open(&path);
-    let file = file.map_err(|error| format!("{}: {error}", path.display()))?;
-    rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive)
-        .map_err(|_| "another `agent update` is running in this repo".to_string())?;
-    Ok(file)
-}
-
-/// A full disk would look like failed checks, which Codex would then try to repair.
-fn enough_room(wanted: u64) -> Result<(), String> {
-    let disk = rustix::fs::statvfs(COPIES).map_err(|error| format!("{COPIES}: {error}"))?;
-    let free = disk.f_bavail * disk.f_frsize / 1_000_000_000;
-    if free < wanted {
-        return Err(format!(
-            "{COPIES} has {free} GB free, and a run wants {wanted} GB (--free-gb)"
-        ));
-    }
-    Ok(())
-}
-
-struct Place {
-    root: PathBuf,
-    copy: PathBuf,
-    logs: PathBuf,
-    branch: String,
-}
-
-impl Place {
-    fn make(&self) -> Result<(), String> {
-        let branch = format!("refs/heads/{}", self.branch);
-        if git(
-            &self.root,
-            &["rev-parse", "--verify", "--quiet", &branch],
-            &[],
-        )
-        .is_ok()
-        {
-            return Err(format!(
-                "the branch {} of an earlier run is still there. Merge or delete it first",
-                self.branch
-            ));
-        }
-        if self.logs.exists() {
-            fs::remove_dir_all(&self.logs).map_err(|error| error.to_string())?;
-        }
-        fs::create_dir_all(&self.logs).map_err(|error| error.to_string())?;
-        let copy = self.copy.display().to_string();
-        let add = [
-            "worktree",
-            "add",
-            "--quiet",
-            "-b",
-            &self.branch,
-            &copy,
-            "HEAD",
-        ];
-        git(&self.root, &add, &[]).map(drop)
-    }
-
-    fn remove(&self, branch_too: bool) -> Result<(), String> {
-        let copy = self.copy.display().to_string();
-        git(&self.root, &["worktree", "remove", "--force", &copy], &[])?;
-        if branch_too {
-            git(&self.root, &["branch", "--quiet", "-D", &self.branch], &[])?;
-        }
-        Ok(())
-    }
-}
-
 /// One go of Codex.
 struct Attempt {
-    repaired: Vec<String>,
     said: String,
     took: Duration,
     tokens: Option<u64>,
     at_the_limit: bool,
+    /// The files it changed.
+    files: Vec<String>,
+    /// None until the checks have run on it.
+    change: Option<Change>,
 }
 
 /// What happened so far.
@@ -235,15 +196,23 @@ struct Work<'a> {
     repo: Repo<'a>,
     /// The repo before anything was done.
     start: String,
+    /// The same, with the changes of the run it goes on from.
+    base: String,
+    /// What that run and the work after it say.
+    earlier: String,
     /// Files that the command makes itself.
     generated: BTreeSet<String>,
     commands: (Vec<String>, Vec<String>),
     settings: (Vec<String>, Vec<String>),
     worker: String,
+    /// The model and effort of Codex, where they are known.
+    with: (Option<String>, Option<String>),
     attempts: Vec<Attempt>,
     put_back: BTreeSet<String>,
-    passed: Vec<String>,
-    failures: Vec<Failure>,
+    /// Of the last checks.
+    results: Results,
+    progress: Progress,
+    quick_checks_took: Duration,
     gave_up: Option<String>,
 }
 
@@ -258,21 +227,34 @@ impl<'a> Work<'a> {
             folder: &place.copy,
             scratch,
         };
+        let start = repo.tree()?;
+        let (base, earlier) = match &place.from {
+            None => (start.clone(), String::new()),
+            Some(from) => {
+                let earlier = repo.told(from)?;
+                repo.take_over(from)?;
+                (repo.tree()?, earlier)
+            }
+        };
         Ok(Self {
             args,
             limit,
             place,
             scratch,
-            start: repo.tree()?,
+            start,
+            base,
+            earlier,
             repo,
             generated: BTreeSet::new(),
             commands: Default::default(),
             settings: Default::default(),
             worker: String::new(),
+            with: (None, None),
             attempts: Vec::new(),
             put_back: BTreeSet::new(),
-            passed: Vec::new(),
-            failures: Vec::new(),
+            results: Results::default(),
+            progress: Progress::default(),
+            quick_checks_took: Duration::ZERO,
             gave_up: None,
         })
     }
@@ -288,7 +270,7 @@ impl<'a> Work<'a> {
             agent,
             &self.args.version.to_string(),
         )?;
-        self.note_generated(&self.start.clone())?;
+        self.note_generated(&self.base.clone())?;
         if version.is_new() {
             println!("Comparing its settings with those of {}", version.last);
             let home = self.scratch.join("names");
@@ -319,7 +301,27 @@ impl<'a> Work<'a> {
         worker: Result<Worker, String>,
     ) -> Result<(), String> {
         self.check(version)?;
-        while !self.failures.is_empty() && self.attempts.len() < ATTEMPTS {
+        while !self.results.failures.is_empty() {
+            if self.args.no_ai {
+                self.gave_up = Some("No Codex was wanted (--no-ai).".into());
+                return Ok(());
+            }
+            if self.progress.stalled >= STALLED {
+                self.gave_up = Some(format!(
+                    "{STALLED} rounds in a row brought nothing new: nothing that was broken before Codex came was \
+                     repaired for the first time."
+                ));
+                return Ok(());
+            }
+            // What is not checked is worth little, so the time for that is not Codex's. Twice as much as the last
+            // checks took, as changed code has to be built again.
+            let left = process::time_left().saturating_sub(2 * self.quick_checks_took);
+            if left < self.quick_checks_took {
+                self.gave_up = Some(
+                    "The time that is left (--hours) is not enough for Codex and the checks after it.".into(),
+                );
+                return Ok(());
+            }
             let worker = match &worker {
                 Ok(worker) => worker,
                 Err(error) => {
@@ -328,42 +330,54 @@ impl<'a> Work<'a> {
                 }
             };
             self.worker = worker.describe();
-            if !self.repair(version, worker)? {
+            self.with = (worker.model.clone(), worker.effort.clone());
+            let did_something = self.repair(version, worker, self.limit.min(left))?;
+            if self.gave_up.is_some() {
                 return Ok(());
             }
-            self.check(version)?;
+            // The same code gives the same results, but for a test that fails only now and then.
+            if did_something || self.results.not_run.is_empty() {
+                self.check(version)?;
+            } else {
+                self.note_change(rounds::compare(&self.results, &self.results));
+                self.progress.see(&self.results);
+            }
         }
         Ok(())
     }
 
-    /// Makes the version's files again and runs all checks. What they say is all that counts.
+    fn note_change(&mut self, change: Change) {
+        if let Some(attempt) = self.attempts.last_mut() {
+            println!(
+                "Fixed: {}. Still failing: {}. New failures: {}",
+                change.fixed.len(),
+                change.still.len(),
+                change.new.len()
+            );
+            attempt.change = Some(change);
+        }
+    }
+
+    /// Makes the version's files again and runs the checks. What they say is all that counts.
     fn check(&mut self, version: &Version) -> Result<(), String> {
         let before = self.repo.tree()?;
+        let last = std::mem::take(&mut self.results);
         let ended = self.record_and_check(version);
+        self.note_change(rounds::compare(&last, &self.results));
+        self.progress.see(&self.results);
         // Also when it was stopped, as a failed run has to take these back.
         self.note_generated(&before)?;
+        write(&self.place.logs.join("failures.md"), &self.what_fails())?;
         ended
     }
 
     fn record_and_check(&mut self, version: &Version) -> Result<(), String> {
+        let started = Instant::now();
         let logs = self
             .place
             .logs
             .join(format!("checks-{}", self.attempts.len() + 1));
         fs::create_dir_all(&logs).map_err(|error| error.to_string())?;
-        self.passed.clear();
-        self.failures.clear();
-        println!("Recording its commands and support tables");
-        if let Err(why) = version.record() {
-            println!("FAILED");
-            self.failures.push(Failure {
-                name: "recording the version".into(),
-                why,
-            });
-        }
-        if process::stopped() {
-            return Err("stopped by the user".into());
-        }
         let agent = &self.args.agent;
         let recordings = format!(
             "crates/xtask/tests/recordings/{agent}/{}",
@@ -371,44 +385,80 @@ impl<'a> Work<'a> {
         );
         // Those that are committed stay as they are.
         let record = !self.repo.has(&self.start, &recordings);
+        let checks = checks::all(agent, version.manifests(), record);
+        self.results.not_run = checks.iter().map(|check| check.name.to_string()).collect();
+
+        println!("Recording its commands and support tables");
+        let name = "recording the version".to_string();
+        match version.record() {
+            Ok(()) => self.results.passed.push(name),
+            Err(why) => {
+                println!("FAILED");
+                self.results.failures.push(Failure {
+                    name,
+                    found: Vec::new(),
+                    why,
+                });
+            }
+        }
+        if let Some(why) = process::interrupted() {
+            return Err(why);
+        }
         if version.is_new() {
             // Without its commands there is nothing to compare, and that is a failure already.
             self.commands = version.compare_commands().unwrap_or_default();
         }
-        for check in checks::all(agent, version.manifests(), record) {
+        for check in checks {
+            if !check.quick && !self.results.failures.is_empty() {
+                println!("Not run, as a quick check failed: {}", check.name);
+                continue;
+            }
             print!("Checking: {}", check.name);
             let _ = io::stdout().flush();
             // Some checks and tests see only the files that git lists. New ones are to count as they will on
             // the branch.
             self.repo.git(&["add", "--all"])?;
-            match check.run(&self.place.copy, self.scratch, &logs)? {
+            let failed = check
+                .run(&self.place.copy, self.scratch, &logs)
+                .inspect_err(|_| println!(", stopped"))?;
+            self.results.not_run.retain(|name| name != check.name);
+            if check.quick {
+                self.quick_checks_took = started.elapsed();
+            }
+            match failed {
                 None => {
                     println!(", passed");
-                    self.passed.push(check.name.to_string());
+                    self.results.passed.push(check.name.to_string());
                 }
                 Some(failure) => {
                     println!(", FAILED");
-                    self.failures.push(failure);
+                    self.results.failures.push(failure);
                 }
             }
         }
         Ok(())
     }
 
-    /// Has Codex work once. False when it did nothing and going on makes no sense.
-    fn repair(&mut self, version: &Version, worker: &Worker) -> Result<bool, String> {
+    /// Has Codex work once, and says whether it changed anything.
+    fn repair(
+        &mut self,
+        version: &Version,
+        worker: &Worker,
+        limit: Duration,
+    ) -> Result<bool, String> {
         let number = self.attempts.len() + 1;
         let logs = self.place.logs.join(format!("attempt-{number}"));
         fs::create_dir_all(&logs).map_err(|error| error.to_string())?;
-        println!("Attempt {number} of {ATTEMPTS}: {}", self.worker);
+        println!("Attempt {number}: {}", self.worker);
         let before = self.repo.tree()?;
+        let started = Instant::now();
         let answer = worker.launch(&Job {
             copy: &self.place.copy,
             scratch: self.scratch,
             prompt: &self.prompt(version)?,
             logs: &logs,
-            limit: self.limit,
-        })?;
+            limit,
+        });
         let mut changed = self.repo.changed(&before, &self.repo.tree()?)?;
         let agent = &self.args.agent;
         let mut kept = changed.clone();
@@ -416,56 +466,90 @@ impl<'a> Work<'a> {
         self.repo.put_back(&before, &kept)?;
         changed.retain(|path, _| !kept.contains_key(path));
         self.put_back.extend(kept.into_keys());
-        let repaired = self.failures.iter().map(|failure| failure.name.clone());
-        self.attempts.push(Attempt {
-            repaired: repaired.collect(),
-            said: answer.said,
-            took: answer.took,
-            tokens: answer.tokens,
-            at_the_limit: matches!(answer.ended, process::Ended::AtTheLimit),
-        });
-        if changed.is_empty() && !answer.ended.well() {
+        let files = changed.into_keys().collect::<Vec<_>>();
+        let did_something = !files.is_empty();
+        let mut attempt = Attempt {
+            said: String::new(),
+            took: started.elapsed(),
+            tokens: None,
+            at_the_limit: false,
+            files,
+            change: None,
+        };
+        // Also when it was stopped: what it did so far is worth keeping.
+        let answer = match answer {
+            Ok(answer) => answer,
+            Err(error) => {
+                self.attempts.push(attempt);
+                return Err(error);
+            }
+        };
+        attempt.took = answer.took;
+        attempt.tokens = answer.tokens;
+        attempt.at_the_limit = matches!(answer.ended, process::Ended::AtTheLimit);
+        attempt.said = answer.said;
+        if !did_something && !answer.ended.well() {
             self.gave_up = Some(format!(
                 "Codex failed and changed nothing. The end of its log:\n{}",
                 end_of(&logs.join("codex.log"))
             ));
-            return Ok(false);
         }
-        Ok(true)
+        self.attempts.push(attempt);
+        Ok(did_something)
     }
 
     fn prompt(&self, version: &Version) -> Result<String, String> {
         let skill = read(&self.place.copy.join(SKILL))?;
         // Without the part that is for tools.
         let skill = skill.splitn(3, "---\n").nth(2).unwrap_or(&skill).trim();
-        let mut parts = vec![skill.to_string(), self.facts(version)];
-        if let Some(last) = self.attempts.last() {
+        let mut parts = vec![
+            skill.to_string(),
+            self.facts(version),
+            format!(
+                "## What failed, to be repaired now\n\n{}",
+                self.what_fails()
+            ),
+        ];
+        if !self.attempts.is_empty() {
+            let attempts = (1..).zip(&self.attempts);
+            let attempts = attempts.map(|(number, attempt)| attempt.told(number, SAID));
+            let attempts = attempts.collect::<Vec<_>>().join("\n\n");
             parts.push(format!(
-                "## The attempt before this one\n\nIts changes are in the repo. It was not enough. It said:\n\n{}",
-                last.said
+                "## What was tried in this run\n\nThe changes are in the repo. What each attempt says itself is no \
+                 proof. What the checks say after it is.\n\n{attempts}"
             ));
         }
-        parts.push("## What failed, to be repaired now".into());
-        for failure in &self.failures {
+        if !self.earlier.is_empty() {
             parts.push(format!(
-                "### {}\n\n```text\n{}\n```",
-                failure.name, failure.why
+                "## What was tried before this run\n\nThese changes are in the repo too.\n\n{}",
+                text::start_of(&self.earlier, EARLIER)
             ));
         }
         Ok(parts.join("\n\n") + "\n")
     }
 
+    /// All that failed last, with what was said about it.
+    fn what_fails(&self) -> String {
+        let failures = self.results.failures.iter();
+        let failures = failures
+            .map(|failure| format!("### {}\n\n```text\n{}\n```", failure.name, failure.why));
+        failures.collect::<Vec<_>>().join("\n\n") + "\n"
+    }
+
     /// Leaves a branch and a summary. A version that does not pass is not marked as supported there.
     fn hand_over(&mut self, version: &Version) -> Result<bool, String> {
-        let passed = self.failures.is_empty() && self.gave_up.is_none();
-        let changed = |work: &Self| work.repo.changed(&work.start, &work.repo.tree()?);
-        let summary = self.summary(version, passed)?;
+        let results = &self.results;
+        let passed =
+            results.failures.is_empty() && results.not_run.is_empty() && self.gave_up.is_none();
+        // What the run it goes on from had done is on its branch already.
+        let before = if passed { &self.start } else { &self.base };
         if !passed {
-            let mut made = changed(self)?;
+            let mut made = self.repo.changed(before, &self.repo.tree()?)?;
             made.retain(|path, _| self.generated.contains(path));
-            self.repo.put_back(&self.start, &made)?;
+            self.repo.put_back(before, &made)?;
         }
-        let is_changed = !changed(self)?.is_empty();
+        let is_changed = !self.repo.changed(before, &self.repo.tree()?)?.is_empty();
+        let summary = self.summary(version, passed, is_changed)?;
         let summary = if is_changed {
             let title = if passed {
                 "support"
@@ -474,14 +558,17 @@ impl<'a> Work<'a> {
             };
             let kind = if passed { "feat" } else { "wip" };
             let (agent, version) = (&self.args.agent, &self.args.version);
-            let message = format!("{kind}({agent}): {title} {version}\n\n{summary}");
+            let mut message = format!("{kind}({agent}): {title} {version}\n\n{summary}");
+            if !self.earlier.is_empty() {
+                message += &format!("\n## Before this run\n\n{}\n", self.earlier);
+            }
             let commit = self.repo.commit(&message)?;
             format!(
                 "{summary}\nBranch: {} ({commit}), not pushed\n",
                 self.place.branch
             )
         } else {
-            format!("{summary}\nNo branch, as nothing changed.\n")
+            format!("{summary}\nNo new branch, as this run changed nothing.\n")
         };
         write(&self.place.logs.join("summary.md"), &summary)?;
         println!("\n{summary}");

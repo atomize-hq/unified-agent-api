@@ -41,8 +41,8 @@ pub fn refuse_inside() -> Result<(), String> {
 #[derive(Debug)]
 pub struct Worker {
     program: PathBuf,
-    model: Option<String>,
-    effort: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
 }
 
 pub struct Job<'a> {
