@@ -134,6 +134,12 @@ async fn each_level_has_its_own_mode_and_rules() {
         ["Bash", "Read", "Skill", "WebSearch"]
     );
     assert_eq!(by_default.env["CLAUDE_CODE_TMPDIR"], "");
+    // Its notes for later sessions are outside of the working folder.
+    let notes = |name: &str| format!("Edit(/{}/**)", home.join("claude").join(name).display());
+    let notes = [notes("projects"), notes("agent-memory")];
+    let at = by_default.args.iter();
+    let at = at.clone().position(|arg| arg == "--disallowedTools");
+    assert_eq!(by_default.args[at.unwrap() + 1..][..2], notes);
     if cfg!(target_os = "linux") {
         assert!(by_default.env["CLAUDE_CODE_SHELL"].ends_with("/bash"));
     }
@@ -145,6 +151,11 @@ async fn each_level_has_its_own_mode_and_rules() {
     assert_eq!(managed["strictPluginOnlyCustomization"], json!(["hooks"]));
     assert_eq!(managed["sandbox"]["filesystem"], json!({"disabled": false}));
     assert_eq!(managed["sandbox"]["network"], Value::Null);
+    let deny = managed["permissions"]["deny"].as_array().unwrap();
+    assert!(
+        notes.iter().all(|rule| deny.contains(&json!(rule))),
+        "{deny:?}"
+    );
     assert!(after(&write.args, "--tools").is_empty());
 
     let read = started(home, json!({LEVEL: "read_only"}), &[], false).await;
@@ -176,7 +187,23 @@ async fn each_level_has_its_own_mode_and_rules() {
     ] {
         assert!(!tools.contains(&tool), "{tools:?}");
     }
-    assert_ne!(read.env["CLAUDE_CODE_TMPDIR"], "");
+    // The user's settings beat the environment, and these beat the user's.
+    let temp = &read.env["CLAUDE_CODE_TMPDIR"];
+    assert_ne!(temp, "");
+    assert_eq!(&read.json("--settings")["env"]["CLAUDE_CODE_TMPDIR"], temp);
+    let hooks = read.hooks();
+    assert!(
+        hooks["WorktreeCreate"].to_string().contains("exit 1"),
+        "{hooks}"
+    );
+    // Without hooks nothing would stop a sub-agent from copying the project.
+    let off = [(
+        "FAKE_CLAUDE_USER_SETTINGS",
+        r#"{"disableAllHooks": true}"#.into(),
+    )];
+    let without_hooks = started(home, json!({LEVEL: "read_only"}), &off, false).await;
+    assert!(tools.contains(&"Agent"));
+    assert!(!after(&without_hooks.args, "--tools")[0].contains("Agent,"));
 
     let full = started(home, json!({LEVEL: "full_access"}), &[], true).await;
     assert_eq!(full.mode(), "bypassPermissions");
@@ -235,7 +262,8 @@ async fn the_users_settings_can_only_close_more_at_a_chosen_level() {
         let hooks = run.hooks();
         assert_eq!(hooks["SessionStart"], hook("greet"), "{level}");
         assert!(!hooks.to_string().contains("yes"), "{level}: {hooks}");
-        assert!(hooks["PreToolUse"].to_string().contains("mcp__"), "{hooks}");
+        assert_eq!(hooks["WorktreeCreate"].is_array(), level == "read_only");
+        assert_eq!(hooks["PreToolUse"], Value::Null);
     }
 }
 
@@ -256,10 +284,44 @@ async fn a_plugin_with_an_approval_hook_is_turned_off_at_a_chosen_level() {
         plugin("skill", "skills/a/SKILL.md", &page("hooks:\n  PermissionRequest: []")),
         plugin("words", "skills/a/SKILL.md", &page("name: a")),
         plugin("off", "hooks/hooks.json", r#"{"hooks": {"PreToolUse": []}}"#),
+        plugin("escaped", "hooks/hooks.json", r#"{"hooks": {"Pre\u0054oolUse": []}}"#),
+        plugin("escaped-page", "agents/a.md", &page(r#""ho\x6Fks": {}"#)),
+        plugin("elsewhere", ".claude-plugin/plugin.json", r#"{"hooks": "./hooks.txt"}"#),
+        plugin("shop", "hooks/hooks.json", r#"{"hooks": {}}"#),
+        plugin("no-shop-entry", "hooks/hooks.json", r#"{"hooks": {}}"#),
         {"id": "gone@m", "installPath": home.path().join("nowhere")},
     ]);
-    let names = ["answers", "harmless", "skill", "words", "gone", "unknown"];
-    let mut on: BTreeMap<_, _> = names.map(|name| (format!("{name}@m"), true)).into();
+    let bad = [
+        "answers",
+        "skill",
+        "escaped",
+        "escaped-page",
+        "elsewhere",
+        "shop",
+        "no-shop-entry",
+    ];
+    let bad = bad.into_iter().chain(["gone", "unknown"]);
+    let names: Vec<_> = bad.clone().chain(["harmless", "words"]).collect();
+    // A marketplace can add hooks to a plugin that has none in its own files.
+    let entries: Vec<_> = names
+        .iter()
+        .filter(|name| **name != "no-shop-entry")
+        .map(|name| match *name {
+            "shop" => json!({"name": name, "hooks": {"PreToolUse": []}}),
+            _ => json!({"name": name, "source": "./x"}),
+        })
+        .collect();
+    let shop = home.path().join("shop/.claude-plugin");
+    let known = home.path().join("claude/plugins");
+    for folder in [&shop, &known] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    let entries = json!({ "plugins": entries }).to_string();
+    std::fs::write(shop.join("marketplace.json"), entries).unwrap();
+    let known_shops = json!({"m": {"installLocation": home.path().join("shop")}}).to_string();
+    std::fs::write(known.join("known_marketplaces.json"), known_shops).unwrap();
+    let ids = names.iter().map(|name| (format!("{name}@m"), true));
+    let mut on: BTreeMap<_, _> = ids.collect();
     on.insert("off@m".into(), false);
     let env = [
         (
@@ -270,8 +332,8 @@ async fn a_plugin_with_an_approval_hook_is_turned_off_at_a_chosen_level() {
     ];
     let run = started(home.path(), json!({LEVEL: "workspace_write"}), &env, false).await;
     // In doubt a plugin is turned off.
-    let off = json!({"answers@m": false, "skill@m": false, "gone@m": false, "unknown@m": false});
-    assert_eq!(run.json("--settings")["enabledPlugins"], off);
+    let off: BTreeMap<_, _> = bad.map(|name| (format!("{name}@m"), false)).collect();
+    assert_eq!(run.json("--settings")["enabledPlugins"], json!(off));
 
     let by_default = started(home.path(), json!({}), &env, false).await;
     assert_eq!(by_default.json("--settings")["enabledPlugins"], Value::Null);
@@ -393,4 +455,69 @@ async fn settings_that_would_not_count_stop_the_run() {
     let level = json!({LEVEL: "workspace_write"});
     let message = not_started(run(home.path(), level, &administrator, false).await);
     assert!(message.contains("an administrator's settings"), "{message}");
+
+    // Without a level theirs may count, as long as the sandbox stays as it is.
+    started(home.path(), json!({}), &administrator, false).await;
+    for sandbox in [
+        json!({"enabled": false}),
+        json!({"allowUnsandboxedCommands": true}),
+        json!({"filesystem": {"disabled": true}}),
+    ] {
+        let theirs = json!({ "sandbox": sandbox }).to_string();
+        let administrator = [("FAKE_CLAUDE_ADMINISTRATOR", theirs)];
+        let message = not_started(run(home.path(), json!({}), &administrator, false).await);
+        assert!(message.contains("turn it off or open it"), "{message}");
+    }
+}
+
+/// The tools of MCP servers: only those that say they read, by their exact names, and at no other time a
+/// question.
+#[tokio::test]
+async fn mcp_tools_that_only_read_need_no_question() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let servers = json!([
+        {"name": "one", "status": "connected", "tools": [
+            {"name": "look", "annotations": {"readOnly": true}}, {"name": "change"}]},
+        {"name": "my two", "status": "connected", "tools": [
+            {"name": "look", "annotations": {}}, {"name": "a.b", "annotations": {"readOnly": true}}]},
+        {"name": "late", "status": "failed", "tools": []},
+    ]);
+    let log = home.join("log");
+    let user = json!({"permissions": {"allow": ["mcp__one", "mcp__one__change"]}});
+    let env = [
+        ("FAKE_CLAUDE_MCP_SERVERS", servers.to_string()),
+        ("FAKE_CLAUDE_INVOCATION_LOG", log.display().to_string()),
+        ("FAKE_CLAUDE_USER_SETTINGS", user.to_string()),
+    ];
+    let programs = || {
+        let started = std::fs::read_to_string(&log).unwrap_or_default();
+        let _ = std::fs::remove_file(&log);
+        started.lines().count()
+    };
+    let config = home.join("claude");
+    std::fs::create_dir_all(&config).unwrap();
+    let list = config.join(".claude.json");
+    std::fs::write(&list, r#"{"mcpServers": {}}"#).unwrap();
+    let without = started(home, json!({LEVEL: "workspace_write"}), &env, false).await;
+    assert_eq!(programs(), 2, "the settings and the run");
+    let own = ["Bash", "Read", "Skill", "WebSearch"];
+    let allowed = |run: &Launched| run.json("--managed-settings")["permissions"]["allow"].clone();
+    assert_eq!(allowed(&without), json!(own));
+
+    std::fs::write(&list, r#"{"mcpServers": {"one": {}}}"#).unwrap();
+    let mcp = ["mcp__my_two__a_b", "mcp__one__look"];
+    for level in ["read_only", "workspace_write"] {
+        let run = started(home, json!({LEVEL: level}), &env, false).await;
+        assert_eq!(programs(), 3, "{level}");
+        assert_eq!(allowed(&run), json!([&own[..], &mcp].concat()), "{level}");
+    }
+    let run = started(home, json!({}), &env, false).await;
+    let at = run.args.iter().position(|arg| arg == "--allowedTools");
+    assert_eq!(run.args[at.unwrap() + 1..][..6], [&own[..], &mcp].concat());
+
+    programs();
+    let full = started(home, json!({LEVEL: "full_access"}), &env, true).await;
+    assert!(after(&full.args, "--allowedTools").is_empty());
+    assert_eq!(programs(), 1, "only the run");
 }

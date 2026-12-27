@@ -196,9 +196,13 @@ What the agent's own tools may change on this computer. The same word means the 
 - **The level covers only what the model does with the agent's own tools.** Programs that come from
   settings, such as MCP servers, notifiers and hooks, can run outside it at every level, `read_only`
   included. The backend's contract MUST say which.
-- **The tools of MCP servers are not the same on every agent.** At `"read_only"`, at `"workspace_write"` and
-  without a level, Codex runs only those that their server marks as read-only (`readOnlyHint`), and Claude Code
-  runs all of them. Whoever turns on an MCP server for Claude Code lets the model use all it can do.
+- **A tool of an MCP server works at `"read_only"`, at `"workspace_write"` and without a level only when its server
+  says that it just reads** (`readOnlyHint`, and not `destructiveHint`). Every other one is refused, except where
+  the backend's contract says that it takes more. At `"full_access"` all of them work.
+  - **The mark is the server's own claim and no protection.** The server itself runs outside the sandbox at every
+    level and can do anything.
+  - At a chosen level, approvals of tools that the user saved MUST NOT count. Without a level they do. What the
+    user forbids stays forbidden.
 - It MUST NOT be combined with `agent_api.exec.external_sandbox.v1` or with a backend key for the same
   thing. Any other value, and each conflict, MUST fail before spawn with
   `AgentWrapperError::InvalidRequest`, without the value that was sent.

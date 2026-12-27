@@ -137,3 +137,52 @@ async fn a_controlled_run_ends_although_its_output_is_held_open() {
 async fn a_slow_caller_loses_nothing_when_the_output_is_held_open() {
     ends_with_everything(true, Duration::from_secs(3)).await;
 }
+
+/// A cancelled agent may say goodbye politely, or have to be killed. A command that it started in a session of
+/// its own, and that never stops writing, neither keeps the run open nor goes on. Only Linux can find it.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cancelled_run_ends_and_leaves_no_command_that_writes_without_end() {
+    for on_signal in ["exit 0", ""] {
+        for ([first, ..], backend) in agents() {
+            let folder = tempfile::tempdir().unwrap();
+            let program = folder.path().join("agent");
+            let script = format!(
+                "#!/bin/sh\n[ \"$1\" = sandbox ] && exit 0\ntrap '{on_signal}' INT TERM\ncat >/dev/null\n\
+                 cat <<'END'\n{first}\nEND\n\
+                 setsid sh -c 'trap \"\" PIPE; echo $$ >command; while echo; do :; done; sleep {LEFTOVER}' 2>/dev/null &\n\
+                 while :; do sleep 0.05; done\n"
+            );
+            std::fs::write(&program, script).unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let backend = backend(program);
+            let case = format!("{:?}, on a signal: {on_signal:?}", backend.kind());
+            let request = AgentWrapperRunRequest {
+                prompt: "hi".into(),
+                working_dir: Some(folder.path().into()),
+                ..Default::default()
+            };
+            let run = backend.run_control(request).await.unwrap();
+            let events = tokio::spawn(run.handle.events.collect::<Vec<_>>());
+            let command = folder.path().join("command");
+            let _command = Leftover(command.clone());
+            let id = tokio::time::timeout(Duration::from_secs(20), async {
+                loop {
+                    match std::fs::read_to_string(&command) {
+                        Ok(id) if id.ends_with('\n') => break id.trim().to_string(),
+                        _ => tokio::time::sleep(Duration::from_millis(20)).await,
+                    }
+                }
+            });
+            let id = id.await.expect("the command starts");
+            run.cancel.cancel();
+            let ended = tokio::time::timeout(Duration::from_secs(20), run.handle.completion);
+            assert!(ended.await.is_ok(), "{case}: the run goes on");
+            events.await.unwrap();
+            let process = std::path::Path::new("/proc").join(id).join("cmdline");
+            // One that has ended, and that nobody asked about yet, has no command line.
+            let alive = std::fs::read(process).is_ok_and(|line| !line.is_empty());
+            assert!(!alive, "{case}: the command goes on");
+        }
+    }
+}

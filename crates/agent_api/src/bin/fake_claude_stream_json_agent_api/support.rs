@@ -337,26 +337,50 @@ pub(crate) fn permission_mode(args: &[String]) -> &'static str {
 
 /// Answers as Claude Code does, from the arguments and `FAKE_CLAUDE_USER_SETTINGS`. A setting with the name
 /// `wrong` has a value that Claude Code does not accept, and `FAKE_CLAUDE_ADMINISTRATOR` replaces the managed
-/// settings.
-pub(crate) fn answer_settings_question(args: &[String], out: &mut dyn Write) -> io::Result<()> {
+/// settings. `FAKE_CLAUDE_MCP_SERVERS` is the answer to the question for the MCP servers.
+pub(crate) fn answer_question(args: &[String], out: &mut dyn Write) -> io::Result<()> {
     let mut question = String::new();
     io::stdin().read_line(&mut question)?;
     let question: serde_json::Value = serde_json::from_str(&question)?;
-    if question["request"]["subtype"] != "get_settings" {
-        fail(
-            out,
-            "assertion failed: expected the question for the settings",
-        );
-    }
     let given = |key: &str| {
         let text = env::var(key).ok()?;
         Some(serde_json::from_str(&text).expect("settings are JSON"))
     };
-    let managed = given("FAKE_CLAUDE_ADMINISTRATOR").or(json_after(args, "--managed-settings"));
+    let answer = match question["request"]["subtype"].as_str() {
+        Some("get_settings") => settings_answer(args, given),
+        Some("mcp_status") => {
+            json!({"mcpServers": given("FAKE_CLAUDE_MCP_SERVERS").unwrap_or_else(|| json!([]))})
+        }
+        _ => fail(out, "assertion failed: expected a question that is known"),
+    };
+    let response =
+        json!({"subtype": "success", "request_id": question["request_id"], "response": answer});
+    write_json(
+        out,
+        json!({"type": "control_response", "response": response}),
+    )
+}
+
+fn settings_answer(
+    args: &[String],
+    given: impl Fn(&str) -> Option<serde_json::Value>,
+) -> serde_json::Value {
+    let mut managed = given("FAKE_CLAUDE_ADMINISTRATOR").or(json_after(args, "--managed-settings"));
+    // The real program takes this one out.
+    if let Some(sandbox) = managed
+        .as_mut()
+        .and_then(|managed| managed.get_mut("sandbox")?.as_object_mut())
+    {
+        sandbox.remove("autoAllowBashIfSandboxed");
+    }
     let user = given("FAKE_CLAUDE_USER_SETTINGS").unwrap_or_else(|| json!({}));
     let own = json_after(args, "--settings").filter(|own| own.get("wrong").is_none());
+    let mut effective = user.clone();
+    for stronger in [&own, &managed].into_iter().flatten() {
+        merge(&mut effective, stronger);
+    }
     let sources = [
-        ("userSettings", Some(user.clone())),
+        ("userSettings", Some(user)),
         ("flagSettings", own),
         ("policySettings", managed),
     ];
@@ -364,13 +388,18 @@ pub(crate) fn answer_settings_question(args: &[String], out: &mut dyn Write) -> 
         .into_iter()
         .filter_map(|(source, settings)| Some(json!({"source": source, "settings": settings?})));
     let sources: Vec<_> = sources.collect();
-    let answer = json!({"effective": user, "sources": sources});
-    let response =
-        json!({"subtype": "success", "request_id": question["request_id"], "response": answer});
-    write_json(
-        out,
-        json!({"type": "control_response", "response": response}),
-    )
+    json!({"effective": effective, "sources": sources})
+}
+
+fn merge(weaker: &mut serde_json::Value, stronger: &serde_json::Value) {
+    match (weaker, stronger) {
+        (serde_json::Value::Object(weaker), serde_json::Value::Object(stronger)) => {
+            for (name, value) in stronger {
+                merge(weaker.entry(name).or_insert(serde_json::Value::Null), value);
+            }
+        }
+        (weaker, stronger) => *weaker = stronger.clone(),
+    }
 }
 
 pub(crate) fn selector_assertion_subsequence(mode: &str, tail: &[&str]) -> Vec<String> {

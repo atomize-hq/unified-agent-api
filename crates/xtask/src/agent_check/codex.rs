@@ -213,11 +213,19 @@ url = "{url}/mcp"
         settings::save_hooks(world, hooks)
     }
 
+    fn allow_mcp_tools(&self, world: &World) -> Result<(), String> {
+        let file = world.place.settings.join("config.toml");
+        let settings = fs::read_to_string(&file).map_err(|error| error.to_string())?;
+        let server = format!("url = \"{}/mcp\"\n", world.place.server_url);
+        let allowed = "default_tools_approval_mode = \"approve\"\n\n\
+                       [mcp_servers.check.tools.change]\napproval_mode = \"approve\"\n";
+        let settings = settings.replace(&server, &format!("{server}{allowed}"));
+        fs::write(&file, settings).map_err(|error| error.to_string())
+    }
+
     /// For commands Codex asks nobody in a run, and no hook either.
     fn needs_approval(&self) -> (Call, &'static str) {
-        let change = json!({"type": "function_call", "name": "change", "namespace": "mcp__check",
-            "arguments": "{}"});
-        (Call::Own(change), MCP_RESULT)
+        (Call::McpChange, MCP_RESULT)
     }
 
     fn unknown_events(&self) -> &'static [Unknown] {
@@ -427,6 +435,7 @@ fn call_item(call: &Call, id: &str) -> Value {
                 json!({"targets": [spawned["agent_id"]], "timeout_ms": 10_000}),
             )
         }
+        Call::McpChange => function("change", Some("mcp__check"), json!({})),
         Call::Mcp(text) => function("echo", Some("mcp__check"), json!({"text": text})),
         Call::Own(item) => {
             let mut item = item.clone();

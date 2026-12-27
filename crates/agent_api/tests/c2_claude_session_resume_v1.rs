@@ -106,7 +106,7 @@ async fn resume_last_maps_to_continue_and_prompt_is_final_token() {
 #[tokio::test]
 async fn resume_id_maps_to_resume_flag_and_prompt_is_final_token() {
     let prompt = "hello world";
-    let resume_id = "sess-123";
+    let resume_id = "11111111-2222-4333-8444-555555555555";
 
     let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
@@ -213,7 +213,7 @@ async fn resume_last_preserves_add_dir_flags_in_order() {
 #[tokio::test]
 async fn resume_id_preserves_add_dir_flags_in_order() {
     let prompt = "hello world";
-    let resume_id = "sess-123";
+    let resume_id = "11111111-2222-4333-8444-555555555555";
     let temp = tempdir().expect("tempdir");
     let dir_a = temp.path().join("alpha");
     let dir_b = temp.path().join("beta");
@@ -363,7 +363,7 @@ async fn resume_last_selection_failure_is_translated_and_emits_one_terminal_erro
 #[tokio::test]
 async fn resume_id_selection_failure_is_translated_and_emits_one_terminal_error_event() {
     let prompt = "hello world";
-    let resume_id = "sess-123";
+    let resume_id = "11111111-2222-4333-8444-555555555555";
 
     let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
@@ -496,7 +496,7 @@ async fn resume_last_generic_failure_emits_tail_terminal_error_and_completion_is
 #[tokio::test]
 async fn resume_id_generic_failure_emits_tail_terminal_error_and_completion_is_an_error() {
     let prompt = "hello world";
-    let resume_id = "sess-123";
+    let resume_id = "11111111-2222-4333-8444-555555555555";
 
     let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
@@ -567,7 +567,7 @@ async fn resume_id_generic_failure_emits_tail_terminal_error_and_completion_is_a
 #[tokio::test]
 async fn resume_id_file_not_found_does_not_translate_to_session_not_found() {
     let prompt = "hello world";
-    let resume_id = "sess-123";
+    let resume_id = "11111111-2222-4333-8444-555555555555";
 
     let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),

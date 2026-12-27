@@ -3,7 +3,7 @@ use std::{
     path::PathBuf,
     pin::Pin,
     sync::{Arc, Mutex, PoisonError},
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 use claude_code::ClaudeStreamJsonEvent as Event;
@@ -15,7 +15,7 @@ use super::{
     launch_settings::LaunchSettings,
     mapping::{error_event, session_handle_facet, status_event, Mapper},
     outcome::Outcome,
-    protection::{self, protect},
+    protection::{self, protect, Limit},
     util::{
         build_fresh_run_print_request, parse_bool, preflight_allow_flag_support,
         render_backend_error_message, resolve_claude_effective_working_dir, startup_failure_spawn,
@@ -138,6 +138,15 @@ pub(super) fn new_test_adapter_with_run_start_cwd(
     run_start_cwd: Option<PathBuf>,
 ) -> ClaudeHarnessAdapter {
     new_harness_adapter(config, run_start_cwd, None, Arc::new(OnceCell::new()))
+}
+
+/// Claude Code names every session by a UUID.
+fn is_session_id(id: &str) -> bool {
+    id.len() == 36
+        && id.bytes().enumerate().all(|(at, byte)| match at {
+            8 | 13 | 18 | 23 => byte == b'-',
+            _ => byte.is_ascii_hexdigit(),
+        })
 }
 
 impl BackendHarnessAdapter for ClaudeHarnessAdapter {
@@ -334,7 +343,25 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
                 builder = builder.env(name, value);
             }
 
-            let client = builder.clone().build();
+            let limit = Limit {
+                started_at,
+                limit: timeout,
+            };
+            let selector = resume.or(fork.clone());
+            if let Some(selector) = &selector {
+                let there = match selector {
+                    // Claude Code takes other words for the title of a session, or for an option.
+                    SessionSelectorV1::Id { id } => is_session_id(id),
+                    // It would start a new session without a word.
+                    SessionSelectorV1::Last => {
+                        let client = limit.client(&builder).map_err(ClaudeBackendError::Spawn)?;
+                        client.has_session_to_continue()
+                    }
+                };
+                if !there {
+                    return Err(ClaudeBackendError::NoSession(Failure::no_session(selector)));
+                }
+            }
             let mut warnings = Vec::new();
             if external_sandbox {
                 warnings.push(Warning::ExternalSandbox);
@@ -345,6 +372,7 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
 
             let mut allow_dangerously_skip_permissions = false;
             if external_sandbox {
+                let client = limit.client(&builder).map_err(ClaudeBackendError::Spawn)?;
                 allow_dangerously_skip_permissions =
                     match preflight_allow_flag_support(allow_flag_preflight.as_ref(), || {
                         client.help_with_custody(&custody)
@@ -378,7 +406,8 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
                 working_dir: resolved_working_dir.as_deref(),
                 add_dirs: &add_dirs,
             };
-            let protected = protect(run, &client, &custody, print_req, &mut warnings).await;
+            let protected =
+                protect(run, &mut builder, limit, &custody, print_req, &mut warnings).await;
             let (mut print_req, files) = match protected {
                 Ok(protected) => protected,
                 Err(err) if !warnings.is_empty() => {
@@ -386,33 +415,16 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
                 }
                 Err(err) => return Err(err),
             };
-            if let Some(files) = &files {
-                let shell = client.shell_for_sandbox();
-                for (name, value) in shell.into_iter().chain(files.env(protection)) {
-                    builder = builder.env(name, value);
-                }
-            }
             // One limit covers the questions and the run.
-            let left = timeout.map(|limit| limit.saturating_sub(started_at.elapsed()));
-            if let Some(timeout) = timeout.filter(|_| left == Some(Duration::ZERO)) {
-                let late = claude_code::ClaudeCodeError::Timeout { timeout };
-                return Err(ClaudeBackendError::Spawn(late));
-            }
-            let client = builder.timeout(left).build();
+            let client = limit.client(&builder).map_err(ClaudeBackendError::Spawn)?;
 
             print_req = print_req.fork_session(fork.is_some());
-            let selector = resume.or(fork);
             match &selector {
                 None => {}
                 Some(SessionSelectorV1::Id { id }) => {
                     print_req = print_req.resume_value(id.clone());
                 }
-                Some(last @ SessionSelectorV1::Last) => {
-                    // Claude Code would start a new session without a word.
-                    if !client.has_session_to_continue() {
-                        let missing = Failure::no_session(last);
-                        return Err(ClaudeBackendError::NoSession(missing));
-                    }
+                Some(SessionSelectorV1::Last) => {
                     print_req = print_req.continue_session(true);
                 }
             }
@@ -423,10 +435,10 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
             {
                 Ok(handle) => handle,
                 Err(err) if !warnings.is_empty() => {
-                    let err = ClaudeBackendError::Spawn(err);
+                    let err = ClaudeBackendError::Spawn(limit.error(err));
                     return Ok(startup_failure_spawn(err, &warnings));
                 }
-                Err(err) => return Err(ClaudeBackendError::Spawn(err)),
+                Err(err) => return Err(ClaudeBackendError::Spawn(limit.error(err))),
             };
 
             if let Some(state) = termination.as_ref() {
@@ -467,9 +479,12 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
                 let _ = read_rx.await;
                 let status = handle.completion.await;
                 drop(files);
-                let status = status.map_err(ClaudeBackendError::Completion)?;
+                let status =
+                    status.map_err(|err| ClaudeBackendError::Completion(limit.error(err)))?;
                 let outcome = lock(&outcome);
                 let failure = match &outcome.failure {
+                    // Whatever it had said, it did not end by itself.
+                    _ if Failure::crashed(&status) => Some(Failure::of_exit(&status)),
                     Some(failure) => Some(failure.clone()),
                     None if !status.success() => Some(Failure::of_exit(&status)),
                     None => (!outcome.has_result).then(Failure::no_result),

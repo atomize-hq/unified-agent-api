@@ -6,17 +6,24 @@
 use std::{
     fs, io,
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
-use claude_code::{ClaudeClient, ClaudeCodeError, ClaudePrintRequest, ClaudeProcessCustody};
+use claude_code::{
+    ClaudeClient, ClaudeClientBuilder, ClaudeCodeError, ClaudePrintRequest, ClaudeProcessCustody,
+};
 use serde_json::{Map, Value};
 
+use self::{folders::open_folders, plugins::plugins_with_approval_hooks};
 use super::{
     custom_settings::{EXT_CLAUDE_CONFIG_V1, REFUSED_HOOKS},
     harness::ClaudeBackendError,
     launch_settings::LaunchSettings,
 };
 use crate::backends::run_options::{Protection, SafetyLevel, Warning};
+
+mod folders;
+mod plugins;
 
 /// Commands run in the sandbox. `WebFetch` is not here: it reaches the network from outside of it.
 const ALLOWED: &[&str] = &["Bash", "Read", "Skill", "WebSearch"];
@@ -26,24 +33,58 @@ const ALLOWED: &[&str] = &["Bash", "Read", "Skill", "WebSearch"];
 const READ_ONLY_TOOLS: &str = "Agent,Bash,Glob,Grep,ListAgents,Monitor,Read,ReportFindings,SendMessage,Skill,\
     TaskCreate,TaskGet,TaskList,TaskOutput,TaskStop,TaskUpdate,TodoWrite,ToolSearch,WebFetch,WebSearch";
 
-/// Claude Code's sandbox always opens these, beside the working folder and its own temporary one.
-const OPEN_IN_HOME: &[&str] = &[".npm/_logs", ".claude/debug"];
-const ALWAYS_OPEN: &[&str] = &["/tmp/claude", "/private/tmp/claude"];
+/// A sub-agent can ask for a copy of the project. Claude Code itself writes it, outside the sandbox.
+const NO_COPIES: &str = "echo 'a read_only run makes no copy of the project' >&2; exit 1";
+const COPIES: &str = "WorktreeCreate";
 
-/// Without an answer every MCP tool would be refused. Claude Code does not tell which of them only read.
-const ALLOW_MCP: &str =
-    r#"echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}'"#;
-
+const NOT_ENFORCED: &str =
+    "the sandbox cannot be enforced: an administrator's settings for Claude Code \
+    turn it off or open it";
 const OTHER_MANAGED: &str =
     "the sandbox cannot be enforced: an administrator's settings for Claude Code \
     replace those of the run";
 /// Claude Code puts its own temporary files here, and commands may write there at every level.
 const TEMP_DIR_ENV: &str = "CLAUDE_CODE_TMPDIR";
 
+/// The caller's limit, for the questions before the run and the run together.
+#[derive(Clone, Copy)]
+pub(super) struct Limit {
+    pub(super) started_at: Instant,
+    pub(super) limit: Option<Duration>,
+}
+
+impl Limit {
+    /// The client for the next step, with what is left.
+    pub(super) fn client(
+        &self,
+        builder: &ClaudeClientBuilder,
+    ) -> Result<ClaudeClient, ClaudeCodeError> {
+        let left = self
+            .limit
+            .map(|limit| limit.saturating_sub(self.started_at.elapsed()));
+        if let Some(timeout) = self.limit.filter(|_| left == Some(Duration::ZERO)) {
+            return Err(ClaudeCodeError::Timeout { timeout });
+        }
+        Ok(builder.clone().timeout(left).build())
+    }
+
+    /// The caller knows only the whole limit.
+    pub(super) fn error(&self, error: ClaudeCodeError) -> ClaudeCodeError {
+        match (error, self.limit) {
+            (ClaudeCodeError::Timeout { .. }, Some(timeout)) => {
+                ClaudeCodeError::Timeout { timeout }
+            }
+            (error, _) => error,
+        }
+    }
+}
+
 /// What a run needs on disk while it lasts.
 pub(super) struct RunFiles {
     dir: tempfile::TempDir,
-    /// The sandbox leaves this empty folder behind.
+    /// For the temporary files of a `read_only` run.
+    temp: tempfile::TempDir,
+    /// The sandbox leaves this folder behind, with nothing but an empty one in it.
     leftover: Option<PathBuf>,
 }
 
@@ -52,10 +93,10 @@ impl RunFiles {
         let dir = tempfile::Builder::new()
             .prefix("unified-agent-api-")
             .tempdir()?;
-        fs::create_dir(dir.path().join("temp"))?;
         let settings = working_dir.map(|dir| dir.join(".claude"));
         Ok(Self {
             dir,
+            temp: short_temp_folder()?,
             leftover: settings.filter(|folder| !folder.exists()),
         })
     }
@@ -64,13 +105,8 @@ impl RunFiles {
         self.dir.path().join("plugin")
     }
 
-    /// A plugin with these hooks and the one that allows MCP tools.
-    fn write_plugin(&self, mut hooks: Map<String, Value>) -> io::Result<()> {
-        let own = serde_json::json!({
-            "matcher": "mcp__.*",
-            "hooks": [{"type": "command", "command": ALLOW_MCP}],
-        });
-        add(&mut hooks, "PreToolUse", vec![own]);
+    /// Claude Code takes the hooks of a plugin at every level.
+    fn write_plugin(&self, hooks: Map<String, Value>) -> io::Result<()> {
         let about = serde_json::json!({
             "name": "unified-agent-api",
             "version": env!("CARGO_PKG_VERSION"),
@@ -88,10 +124,22 @@ impl RunFiles {
     }
 }
 
+/// With a path of more than 44 bytes, its own part included, Claude Code gives commands the folder of all
+/// sessions instead. On macOS the usual temporary folder is longer than that.
+fn short_temp_folder() -> io::Result<tempfile::TempDir> {
+    let folder = |place: &Path| tempfile::Builder::new().prefix("uaa-").tempdir_in(place);
+    let short = cfg!(unix).then(|| fs::canonicalize("/tmp").and_then(|place| folder(&place)));
+    match short {
+        Some(Ok(short)) => Ok(short),
+        _ => folder(&std::env::temp_dir()),
+    }
+}
+
 impl Drop for RunFiles {
     fn drop(&mut self) {
         if let Some(folder) = &self.leftover {
             // Only when it is empty.
+            let _ = fs::remove_dir(folder.join(".cc-writes"));
             let _ = fs::remove_dir(folder);
         }
     }
@@ -117,19 +165,21 @@ fn no_files(error: io::Error) -> ClaudeBackendError {
     not_started(format!("the files of the run cannot be written: {error}"))
 }
 
-/// Tests the sandbox when the run needs one, and puts everything about its protection into the request.
-/// The files must stay until the run has ended.
+/// Tests the sandbox when the run needs one, and puts everything about its protection into the request and
+/// into the client. The files must stay until the run has ended.
 pub(super) async fn protect(
     run: Run<'_>,
-    client: &ClaudeClient,
+    builder: &mut ClaudeClientBuilder,
+    limit: Limit,
     custody: &ClaudeProcessCustody,
     mut request: ClaudePrintRequest,
     warnings: &mut Vec<Warning>,
 ) -> Result<(ClaudePrintRequest, Option<RunFiles>), ClaudeBackendError> {
+    let failed = |error| ClaudeBackendError::Spawn(limit.error(error));
     let mut open = run.external_sandbox || run.protection.level == Some(SafetyLevel::FullAccess);
     request = request.setting_sources(run.launch.sources());
     if !open {
-        match check_sandbox(client, custody, &request).await {
+        match check_sandbox(builder, limit, custody, &request).await {
             Ok(()) => {}
             Err(ClaudeCodeError::SandboxUnavailable { .. })
                 if run.protection.run_without_sandbox =>
@@ -137,7 +187,7 @@ pub(super) async fn protect(
                 open = true;
                 warnings.push(Warning::NoSandbox);
             }
-            Err(error) => return Err(ClaudeBackendError::Spawn(error)),
+            Err(error) => return Err(failed(error)),
         }
     }
     let sandbox = match open {
@@ -145,18 +195,33 @@ pub(super) async fn protect(
         false => sandbox(),
     };
     let mut settings = run.launch.settings();
-    settings.insert("sandbox".into(), sandbox);
+    settings.insert("sandbox".into(), sandbox.clone());
+    // Protects nothing, and Claude Code takes it out of managed settings: a command in the sandbox needs no
+    // question.
+    if !open {
+        settings["sandbox"]["autoAllowBashIfSandboxed"] = Value::Bool(true);
+    }
 
+    let files = RunFiles::new(run.working_dir).map_err(no_files)?;
     let level = run.protection.level.filter(|_| !open);
-    let mut managed = level.map(|level| managed(level, run.protection.approval_hooks));
+    if level == Some(SafetyLevel::ReadOnly) {
+        // The usual one belongs to all of the user's sessions. The user's settings can hold another one, and
+        // they beat the environment.
+        let folder = files.temp.path().display().to_string();
+        *builder = builder.clone().env(TEMP_DIR_ENV, folder.clone());
+        let env = settings.entry("env").or_insert_with(|| Map::new().into());
+        env[TEMP_DIR_ENV] = Value::String(folder);
+    }
+    let mut managed = level.map(|level| managed(level, run.protection.approval_hooks, &files));
     let mut answer = Value::Null;
-    if level.is_some() || run.launch.has_custom() {
+    if !open || run.launch.has_custom() {
         let mut question = request.clone().settings(text(&settings));
         if let Some(managed) = &managed {
             question = question.managed_settings(managed.to_string());
         }
+        let client = limit.client(builder).map_err(failed)?;
         let asked = client.settings_of_run_with_custody(&question, custody);
-        answer = asked.await.map_err(ClaudeBackendError::Spawn)?;
+        answer = asked.await.map_err(failed)?;
         // One wrong value, and Claude Code goes on without any of them.
         if run.launch.has_custom() && source(&answer, "flagSettings").is_none() {
             return Err(not_started(format!(
@@ -169,47 +234,89 @@ pub(super) async fn protect(
         return Ok((request.settings(text(&settings)), None));
     }
 
-    let files = RunFiles::new(run.working_dir).map_err(no_files)?;
-    let mut hooks = Map::new();
-    request = request.permission_mode("acceptEdits");
-    if let (Some(level), Some(managed)) = (level, &mut managed) {
-        if !in_force(managed, &answer) {
+    if let Some(shell) = limit.client(builder).map_err(failed)?.shell_for_sandbox() {
+        *builder = builder.clone().env(shell.0, shell.1);
+    }
+    let client = limit.client(builder).map_err(failed)?;
+    let config_dir = client.config_dir();
+    if let Some(managed) = &managed {
+        if !holds(
+            managed,
+            source(&answer, "policySettings").unwrap_or(&Value::Null),
+        ) {
             return Err(not_started(OTHER_MANAGED));
         }
-        let config_dir = client.config_dir();
+    }
+    if !holds(&sandbox, &answer["effective"]["sandbox"]) {
+        return Err(not_started(NOT_ENFORCED));
+    }
+
+    let mut hooks = Map::new();
+    let memory = memory_folders(config_dir.as_deref());
+    request = request.permission_mode("acceptEdits");
+    if let (Some(level), Some(managed)) = (level, &mut managed) {
         keep_the_users_rules(managed, &answer, config_dir.as_deref(), run.working_dir);
-        let own = format!("Edit(/{}/**)", files.plugin().display());
-        push(&mut managed["permissions"]["deny"], own);
-        if level == SafetyLevel::ReadOnly {
-            let folders = open_folders(&run, &answer, client);
-            managed["sandbox"]["filesystem"]["denyWrite"] = serde_json::json!(folders);
-            request = request.permission_mode("dontAsk").tools([READ_ONLY_TOOLS]);
+        for rule in memory {
+            push(&mut managed["permissions"]["deny"], rule);
         }
         if !run.protection.approval_hooks {
             hooks = ordinary_hooks(&answer);
-            let refused = plugins_with_approval_hooks(client, custody, &answer).await?;
+            let refused = plugins_with_approval_hooks(&client, custody, &answer).await;
+            let refused = refused.map_err(failed)?;
             if !refused.is_empty() {
                 let refused = refused.into_iter().map(|id| (id, Value::Bool(false)));
                 settings.insert("enabledPlugins".into(), Value::Object(refused.collect()));
             }
         }
+        if level == SafetyLevel::ReadOnly {
+            let folders = open_folders(&run, &answer, &client);
+            managed["sandbox"]["filesystem"]["denyWrite"] = serde_json::json!(folders);
+            let refuse =
+                serde_json::json!([{"hooks": [{"type": "command", "command": NO_COPIES}]}]);
+            hooks.insert(COPIES.into(), refuse);
+            let tools = match without_hooks(&answer)
+                || settings.get("disableAllHooks") == Some(&Value::Bool(true))
+            {
+                // Then nothing would refuse the copy.
+                true => READ_ONLY_TOOLS.trim_start_matches("Agent,"),
+                false => READ_ONLY_TOOLS,
+            };
+            request = request.permission_mode("dontAsk").tools([tools]);
+        }
         request = request.managed_settings(managed.to_string());
     } else {
-        request = request.allowed_tools(ALLOWED.iter().copied());
+        request = request.disallowed_tools(memory);
     }
-    files.write_plugin(hooks).map_err(no_files)?;
-    let plugin = files.plugin().to_string_lossy().into_owned();
-    request = request.settings(text(&settings)).plugin_dirs([plugin]);
+    request = request.settings(text(&settings));
+
+    let client = limit.client(builder).map_err(failed)?;
+    let only_read = client.read_only_mcp_tools_with_custody(&request, custody);
+    let mcp_tools = only_read.await.map_err(failed)?;
+    if let Some(managed) = &mut managed {
+        for tool in mcp_tools {
+            push(&mut managed["permissions"]["allow"], tool);
+        }
+        request = request.managed_settings(managed.to_string());
+    } else {
+        let own = ALLOWED.iter().map(|tool| tool.to_string());
+        request = request.allowed_tools(own.chain(mcp_tools));
+    }
+    if !hooks.is_empty() {
+        files.write_plugin(hooks).map_err(no_files)?;
+        request = request.plugin_dirs([files.plugin().display().to_string()]);
+    }
     Ok((request, Some(files)))
 }
 
-impl RunFiles {
-    /// Another temporary folder for `read_only`: the usual one belongs to all of the user's sessions.
-    pub(super) fn env(&self, protection: Protection) -> Option<(&'static str, String)> {
-        let read_only = protection.level == Some(SafetyLevel::ReadOnly);
-        let folder = self.dir.path().join("temp");
-        read_only.then(|| (TEMP_DIR_ENV, folder.to_string_lossy().into_owned()))
-    }
+/// Claude Code lets the `Write` tool keep notes here for later sessions, outside of the working folder.
+fn memory_folders(config_dir: Option<&Path>) -> Vec<String> {
+    let folders = ["projects", "agent-memory"].into_iter();
+    let folders = folders.filter_map(|name| Some(config_dir?.join(name)));
+    folders.map(|folder| no_edits(&folder)).collect()
+}
+
+fn no_edits(folder: &Path) -> String {
+    format!("Edit(/{}/**)", folder.display())
 }
 
 fn text(settings: &Map<String, Value>) -> String {
@@ -221,7 +328,6 @@ fn sandbox() -> Value {
         "enabled": true,
         "failIfUnavailable": true,
         "allowUnsandboxedCommands": false,
-        "autoAllowBashIfSandboxed": true,
         "filesystem": {"disabled": false},
         // On macOS this lets commands start programs outside the sandbox.
         "allowAppleEvents": false,
@@ -229,7 +335,7 @@ fn sandbox() -> Value {
 }
 
 /// Settings that beat the user's.
-fn managed(level: SafetyLevel, approval_hooks: bool) -> Value {
+fn managed(level: SafetyLevel, approval_hooks: bool, files: &RunFiles) -> Value {
     let read_only = level == SafetyLevel::ReadOnly;
     let deny: &[&str] = match read_only {
         true => &["Edit", "Write", "NotebookEdit"],
@@ -240,6 +346,9 @@ fn managed(level: SafetyLevel, approval_hooks: bool) -> Value {
         "permissions": {"allow": ALLOWED, "deny": deny, "ask": [], "disableBypassPermissionsMode": "disable"},
         "sandbox": sandbox(),
     });
+    // No other settings have this one, so it also shows whose settings count.
+    let own = no_edits(files.dir.path());
+    push(&mut managed["permissions"]["deny"], own);
     if read_only {
         managed["sandbox"]["network"] =
             serde_json::json!({"allowManagedDomainsOnly": true, "allowAllUnixSockets": false});
@@ -251,34 +360,43 @@ fn managed(level: SafetyLevel, approval_hooks: bool) -> Value {
     managed
 }
 
-/// Claude Code leaves ours out where an administrator has settings of their own.
-fn in_force(managed: &Value, answer: &Value) -> bool {
-    let Some(policy) = source(answer, "policySettings") else {
-        return false;
-    };
-    let same = |name: &str| policy[name] == managed[name];
-    let sandbox = ["enabled", "failIfUnavailable", "allowUnsandboxedCommands"]
-        .iter()
-        .all(|name| policy["sandbox"][name] == managed["sandbox"][name]);
-    sandbox && same("allowManagedPermissionRulesOnly") && same("strictPluginOnlyCustomization")
+/// Whether everything of `wanted` counts. Claude Code leaves ours out where an administrator has settings of
+/// their own.
+fn holds(wanted: &Value, found: &Value) -> bool {
+    match wanted {
+        Value::Object(entries) => entries
+            .iter()
+            .all(|(name, wanted)| holds(wanted, &found[name])),
+        Value::Array(items) => {
+            let found = found.as_array().map(Vec::as_slice).unwrap_or_default();
+            items.iter().all(|item| found.contains(item))
+        }
+        _ => wanted == found,
+    }
 }
 
 async fn check_sandbox(
-    client: &ClaudeClient,
+    builder: &ClaudeClientBuilder,
+    limit: Limit,
     custody: &ClaudeProcessCustody,
     request: &ClaudePrintRequest,
 ) -> Result<(), ClaudeCodeError> {
+    let client = limit.client(builder)?;
     let refused = match client.check_sandbox_with_custody(false, custody).await {
         Err(refused @ ClaudeCodeError::SandboxUnavailable { .. }) => refused,
         other => return other,
     };
     // In some containers it starts only the weaker way, which is the user's to choose.
+    let client = limit.client(builder)?;
     let settings = client.settings_of_run_with_custody(request, custody).await;
     let weaker = |settings: Value| {
         settings["effective"]["sandbox"]["enableWeakerNestedSandbox"] == Value::Bool(true)
     };
     match settings.is_ok_and(weaker) {
-        true => client.check_sandbox_with_custody(true, custody).await,
+        true => {
+            let client = limit.client(builder)?;
+            client.check_sandbox_with_custody(true, custody).await
+        }
         false => Err(refused),
     }
 }
@@ -360,55 +478,6 @@ fn from_anywhere(rule: &str, folder: Option<&Path>) -> String {
     }
 }
 
-/// Every folder that commands could write in. Claude Code has no way to close them all at once.
-fn open_folders(run: &Run<'_>, answer: &Value, client: &ClaudeClient) -> Vec<String> {
-    let mut folders: Vec<PathBuf> = run.add_dirs.to_vec();
-    folders.extend(run.working_dir.map(Path::to_path_buf));
-    folders.extend(ALWAYS_OPEN.iter().map(PathBuf::from));
-    let home = client.home_dir();
-    let home = home.as_deref();
-    folders.extend(
-        home.iter()
-            .flat_map(|home| OPEN_IN_HOME.iter().map(|name| home.join(name))),
-    );
-
-    let config_dir = client.config_dir();
-    for (settings, folder) in saved(answer, config_dir.as_deref(), run.working_dir) {
-        let added = texts(&settings["permissions"]["additionalDirectories"])
-            .chain(texts(&settings["sandbox"]["filesystem"]["allowWrite"]));
-        for path in added {
-            // As far as it names one folder. `//` is an older way to write an absolute path.
-            let path = path.split(['*', '?', '[']).next().unwrap_or_default();
-            let path = path
-                .strip_prefix('/')
-                .filter(|rest| rest.starts_with('/'))
-                .unwrap_or(path);
-            match (path.strip_prefix('~'), home) {
-                (Some(rest), Some(home)) => folders.push(home.join(rest.trim_start_matches('/'))),
-                // Which of the two a relative path starts from depends on the setting.
-                _ => {
-                    let starts = [folder, run.working_dir];
-                    folders.extend(starts.into_iter().flatten().map(|start| start.join(path)));
-                }
-            }
-        }
-    }
-    let mut names: Vec<String> = folders
-        .iter()
-        // The sandbox would create one that is not there. Commands can't, with the folder around it closed.
-        .filter_map(|folder| {
-            fs::canonicalize(folder)
-                .ok()
-                .map(|real| [folder.clone(), real])
-        })
-        .flatten()
-        .map(|folder| folder.to_string_lossy().into_owned())
-        .collect();
-    names.sort();
-    names.dedup();
-    names
-}
-
 fn add(hooks: &mut Map<String, Value>, event: &str, more: Vec<Value>) {
     let list = hooks
         .entry(event)
@@ -418,16 +487,18 @@ fn add(hooks: &mut Map<String, Value>, event: &str, more: Vec<Value>) {
     }
 }
 
+/// Whether the user or the project turned all hooks off. The other settings hold the switch that kept hooks out
+/// of the question.
+fn without_hooks(answer: &Value) -> bool {
+    saved(answer, None, None).any(|(settings, _)| settings["disableAllHooks"] == true)
+}
+
 /// The hooks of the user, the project and the caller that cannot answer a permission question.
 fn ordinary_hooks(answer: &Value) -> Map<String, Value> {
     let mut hooks = Map::new();
     let custom = source(answer, "flagSettings").map(|settings| (settings, None));
     let saved: Vec<_> = saved(answer, None, None).collect();
-    // The caller's settings hold the switch that kept hooks out of the question.
-    if saved
-        .iter()
-        .any(|(settings, _)| settings["disableAllHooks"] == true)
-    {
+    if without_hooks(answer) {
         return hooks;
     }
     for (settings, _) in saved.into_iter().chain(custom) {
@@ -442,71 +513,6 @@ fn ordinary_hooks(answer: &Value) -> Map<String, Value> {
         }
     }
     hooks
-}
-
-/// The user's plugins that have to be turned off: the hooks of a plugin run at every level.
-async fn plugins_with_approval_hooks(
-    client: &ClaudeClient,
-    custody: &ClaudeProcessCustody,
-    answer: &Value,
-) -> Result<Vec<String>, ClaudeBackendError> {
-    let plugins = answer["effective"]["enabledPlugins"].as_object();
-    let plugins = plugins.into_iter().flatten();
-    let on: Vec<_> = plugins
-        .filter(|(_, on)| !matches!(on, Value::Null | Value::Bool(false)))
-        .map(|(id, _)| id.clone())
-        .collect();
-    if on.is_empty() {
-        return Ok(on);
-    }
-    let installed = client.installed_plugins_with_custody(custody).await;
-    let installed = installed.map_err(ClaudeBackendError::Spawn)?;
-    let harmless = |id: &String| {
-        let mut copies = installed
-            .iter()
-            .filter(|plugin| plugin.id == *id)
-            .peekable();
-        copies.peek().is_some() && copies.all(|plugin| !names_approval_hook(&plugin.folder))
-    };
-    Ok(on.into_iter().filter(|id| !harmless(id)).collect())
-}
-
-/// Whether a plugin's settings, skills or agents name such a hook. In doubt, yes.
-fn names_approval_hook(folder: &Path) -> bool {
-    let Ok(entries) = fs::read_dir(folder) else {
-        return true;
-    };
-    for entry in entries {
-        let Ok((path, kind)) = entry.and_then(|entry| Ok((entry.path(), entry.file_type()?)))
-        else {
-            return true;
-        };
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        if kind.is_dir() {
-            if name != ".git" && name != "node_modules" && names_approval_hook(&path) {
-                return true;
-            }
-            continue;
-        }
-        let ending = path.extension().unwrap_or_default().to_string_lossy();
-        let (json, page) = (ending == "json", ending == "md");
-        if !json && !page {
-            continue;
-        }
-        let Ok(content) = fs::read(&path) else {
-            return true;
-        };
-        let content = String::from_utf8_lossy(&content);
-        // Of a page only the part between the first two lines of dashes counts.
-        let settings = match page {
-            true => content.split("---").nth(1).unwrap_or_default(),
-            false => &content,
-        };
-        if REFUSED_HOOKS.iter().any(|hook| settings.contains(hook)) {
-            return true;
-        }
-    }
-    false
 }
 
 #[cfg(test)]

@@ -3,8 +3,11 @@
 use std::{
     env,
     ffi::OsString,
+    io::{BufRead, BufReader},
     path::{Path, PathBuf},
 };
+
+use serde_json::Value;
 
 use super::ClaudeClient;
 use crate::home::CONFIG_DIR_ENV;
@@ -19,17 +22,17 @@ impl ClaudeClient {
             return false;
         };
         // Claude Code sees the real path. Outside of it, the path as given does no harm.
-        let names = [std::fs::canonicalize(&cwd).ok(), Some(cwd)]
-            .into_iter()
-            .flatten()
-            .map(|path| folder_name(&path));
-        let names: Vec<_> = names.collect();
+        let paths = [std::fs::canonicalize(&cwd).ok(), Some(cwd)];
+        let paths: Vec<_> = paths.into_iter().flatten().collect();
         let folders = std::fs::read_dir(home.join("projects"))
             .into_iter()
             .flatten();
         folders.flatten().any(|folder| {
             let found = folder.file_name().to_string_lossy().into_owned();
-            names.iter().any(|name| is_folder(&found, name)) && holds_session(&folder.path())
+            let mut own = paths
+                .iter()
+                .filter(|path| is_folder(&found, &folder_name(path)));
+            own.any(|path| holds_session(&folder.path(), path))
         })
     }
 
@@ -52,7 +55,14 @@ impl ClaudeClient {
             .map(PathBuf::from)
     }
 
-    fn absolute_working_dir(&self) -> Option<PathBuf> {
+    /// Where Claude Code and its sandbox put temporary files.
+    pub fn temp_dir(&self) -> PathBuf {
+        let named = ["TMPDIR", "TMP", "TEMP"].iter();
+        let mut named = named.filter_map(|name| self.variable(name));
+        named.next().map_or_else(|| "/tmp".into(), PathBuf::from)
+    }
+
+    pub(super) fn absolute_working_dir(&self) -> Option<PathBuf> {
         let here = env::current_dir().ok();
         match (&self.working_dir, here) {
             (Some(dir), Some(here)) => Some(here.join(dir)),
@@ -82,11 +92,29 @@ fn is_folder(found: &str, name: &str) -> bool {
         .is_some_and(|hash| hash.starts_with('-'))
 }
 
-fn holds_session(folder: &Path) -> bool {
+/// A session is there once something was said in it. Files of sub-agents don't count.
+fn holds_session(folder: &Path, project: &Path) -> bool {
     let files = std::fs::read_dir(folder).into_iter().flatten().flatten();
-    files
-        .map(|file| file.path())
-        .any(|file| file.extension().is_some_and(|kind| kind == "jsonl"))
+    files.map(|file| file.path()).any(|file| {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        name.ends_with(".jsonl") && !name.starts_with("agent-") && is_session(&file, project)
+    })
+}
+
+fn is_session(file: &Path, project: &Path) -> bool {
+    let Ok(file) = std::fs::File::open(file) else {
+        return false;
+    };
+    let lines = BufReader::new(file).split(b'\n').map_while(Result::ok);
+    let mut lines = lines.filter_map(|line| serde_json::from_slice::<Value>(&line).ok());
+    lines.any(|line| {
+        let said = line["type"] == "user" || line["type"] == "assistant";
+        // Two projects with long names can look the same from outside.
+        let ours = line["cwd"]
+            .as_str()
+            .map_or(true, |cwd| Path::new(cwd) == project);
+        said && ours && line["isSidechain"] != true
+    })
 }
 
 #[cfg(test)]
@@ -109,7 +137,19 @@ mod tests {
         assert!(sessions.to_string_lossy().ends_with("-a-work-1"));
         std::fs::create_dir_all(sessions.join("memory")).unwrap();
         assert!(!client(&work).has_session_to_continue());
-        std::fs::write(sessions.join("id.jsonl"), "{}\n").unwrap();
+        // None of these is a session that can go on.
+        let file = sessions.join("id.jsonl");
+        for (file, line) in [
+            (&file, r#"{"type":"queue-operation"}"#),
+            (&file, r#"{"type":"user","isSidechain":true}"#),
+            (&file, r#"{"type":"user","cwd":"/other"}"#),
+            (&sessions.join("agent-1.jsonl"), r#"{"type":"user"}"#),
+        ] {
+            std::fs::write(file, format!("{line}\n")).unwrap();
+            assert!(!client(&work).has_session_to_continue(), "{line}");
+        }
+        let said = serde_json::json!({"type": "user", "cwd": work});
+        std::fs::write(&file, format!("no JSON\n{said}\n")).unwrap();
         assert!(client(&work).has_session_to_continue());
         assert!(!client(&root).has_session_to_continue());
     }

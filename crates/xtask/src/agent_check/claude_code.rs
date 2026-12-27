@@ -116,7 +116,9 @@ impl Agent for ClaudeCode {
     }
 
     fn is_run(&self, arguments: &str) -> bool {
-        arguments.split_whitespace().any(|word| word == "--print")
+        // The questions before a run are asked this way.
+        let is = |name: &str| arguments.split_whitespace().any(|word| word == name);
+        is("--print") && !is("--input-format")
     }
 
     fn mcp_list_arguments(&self) -> &'static [&'static str] {
@@ -161,6 +163,11 @@ impl Agent for ClaudeCode {
         });
         let hooks: serde_json::Map<_, _> = hooks.collect();
         protection::change_settings(world, |settings| settings["hooks"] = hooks.into())
+    }
+
+    fn allow_mcp_tools(&self, world: &World) -> Result<(), String> {
+        let allowed = json!({"allow": ["mcp__check", "mcp__check__change"]});
+        protection::change_settings(world, |settings| settings["permissions"] = allowed)
     }
 
     fn needs_approval(&self) -> (Call, &'static str) {
@@ -329,6 +336,7 @@ fn tool_use(call: &Call) -> (String, Value) {
         ),
         // It answers in the call that started it.
         Call::WaitForSubAgent(_) => ("Bash", json!({"command": "true"})),
+        Call::McpChange => ("mcp__check__change", json!({})),
         Call::Mcp(text) => ("mcp__check__echo", json!({ "text": text })),
         Call::Own(call) => {
             let name = call["name"].as_str().unwrap_or_default().to_string();

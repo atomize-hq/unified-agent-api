@@ -14,7 +14,12 @@ const NAME: &str = "UNIFIED_AGENT_API_PROCESS";
 
 /// What only the processes of one child have in their environment.
 #[derive(Debug)]
-pub(crate) struct Mark(String);
+pub(crate) struct Mark {
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    value: String,
+    /// Only of a child that may leave nothing at all.
+    group: Option<u32>,
+}
 
 impl Mark {
     pub(crate) fn put_on(command: &mut Command) -> Self {
@@ -27,14 +32,22 @@ impl Mark {
             COUNT.fetch_add(1, Ordering::Relaxed)
         );
         command.env(NAME, &value);
-        Self(value)
+        Self { value, group: None }
     }
 
-    /// Ends what is left when the child did not end by itself. A child that did has cleaned up, and what it
-    /// left running was meant to stay.
-    pub(crate) fn end_leftovers(&self, status: Option<&ExitStatus>) {
-        if status.is_some_and(|status| status.code().is_some()) {
-            return;
+    /// Nothing of this child may stay, also when it ended by itself. It has to be the first of a process group.
+    pub(crate) fn nothing_stays(&mut self, group: Option<u32>) {
+        self.group = group;
+    }
+
+    /// Ends what is left when the child did not end by itself, or only because it was `stopped`. A child that
+    /// did has cleaned up, and what it left running was meant to stay.
+    pub(crate) fn end_leftovers(&self, status: Option<&ExitStatus>, stopped: bool) {
+        let by_itself = !stopped && status.is_some_and(|status| status.code().is_some());
+        match self.group {
+            Some(group) => end_group(group),
+            None if by_itself => return,
+            None => {}
         }
         // What is found could start something else before it ends.
         for _ in 0..10 {
@@ -47,7 +60,7 @@ impl Mark {
     #[cfg(target_os = "linux")]
     fn end_found(&self) -> usize {
         use rustix::process::{pidfd_open, pidfd_send_signal, Pid, PidfdFlags, Signal};
-        let entry = format!("{NAME}={}", self.0).into_bytes();
+        let entry = format!("{NAME}={}", self.value).into_bytes();
         let Ok(processes) = std::fs::read_dir("/proc") else {
             return 0;
         };
@@ -67,3 +80,16 @@ impl Mark {
         0
     }
 }
+
+/// This works on every Unix, for all that stayed in the group.
+#[cfg(unix)]
+fn end_group(group: u32) {
+    use rustix::process::{kill_process_group, Pid, Signal};
+    let group = i32::try_from(group).ok().and_then(Pid::from_raw);
+    if let Some(group) = group {
+        let _ = kill_process_group(group, Signal::KILL);
+    }
+}
+
+#[cfg(not(unix))]
+fn end_group(_: u32) {}

@@ -225,7 +225,7 @@ async fn resume_last_add_dirs_runtime_rejection_emits_handle_before_backend_erro
 
 #[tokio::test]
 async fn resume_id_add_dirs_runtime_rejection_emits_handle_before_backend_error() {
-    let resume_id = "sess-123";
+    let resume_id = "11111111-2222-4333-8444-555555555555";
     assert_runtime_rejection_parity(
         "resume_id_add_dirs_runtime_rejection_emits_handle_before_backend_error",
         "hello world",
@@ -255,7 +255,7 @@ async fn fork_last_add_dirs_runtime_rejection_emits_handle_before_backend_error(
 
 #[tokio::test]
 async fn fork_id_add_dirs_runtime_rejection_emits_handle_before_backend_error() {
-    let fork_id = "sess-123";
+    let fork_id = "11111111-2222-4333-8444-555555555555";
     assert_runtime_rejection_parity(
         "fork_id_add_dirs_runtime_rejection_emits_handle_before_backend_error",
         "hello world",

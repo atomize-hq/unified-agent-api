@@ -10,7 +10,7 @@ use crate::fixtures::{
     STREAM_EVENT_INPUT_JSON_DELTA, SYSTEM_INIT, USER_MESSAGE, USER_MESSAGE_TOOL_RESULT,
 };
 use crate::support::{
-    answer_settings_question, assert_add_dirs, contains_ordered_subsequence, env_is_true,
+    answer_question, assert_add_dirs, contains_ordered_subsequence, env_is_true,
     exit_add_dirs_runtime_rejection, fail, has_flag, has_flag_value, maybe_assert_cwd,
     maybe_assert_flag_presence, maybe_assert_model_mapping, maybe_log_invocation,
     maybe_write_env_snapshot, permission_mode, require, selector_assertion_subsequence, write_line,
@@ -54,8 +54,8 @@ pub(crate) fn run(args: Vec<String>) -> io::Result<()> {
         return write_line(&mut out, &plugins);
     }
     if has_flag_value(&args, "--input-format", "stream-json") {
-        maybe_log_invocation("settings");
-        return answer_settings_question(&args, &mut out);
+        maybe_log_invocation("question");
+        return answer_question(&args, &mut out);
     }
     if has_flag(&args, "--print") {
         prepare_print_invocation(&args, &mut out);

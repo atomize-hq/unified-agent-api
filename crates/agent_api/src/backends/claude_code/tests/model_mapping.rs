@@ -182,7 +182,7 @@ async fn claude_resume_last_emits_model_before_continue() {
 #[tokio::test]
 async fn claude_resume_id_emits_model_before_resume_flag() {
     let prompt = "hello world";
-    let resume_id = "sess-123";
+    let resume_id = "11111111-2222-4333-8444-555555555555";
     let env = base_env("resume_id_assert", prompt, Some("request-model"))
         .into_iter()
         .chain([(
@@ -235,7 +235,7 @@ async fn claude_fork_last_emits_model_before_continue_and_fork_session() {
 #[tokio::test]
 async fn claude_fork_id_emits_model_before_fork_session_and_resume_flag() {
     let prompt = "hello world";
-    let fork_id = "sess-123";
+    let fork_id = "11111111-2222-4333-8444-555555555555";
     let env = base_env("fork_id_assert", prompt, Some("request-model"))
         .into_iter()
         .chain([(

@@ -33,6 +33,8 @@ pub enum Call {
     WaitForSubAgent(String),
     /// The `echo` tool of the check's own MCP server.
     Mcp(String),
+    /// Its `change` tool, which does not say that it only reads.
+    McpChange,
     /// A call in the agent's own words, for its own checks. It gets its ids when it is sent.
     Own(Value),
 }

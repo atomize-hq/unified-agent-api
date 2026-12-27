@@ -108,6 +108,8 @@ pub(crate) trait Agent: Sync {
     /// Saves hooks in the user's settings, trusted where the agent asks for that: event and command. The two
     /// events of the check have the same name on every agent.
     fn save_hooks(&self, world: &bench::World, hooks: &[(&str, String)]) -> Result<(), String>;
+    /// Saves in the user's settings that the tools of the check's MCP server need no question.
+    fn allow_mcp_tools(&self, world: &bench::World) -> Result<(), String>;
     /// Something that is refused unless a hook answers for the caller, and what the model reads when it was
     /// done.
     fn needs_approval(&self) -> (Call, &'static str);

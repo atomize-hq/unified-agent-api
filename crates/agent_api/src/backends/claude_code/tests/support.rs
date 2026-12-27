@@ -76,7 +76,7 @@ pub(super) fn home_with_session() -> tempfile::TempDir {
     };
     let sessions = home.path().join("projects").join(folder);
     std_fs::create_dir_all(&sessions).unwrap();
-    std_fs::write(sessions.join("sess-1.jsonl"), "{}\n").unwrap();
+    std_fs::write(sessions.join("sess-1.jsonl"), "{\"type\":\"user\"}\n").unwrap();
     home
 }
 

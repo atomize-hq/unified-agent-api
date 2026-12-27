@@ -72,6 +72,8 @@ Backends that buffer events (non-live):
   the run, because the caller has not read yet.
 - A backend MUST keep only a bounded number of unread events. When that many wait, it MUST stop reading
   the agent's output until the caller has read some, which can make the agent wait.
+- The exception is an agent that does not wait for its reader and would lose output, such as Claude Code. There the
+  backend MUST go on reading and hold the unread events in memory.
 - Explicit cancellation and the time limit MUST still end the agent's process while events are unread.
 - Dropping the `events` stream is no slow reading: the backend goes on reading and discards the events.
 

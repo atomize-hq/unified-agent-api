@@ -195,7 +195,7 @@ async fn resume_last_keeps_add_dir_group_before_continue() {
 #[tokio::test]
 async fn resume_id_keeps_add_dir_group_before_resume_flag() {
     let prompt = "hello world";
-    let resume_id = "sess-123";
+    let resume_id = "11111111-2222-4333-8444-555555555555";
     let temp = tempdir().expect("tempdir");
     let dir_a = temp.path().join("alpha");
     let dir_b = temp.path().join("beta");
@@ -254,7 +254,7 @@ async fn fork_last_keeps_add_dir_group_before_continue_and_fork_session() {
 #[tokio::test]
 async fn fork_id_keeps_add_dir_group_before_fork_session_and_resume() {
     let prompt = "hello world";
-    let fork_id = "sess-123";
+    let fork_id = "11111111-2222-4333-8444-555555555555";
     let temp = tempdir().expect("tempdir");
     let dir_a = temp.path().join("alpha");
     let dir_b = temp.path().join("beta");

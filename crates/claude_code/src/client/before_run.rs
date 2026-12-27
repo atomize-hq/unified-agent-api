@@ -18,7 +18,7 @@ use crate::{
 };
 
 /// None of these runs a model. The client's own limit is for the run and can be none at all.
-const QUESTION_LIMIT: Duration = Duration::from_secs(30);
+pub(super) const QUESTION_LIMIT: Duration = Duration::from_secs(30);
 /// On Linux. The sandbox makes sockets there, and the system allows 108 bytes for the path of one.
 const LONGEST_TEMP_DIR: usize = 74;
 const SHELL_ENV: &str = "CLAUDE_CODE_SHELL";
@@ -59,10 +59,7 @@ impl ClaudeClient {
                     "{name} is not installed (package {package}), and Claude Code's sandbox needs it"
                 ));
             }
-            let temp = ["TMPDIR", "TMP", "TEMP"]
-                .iter()
-                .find_map(|name| self.variable(name));
-            if temp.is_some_and(|temp| temp.len() > LONGEST_TEMP_DIR) {
+            if self.temp_dir().as_os_str().len() > LONGEST_TEMP_DIR {
                 return no_sandbox(format!(
                     "the path of the temporary folder (TMPDIR) is longer than {LONGEST_TEMP_DIR} bytes, \
                      and Claude Code's sandbox makes sockets there"
@@ -87,14 +84,17 @@ impl ClaudeClient {
         process::apply_env(&mut command, &self.env);
         match self.ask(command, None, custody).await {
             Ok(output) if output.status.success() => Ok(()),
-            // Nothing of the caller is in this command, so its own words are safe.
+            // Nothing of the caller is in this command, so its own words are safe. The system can add others,
+            // with something from the environment.
             Ok(output) => {
                 let words = String::from_utf8_lossy(&output.stderr);
-                let words = words.lines().next().unwrap_or_default().trim();
-                let words: String = words.chars().take(200).collect();
-                no_sandbox(match words.is_empty() {
-                    true => "its helper program failed".to_string(),
-                    false => words,
+                let own = ["bwrap: ", "sandbox-exec: "];
+                let words = words
+                    .lines()
+                    .find(|line| own.iter().any(|name| line.starts_with(name)));
+                no_sandbox(match words {
+                    Some(words) => words.chars().take(200).collect(),
+                    None => "its helper program failed (details redacted)".to_string(),
                 })
             }
             Err(ClaudeCodeError::Spawn { .. }) => no_sandbox("its helper program did not start"),
@@ -172,7 +172,7 @@ impl ClaudeClient {
         Ok(plugins.collect())
     }
 
-    fn command(&self, args: Vec<String>) -> Command {
+    pub(super) fn command(&self, args: Vec<String>) -> Command {
         let mut command = Command::new(self.resolve_binary());
         command.args(args);
         if let Some(dir) = &self.working_dir {
@@ -233,7 +233,7 @@ fn is_program(file: &Path) -> bool {
 }
 
 /// The settings with one more switch turned on.
-fn with(settings: Option<&str>, switch: &str) -> Result<String, ClaudeCodeError> {
+pub(super) fn with(settings: Option<&str>, switch: &str) -> Result<String, ClaudeCodeError> {
     let mut settings: Value = settings.map_or_else(|| Ok(json!({})), serde_json::from_str)?;
     let Some(object) = settings.as_object_mut() else {
         return Err(ClaudeCodeError::InvalidRequest(

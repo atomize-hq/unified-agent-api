@@ -47,6 +47,11 @@ impl Failure {
         }
     }
 
+    /// Whether a signal ended it.
+    pub(super) fn crashed(status: &std::process::ExitStatus) -> bool {
+        exit_reason(status) == Reason::Crashed
+    }
+
     /// Every run that Claude Code sees through ends with a result, also one it was told to stop.
     pub(super) fn no_result() -> Self {
         Self {

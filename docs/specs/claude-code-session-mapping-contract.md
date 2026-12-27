@@ -77,22 +77,31 @@ What is said here about Claude Code was tested with 2.1.274 on Linux, except whe
   trusted project into the managed settings.
 - **`read_only`** forbids `Edit`, `Write` and `NotebookEdit`. Every folder that the sandbox would leave open is
   named and closed: the working folder, extra folders, those of the user's settings, and those Claude Code always
-  opens. No network rule of the user counts. Claude Code gets a temporary folder of the run's own, where commands
-  can write. **It has only a fixed list of tools** (`--tools`), because others write without a question and
-  outside the sandbox (`EnterWorktree`, `CronCreate`), and a new version can bring more.
+  opens. An `Edit(<path>)` rule of the user opens that folder for commands, and in a linked worktree Claude Code opens
+  the main repository, so these are closed too. No network rule of the user counts. Claude Code gets a temporary
+  folder of the run's own, where commands can write, and those of its other sessions are closed. **It has only a
+  fixed list of tools** (`--tools`), because others write without a question and outside the sandbox
+  (`EnterWorktree`, `CronCreate`), and a new version can bring more. A sub-agent gets no copy of the project: a
+  hook of the run refuses it. Where the user turned all hooks off, there are no sub-agents instead.
+- **The model writes no notes for later sessions** with its file tools, neither the project's memory nor that of an
+  agent, whether there is a level or not. Both are in the user's settings folder.
 - `WebFetch` is not allowed at any of them. It reaches the network from outside the sandbox.
 - Managed settings that an administrator put on the computer replace the run's. The backend MUST read back what
   counts, and fail the run (`NotStarted`) when its own do not.
 
 ### Before the run
 
-Each of these is a process of the run, starts no model, no hook and no MCP server, and saves no session:
+Each of these is a process of the run, starts no model and no hook, and saves no session. Only the last one starts
+MCP servers:
 
 1. **The sandbox is started once** with nothing to do, unless the run has none. Claude Code itself only looks for
    the programs. Where they cannot start a sandbox, every command fails and the run still ends as a success. When
    the user set `sandbox.enableWeakerNestedSandbox`, the weaker way is tried too.
-2. **Claude Code is asked for its settings** (`get_settings`), when there is a level or a custom setting.
+2. **Claude Code is asked for its settings** (`get_settings`), when the run has a sandbox or a custom setting.
+   The run MUST fail (`NotStarted`) when a setting of its sandbox or its level does not count.
 3. **The user's plugins are listed**, when there is a level, a plugin is on and approval hooks are not allowed.
+4. **Claude Code is asked for the tools of its MCP servers** (`mcp_status`), when the run has a sandbox and can have
+   an MCP server. See "The tools of MCP servers".
 
 A step may take 30 seconds. A time limit of the caller covers all of them and the run together.
 
@@ -110,6 +119,26 @@ missing:
 On Linux the run gets `CLAUDE_CODE_SHELL` with the path of `bash`, unless the caller set it. In `zsh`, Claude Code's
 sandbox loses the exit code of a command, and one that failed is a success for the model.
 
+### The tools of MCP servers
+
+Claude Code has no rule for "tools that only read", so the backend asks for the marks first and allows each such
+tool by its exact name:
+
+- **The servers start twice**: once for the question, with the settings, folder, environment and project switch
+  of the run, and once for the run. **A server that does something each time it starts does it twice.** A run without
+  MCP servers, and one with `full_access` or without a sandbox, asks nothing.
+- The question's process and its servers MUST be gone before the run starts, also after a time limit, a cancel or
+  a dropped run. A server that moved to a process group of its own is found on Linux only.
+- It waits up to 10 seconds for servers that are still starting. **One that is late, fails or cannot be told apart
+  from another gets none of its tools allowed, and the run goes on.** The wait counts in the run's time limit.
+- A tool is allowed when its server says `readOnlyHint: true` and not `destructiveHint: true`. Codex also takes a
+  tool without `readOnlyHint` when its server says both `destructiveHint: false` and `openWorldHint: false`. Claude
+  Code does not report a `false`, so it refuses that one.
+- With a level the user's saved allow rules open no tool. Without a level they do, as they do for commands. Rules
+  that forbid a tool, or ask about it, hold with and without a level.
+- **The mark is the server's own claim, not a protection**, and the server runs outside the sandbox.
+- Claude Code does not end a server that never answered. The one of the run stays when the run ends by itself.
+
 ### Approval hooks
 
 `docs/specs/claude-code-custom-settings-contract.md` lists the hooks that count as approval hooks. With a level, and
@@ -122,14 +151,13 @@ without `agent_api.exec.approval_hooks.v1`:
 
 ### What a caller should know
 
-- **Every tool of every MCP server that counts for the run is allowed at every level**, also those that write. A
-  hook in the run's plugin says yes to them. Codex refuses the tools that are not marked `readOnlyHint`.
 - MCP servers, ordinary hooks and sign-in commands run outside the sandbox at every level.
 - **With a level, a command that the user keeps out of the sandbox (`sandbox.excludedCommands`) is refused.**
   It would run outside of it, and no setting takes that back.
-- At `workspace_write` and without a level, folders and network access in the user's settings still count. On
+- At `workspace_write` and without a level, folders and network access in the user's settings still count. A saved
+  rule `Edit(<path>)` counts as such a folder. In a linked worktree commands can write in the main repository's
+  `.git`, which commits need. On
   macOS, sockets and proxies that the user's settings name stay open at `read_only` too.
-- `disableAllHooks` in the user's settings also stops the hook that allows MCP tools, so they are refused.
 - Protection covers the run. A setting that changes while it goes on can still count.
 
 ## `agent_api.exec.external_sandbox.v1` mapping (dangerous; pinned)

@@ -136,8 +136,12 @@ revisions may have already encountered some of them.
   `--permission-mode bypassPermissions`. On Linux this needs `bwrap` and `socat`, and a `TMPDIR` of at most 74 bytes.
   On Windows Claude Code has no sandbox, so a run needs one of the options below. See the
   [run contract](docs/specs/claude-code-session-mapping-contract.md).
-- Claude Code takes `agent_api.exec.safety_level.v1` with the meaning it has for Codex. The tools of MCP servers are
-  the exception: Claude Code runs all of them, and Codex only those marked as read-only.
+- Claude Code takes `agent_api.exec.safety_level.v1` with the meaning it has for Codex.
+- **A tool of an MCP server works in a sandboxed run only when its server says that it just reads**, on both agents,
+  or, without a safety level, when the user allowed it. To learn that, Claude Code is asked before the run, which
+  starts the servers twice. A tool that the user approved in Codex's settings no longer runs at `read_only` or
+  `workspace_write`.
+- A time limit covers everything a run starts, the questions before it included, on both agents.
 - **A run whose sandbox cannot start is refused**, on both agents, with the reason. Until now a Codex run went on, and
   each of its commands failed. The new `agent_api.exec.sandbox_unavailable.v1` = `run_without_sandbox` lets it run
   without one, with a warning event.

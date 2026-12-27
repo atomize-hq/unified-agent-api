@@ -34,16 +34,26 @@ fn read_only_closes_each_folder_that_was_open() {
         "deep/er",
         "beside",
         "config/own",
+        "config/below",
         "real",
+        "rule",
+        "main/.git/worktrees/w",
+        "temp/claude-1000",
+        "temp/other",
     ] {
         fs::create_dir_all(home.join(name)).unwrap();
     }
     #[cfg(unix)]
     std::os::unix::fs::symlink(home.join("real"), home.join("link")).unwrap();
     let path = |name: &str| home.join(name).display().to_string();
+    // The working folder is a linked worktree of another repository.
+    let link = format!("gitdir: {}\n", path("main/.git/worktrees/w"));
+    fs::write(home.join("work/.git"), link).unwrap();
+    fs::write(home.join("main/.git/worktrees/w/commondir"), "../..\n").unwrap();
     let answer = json!({"sources": [
         {"source": "userSettings", "settings": {
-            "permissions": {"additionalDirectories": ["~/tilde", format!("/{}", path("old"))]},
+            "permissions": {"additionalDirectories": ["~/tilde", format!("/{}", path("old"))],
+                "allow": [format!("Edit(/{}/**)", path("rule")), "Edit(/below/*)", "Edit", "Bash(x)"]},
             "sandbox": {"filesystem": {"allowWrite": [
                 format!("{}/**", path("deep/er")), "own", path("link"), path("not-there")]}},
         }},
@@ -53,6 +63,7 @@ fn read_only_closes_each_folder_that_was_open() {
     let client = claude_code::ClaudeClient::builder()
         .env("HOME", path(""))
         .env("CLAUDE_CONFIG_DIR", path("config"))
+        .env("TMPDIR", path("temp"))
         .build();
     let (work, added) = (home.join("work"), [home.join("added")]);
     let run = Run {
@@ -63,7 +74,19 @@ fn read_only_closes_each_folder_that_was_open() {
         add_dirs: &added,
     };
     let closed = open_folders(&run, &answer, &client);
-    let mut names = vec!["work", "added", "tilde", "old", "deep/er", "config/own"];
+    let mut names = vec![
+        "work",
+        "added",
+        "tilde",
+        "old",
+        "deep/er",
+        "config/own",
+        "config/below",
+        "rule",
+        "main/.git",
+        "main/.git/worktrees/w",
+        "temp/claude-1000",
+    ];
     if cfg!(unix) {
         names.extend(["link", "real"]);
     }
@@ -74,28 +97,35 @@ fn read_only_closes_each_folder_that_was_open() {
     let beside = |folder: &String| fs::canonicalize(folder).unwrap() == home.join("beside");
     assert!(closed.iter().any(beside), "{closed:?}");
     assert!(!closed.contains(&path("not-there")));
+    assert!(!closed.contains(&path("temp/other")));
 }
 
 /// Without this a run would go on with the administrator's settings only, and the user's rules.
 #[test]
 fn managed_settings_that_were_left_out_or_changed_are_noticed() {
-    let wanted = managed(SafetyLevel::ReadOnly, false);
+    let files = RunFiles::new(None).unwrap();
+    let wanted = managed(SafetyLevel::ReadOnly, false, &files);
     let answer =
         |settings: &Value| json!({"sources": [{"source": "policySettings", "settings": settings}]});
-    assert!(in_force(&wanted, &answer(&wanted)));
-    assert!(!in_force(&wanted, &json!({"sources": []})));
-    for name in [
-        "allowManagedPermissionRulesOnly",
-        "strictPluginOnlyCustomization",
-    ] {
+    let found = |settings: &Value| {
+        let answer = answer(settings);
+        holds(&wanted, source(&answer, "policySettings").unwrap())
+    };
+    let mut more = wanted.clone();
+    more["allowManagedHooksOnly"] = json!(true);
+    assert!(found(&wanted) && found(&more));
+    // Those of an administrator who wants the same are still not ours: they say nothing about this run.
+    let other_files = RunFiles::new(None).unwrap();
+    assert!(!found(&managed(SafetyLevel::ReadOnly, false, &other_files)));
+    for name in wanted.as_object().unwrap().keys() {
         let mut other = wanted.clone();
         other[name].take();
-        assert!(!in_force(&wanted, &answer(&other)), "{name}");
+        assert!(!found(&other), "{name}");
     }
-    for name in ["enabled", "failIfUnavailable", "allowUnsandboxedCommands"] {
+    for name in sandbox().as_object().unwrap().keys() {
         let mut other = wanted.clone();
         other["sandbox"][name].take();
-        assert!(!in_force(&wanted, &answer(&other)), "{name}");
+        assert!(!found(&other), "{name}");
     }
 }
 

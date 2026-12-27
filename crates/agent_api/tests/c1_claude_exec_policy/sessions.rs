@@ -13,6 +13,6 @@ pub fn home_with_session() -> tempfile::TempDir {
     };
     let sessions = home.path().join("projects").join(folder);
     std::fs::create_dir_all(&sessions).unwrap();
-    std::fs::write(sessions.join("sess-1.jsonl"), "{}\n").unwrap();
+    std::fs::write(sessions.join("sess-1.jsonl"), "{\"type\":\"user\"}\n").unwrap();
     home
 }

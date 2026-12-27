@@ -55,11 +55,12 @@ const ON_EACH_ROUTE: [Section; 9] = [
     slow_caller,
     project_settings,
 ];
-const ONCE: [Section; 11] = [
+const ONCE: [Section; 12] = [
     |bench, report, _| effort(bench, report),
     |bench, report, _| safety_levels(bench, report),
     |bench, report, _| protection::sandbox_unavailable(bench, report),
     |bench, report, _| protection::approval_hooks(bench, report),
+    |bench, report, _| protection::mcp_tools(bench, report),
     |bench, report, _| custom_settings(bench, report),
     |bench, report, _| names::all(bench, report),
     |bench, report, _| unknown_events(bench, report),

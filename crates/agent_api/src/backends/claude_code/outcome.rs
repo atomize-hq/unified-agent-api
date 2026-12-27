@@ -41,7 +41,7 @@ impl Outcome {
             Event::ResultSuccess { raw, .. } => {
                 self.has_result = true;
                 self.failure = None;
-                self.usage = usage::of_result(raw).or(self.usage);
+                self.usage = usage::of_result(raw);
                 let answer = raw["result"].as_str().filter(|answer| !answer.is_empty());
                 if let Some(answer) = answer {
                     self.answer = Some(answer.to_string());
@@ -49,7 +49,7 @@ impl Outcome {
             }
             Event::ResultError { raw, .. } => {
                 self.has_result = true;
-                self.usage = usage::of_result(raw).or(self.usage);
+                self.usage = usage::of_result(raw);
                 let refused = self.refused.take();
                 let failure = Failure::of_result(raw, refused.as_deref(), self.selector.as_ref());
                 self.failure = Some(failure);
@@ -112,6 +112,13 @@ mod tests {
         assert_eq!(outcome.final_text().as_deref(), Some("done"));
         assert_eq!(outcome.usage.unwrap().input_tokens, 3);
         assert_eq!(outcome.failure, None);
+        // An earlier count is not the one of the whole run.
+        let mut last = result("done", 4);
+        last["modelUsage"]["m"]
+            .as_object_mut()
+            .unwrap()
+            .remove("thinkingTokens");
+        assert!(read(&[result("done", 2), last]).usage.is_none());
     }
 
     #[test]

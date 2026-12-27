@@ -10,6 +10,7 @@ use super::{
     checks::{ensure, Found},
     report::{Report, Row},
     script::{call, say, Call, Script},
+    server::MCP_RESULT,
     BackendOptions,
 };
 
@@ -120,13 +121,21 @@ pub fn sandbox_unavailable(bench: &Bench, report: &mut Report) -> Result<(), Str
             }));
         }
     }
-    let world = bench.world("sandbox-works", Vec::new())?;
-    let ask = Ask::new(Route::Run, "hi").with(SANDBOX_UNAVAILABLE, json!("run_without_sandbox"));
+    let write = Call::Shell("echo x > ../extra/outside.txt; echo tried".into());
+    let script = Script::new("write", vec![call(write), say("ok")]);
+    let world = bench.world("sandbox-works", vec![script])?;
+    let ask = Ask::new(Route::Run, "write").with(SANDBOX_UNAVAILABLE, json!("run_without_sandbox"));
     let seen = world.run(ask.options(opted_in()));
-    found = found.and(ensure(
-        seen.succeeded() && !warned(&seen, SANDBOX_UNAVAILABLE),
-        || format!("a run with a working sandbox lost it; it {}", seen.ending()),
-    ));
+    let outside = world.place.extra.join("outside.txt").exists();
+    let tried = seen.tool_outputs().contains("tried");
+    let right = seen.succeeded() && tried && !outside && !warned(&seen, SANDBOX_UNAVAILABLE);
+    found = found.and(ensure(right, || {
+        format!(
+            "a run with a working sandbox lost it: a command ran: {tried}, and wrote outside: {outside}; the \
+             run {}",
+            seen.ending()
+        )
+    }));
     report.check(
         Row::SafetyLevel,
         "all",
@@ -203,6 +212,62 @@ pub fn approval_hooks(bench: &Bench, report: &mut Report) -> Result<(), String> 
         Row::SafetyLevel,
         "all",
         "a user's approval hook answers at a chosen level only when caller and host allow it",
+        found,
+    );
+    Ok(())
+}
+
+/// A tool of an MCP server runs outside the sandbox. Where there is one, it has to say that it only reads.
+pub fn mcp_tools(bench: &Bench, report: &mut Report) -> Result<(), String> {
+    const LEVELS: [Option<&str>; 4] = [
+        None,
+        Some("read_only"),
+        Some("workspace_write"),
+        Some("full_access"),
+    ];
+    let mut found: Found = Ok(());
+    for route in Route::ALL {
+        for level in LEVELS {
+            for saved in [false, true] {
+                let approved = if saved { "-approved" } else { "" };
+                let name = format!(
+                    "{}-mcp-tools-{}{approved}",
+                    route.name(),
+                    level.unwrap_or("default")
+                );
+                let scripts = vec![
+                    Script::new("read", vec![call(Call::Mcp("x".into())), say("ok")]),
+                    Script::new("change", vec![call(Call::McpChange), say("ok")]),
+                ];
+                let world = bench.world(&name, scripts)?;
+                let source = world.source(route)?;
+                if saved {
+                    bench.agent.allow_mcp_tools(&world)?;
+                }
+                // Only a run without a level goes by what the user saved.
+                let may_change = level == Some("full_access") || level.is_none() && saved;
+                for (prompt, may) in [("read", true), ("change", may_change)] {
+                    let ask = Ask::new(route, prompt).after(source.as_ref());
+                    let seen = world.run(match level {
+                        Some(level) => ask.with(SAFETY_LEVEL, json!(level)).options(opted_in()),
+                        None => ask,
+                    });
+                    let ran = seen.tool_outputs().contains(MCP_RESULT);
+                    found = found.and(ensure(ran == may && seen.succeeded(), || {
+                        format!(
+                            "{name}: the tool \"{prompt}\" ran: {ran}, and should: {may}; the run {}",
+                            seen.ending()
+                        )
+                    }));
+                }
+            }
+        }
+    }
+    report.check(
+        Row::SafetyLevel,
+        "all",
+        "in a sandboxed run an MCP tool works only when it says that it reads, or when the user allowed it and \
+         no level is chosen",
         found,
     );
     Ok(())

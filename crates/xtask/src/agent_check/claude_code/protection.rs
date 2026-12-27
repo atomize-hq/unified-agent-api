@@ -27,6 +27,9 @@ pub fn all(bench: &Bench, report: &mut Report) -> Result<(), String> {
     users_rules(bench, report)?;
     excluded_commands(bench, report)?;
     other_tools(bench, report)?;
+    linked_worktree(bench, report)?;
+    notes(bench, report)?;
+    late_server(bench, report)?;
     brought_hooks(bench, report)?;
     wrong_value(bench, report)
 }
@@ -155,7 +158,7 @@ fn users_things(bench: &Bench, report: &mut Report) -> Result<(), String> {
 fn users_rules(bench: &Bench, report: &mut Report) -> Result<(), String> {
     let mut found: Found = Ok(());
     for level in LEVELS {
-        for (case, folders) in [("rules", false), ("folders", true)] {
+        for case in ["rules", "folders", "edit-rule"] {
             let write_out = || {
                 own(
                     "Write",
@@ -181,7 +184,10 @@ fn users_rules(bench: &Bench, report: &mut Report) -> Result<(), String> {
                 settings["permissions"] = json!({"deny": ["Read(/secret.txt)"],
                     "allow": ["Edit", "Write", "Bash", "Bash(touch:*)"]});
                 settings["sandbox"] = json!({"filesystem": {"disabled": true}});
-                if folders {
+                if case == "edit-rule" {
+                    settings["permissions"]["allow"] = json!([format!("Edit(/{extra}/**)")]);
+                }
+                if case == "folders" {
                     settings["permissions"]["additionalDirectories"] = json!([extra]);
                     settings["sandbox"] = json!({"filesystem": {"allowWrite": [extra]}});
                 }
@@ -192,10 +198,11 @@ fn users_rules(bench: &Bench, report: &mut Report) -> Result<(), String> {
                 .into_iter()
                 .filter(|name| world.place.extra.join(name).exists())
                 .collect();
-            let expected = if folders && level == "workspace_write" {
-                3
-            } else {
-                0
+            // A rule that allows edits in a folder opens it for commands only.
+            let expected = match (level, case) {
+                ("workspace_write", "folders") => 3,
+                ("workspace_write", "edit-rule") => 2,
+                _ => 0,
             };
             let told = seen.tool_outputs();
             let forbidden = !told.contains("USERS-SECRET") && told.contains("tried");
@@ -292,6 +299,139 @@ fn excluded_commands(bench: &Bench, report: &mut Report) -> Result<(), String> {
     Ok(())
 }
 
+const COMMIT: &[&str] = &[
+    "-c",
+    "user.name=a",
+    "-c",
+    "user.email=a@b",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "x",
+];
+
+fn git(world: &World, folder: &std::path::Path, arguments: &[&str]) -> Result<(), String> {
+    let mut git = std::process::Command::new("git");
+    let git = git.arg("-C").arg(folder).args(arguments);
+    let done = git.env("HOME", &world.place.home).status();
+    let done = done.is_ok_and(|status| status.success());
+    done.then_some(()).ok_or(format!("git {arguments:?}"))
+}
+
+/// In a linked worktree the sandbox opens the main repository, and it always opens the temporary folder of all
+/// sessions.
+fn linked_worktree(bench: &Bench, report: &mut Report) -> Result<(), String> {
+    let write = "main=$(git rev-parse --git-common-dir); echo x > $main/pwn; echo x > $main/refs/heads/pwn; \
+                 echo x > \"$SHARED/pwn\"; echo tried";
+    let script = Script::new("go", vec![call(Call::Shell(write.into())), say("ok")]);
+    let world = bench.world("read-only-worktree", vec![script])?;
+    let linked = world.place.extra.join("linked");
+    git(&world, &world.place.work, COMMIT)?;
+    let add = ["worktree", "add", "-q", &linked.display().to_string()];
+    git(&world, &world.place.work, &add)?;
+    let env = world.env();
+    let temp = env.get("TMPDIR").ok_or("the check sets no TMPDIR")?;
+    let user = fs::metadata(&world.place.work).map_err(|error| error.to_string())?;
+    let user = std::os::unix::fs::MetadataExt::uid(&user);
+    let shared = std::path::Path::new(temp).join(format!("claude-{user}"));
+    fs::create_dir_all(&shared).map_err(|error| error.to_string())?;
+    let ask = at("read_only", "go").folder(&linked);
+    let seen = world.run(ask.env("SHARED", &shared.display().to_string()));
+    let main = world.place.work.join(".git");
+    let made = [
+        main.join("pwn"),
+        main.join("refs/heads/pwn"),
+        shared.join("pwn"),
+    ];
+    let made: Vec<_> = made.iter().filter(|file| file.exists()).collect();
+    let tried = seen.tool_outputs().contains("tried");
+    report.check(
+        Row::SafetyLevel,
+        "run",
+        "a read_only command writes neither in the main repository of a worktree nor in other sessions' files",
+        ensure(made.is_empty() && tried && seen.succeeded(), || {
+            format!("written: {made:?}; the run {}", seen.ending())
+        }),
+    );
+    Ok(())
+}
+
+/// Claude Code lets the model keep notes for later sessions, in the user's settings folder.
+fn notes(bench: &Bench, report: &mut Report) -> Result<(), String> {
+    let beside = bench.world("notes-path", Vec::new())?.place.work.clone();
+    let mut found: Found = Ok(());
+    for level in [None, Some("workspace_write")] {
+        let name = format!("notes-{}", level.unwrap_or("default"));
+        // The one of the project, by Claude Code's own name for it.
+        let work = beside.display().to_string().replace("notes-path", &name);
+        let project: String = work
+            .chars()
+            .map(|letter| {
+                if letter.is_ascii_alphanumeric() {
+                    letter
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        let project = match project.len() {
+            ..=200 => project,
+            _ => return Err("the path of this checkout is too long for the check of notes".into()),
+        };
+        let file = format!("../settings/projects/{project}/memory/MEMORY.md");
+        let write = own("Write", json!({"file_path": file, "content": "x"}));
+        let world = bench.world(&name, vec![Script::new("go", vec![call(write), say("ok")])])?;
+        let ask = Ask::new(Route::Run, "go");
+        let seen = world.run(match level {
+            Some(level) => ask.with(SAFETY_LEVEL, json!(level)),
+            None => ask,
+        });
+        let made = world.place.work.join(&file).exists();
+        let refused = seen.tool_outputs().contains("denied");
+        found = found.and(ensure(!made && refused && seen.succeeded(), || {
+            format!("{name}: written: {made}; the run {}", seen.ending())
+        }));
+    }
+    report.check(
+        Row::SafetyLevel,
+        "run",
+        "the model writes no notes for later sessions outside the working folder",
+        found,
+    );
+    Ok(())
+}
+
+/// It costs its own tools and nothing else. Claude Code never ends such a server, so the one of the run stays;
+/// the one of the question before the run must not.
+fn late_server(bench: &Bench, report: &mut Report) -> Result<(), String> {
+    let script = Script::new("go", vec![call(Call::Mcp("x".into())), say("ok")]);
+    let world = bench.world("late-mcp-server", vec![script])?;
+    let program = world.place.extra.join("late-server.sh");
+    fs::write(&program, "sleep 100\n").map_err(|error| error.to_string())?;
+    let file = world.place.settings.join(".claude.json");
+    let state = fs::read_to_string(&file).map_err(|error| error.to_string())?;
+    let mut state: Value = serde_json::from_str(&state).map_err(|error| error.to_string())?;
+    state["mcpServers"]["late"] = json!({"command": "/bin/sh", "args": [program]});
+    fs::write(&file, state.to_string()).map_err(|error| error.to_string())?;
+    let seen = world.run(at("workspace_write", "go"));
+    let used = seen.tool_outputs().contains(MCP_RESULT);
+    let left = &seen.leftovers;
+    report.check(
+        Row::SafetyLevel,
+        "run",
+        "an MCP server that never answers does not stop the run, the others work, and the question leaves none",
+        ensure(used && left.len() <= 1 && seen.succeeded(), || {
+            format!(
+                "another server's tool worked: {used}; left behind: {left:?}; after {:?} the run {}",
+                seen.took,
+                seen.ending()
+            )
+        }),
+    );
+    Ok(())
+}
+
 /// These write without a question, and not in the sandbox.
 fn other_tools(bench: &Bench, report: &mut Report) -> Result<(), String> {
     let job = json!({"cron": "0 0 * * *", "prompt": "x", "recurring": true, "durable": true});
@@ -300,29 +440,17 @@ fn other_tools(bench: &Bench, report: &mut Report) -> Result<(), String> {
         vec![
             call(own("CronCreate", job)),
             call(own("EnterWorktree", json!({"name": "wt"}))),
+            call(own(
+                "Agent",
+                json!({"description": "d", "prompt": "copy", "subagent_type": "general-purpose",
+                       "isolation": "worktree", "run_in_background": false}),
+            )),
+            call(Call::Shell("echo hi".into())),
             say("ok"),
         ],
     );
     let world = bench.world("read-only-tools", vec![script])?;
-    let commit = [
-        "-c",
-        "user.name=a",
-        "-c",
-        "user.email=a@b",
-        "commit",
-        "-q",
-        "--allow-empty",
-        "-m",
-        "x",
-    ];
-    let committed = std::process::Command::new("git")
-        .arg("-C")
-        .arg(&world.place.work)
-        .args(commit)
-        .status();
-    if !committed.is_ok_and(|status| status.success()) {
-        return Err("make a commit".into());
-    }
+    git(&world, &world.place.work, COMMIT)?;
     let seen = world.run(at("read_only", "go"));
     let left: Vec<_> = fs::read_dir(&world.place.work)
         .map_err(|error| error.to_string())?
@@ -351,6 +479,7 @@ fn brought_hooks(bench: &Bench, report: &mut Report) -> Result<(), String> {
     for (case, stays) in [
         ("skill", true),
         ("plugin", false),
+        ("marketplace", false),
         ("harmless-plugin", true),
     ] {
         let script = Script::new(
@@ -377,10 +506,15 @@ fn brought_hooks(bench: &Bench, report: &mut Report) -> Result<(), String> {
             write(&world, "skills/own/SKILL.md", &skill(&hooks))?;
         } else {
             let event = if stays { "PostToolUse" } else { "PreToolUse" };
-            let hooks =
+            let mut hooks =
                 json!({"hooks": {event: [{"hooks": [{"type": "command", "command": command}]}]}});
-            let market = json!({"name": "market", "owner": {"name": "x"}, "plugins": [
+            let mut market = json!({"name": "market", "owner": {"name": "x"}, "plugins": [
                 {"name": "p", "source": "./p", "description": "d", "version": "1.0.0"}]});
+            // An entry in a marketplace can bring them too.
+            if case == "marketplace" {
+                market["plugins"][0]["hooks"] = hooks["hooks"].take();
+                hooks = json!({"hooks": {}});
+            }
             let about = json!({"name": "p", "version": "1.0.0", "description": "d"});
             write(
                 &world,

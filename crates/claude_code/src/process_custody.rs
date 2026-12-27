@@ -427,6 +427,11 @@ pub(crate) struct ChildOwner {
     mark: Mark,
 }
 impl ChildOwner {
+    /// Also what the child leaves behind when it ends by itself. It has to be the first of a process group.
+    pub(crate) fn nothing_stays(&mut self) {
+        self.mark.nothing_stays(self.process_id);
+    }
+
     fn finish(mut self, failures: u8) {
         self.complete(failures);
     }
@@ -717,13 +722,16 @@ where
                 }
             }
         }
-        exited.send_replace(status.is_some());
+        if let Some(status) = status.as_ref().filter(|_| !*exited.borrow()) {
+            // First, because what is left could hold a pipe and write to it without an end.
+            owner.mark.end_leftovers(status.as_ref().ok(), stopping);
+            exited.send_replace(true);
+        }
     }
     let stdin = input_outcome.expect("stdin owner joined");
     let status = status.expect("child wait attempted");
     let stdout = stdout_outcome.expect("stdout owner joined");
     let stderr = stderr_outcome.expect("stderr owner joined");
-    owner.mark.end_leftovers(status.as_ref().ok());
     // All awaitable owners have been checked before releasing this registration or any error.
     owner.finish_with_observation(failures, status.as_ref().ok().copied(), recovery_status);
     if let Some(tx) = ready {

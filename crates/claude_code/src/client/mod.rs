@@ -40,6 +40,7 @@ use crate::{
 };
 
 mod before_run;
+mod mcp_tools;
 mod sessions;
 mod setup_token;
 mod streaming_custody;
