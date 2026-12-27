@@ -140,14 +140,18 @@ revisions may have already encountered some of them.
 - **A tool of an MCP server works in a sandboxed run only when its server says that it just reads**, on both agents,
   or, without a safety level, when the user allowed it. To learn that, Claude Code is asked before the run, which
   starts the servers twice. A tool that the user approved in Codex's settings no longer runs at `read_only` or
-  `workspace_write`.
+  `workspace_write`, and a Codex plugin that approves its own tools is turned off there.
 - A time limit covers everything a run starts, the questions before it included, on both agents.
 - **A run whose sandbox cannot start is refused**, on both agents, with the reason. Until now a Codex run went on, and
   each of its commands failed. The new `agent_api.exec.sandbox_unavailable.v1` = `run_without_sandbox` lets it run
   without one, with a warning event.
 - Hooks that answer permission questions do not count next to the safety levels `read_only` and `workspace_write`, on
   both agents. The new `agent_api.exec.approval_hooks.v1` = `true` lets them, with a warning event.
-- Both need the host's `allow_external_sandbox_exec`, like `full_access`.
+- Running without a sandbox needs the host's `allow_external_sandbox_exec`, like `full_access`. Approval hooks need that
+  or the new host setting `allow_approval_hooks`, off by default, which permits nothing else. The capability
+  `agent_api.exec.approval_hooks.v1` is advertised only when one of the two is on.
+- Claude Code writes logs of its MCP servers to `~/.cache/claude-cli-nodejs`, which other users of the computer can
+  read. The [run contract](docs/specs/claude-code-session-mapping-contract.md) says what they hold.
 - Claude Code's MCP commands `get`, `add` and `remove` work on Linux and macOS too. A server is added for every
   folder, no longer for the working folder only, and can take its token from a variable. An `add` with environment
   values used to fail.

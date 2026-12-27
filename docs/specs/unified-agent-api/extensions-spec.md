@@ -48,6 +48,9 @@ For every run, backends MUST validate `request.extensions` before spawning any b
   - If `backend.capabilities().contains(k)` is `true`, the backend MUST:
     - validate the JSON value type and allowed value constraints, and
     - apply defaults/absence semantics as defined by the owner doc for `k`.
+- One exception: a backend that would take `agent_api.exec.approval_hooks.v1` with the host's permission MUST accept the
+  key without it too, though it does not advertise it. `false` then changes nothing, and `true` fails with
+  `AgentWrapperError::InvalidRequest`, which can name the settings that are missing.
 
 This rule is the universal mechanism that makes extension onboarding scalable: extension keys are
 declared in capabilities and validated deterministically per backend.
@@ -238,12 +241,16 @@ caller's own settings add such hooks.
 
 - Absent or `false`: no such hook MUST count next to `"read_only"` or `"workspace_write"`. The user's are turned off
   for the run, and the caller's own custom settings MUST be refused when they hold one. Other hooks keep working.
-- `true`: they count. **A safety level then may not hold: a hook can allow what the level forbids.**
+- `true`: they count. **Such a hook can let the model's commands or tools past the chosen safety level, `"read_only"`
+  included.** What was seen at both levels, on both agents: a tool of an MCP server that changes things ran. On Claude
+  Code at `"workspace_write"` a file tool also wrote outside the working folder. No command left the sandbox on either
+  agent. The next version of an agent can let through more.
 - Without a safety level the user's own approval hooks count either way, like the user's saved rules do. The
   caller's custom settings are still refused.
 - `true` lifts nothing else. Every other refused setting stays refused.
-- `true` MUST fail before spawn unless the host allowed it in the backend's configuration, with the setting that
-  `contract.md` names for the external sandbox.
+- `true` needs the host's permission: `allow_approval_hooks` in the backend's configuration, or
+  `allow_external_sandbox_exec`, which permits more. Without either it MUST fail before anything starts, and the
+  message MUST name both. See "Approval hooks opt-in" in `contract.md`.
 - A run with `true` MUST say so in one `Status` event, before any `TextOutput`, `ToolCall`, `ToolResult` or
   session handle:
   `"DANGEROUS: approval hooks are allowed, so a safety level may not hold (agent_api.exec.approval_hooks.v1=true)"`.

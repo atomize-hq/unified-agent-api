@@ -32,6 +32,7 @@ fn config_key(key: &str) -> Result<&'static str, String> {
     match key {
         "allow_mcp_write" => Ok("AllowMcpWrite"),
         "allow_external_sandbox_exec" => Ok("AllowExternalSandboxExec"),
+        "allow_approval_hooks" => Ok("AllowApprovalHooks"),
         _ => Err(format!("unsupported advertising config key: {key}")),
     }
 }
@@ -130,6 +131,7 @@ impl Model {
         arch: &str,
         write: bool,
         sandbox: bool,
+        hooks: bool,
     ) -> BTreeSet<String> {
         let unconditional: Vec<_> = self.unconditional.iter().map(String::as_str).collect();
         let hosts: Vec<Option<Vec<_>>> = self
@@ -154,6 +156,7 @@ impl Model {
                 config: gate.config.map(|key| match key {
                     "AllowMcpWrite" => ConfigKey::AllowMcpWrite,
                     "AllowExternalSandboxExec" => ConfigKey::AllowExternalSandboxExec,
+                    "AllowApprovalHooks" => ConfigKey::AllowApprovalHooks,
                     _ => unreachable!("validated projection"),
                 }),
             })
@@ -168,6 +171,7 @@ impl Model {
             ConfigValues {
                 allow_mcp_write: write,
                 allow_external_sandbox_exec: sandbox,
+                allow_approval_hooks: hooks,
             },
         )
     }

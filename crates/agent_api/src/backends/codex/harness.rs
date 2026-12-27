@@ -290,7 +290,10 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
         super::launch_settings::apply_safety_level(
             request,
             &mut exec_policy,
-            self.config.allow_external_sandbox_exec,
+            crate::backends::run_options::HostAllows {
+                full_access: self.config.allow_external_sandbox_exec,
+                approval_hooks: self.config.allow_approval_hooks,
+            },
         )?;
         exec_policy.launch = super::launch_settings::LaunchSettings::requested(
             request,

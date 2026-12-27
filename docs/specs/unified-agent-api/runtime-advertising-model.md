@@ -43,9 +43,10 @@ Linux GNU and musl deliberately occupy the same runtime cell. The current implem
 no environment/libc predicate. The host adapter MUST return `std::env::consts::OS` and `ARCH`
 directly. Unconditional ids remain available on other hosts.
 
-Codex and Claude MUST pass their actual `allow_mcp_write` and `allow_external_sandbox_exec`
-fields directly. The supported default is derived `Default` on plain bool fields, both false.
-Constructors MUST store the supplied configuration unchanged. A backend with neither field MUST
+Codex and Claude MUST pass their actual `allow_mcp_write`, `allow_external_sandbox_exec` and
+`allow_approval_hooks` fields directly. The supported default is derived `Default` on plain bool fields, all false.
+The condition `allow_approval_hooks` also matches when `allow_external_sandbox_exec` is set, which permits more.
+Constructors MUST store the supplied configuration unchanged. A backend with none of these fields MUST
 pass the inactive configuration. A declaration requiring an absent
 configuration input MUST fail rather than inventing an input or default.
 

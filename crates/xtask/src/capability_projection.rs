@@ -2,7 +2,11 @@ use std::collections::BTreeSet;
 
 use crate::agent_registry::AgentRegistryEntry;
 
-pub const ALLOWED_CONFIG_KEYS: [&str; 2] = ["allow_external_sandbox_exec", "allow_mcp_write"];
+pub const ALLOWED_CONFIG_KEYS: [&str; 3] = [
+    "allow_approval_hooks",
+    "allow_external_sandbox_exec",
+    "allow_mcp_write",
+];
 pub const CAPABILITY_MCP_LIST_V1: &str = "agent_api.tools.mcp.list.v1";
 pub const CAPABILITY_MCP_GET_V1: &str = "agent_api.tools.mcp.get.v1";
 pub const CAPABILITY_MCP_ADD_V1: &str = "agent_api.tools.mcp.add.v1";

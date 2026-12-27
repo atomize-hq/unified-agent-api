@@ -42,6 +42,7 @@ fn claude_gateway_block_until_killed() -> (AgentWrapperGateway, AgentWrapperKind
         .collect(),
         allow_mcp_write: false,
         allow_external_sandbox_exec: false,
+        allow_approval_hooks: false,
     }));
 
     let mut gateway = AgentWrapperGateway::new();

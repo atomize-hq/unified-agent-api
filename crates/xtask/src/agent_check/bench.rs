@@ -44,6 +44,7 @@ pub const EFFORT: &str = "agent_api.config.effort.v1";
 pub const SAFETY_LEVEL: &str = "agent_api.exec.safety_level.v1";
 pub const SANDBOX_UNAVAILABLE: &str = "agent_api.exec.sandbox_unavailable.v1";
 pub const APPROVAL_HOOKS: &str = "agent_api.exec.approval_hooks.v1";
+pub const EXTERNAL_SANDBOX: &str = "agent_api.exec.external_sandbox.v1";
 pub const PROJECT_SETTINGS: &str = "agent_api.exec.project_settings.v1";
 
 /// What the session was told that a fork begins with.
@@ -220,7 +221,8 @@ pub struct Bench {
     given: Mutex<Vec<(String, String)>>,
     /// What each run said of events nobody knows, except the made-up ones.
     unknown: Mutex<BTreeSet<(&'static str, String)>>,
-    changed_homes: Mutex<BTreeSet<String>>,
+    /// What changed in a home, and in which scenario first.
+    changed_homes: Mutex<BTreeMap<String, String>>,
     recorded: Mutex<Vec<Recording>>,
 }
 
@@ -282,7 +284,7 @@ impl Bench {
     }
 
     /// What runs added, changed or took away in the user's own home.
-    pub fn changed_homes(&self) -> BTreeSet<String> {
+    pub fn changed_homes(&self) -> BTreeMap<String, String> {
         locked(&self.changed_homes).clone()
     }
 
@@ -668,7 +670,10 @@ impl Drop for World<'_> {
             locked(&self.bench.recorded).extend(recordings);
         }
         let changed = home_changes(&self.place.home, &self.home_before);
-        locked(&self.bench.changed_homes).extend(changed);
+        let mut homes = locked(&self.bench.changed_homes);
+        for path in changed {
+            homes.entry(path).or_insert_with(|| self.name.clone());
+        }
     }
 }
 

@@ -33,6 +33,7 @@ use sha2::{Digest, Sha256};
 use crate::{agent_registry::AgentRegistry, agent_update};
 use bench::{Bench, Place, Unknown};
 pub(crate) use names::compare as compare_setting_names;
+use protection::Approval;
 use report::Report;
 use script::{Call, ModelRequest, Reply};
 use server::HttpReply;
@@ -61,9 +62,13 @@ pub struct CheckArgs {
 pub(crate) struct BackendOptions {
     allow_mcp_write: bool,
     allow_external_sandbox: bool,
+    allow_approval_hooks: bool,
 }
 
 /// What differs between agents.
+/// The check of `Agent::is_known_log`.
+pub(crate) const HOME_LOGS: &str = "no log file is written in the user's home";
+
 pub(crate) trait Agent: Sync {
     fn id(&self) -> &'static str;
     /// This computer, as the agent's `artifacts.lock.json` names it.
@@ -110,15 +115,19 @@ pub(crate) trait Agent: Sync {
     fn save_hooks(&self, world: &bench::World, hooks: &[(&str, String)]) -> Result<(), String>;
     /// Saves in the user's settings that the tools of the check's MCP server need no question.
     fn allow_mcp_tools(&self, world: &bench::World) -> Result<(), String>;
-    /// Something that is refused unless a hook answers for the caller, and what the model reads when it was
-    /// done.
-    fn needs_approval(&self) -> (Call, &'static str);
+    /// Something that is refused at `level` unless a hook answers for the caller.
+    fn needs_approval(&self, level: &str) -> Approval;
     /// One line of a made-up type for each place where the CLI's output has types.
     fn unknown_events(&self) -> &'static [Unknown];
     /// A line that is no valid JSON, on a route that goes on reading after one.
     fn broken_line(&self) -> Option<&'static Unknown>;
     /// The checks that need not pass on this computer, and why. A maintainer agreed to each one.
     fn not_claimed(&self) -> &'static [(&'static str, &'static str)];
+    /// Whether this is a log file, or a folder of one, that `HOME_LOGS` in `not_claimed` tells about. The path starts
+    /// from the user's home.
+    fn is_known_log(&self, _path: &Path) -> bool {
+        false
+    }
     /// Checks of features only this agent's wrapper has.
     fn own_checks(&self, bench: &Bench, report: &mut Report) -> Result<(), String>;
 }

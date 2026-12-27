@@ -20,6 +20,9 @@ pub struct AgentWrapperBackendOptions {
     pub allow_mcp_write: bool,
     /// Whether a run may ask to go without the agent's sandbox. Dangerous.
     pub allow_external_sandbox_exec: bool,
+    /// Whether a run may ask that hooks answer permission questions, which can let the model past the chosen
+    /// safety level. `allow_external_sandbox_exec` permits it too.
+    pub allow_approval_hooks: bool,
 }
 
 impl AgentWrapperGateway {
@@ -55,6 +58,7 @@ fn create(name: &str, options: AgentWrapperBackendOptions) -> Option<Arc<dyn Age
                 env: options.env,
                 allow_mcp_write: options.allow_mcp_write,
                 allow_external_sandbox_exec: options.allow_external_sandbox_exec,
+                allow_approval_hooks: options.allow_approval_hooks,
             })))
         }
         #[cfg(feature = "claude_code")]
@@ -68,6 +72,7 @@ fn create(name: &str, options: AgentWrapperBackendOptions) -> Option<Arc<dyn Age
                 env: options.env,
                 allow_mcp_write: options.allow_mcp_write,
                 allow_external_sandbox_exec: options.allow_external_sandbox_exec,
+                allow_approval_hooks: options.allow_approval_hooks,
             })))
         }
         _ => None,

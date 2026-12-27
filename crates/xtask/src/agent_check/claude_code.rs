@@ -15,13 +15,14 @@ use serde_json::{json, Value};
 
 use super::{
     bench::{Bench, Place, Route, Unknown, World},
+    protection::{Approval, APPROVED},
     report::Report,
     script::{
         all_text, call_id, Call, Failure, Item, ModelRequest, Reply, Turn, CACHED_TOKENS,
         INPUT_TOKENS, OUTPUT_TOKENS, REASONING_TOKENS, SECRET_IN_ERROR, WRITTEN,
     },
-    server::HttpReply,
-    Agent, BackendOptions, KEY_ENV,
+    server::{HttpReply, MCP_RESULT},
+    Agent, BackendOptions, HOME_LOGS, KEY_ENV,
 };
 
 mod names;
@@ -111,6 +112,7 @@ impl Agent for ClaudeCode {
             claude_home: Some(place.settings.clone()),
             allow_mcp_write: options.allow_mcp_write,
             allow_external_sandbox_exec: options.allow_external_sandbox,
+            allow_approval_hooks: options.allow_approval_hooks,
             ..ClaudeCodeBackendConfig::default()
         }))
     }
@@ -170,9 +172,20 @@ impl Agent for ClaudeCode {
         protection::change_settings(world, |settings| settings["permissions"] = allowed)
     }
 
-    fn needs_approval(&self) -> (Call, &'static str) {
-        let file = Call::WriteFile("../extra/approved.txt".into());
-        (file, "File created successfully")
+    /// `read_only` asks no `PermissionRequest` hook and has no tool that writes files.
+    fn needs_approval(&self, level: &str) -> Approval {
+        if level == "read_only" {
+            return Approval {
+                hook: "PreToolUse",
+                what: Call::McpChange,
+                done: MCP_RESULT,
+            };
+        }
+        Approval {
+            hook: "PermissionRequest",
+            what: Call::WriteFile(format!("../extra/{APPROVED}")),
+            done: "File created successfully",
+        }
     }
 
     fn unknown_events(&self) -> &'static [Unknown] {
@@ -202,7 +215,27 @@ impl Agent for ClaudeCode {
     }
 
     fn not_claimed(&self) -> &'static [(&'static str, &'static str)] {
-        &[]
+        &[(
+            HOME_LOGS,
+            "Claude Code writes logs of its MCP servers to ~/.cache/claude-cli-nodejs and has no switch for it. \
+             The user accepted that on 2026-12-27. The contract for its runs says what they hold",
+        )]
+    }
+
+    /// `.cache/claude-cli-nodejs/<folder of the run>/mcp-logs-<server>/<time>.jsonl`
+    fn is_known_log(&self, path: &Path) -> bool {
+        let parts: Vec<_> = path.iter().map(|part| part.to_string_lossy()).collect();
+        let parts: Vec<&str> = parts.iter().map(AsRef::as_ref).collect();
+        match parts[..] {
+            [".cache"] | [".cache", "claude-cli-nodejs"] | [".cache", "claude-cli-nodejs", _] => {
+                true
+            }
+            [".cache", "claude-cli-nodejs", _, server] => server.starts_with("mcp-logs-"),
+            [".cache", "claude-cli-nodejs", _, server, file] => {
+                server.starts_with("mcp-logs-") && file.ends_with(".jsonl")
+            }
+            _ => false,
+        }
     }
 
     fn own_checks(&self, bench: &Bench, report: &mut Report) -> Result<(), String> {

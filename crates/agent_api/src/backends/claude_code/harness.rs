@@ -35,7 +35,7 @@ use crate::{
 };
 
 use super::super::{
-    run_options::{Protection, Warning},
+    run_options::{HostAllows, Protection, Warning},
     session_selectors::{
         parse_session_fork_v1, parse_session_resume_v1, validate_resume_fork_mutual_exclusion,
         SessionSelectorV1, EXT_SESSION_FORK_V1, EXT_SESSION_RESUME_V1,
@@ -197,7 +197,10 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
                 ),
             });
         }
-        let host_allows = self.config.allow_external_sandbox_exec;
+        let host_allows = HostAllows {
+            full_access: self.config.allow_external_sandbox_exec,
+            approval_hooks: self.config.allow_approval_hooks,
+        };
         let protection = Protection::requested(request, host_allows, &[])?;
 
         let resume = request

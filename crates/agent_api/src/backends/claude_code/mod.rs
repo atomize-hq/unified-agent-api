@@ -103,6 +103,8 @@ pub struct ClaudeCodeBackendConfig {
     pub env: BTreeMap<String, String>,
     pub allow_mcp_write: bool,
     pub allow_external_sandbox_exec: bool,
+    /// Whether a request may let hooks answer permission questions. `allow_external_sandbox_exec` permits it too.
+    pub allow_approval_hooks: bool,
 }
 
 pub struct ClaudeCodeBackend {

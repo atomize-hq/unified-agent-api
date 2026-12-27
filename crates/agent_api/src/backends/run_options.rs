@@ -68,12 +68,20 @@ pub(super) struct Protection {
     pub(super) approval_hooks: bool,
 }
 
+/// What the host's own settings permit. A request can never change them.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct HostAllows {
+    /// Everything that can leave a run unprotected.
+    pub(super) full_access: bool,
+    /// Hooks that answer permission questions, and nothing else.
+    pub(super) approval_hooks: bool,
+}
+
 impl Protection {
-    /// `host_allows` is the host's own permission for everything that can leave a run unprotected.
     /// `own_keys` are the backend's own options for the same thing as a level.
     pub(super) fn requested(
         request: &AgentWrapperRunRequest,
-        host_allows: bool,
+        host_allows: HostAllows,
         own_keys: &[&str],
     ) -> Result<Self, AgentWrapperError> {
         let given = |key: &str| request.extensions.get(key);
@@ -94,6 +102,12 @@ impl Protection {
             }
         };
         let approval_hooks = flag(request, EXT_APPROVAL_HOOKS_V1)?;
+        if approval_hooks && !host_allows.approval_hooks && !host_allows.full_access {
+            return Err(invalid(format!(
+                "{EXT_APPROVAL_HOOKS_V1}=true needs the host's permission: \
+                 allow_approval_hooks or allow_external_sandbox_exec"
+            )));
+        }
         for (asked, what) in [
             (
                 level == Some(SafetyLevel::FullAccess),
@@ -103,9 +117,8 @@ impl Protection {
                 run_without_sandbox,
                 format!("{EXT_SANDBOX_UNAVAILABLE_V1}=run_without_sandbox"),
             ),
-            (approval_hooks, format!("{EXT_APPROVAL_HOOKS_V1}=true")),
         ] {
-            if asked && !host_allows {
+            if asked && !host_allows.full_access {
                 return Err(invalid(format!(
                     "{what} needs the host's permission for full access"
                 )));

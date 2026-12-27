@@ -270,6 +270,8 @@ This section defines stable universal capability ids and their minimum semantics
   - The stable capability ids and R0 gates for the options of the same names.
     `docs/specs/unified-agent-api/extensions-spec.md` owns them.
   - A backend MUST advertise one only when it does what that document says on every way to start a run.
+  - `agent_api.exec.approval_hooks.v1` MUST be advertised only when the host allows it: with `allow_approval_hooks` or
+    `allow_external_sandbox_exec`. The capability matrix shows the default configuration, so it has no row there.
 - `agent_api.exec.add_dirs.v1`:
   - Bucket: `agent_api.exec.*`.
   - This is the stable capability id and R0 gate for the universal add-dirs extension key.

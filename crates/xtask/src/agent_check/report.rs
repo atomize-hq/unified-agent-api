@@ -107,8 +107,10 @@ impl Report {
             .peekable();
         if checks.peek().is_none() {
             "NOT CHECKED"
-        } else if checks.all(Check::good) {
+        } else if checks.clone().all(|check| check.found.is_ok()) {
             "pass"
+        } else if checks.all(Check::good) {
+            "pass, with an exception"
         } else {
             "FAIL"
         }
@@ -116,7 +118,9 @@ impl Report {
 
     /// Every row has to be checked and to pass, but for what is not claimed.
     pub fn passed(&self) -> bool {
-        Row::ALL.iter().all(|row| self.verdict(*row) == "pass")
+        Row::ALL
+            .iter()
+            .all(|row| self.verdict(*row).starts_with("pass"))
     }
 
     pub fn render(&self) -> String {
@@ -188,7 +192,7 @@ mod tests {
         assert!(report.passed());
         let shown = report.render();
         assert!(
-            shown.contains("| 10 | Process | pass | 1 of 2 |"),
+            shown.contains("| 10 | Process | pass, with an exception | 1 of 2 |"),
             "{shown}"
         );
         assert!(
@@ -199,6 +203,7 @@ mod tests {
         report.check(Row::Process, "run", "another", Err("no".into()));
         report.leave_out(&[("gap", "agreed")]);
         assert!(!report.passed());
+        assert_eq!(report.verdict(Row::Process), "FAIL");
     }
 
     #[test]

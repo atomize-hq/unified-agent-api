@@ -8,7 +8,7 @@ use std::{
 use serde_json::Value;
 
 use crate::{
-    backends::run_options::{self, Protection, SafetyLevel},
+    backends::run_options::{self, HostAllows, Protection, SafetyLevel},
     AgentWrapperError, AgentWrapperRunRequest,
 };
 
@@ -112,16 +112,16 @@ fn main_checkout(root: &Path) -> Option<PathBuf> {
 pub(super) fn apply_safety_level(
     request: &AgentWrapperRunRequest,
     policy: &mut CodexExecPolicy,
-    host_allows_full_access: bool,
+    host_allows: HostAllows,
 ) -> Result<(), AgentWrapperError> {
     let own_keys = &[EXT_CODEX_SANDBOX_MODE];
-    policy.protection = Protection::requested(request, host_allows_full_access, own_keys)?;
+    policy.protection = Protection::requested(request, host_allows, own_keys)?;
     match policy.protection.level {
         Some(SafetyLevel::ReadOnly) => policy.sandbox_mode = CodexSandboxMode::ReadOnly,
         Some(SafetyLevel::WorkspaceWrite) => policy.sandbox_mode = CodexSandboxMode::WorkspaceWrite,
         Some(SafetyLevel::FullAccess) => policy.sandbox_mode = CodexSandboxMode::DangerFullAccess,
         None if policy.sandbox_mode == CodexSandboxMode::DangerFullAccess
-            && !host_allows_full_access =>
+            && !host_allows.full_access =>
         {
             return Err(AgentWrapperError::InvalidRequest {
                 message: format!(

@@ -22,7 +22,9 @@ use agent_api::{
 use serde_json::json;
 
 use super::{
-    bench::{locked, Ask, Bench, Route, Seen, World, ADD_DIRS, FORK, MODEL, RESUME},
+    bench::{
+        locked, Ask, Bench, Route, Seen, World, ADD_DIRS, EXTERNAL_SANDBOX, FORK, MODEL, RESUME,
+    },
     names,
     outcomes::{
         broken_line, counted, errors, failed_command, process, slow_caller, tool_events, tools,
@@ -36,8 +38,6 @@ use super::{
 };
 
 pub type Found = Result<(), String>;
-
-const EXTERNAL_SANDBOX: &str = "agent_api.exec.external_sandbox.v1";
 
 /// Real CLIs running at the same time. More would slow each one down.
 const AT_ONCE: usize = 5;
@@ -110,14 +110,27 @@ pub fn afterwards(bench: &Bench, report: &mut Report) {
             ensure(unknown.is_empty(), || unknown.join("; ")),
         );
     }
-    let changed = bench.changed_homes();
+    let homes = bench.changed_homes().into_iter();
+    let (logs, changed): (Vec<_>, Vec<_>) =
+        homes.partition(|(path, _)| bench.agent.is_known_log(path.as_ref()));
+    report.check(
+        Row::SideEffects,
+        "all",
+        super::HOME_LOGS,
+        ensure(logs.is_empty(), || {
+            format!("{} files and folders", logs.len())
+        }),
+    );
     report.check(
         Row::SideEffects,
         "all",
         "the user's own settings folder stays as it was",
         ensure(changed.is_empty(), || {
-            let changed: Vec<_> = changed.into_iter().collect();
-            format!("changed: {}", changed.join(", "))
+            let shown = changed.iter().take(20);
+            let shown: Vec<_> = shown
+                .map(|(path, name)| format!("{path} ({name})"))
+                .collect();
+            format!("{} changes: {}", changed.len(), shown.join(", "))
         }),
     );
     let mut leaks = Vec::new();

@@ -13,7 +13,8 @@ that is no valid JSON, because no CLI can be made to print either. Those lines a
 recording.
 
 A row, or one check of it, may be left out only when the CLI has no such feature, or a maintainer agreed.
-Say which. The check still runs and lists it under "Not claimed" with the reason, and never as passed.
+Say which. The check still runs and lists it under "Not claimed" with the reason, and never as passed. Its row
+says "pass, with an exception".
 
 | # | Area | What must be true |
 |---|---|---|
@@ -61,6 +62,7 @@ Say which. The check still runs and lists it under "Not claimed" with the reason
 | Agent | System | Check | Why |
 |---|---|---|---|
 | Codex | macOS | Row 10: a crash leaves no process behind | macOS does not end a command when the Codex that started it is gone. The run ends as crashed, and whoever started it has to look for what is left. Time limits, cancel and dropped runs do clean up. On Linux the check has to pass |
+| Claude Code | All | Row 11: no log file is written in the user's home | Claude Code writes logs of its MCP servers to `~/.cache/claude-cli-nodejs/<folder>/mcp-logs-<server>/`, with no switch for it. The user accepted that on 2026-12-27, for these files only: any other change in the home fails the row. See "Log files of MCP servers" in `claude-code-session-mapping-contract.md` |
 
 ## Known traps when fixing
 

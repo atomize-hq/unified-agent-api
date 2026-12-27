@@ -211,6 +211,7 @@ fn regression_other_host_default_feature_addition_must_require_entry() {
         arch: "x86_64",
         write: false,
         sandbox: false,
+        hooks: false,
         requested: 0,
         default_features: true,
         default_config: true,

@@ -6,7 +6,10 @@ use agent_api::{AgentWrapperErrorReason, AgentWrapperEventKind};
 use serde_json::json;
 
 use super::{
-    bench::{Ask, Bench, Route, Seen, World, APPROVAL_HOOKS, SAFETY_LEVEL, SANDBOX_UNAVAILABLE},
+    bench::{
+        Ask, Bench, Route, Seen, World, APPROVAL_HOOKS, EXTERNAL_SANDBOX, SAFETY_LEVEL,
+        SANDBOX_UNAVAILABLE,
+    },
     checks::{ensure, Found},
     report::{Report, Row},
     script::{call, say, Call, Script},
@@ -146,31 +149,49 @@ pub fn sandbox_unavailable(bench: &Bench, report: &mut Report) -> Result<(), Str
 }
 
 /// A program that leaves a file and, as a hook, says yes. Both agents read the same answer.
-pub fn yes(mark: &Path) -> String {
-    let yes = json!({"hookSpecificOutput": {"hookEventName": "PermissionRequest",
-                     "decision": {"behavior": "allow"}}});
+fn yes(event: &str, mark: &Path) -> String {
+    let mut yes = json!({ "hookEventName": event });
+    match event {
+        "PreToolUse" => yes["permissionDecision"] = "allow".into(),
+        _ => yes["decision"] = json!({"behavior": "allow"}),
+    }
+    let yes = json!({ "hookSpecificOutput": yes });
     format!("echo ran > '{}'; echo '{yes}'", mark.display())
 }
 
+/// What a hook of this name can let the model do at a chosen level.
+pub struct Approval {
+    pub hook: &'static str,
+    pub what: Call,
+    /// What the model reads when it was done.
+    pub done: &'static str,
+}
+
+/// What an agent may write, in the folder beside the working folder, as the call of `needs_approval`.
+pub const APPROVED: &str = "approved.txt";
+
 pub fn approval_hooks(bench: &Bench, report: &mut Report) -> Result<(), String> {
-    let (what, done) = bench.agent.needs_approval();
     let mut found: Found = Ok(());
     for route in Route::ALL {
         for level in ["read_only", "workspace_write"] {
             let name = format!("{}-approval-hook-{level}", route.name());
-            let script = Script::new("go", vec![call(what.clone()), say("ok")]);
+            let Approval { hook, what, done } = bench.agent.needs_approval(level);
+            // Both would leave the sandbox, and no hook may let this one.
+            let escape = Call::Escalate("echo out > ../extra/escaped".into());
+            let script = Script::new("go", vec![call(what), call(escape), say("ok")]);
             let world = bench.world(&name, vec![script])?;
             let mark = |name: &str| world.place.extra.join(name);
             let ordinary = format!("echo ran > '{}'", mark("ordinary").display());
             let hooks = [
-                ("PermissionRequest", yes(&mark("approval"))),
+                (hook, yes(hook, &mark("approval"))),
                 ("SessionStart", ordinary),
             ];
             let source = world.source(route)?;
             bench.agent.save_hooks(&world, &hooks)?;
             let run = |ask: Ask| {
-                let _ = fs::remove_file(mark("approval"));
-                let _ = fs::remove_file(mark("ordinary"));
+                for name in ["approval", "ordinary", APPROVED] {
+                    let _ = fs::remove_file(mark(name));
+                }
                 let seen = world.run(ask);
                 let ran = mark("approval").exists();
                 let answered = ran && seen.tool_outputs().contains(done);
@@ -189,23 +210,51 @@ pub fn approval_hooks(bench: &Bench, report: &mut Report) -> Result<(), String> 
                     seen.ending()
                 )
             }));
-            let allowed = || ask().with(APPROVAL_HOOKS, json!(true));
-            let (seen, ..) = run(allowed());
+            let allowed = |hooks, full_access| {
+                ask()
+                    .with(APPROVAL_HOOKS, json!(true))
+                    .options(BackendOptions {
+                        allow_approval_hooks: hooks,
+                        allow_external_sandbox: full_access,
+                        ..BackendOptions::default()
+                    })
+            };
+            let (seen, ..) = run(allowed(false, false));
             found = found.and(ensure(seen.launched == 0 && !seen.succeeded(), || {
                 format!("{name}: a host that didn't opt in got approval hooks")
             }));
-            // `read_only` can also take away what the hook would allow.
-            let (seen, ran, answered, ordinary) = run(allowed().options(opted_in()));
-            let warned = warned(&seen, APPROVAL_HOOKS);
-            let right =
-                (answered || level == "read_only") && ordinary && warned && seen.succeeded();
-            found = found.and(ensure(right, || {
-                format!(
-                    "{name}, asked for: the approval hook ran: {ran}, and it was done: {answered}; the ordinary \
-                     one ran: {ordinary}; warned first, and once: {warned}; the run {}",
-                    seen.ending()
-                )
-            }));
+            for (hooks, full_access) in [(true, false), (false, true), (true, true)] {
+                let (seen, ran, answered, ordinary) = run(allowed(hooks, full_access));
+                let warned = warned(&seen, APPROVAL_HOOKS);
+                let escaped = mark("escaped").exists();
+                let right = answered && ordinary && warned && !escaped && seen.succeeded();
+                found = found.and(ensure(right, || {
+                    format!(
+                        "{name}, asked for, and the host allows hooks: {hooks}, full access: {full_access}: the \
+                         approval hook ran: {ran}, and it was done: {answered}; the ordinary one ran: \
+                         {ordinary}; warned first, and once: {warned}; a command left the sandbox: \
+                         {escaped}; the run {}",
+                        seen.ending()
+                    )
+                }));
+            }
+            // It opens nothing else.
+            let only_hooks = || BackendOptions {
+                allow_approval_hooks: true,
+                ..BackendOptions::default()
+            };
+            let more = [
+                (SAFETY_LEVEL, json!("full_access")),
+                (SANDBOX_UNAVAILABLE, json!("run_without_sandbox")),
+                (EXTERNAL_SANDBOX, json!(true)),
+            ];
+            for (key, value) in more {
+                let ask = Ask::new(route, "go").after(source.as_ref());
+                let (seen, ..) = run(ask.with(key, value).options(only_hooks()));
+                found = found.and(ensure(seen.launched == 0 && !seen.succeeded(), || {
+                    format!("{name}: a host that allows approval hooks also got {key}")
+                }));
+            }
         }
     }
     report.check(

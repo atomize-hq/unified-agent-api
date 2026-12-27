@@ -55,7 +55,11 @@ pub fn private_words(repo: &Path, root: &Path, temp: &Path) -> Vec<(String, &'st
     let host = host.map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string());
     let host = host.unwrap_or_default();
     let short_host = host.split('.').next().unwrap_or_default().to_string();
+    // Claude Code names a folder after another one like this.
+    let root_as_name = root.display().to_string();
+    let root_as_name = root_as_name.replace(|c: char| !c.is_ascii_alphanumeric(), "-");
     let mut words = vec![
+        (root_as_name, "-check"),
         (temp.display().to_string(), "/check/temp"),
         (root.display().to_string(), "/check"),
         (repo.display().to_string(), "/repo"),

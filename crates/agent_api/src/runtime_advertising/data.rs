@@ -11,7 +11,6 @@ pub(crate) static CLAUDE_CODE: BackendModel<'static> = BackendModel {
         "agent_api.events",
         "agent_api.events.live",
         "agent_api.exec.add_dirs.v1",
-        "agent_api.exec.approval_hooks.v1",
         "agent_api.exec.non_interactive",
         "agent_api.exec.project_settings.v1",
         "agent_api.exec.safety_level.v1",
@@ -27,6 +26,11 @@ pub(crate) static CLAUDE_CODE: BackendModel<'static> = BackendModel {
         "backend.claude_code.print_stream_json",
     ],
     gates: &[
+        Gate {
+            id: "agent_api.exec.approval_hooks.v1",
+            hosts: None,
+            config: Some(ConfigKey::AllowApprovalHooks),
+        },
         Gate {
             id: "agent_api.exec.external_sandbox.v1",
             hosts: None,
@@ -116,7 +120,6 @@ pub(crate) static CODEX: BackendModel<'static> = BackendModel {
         "agent_api.events",
         "agent_api.events.live",
         "agent_api.exec.add_dirs.v1",
-        "agent_api.exec.approval_hooks.v1",
         "agent_api.exec.non_interactive",
         "agent_api.exec.project_settings.v1",
         "agent_api.exec.safety_level.v1",
@@ -134,6 +137,11 @@ pub(crate) static CODEX: BackendModel<'static> = BackendModel {
         "backend.codex.exec_stream",
     ],
     gates: &[
+        Gate {
+            id: "agent_api.exec.approval_hooks.v1",
+            hosts: None,
+            config: Some(ConfigKey::AllowApprovalHooks),
+        },
         Gate {
             id: "agent_api.exec.external_sandbox.v1",
             hosts: None,

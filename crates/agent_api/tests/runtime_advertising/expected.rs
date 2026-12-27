@@ -2,7 +2,14 @@
 //! 2992389f8cbdbb5e9f7bc1e107f5dc4ee773e810, before the shared-model bridge.
 use std::collections::BTreeSet;
 
-pub fn expected(agent: &str, os: &str, arch: &str, write: bool, sandbox: bool) -> BTreeSet<String> {
+pub fn expected(
+    agent: &str,
+    os: &str,
+    arch: &str,
+    write: bool,
+    sandbox: bool,
+    hooks: bool,
+) -> BTreeSet<String> {
     let mut ids = BTreeSet::from([
         "agent_api.run",
         "agent_api.events",
@@ -23,7 +30,6 @@ pub fn expected(agent: &str, os: &str, arch: &str, write: bool, sandbox: bool) -
             "agent_api.exec.project_settings.v1",
             "agent_api.exec.safety_level.v1",
             "agent_api.exec.sandbox_unavailable.v1",
-            "agent_api.exec.approval_hooks.v1",
             "agent_api.session.resume.v1",
             "agent_api.session.fork.v1",
             "agent_api.control.cancel.v1",
@@ -53,6 +59,10 @@ pub fn expected(agent: &str, os: &str, arch: &str, write: bool, sandbox: bool) -
         }
         if sandbox {
             ids.insert("agent_api.exec.external_sandbox.v1");
+        }
+        // Either setting permits it.
+        if sandbox || hooks {
+            ids.insert("agent_api.exec.approval_hooks.v1");
         }
     }
     match agent {

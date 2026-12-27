@@ -11,13 +11,14 @@ use agent_api::{
 #[test]
 fn actual_backends_preserve_complete_baseline_sets_and_identity() {
     for write in [false, true] {
-        for sandbox in [false, true] {
+        for (sandbox, hooks) in [(false, false), (true, false), (false, true), (true, true)] {
             let backends: Vec<(&str, Box<dyn AgentWrapperBackend>)> = vec![
                 (
                     "codex",
                     Box::new(CodexBackend::new(CodexBackendConfig {
                         allow_mcp_write: write,
                         allow_external_sandbox_exec: sandbox,
+                        allow_approval_hooks: hooks,
                         ..Default::default()
                     })),
                 ),
@@ -26,6 +27,7 @@ fn actual_backends_preserve_complete_baseline_sets_and_identity() {
                     Box::new(ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
                         allow_mcp_write: write,
                         allow_external_sandbox_exec: sandbox,
+                        allow_approval_hooks: hooks,
                         ..Default::default()
                     })),
                 ),
@@ -38,6 +40,7 @@ fn actual_backends_preserve_complete_baseline_sets_and_identity() {
                     std::env::consts::ARCH,
                     write,
                     sandbox,
+                    hooks,
                 );
                 let mut gateway = agent_api::AgentWrapperGateway::new();
                 let backend: std::sync::Arc<dyn AgentWrapperBackend> =
@@ -54,9 +57,10 @@ fn actual_backends_preserve_complete_baseline_sets_and_identity() {
                         std::env::consts::OS,
                         std::env::consts::ARCH,
                         write,
-                        sandbox
+                        sandbox,
+                        hooks
                     ),
-                    "{id}, write={write}, sandbox={sandbox}"
+                    "{id}, write={write}, sandbox={sandbox}, hooks={hooks}"
                 );
             }
         }
@@ -65,4 +69,6 @@ fn actual_backends_preserve_complete_baseline_sets_and_identity() {
     assert!(!CodexBackendConfig::default().allow_external_sandbox_exec);
     assert!(!ClaudeCodeBackendConfig::default().allow_mcp_write);
     assert!(!ClaudeCodeBackendConfig::default().allow_external_sandbox_exec);
+    assert!(!CodexBackendConfig::default().allow_approval_hooks);
+    assert!(!ClaudeCodeBackendConfig::default().allow_approval_hooks);
 }

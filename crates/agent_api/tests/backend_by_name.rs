@@ -11,6 +11,8 @@ use agent_api::{
     AgentWrapperErrorReason, AgentWrapperGateway, AgentWrapperKind, AgentWrapperRunRequest,
 };
 
+use serde_json::json;
+
 #[path = "support/fake_sandbox.rs"]
 mod fake_sandbox;
 
@@ -111,6 +113,65 @@ fn what_is_dangerous_or_writes_is_off_until_asked_for() {
             all(target_os = "macos", target_arch = "aarch64")
         ));
         assert_eq!(writer.contains(ADD), known, "{name}");
+    }
+}
+
+/// A setting of its own, because such a hook permits less than full access does. It opens nothing else.
+#[tokio::test]
+async fn the_host_permits_approval_hooks_alone_or_with_full_access() {
+    const EXTERNAL: &str = "agent_api.exec.external_sandbox.v1";
+    const HOOKS: &str = "agent_api.exec.approval_hooks.v1";
+    const LEVEL: &str = "agent_api.exec.safety_level.v1";
+    const UNAVAILABLE: &str = "agent_api.exec.sandbox_unavailable.v1";
+    let place = tempfile::tempdir().unwrap();
+    // Nothing of a refused request starts, and an accepted one gets no further than this.
+    let nothing = place.path().join("no-program");
+    for (name, _) in AGENTS {
+        for (hooks, full_access) in [(false, false), (true, false), (false, true), (true, true)] {
+            let options = AgentWrapperBackendOptions {
+                binary: Some(nothing.clone()),
+                home: Some(place.path().into()),
+                default_working_dir: Some(place.path().into()),
+                allow_approval_hooks: hooks,
+                allow_external_sandbox_exec: full_access,
+                ..Default::default()
+            };
+            let case = format!("{name}, hooks: {hooks}, full access: {full_access}");
+            let ids = capabilities(name, options.clone());
+            assert_eq!(ids.contains(HOOKS), hooks || full_access, "{case}");
+            assert_eq!(ids.contains(EXTERNAL), full_access, "{case}");
+            let mut gateway = AgentWrapperGateway::new();
+            gateway.register_by_name(&kind(name), options).unwrap();
+            for (key, value, permitted) in [
+                (HOOKS, json!(true), hooks || full_access),
+                // It asks for nothing.
+                (HOOKS, json!(false), true),
+                (LEVEL, json!("full_access"), full_access),
+                (UNAVAILABLE, json!("run_without_sandbox"), full_access),
+                (EXTERNAL, json!(true), full_access),
+            ] {
+                let request = AgentWrapperRunRequest {
+                    prompt: "hi".into(),
+                    extensions: [(key.to_string(), value.clone())].into(),
+                    ..Default::default()
+                };
+                let case = format!("{case}: {key}={value}");
+                let refused = match gateway.run(&kind(name), request).await {
+                    Err(AgentWrapperError::InvalidRequest { message }) => Some(message),
+                    Err(AgentWrapperError::UnsupportedCapability { capability, .. }) => {
+                        assert_eq!(capability, EXTERNAL, "{case}");
+                        Some(capability)
+                    }
+                    _ => None,
+                };
+                assert_eq!(refused.is_none(), permitted, "{case}: {refused:?}");
+                if let Some(message) = refused.filter(|_| key == HOOKS) {
+                    for setting in ["allow_approval_hooks", "allow_external_sandbox_exec"] {
+                        assert!(message.contains(setting), "{message}");
+                    }
+                }
+            }
+        }
     }
 }
 

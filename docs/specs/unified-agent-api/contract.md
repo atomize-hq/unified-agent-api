@@ -310,6 +310,7 @@ pub struct AgentWrapperBackendOptions {
     pub env: BTreeMap<String, String>,
     pub allow_mcp_write: bool,
     pub allow_external_sandbox_exec: bool,
+    pub allow_approval_hooks: bool,
 }
 
 #[derive(Clone, Default)]
@@ -423,6 +424,7 @@ pub mod backends {
             pub env: BTreeMap<String, String>,
             pub allow_mcp_write: bool,
             pub allow_external_sandbox_exec: bool,
+            pub allow_approval_hooks: bool,
         }
 
         pub struct CodexBackend { /* private */ }
@@ -457,6 +459,7 @@ pub mod backends {
             pub env: BTreeMap<String, String>,
             pub allow_mcp_write: bool,
             pub allow_external_sandbox_exec: bool,
+            pub allow_approval_hooks: bool,
         }
 
         pub struct ClaudeCodeBackend { /* private */ }
@@ -503,10 +506,29 @@ When `allow_external_sandbox_exec == true` for a backend instance:
 The same setting is the host's permission for whatever else can leave a run unprotected. Without it, these
 requests MUST fail before spawn with `AgentWrapperError::InvalidRequest`:
 - `agent_api.exec.safety_level.v1` with `"full_access"`,
-- `agent_api.exec.sandbox_unavailable.v1` with `"run_without_sandbox"`,
-- `agent_api.exec.approval_hooks.v1` with `true`, and
+- `agent_api.exec.sandbox_unavailable.v1` with `"run_without_sandbox"`, and
 - a backend key for the same thing, such as `backend.codex.exec.sandbox_mode` with
   `"danger-full-access"`.
+
+### Approval hooks opt-in (v1, normative)
+
+`allow_approval_hooks` is the host's permission for `agent_api.exec.approval_hooks.v1`, on every built-in agent and in
+`AgentWrapperBackendOptions`. It MUST default to `false`.
+
+| `allow_approval_hooks` | `allow_external_sandbox_exec` | The option is advertised, and `true` is accepted |
+|---|---|---|
+| `false` | `false` | no |
+| `true` | `false` | yes |
+| `false` | `true` | yes, because full access permits more |
+| `true` | `true` | yes |
+
+- With neither, a request with `true` MUST fail before anything starts, with `AgentWrapperError::InvalidRequest`, and
+  the message MUST name both settings. So the backend takes the key although it does not advertise it, see R0 in
+  `extensions-spec.md`.
+- `allow_approval_hooks` MUST permit nothing else: not `"full_access"`, not `agent_api.exec.external_sandbox.v1` and
+  not `"run_without_sandbox"`.
+- It is part of the host's configuration only. A request MUST NOT be able to set it: a caller would then give itself
+  the permission it needs.
 
 ### MCP management write enablement (v1, normative)
 

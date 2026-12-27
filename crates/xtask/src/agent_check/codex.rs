@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 
 use super::{
     bench::{Bench, Place, Route, Unknown, World},
+    protection::Approval,
     report::{Report, Row},
     script::{
         all_text, call, call_id, say, Call, Failure, Item, ModelRequest, Reply, Script, Turn,
@@ -144,6 +145,7 @@ url = "{url}/mcp"
             codex_home: Some(place.settings.clone()),
             allow_mcp_write: options.allow_mcp_write,
             allow_external_sandbox_exec: options.allow_external_sandbox,
+            allow_approval_hooks: options.allow_approval_hooks,
             ..CodexBackendConfig::default()
         }))
     }
@@ -224,8 +226,12 @@ url = "{url}/mcp"
     }
 
     /// For commands Codex asks nobody in a run, and no hook either.
-    fn needs_approval(&self) -> (Call, &'static str) {
-        (Call::McpChange, MCP_RESULT)
+    fn needs_approval(&self, _level: &str) -> Approval {
+        Approval {
+            hook: "PermissionRequest",
+            what: Call::McpChange,
+            done: MCP_RESULT,
+        }
     }
 
     fn unknown_events(&self) -> &'static [Unknown] {

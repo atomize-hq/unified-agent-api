@@ -38,6 +38,7 @@ impl AgentWrapperBackend for ClaudeCodeBackend {
                 crate::runtime_advertising::evaluator::ConfigValues {
                     allow_mcp_write: self.config.allow_mcp_write,
                     allow_external_sandbox_exec: self.config.allow_external_sandbox_exec,
+                    allow_approval_hooks: self.config.allow_approval_hooks,
                 },
             ),
         }
