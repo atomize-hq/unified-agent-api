@@ -29,6 +29,7 @@ use super::{
 mod names;
 mod protection;
 mod settings;
+mod sub_agents;
 
 pub struct ClaudeCode;
 
@@ -255,7 +256,8 @@ impl Agent for ClaudeCode {
     fn own_checks(&self, bench: &Bench, report: &mut Report) -> Result<(), String> {
         settings::effort_words(bench, report)?;
         settings::hooks(bench, report)?;
-        protection::all(bench, report)
+        protection::all(bench, report)?;
+        sub_agents::all(bench, report)
     }
 }
 

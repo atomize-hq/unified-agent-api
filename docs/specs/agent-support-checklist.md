@@ -75,7 +75,13 @@ says "pass, with an exception".
 - **Codex promises nothing about the log of a session**, where the text of a file edit comes from. The check
   "file edits: every one has what it wrote" fails when a new version changes it.
 
+- **Two runs in the same working folder open it to each other's commands.** When one ends, Codex takes away the empty
+  `.codex` and `.agents`, and Claude Code the empty files below `.claude` and others such as `.bashrc`, which kept commands
+  from making new settings there. That also takes them out of the sandbox of the other run. The check "a run that ends
+  takes nothing from another one with the same home" therefore gives each run a folder of its own.
+
 ## Not checked yet
 
-- Row 9 compares agents. It needs a second agent in the check.
+- An administrator's settings for Claude Code are tried with the real CLI on Linux only, in a view of the computer with
+  another `/etc`. On a Mac that part of row 9 fails until somebody finds a way without changing the computer's settings.
 - Only the computer that runs the check is covered. Its first line names the system.

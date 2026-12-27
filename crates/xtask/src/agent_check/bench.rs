@@ -27,8 +27,11 @@ use super::{
     Agent, BackendOptions, KEY_ENV, SECRET_KEY,
 };
 
+mod after;
+mod beside;
 mod launcher;
 mod seen;
+pub use beside::Gate;
 use launcher::{names, signal, write_launcher};
 pub use seen::{event_text, Seen};
 
@@ -508,6 +511,7 @@ impl<'a> World<'a> {
             let (key, folder) = self.bench.agent.settings_env(&self.place);
             request.env.insert(key.into(), folder.display().to_string());
         }
+        let dropped = matches!(interrupt, Some((Interrupt::DropHandle, _)));
         let started = Instant::now();
         let mut seen = Seen::default();
         self.bench
@@ -515,6 +519,9 @@ impl<'a> World<'a> {
         seen.took = started.elapsed();
         let launches = self.launches().split_off(launches_before);
         seen.leftovers = self.settle(&launches);
+        if dropped {
+            self.wait_for_cleanup();
+        }
         seen.launched = launches.len();
         seen.requests = self.server.requests().split_off(requests_before);
         locked(&self.bench.given).push((self.name.clone(), seen.everything()));
@@ -612,43 +619,6 @@ impl<'a> World<'a> {
                 .and_then(|file| file.modified())
                 .is_ok_and(|made| made.elapsed().is_ok_and(|age| age > Duration::from_secs(1))),
         }
-    }
-
-    /// Waits for the CLI and everything it started to go, then stops and names what did not.
-    fn settle(&self, launches: &[Launch]) -> Vec<String> {
-        let started = Instant::now();
-        loop {
-            let alive = self.alive(launches);
-            if alive.is_empty() || started.elapsed() > SETTLE_LIMIT {
-                for (pid, _) in &alive {
-                    signal("-KILL", pid);
-                }
-                return alive.into_iter().map(|(_, command)| command).collect();
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-    }
-
-    /// The launched processes by id, and any other whose command names this scenario's folder.
-    fn alive(&self, launches: &[Launch]) -> Vec<(String, String)> {
-        let root = self.bench.root.join(&self.name).display().to_string();
-        let Ok(output) = Command::new("ps").args(["-axo", "pid=,command="]).output() else {
-            return vec![(String::new(), "ps did not run".into())];
-        };
-        String::from_utf8_lossy(&output.stdout)
-            .lines()
-            .filter_map(|line| line.trim_start().split_once(' '))
-            .filter(|(pid, command)| {
-                names(command, &root) || launches.iter().any(|launch| launch.pid == *pid)
-            })
-            .filter(|(_, command)| !command.contains("/log/output."))
-            .map(|(pid, command)| {
-                let command = command
-                    .replace(&root, "<scenario>")
-                    .replace(&self.bench.binary.display().to_string(), "<the CLI>");
-                (pid.to_string(), command.chars().take(90).collect())
-            })
-            .collect()
     }
 
     /// What each run of this scenario printed, in order.

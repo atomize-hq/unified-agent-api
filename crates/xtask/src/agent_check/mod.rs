@@ -11,12 +11,14 @@ mod example;
 mod home;
 mod names;
 mod outcomes;
+mod parallel;
 mod protection;
 mod recordings;
 mod report;
 mod script;
 mod server;
 mod settings;
+mod sub_agents;
 
 use std::{
     collections::BTreeSet,

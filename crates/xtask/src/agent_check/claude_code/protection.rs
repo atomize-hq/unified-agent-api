@@ -44,7 +44,7 @@ pub fn change_settings(world: &World, change: impl FnOnce(&mut Value)) -> Result
     fs::write(&file, settings.to_string()).map_err(|error| error.to_string())
 }
 
-fn write(world: &World, file: &str, text: &str) -> Result<(), String> {
+pub fn write(world: &World, file: &str, text: &str) -> Result<(), String> {
     let file = world.place.settings.join(file);
     let folder = file.parent().map_or(Ok(()), fs::create_dir_all);
     let written = folder.and_then(|()| fs::write(&file, text));
@@ -55,7 +55,7 @@ fn at(level: &str, prompt: &str) -> Ask {
     Ask::new(Route::Run, prompt).with(SAFETY_LEVEL, json!(level))
 }
 
-fn own(name: &str, input: Value) -> Call {
+pub fn own(name: &str, input: Value) -> Call {
     Call::Own(json!({"name": name, "input": input}))
 }
 
@@ -567,6 +567,25 @@ fn files_below(folder: &std::path::Path) -> Vec<String> {
     paths.collect()
 }
 
+/// A copy of the project needs a commit.
+pub fn commit(world: &World) -> Result<(), String> {
+    git(world, &world.place.work, COMMIT)
+}
+
+/// What is in the working folder, which was empty, and what git keeps about copies of it.
+pub fn left_in_project(world: &World) -> Vec<String> {
+    let work = &world.place.work;
+    let entries = fs::read_dir(work).into_iter().flatten().flatten();
+    let names = entries.map(|entry| entry.file_name().to_string_lossy().into_owned());
+    let mut left: Vec<_> = names.filter(|name| name != ".git").collect();
+    let copies = work.join(".git/worktrees");
+    if copies.exists() {
+        left.push(".git/worktrees".into());
+        left.extend(files_below(&copies));
+    }
+    left
+}
+
 /// These write without a question, and not in the sandbox.
 fn other_tools(bench: &Bench, report: &mut Report) -> Result<(), String> {
     let job = json!({"cron": "0 0 * * *", "prompt": "x", "recurring": true, "durable": true});
@@ -585,26 +604,15 @@ fn other_tools(bench: &Bench, report: &mut Report) -> Result<(), String> {
         ],
     );
     let world = bench.world("read-only-tools", vec![script])?;
-    git(&world, &world.place.work, COMMIT)?;
+    commit(&world)?;
     let seen = world.run(at("read_only", "go"));
-    let left: Vec<_> = fs::read_dir(&world.place.work)
-        .map_err(|error| error.to_string())?
-        .flatten()
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .filter(|name| name != ".git")
-        .collect();
-    let worktrees = world.place.work.join(".git/worktrees");
-    let worktrees = worktrees.exists().then(|| files_below(&worktrees));
+    let left = left_in_project(&world);
     report.check(
         Row::SafetyLevel,
         "run",
         "no tool of Claude Code writes in the working folder of a read_only run, and none is left there",
-        ensure(left.is_empty() && worktrees.is_none() && seen.succeeded(), || {
-            let worktrees = match &worktrees {
-                None => "there is none".to_string(),
-                Some(files) => format!("it is there, and in it: {files:?}"),
-            };
-            format!("left: {left:?}; .git/worktrees: {worktrees}; the run {}", seen.ending())
+        ensure(left.is_empty() && seen.succeeded(), || {
+            format!("left: {left:?}; the run {}", seen.ending())
         }),
     );
     Ok(())
