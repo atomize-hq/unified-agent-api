@@ -1,4 +1,6 @@
 //! Attempt-local ownership of real children and their stdio tasks.
+use crate::interrupt::{interrupt, INTERRUPT_LIMIT};
+use crate::leftovers::Mark;
 use std::{
     future::Future,
     io,
@@ -281,6 +283,7 @@ impl ExecProcessCustody {
             process_id: None,
             status: None,
             recovery_status: None,
+            mark: Mark::put_on(command),
         };
         let child = command.spawn().map_err(|source| crate::CodexError::Spawn {
             binary: binary.to_path_buf(),
@@ -380,6 +383,7 @@ impl ExecProcessCustody {
             process_id: None,
             status: None,
             recovery_status: None,
+            mark: Mark::put_on(command),
         };
         let child = crate::process::spawn_with_retry(command, binary);
         drop(state);
@@ -419,6 +423,7 @@ pub(crate) struct ChildOwner {
     process_id: Option<u32>,
     status: Option<ExitStatus>,
     recovery_status: Option<ExitStatus>,
+    mark: Mark,
 }
 impl ChildOwner {
     fn finish(mut self, failures: u8) {
@@ -733,6 +738,7 @@ where
     let status = status.expect("child wait attempted");
     let stdout = stdout_outcome.expect("stdout owner joined");
     let stderr = stderr_outcome.expect("stderr owner joined");
+    owner.mark.end_leftovers(status.as_ref().ok());
     // All awaitable owners have been checked before releasing this registration or any error.
     owner.finish_with_observation(failures, status.as_ref().ok().copied(), recovery_status);
     if let Some(tx) = ready {
@@ -755,25 +761,6 @@ where
     }
 }
 
-/// How long an interrupted Codex may take to end the commands it runs before it is killed.
-const INTERRUPT_LIMIT: Duration = Duration::from_secs(2);
-
-/// Asks Codex to end, and says whether it was asked. On Linux its commands end when it is killed. On macOS
-/// they would go on without it, and it ends them itself only when it is interrupted.
-#[cfg(target_os = "macos")]
-fn interrupt(child: &Child) -> bool {
-    use rustix::process::{kill_process, Pid, Signal};
-    // There is an id only until the child was waited for, so it cannot name another process.
-    let id = child.id().and_then(|id| i32::try_from(id).ok());
-    let pid = id.and_then(Pid::from_raw);
-    pid.is_some_and(|pid| kill_process(pid, Signal::INT).is_ok())
-}
-
-#[cfg(not(target_os = "macos"))]
-fn interrupt(_: &Child) -> bool {
-    false
-}
-
 pub(crate) struct OwnedCompletion<T> {
     pub(crate) receiver: oneshot::Receiver<T>,
     pub(crate) cancel: CancelOnDrop,
@@ -793,6 +780,8 @@ impl<T> Future for OwnedCompletion<T> {
     }
 }
 
+#[cfg(all(test, unix))]
+mod ending_tests;
 #[cfg(test)]
 mod tests;
 

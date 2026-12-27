@@ -116,9 +116,8 @@ exec /bin/sleep 30
         .expect("supported actual wait snapshot absent");
     assert_eq!(observations.len(), 1);
     assert_eq!(observations[0].process_id, Some(actual_pid));
-    // On macOS Codex is interrupted first, and this program ends then.
-    let signal = if cfg!(target_os = "macos") { 2 } else { 9 };
-    assert_eq!(observations[0].status.unwrap().signal(), Some(signal));
+    // The agent is interrupted first, and this program ends then.
+    assert_eq!(observations[0].status.unwrap().signal(), Some(2));
     assert!(observations[0].recovery_status.is_none());
 }
 

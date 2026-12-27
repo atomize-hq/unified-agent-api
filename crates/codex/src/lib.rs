@@ -76,6 +76,8 @@ mod builder;
 mod bundled_binary;
 mod cli;
 mod client_core;
+mod interrupt;
+mod leftovers;
 mod process_custody;
 mod until_exit;
 pub use process_custody::{ExecProcessCustody, ExecSettlementError, ProcessTerminationObservation};

@@ -22,8 +22,11 @@ mod client;
 mod commands;
 mod error;
 mod home;
+mod interrupt;
+mod leftovers;
 mod process;
 mod process_custody;
+mod stderr_mode;
 mod until_exit;
 pub use process_custody::{
     ClaudeProcessCustody, ClaudeSettlementError, ProcessTerminationObservation,

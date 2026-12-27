@@ -1,4 +1,8 @@
 //! Attempt-local ownership of real children and their stdio tasks.
+use crate::interrupt::{interrupt, INTERRUPT_LIMIT};
+use crate::leftovers::Mark;
+use crate::stderr_mode::read_stderr;
+pub(crate) use crate::stderr_mode::StderrMode;
 use std::{
     future::Future,
     io,
@@ -11,8 +15,8 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
-    process::{Child, ChildStderr, ChildStdout, Command},
+    io::AsyncWriteExt,
+    process::{Child, ChildStdout, Command},
     sync::{oneshot, Notify},
     time,
 };
@@ -278,6 +282,7 @@ impl ClaudeProcessCustody {
             process_id: None,
             status: None,
             recovery_status: None,
+            mark: Mark::put_on(command),
         };
         let child = command
             .spawn()
@@ -379,6 +384,7 @@ impl ClaudeProcessCustody {
             process_id: None,
             status: None,
             recovery_status: None,
+            mark: Mark::put_on(command),
         };
         let child = crate::process::spawn_with_retry(command, binary);
         drop(state);
@@ -418,6 +424,7 @@ pub(crate) struct ChildOwner {
     process_id: Option<u32>,
     status: Option<ExitStatus>,
     recovery_status: Option<ExitStatus>,
+    mark: Mark,
 }
 impl ChildOwner {
     fn finish(mut self, failures: u8) {
@@ -494,47 +501,6 @@ pub(crate) struct ChildOutcome<T> {
     pub(crate) stdin: io::Result<()>,
     pub(crate) timed_out: bool,
     pub(crate) settlement_failed: bool,
-}
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum StderrMode {
-    Absent,
-    Mirror,
-    Capture { mirror: bool },
-}
-impl StderrMode {
-    fn requires_pipe(self) -> bool {
-        !matches!(self, Self::Absent)
-    }
-    fn mirrors(self) -> bool {
-        matches!(self, Self::Mirror | Self::Capture { mirror: true })
-    }
-    fn captures(self) -> bool {
-        matches!(self, Self::Capture { .. })
-    }
-}
-async fn read_stderr(reader: UntilExit<ChildStderr>, mode: StderrMode) -> io::Result<Vec<u8>> {
-    read_stderr_to(reader, tokio::io::stderr(), mode).await
-}
-async fn read_stderr_to<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
-    mut reader: R,
-    mut console: W,
-    mode: StderrMode,
-) -> io::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    let mut chunk = [0; 4096];
-    loop {
-        let count = reader.read(&mut chunk).await?;
-        if count == 0 {
-            return Ok(bytes);
-        }
-        if mode.mirrors() {
-            console.write_all(&chunk[..count]).await?;
-            console.flush().await?;
-        }
-        if mode.captures() {
-            bytes.extend_from_slice(&chunk[..count]);
-        }
-    }
 }
 fn join_error(error: tokio::task::JoinError) -> io::Error {
     io::Error::other(error)
@@ -648,12 +614,15 @@ where
         stop.stop();
     }
     let mut timed_out = false;
+    let mut interrupted = false;
+    let mut kill_at = None;
     let deadline = timeout.map(|duration| time::Instant::now() + duration);
     while status.is_none() || stdin_task.is_some() || stdout_task.is_some() || stderr_task.is_some()
     {
         tokio::select! {
             biased;
             _ = custody.cancelled(), if !stopping => { stopping = true; stop.stop(); }
+            _ = async { match kill_at { Some(at) => time::sleep_until(at).await, None => std::future::pending().await } }, if kill_at.is_some() => { kill_at = None; }
             _ = async { match deadline { Some(d) => time::sleep_until(d).await, None => std::future::pending().await } }, if !stopping => {
                 // Preserve real process status separately from the run's pipe-disposal deadline.
                 if status.is_none() {
@@ -728,7 +697,11 @@ where
                 status = Some(result);
             }
         }
-        if stopping && status.is_none() {
+        if stopping && status.is_none() && !interrupted {
+            interrupted = true;
+            kill_at = interrupt(&child).then(|| time::Instant::now() + INTERRUPT_LIMIT);
+        }
+        if stopping && status.is_none() && kill_at.is_none() {
             if let Err(error) = child.start_kill() {
                 // A child can exit between the selected branch and the kill request.
                 match child.try_wait() {
@@ -750,6 +723,7 @@ where
     let status = status.expect("child wait attempted");
     let stdout = stdout_outcome.expect("stdout owner joined");
     let stderr = stderr_outcome.expect("stderr owner joined");
+    owner.mark.end_leftovers(status.as_ref().ok());
     // All awaitable owners have been checked before releasing this registration or any error.
     owner.finish_with_observation(failures, status.as_ref().ok().copied(), recovery_status);
     if let Some(tx) = ready {
@@ -791,6 +765,8 @@ impl<T> Future for OwnedCompletion<T> {
     }
 }
 
+#[cfg(all(test, unix))]
+mod ending_tests;
 #[cfg(test)]
 mod tests;
 

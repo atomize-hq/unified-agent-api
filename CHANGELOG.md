@@ -153,6 +153,9 @@ revisions may have already encountered some of them.
 
 #### All crates
 
+- A run that is cancelled, dropped or out of time asks the agent to end (`SIGINT`) and kills it after five
+  seconds, on Linux and macOS. It used to be killed at once, and Claude Code's commands went on without it. On
+  Linux, what an agent leaves behind when it crashes is ended too.
 - The `tokio` requirement rose from `1.38` to `1.51.6` wherever `tokio` is
   enabled. Re-resolve older lockfiles and check exact pins.
 - Codex support metadata moved from `0.125.0` to `0.156.1` for all four

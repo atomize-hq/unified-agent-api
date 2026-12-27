@@ -118,6 +118,12 @@ provides an explicit cancellation signal that is orthogonal to drop semantics.
 - Calling `AgentWrapperCancelHandle::cancel()` MUST be idempotent.
 - Backends MUST attempt best-effort termination of the underlying backend process when `cancel()`
   is invoked.
+- An agent runs commands of its own, and they can go on without it. So on Linux and macOS a backend MUST ask the
+  agent to end first (`SIGINT`), and kill it when it has not ended five seconds later. This holds for `cancel()`, the
+  time limit and a dropped run.
+- On Linux a backend MUST end what an agent left behind when the agent crashed or was killed. The wrappers find it
+  by `UNIFIED_AGENT_API_PROCESS`, which they put into the agent's environment. What an agent leaves running when it
+  ends by itself stays. On macOS a crash can leave commands behind.
 
 - Completion outcome and precedence (pinned):
   - If cancellation is requested before `completion` resolves (i.e., before it would resolve as `Ok(...)` or `Err(...)`),
