@@ -272,8 +272,10 @@ async fn spawn_and_timeout_are_distinct() {
         let observed = settlement.await;
         assert_eq!(observed.closed_before_any_spawn, Some(false));
         let waits = observed.observations.unwrap();
-        assert_eq!(waits.len(), 1);
-        assert!(waits[0].status.is_some_and(|status| !status.success()));
+        // The test of the sandbox comes first, where there is one.
+        assert_eq!(waits.len(), if cfg!(windows) { 1 } else { 2 });
+        let run = waits.last().unwrap();
+        assert!(run.status.is_some_and(|status| !status.success()));
     }
 }
 

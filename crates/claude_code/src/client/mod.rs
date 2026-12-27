@@ -39,10 +39,12 @@ use crate::{
     DynClaudeStreamJsonEventStream, StreamJsonLineOutcome,
 };
 
+mod before_run;
 mod sessions;
 mod setup_token;
 mod streaming_custody;
 
+pub use before_run::InstalledPlugin;
 pub use setup_token::ClaudeSetupTokenSession;
 
 #[derive(Debug, Clone)]

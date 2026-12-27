@@ -75,15 +75,16 @@ async fn a_safety_level_with_a_sandbox_asks_first_and_runs_with_a_profile() {
     let id = json!({"selector": "id", "id": SOURCE});
     let last = json!({"selector": "last"});
     for (how, more, programs) in [
-        ("", vec![], 2),
+        // The test of the sandbox, the question for the settings, and the run.
+        ("", vec![], 3),
         (
             " resume",
             vec![("agent_api.session.resume.v1", id.clone())],
-            2,
+            3,
         ),
-        (" fork", vec![("agent_api.session.fork.v1", id)], 2),
+        (" fork", vec![("agent_api.session.fork.v1", id)], 3),
         // One more to find the session.
-        (" fork", vec![("agent_api.session.fork.v1", last)], 3),
+        (" fork", vec![("agent_api.session.fork.v1", last)], 4),
     ] {
         for (level, base) in [
             ("read_only", ":read-only"),
@@ -96,6 +97,7 @@ async fn a_safety_level_with_a_sandbox_asks_first_and_runs_with_a_profile() {
             assert_eq!(ended.outcome, Ok(()), "{level}{how}");
             assert_eq!(ended.programs.len(), programs);
             assert_eq!(ended.processes, programs, "each is a process of the run");
+            assert_eq!(ended.programs[0][0], "sandbox");
             let words = ended.programs.last().unwrap();
             let program = words.join(" ");
             assert!(program.contains(" default_permissions=\"unified_agent_api\" "));
@@ -113,11 +115,17 @@ async fn a_safety_level_with_a_sandbox_asks_first_and_runs_with_a_profile() {
 #[tokio::test]
 async fn other_runs_ask_nothing_and_get_no_profile() {
     let folder = tempfile::tempdir().unwrap();
-    for options in [
-        vec![],
-        vec![(LEVEL, json!("full_access"))],
-        vec![("backend.codex.exec.sandbox_mode", json!("read-only"))],
-        vec![("agent_api.exec.external_sandbox.v1", json!(true))],
+    for (options, tested) in [
+        (vec![], true),
+        (vec![(LEVEL, json!("full_access"))], false),
+        (
+            vec![("backend.codex.exec.sandbox_mode", json!("read-only"))],
+            true,
+        ),
+        (
+            vec![("agent_api.exec.external_sandbox.v1", json!(true))],
+            false,
+        ),
     ] {
         let ended = run(
             folder.path(),
@@ -127,8 +135,10 @@ async fn other_runs_ask_nothing_and_get_no_profile() {
         )
         .await;
         assert_eq!(ended.outcome, Ok(()));
-        assert_eq!(ended.programs.len(), 1);
-        assert!(!ended.programs[0].join(" ").contains("permissions"));
+        assert_eq!(ended.programs.len(), 1 + usize::from(tested));
+        assert_eq!(ended.programs[0][0] == "sandbox", tested);
+        let run = ended.programs.last().unwrap().join(" ");
+        assert!(!run.contains("permissions"), "{run}");
     }
 }
 
@@ -146,8 +156,8 @@ async fn an_administrators_limit_fails_the_run_before_it_starts() {
     let expected = "the sandbox cannot be enforced: an administrator limits permission profiles \
                     and does not allow unified_agent_api";
     assert!(message.ends_with(expected), "{message}");
-    assert_eq!(ended.programs.len(), 1);
-    assert_eq!(ended.programs[0].last().unwrap(), "app-server");
+    assert_eq!(ended.programs.len(), 2);
+    assert_eq!(ended.programs[1].last().unwrap(), "app-server");
 }
 
 #[tokio::test]
@@ -158,7 +168,7 @@ async fn one_time_limit_covers_the_question_and_the_run() {
         (LEVEL, json!("read_only")),
         ("agent_api.session.fork.v1", id),
     ];
-    for (scenario, programs) in [("question_hangs", 1), ("fork_hangs", 2)] {
+    for (scenario, programs) in [("question_hangs", 2), ("fork_hangs", 3)] {
         let env = [("FAKE_CODEX_SCENARIO", scenario)];
         let limit = Some(Duration::from_millis(900));
         let ended = run(folder.path(), &env, &options, limit).await;
@@ -166,5 +176,39 @@ async fn one_time_limit_covers_the_question_and_the_run() {
         assert_eq!(reason, AgentWrapperErrorReason::TimedOut, "{scenario}");
         assert_eq!(ended.programs.len(), programs, "{scenario}");
         assert_eq!(ended.processes, programs, "{scenario}");
+    }
+}
+
+#[tokio::test]
+async fn a_sandbox_that_cannot_start_stops_the_run_unless_told_otherwise() {
+    const OPTION: &str = "agent_api.exec.sandbox_unavailable.v1";
+    let folder = tempfile::tempdir().unwrap();
+    let env = [
+        ("FAKE_CODEX_SCENARIO", "ok"),
+        ("FAKE_CODEX_NO_SANDBOX", "SECRET\nbwrap: No permission"),
+    ];
+    for level in [vec![], vec![(LEVEL, json!("read_only"))]] {
+        for more in [vec![], vec![(OPTION, json!("refuse"))]] {
+            let options = [level.clone(), more].concat();
+            let ended = run(folder.path(), &env, &options, None).await;
+            let (reason, message) = ended.outcome.unwrap_err();
+            assert_eq!(reason, AgentWrapperErrorReason::NotStarted);
+            assert!(
+                message.ends_with("the sandbox cannot start: bwrap: No permission"),
+                "{message}"
+            );
+            assert_eq!(ended.programs.len(), 1, "only the test");
+        }
+        let without = vec![(OPTION, json!("run_without_sandbox"))];
+        let options = [level, without].concat();
+        let ended = run(folder.path(), &env, &options, None).await;
+        assert_eq!(ended.outcome, Ok(()));
+        let [test, run] = &ended.programs[..] else {
+            panic!("{:?}", ended.programs)
+        };
+        assert_eq!(test[0], "sandbox");
+        let run = run.join(" ");
+        assert!(run.contains(" --sandbox danger-full-access "), "{run}");
+        assert!(!run.contains("permissions"), "{run}");
     }
 }

@@ -14,16 +14,16 @@ use super::{
     custody,
     mapping::{error_event, map_thread_event, status_event},
     validate_and_extract_exec_policy, CodexBackendConfig, CAP_SESSION_HANDLE_V1, EXT_ADD_DIRS_V1,
-    PINNED_EXTERNAL_SANDBOX_WARNING, PINNED_NO_SESSION_FOUND, PINNED_SESSION_NOT_FOUND,
-    PINNED_TIMEOUT, SESSION_HANDLE_ID_BOUND_BYTES, SESSION_HANDLE_OVERSIZE_WARNING_MARKER,
+    PINNED_NO_SESSION_FOUND, PINNED_SESSION_NOT_FOUND, PINNED_TIMEOUT,
+    SESSION_HANDLE_ID_BOUND_BYTES, SESSION_HANDLE_OVERSIZE_WARNING_MARKER,
     SUPPORTED_EXTENSION_KEYS_DEFAULT, SUPPORTED_EXTENSION_KEYS_EXTERNAL_SANDBOX_OPT_IN,
 };
 use crate::{
     backend_harness::{
         normalize_add_dirs_v1, BackendHarnessAdapter, BackendHarnessErrorPhase, BackendSpawn,
-        DynBackendEventStream, NormalizedRequest,
+        NormalizedRequest,
     },
-    backends::spawn_path::resolve_effective_working_dir,
+    backends::{run_options::Warning, spawn_path::resolve_effective_working_dir},
     AgentWrapperCompletion, AgentWrapperError, AgentWrapperEvent, AgentWrapperEventKind,
     AgentWrapperKind, AgentWrapperRunRequest, AgentWrapperUsage,
 };
@@ -59,7 +59,7 @@ pub(super) struct CodexHandleFacetState {
 
 #[derive(Debug)]
 pub(super) enum CodexBackendEvent {
-    ExternalSandboxWarning,
+    Warning(Warning),
     Thread(Box<ThreadEvent>),
     TerminalError { message: String },
 }
@@ -186,10 +186,10 @@ pub(super) fn redact_exec_stream_error(err: &ExecStreamError) -> String {
         ExecStreamError::Codex(CodexError::NonZeroExit { status, .. }) => {
             format!("codex exited non-zero: {status:?} (stderr redacted)")
         }
-        // Its reason is a fixed text.
-        ExecStreamError::Codex(err @ CodexError::SandboxNotEnforced { .. }) => {
-            format!("codex backend error: {err}")
-        }
+        // Their reasons hold no setting.
+        ExecStreamError::Codex(
+            err @ (CodexError::SandboxNotEnforced { .. } | CodexError::SandboxUnavailable { .. }),
+        ) => format!("codex backend error: {err}"),
         ExecStreamError::Codex(err) => format!(
             "codex backend error: {} (details redacted when unsafe)",
             codex_error_kind(err)
@@ -237,20 +237,15 @@ pub(super) fn render_backend_error_message(err: &CodexBackendError) -> String {
 
 pub(super) fn startup_failure_spawn(
     err: CodexBackendError,
-    emit_external_sandbox_warning: bool,
+    warnings: &[Warning],
 ) -> BackendSpawn<CodexBackendEvent, CodexBackendCompletion, CodexBackendError> {
     let message = render_backend_error_message(&err);
-    let events: DynBackendEventStream<CodexBackendEvent, CodexBackendError> =
-        if emit_external_sandbox_warning {
-            Box::pin(stream::iter(vec![
-                Ok(CodexBackendEvent::ExternalSandboxWarning),
-                Ok(CodexBackendEvent::TerminalError { message }),
-            ]))
-        } else {
-            Box::pin(stream::once(async move {
-                Ok(CodexBackendEvent::TerminalError { message })
-            }))
-        };
+    let warnings = warnings.iter().copied().map(CodexBackendEvent::Warning);
+    let events: Vec<_> = warnings
+        .chain([CodexBackendEvent::TerminalError { message }])
+        .map(Ok)
+        .collect();
+    let events = Box::pin(stream::iter(events));
     let completion = Box::pin(async move { Err(err) });
     BackendSpawn {
         events,
@@ -297,7 +292,10 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
             &mut exec_policy,
             self.config.allow_external_sandbox_exec,
         )?;
-        exec_policy.launch = super::launch_settings::LaunchSettings::requested(request)?;
+        exec_policy.launch = super::launch_settings::LaunchSettings::requested(
+            request,
+            exec_policy.protection.approval_hooks,
+        )?;
 
         let effective_working_dir =
             effective_working_dir_for_add_dirs(&self.config, self.run_start_cwd.as_ref(), request)?;
@@ -375,7 +373,7 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
             add_dirs,
             external_sandbox,
             sandbox_mode,
-            enforce_sandbox,
+            protection,
             resume,
             fork,
             launch,
@@ -389,7 +387,14 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
         Box::pin(async move {
             let resume = resume.map(super::exec::Continued::Resume);
             let fork = fork.map(super::exec::Continued::Fork);
-            let spawned = super::exec::spawn_exec_flow(super::exec::ExecFlowRequest {
+            let mut warnings = Vec::new();
+            if external_sandbox {
+                warnings.push(Warning::ExternalSandbox);
+            }
+            if protection.approval_hooks {
+                warnings.push(Warning::ApprovalHooks);
+            }
+            let request = super::exec::ExecFlowRequest {
                 custody,
                 lookup_custody: mcp_custody,
                 started_at,
@@ -399,7 +404,7 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
                 add_dirs,
                 external_sandbox,
                 sandbox_mode,
-                enforce_sandbox,
+                protection,
                 launch,
                 continued: resume.or(fork),
                 prompt,
@@ -409,15 +414,14 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
                 env,
                 handle_state,
                 tool_contents,
-            })
-            .await;
-            let spawned = match spawned {
+            };
+            let spawned = match super::exec::spawn_exec_flow(request, &mut warnings).await {
                 Ok(spawned) => spawned,
                 Err(err)
-                    if external_sandbox
+                    if !warnings.is_empty()
                         && !matches!(err, CodexBackendError::AddDirsRejectedByRuntime) =>
                 {
-                    return Ok(startup_failure_spawn(err, true));
+                    return Ok(startup_failure_spawn(err, &warnings));
                 }
                 Err(err) => return Err(err),
             };
@@ -427,14 +431,8 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
                 completion,
                 events_observability,
             } = spawned;
-            let events = if external_sandbox {
-                Box::pin(
-                    stream::once(async move { Ok(CodexBackendEvent::ExternalSandboxWarning) })
-                        .chain(events),
-                )
-            } else {
-                events
-            };
+            let warnings = warnings.into_iter().map(CodexBackendEvent::Warning).map(Ok);
+            let events = Box::pin(stream::iter(warnings.collect::<Vec<_>>()).chain(events));
 
             Ok(BackendSpawn {
                 events,
@@ -445,10 +443,8 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
     }
     fn map_event(&self, event: Self::BackendEvent) -> Vec<AgentWrapperEvent> {
         match event {
-            CodexBackendEvent::ExternalSandboxWarning => {
-                vec![status_event(Some(
-                    PINNED_EXTERNAL_SANDBOX_WARNING.to_string(),
-                ))]
+            CodexBackendEvent::Warning(warning) => {
+                vec![status_event(Some(warning.text().to_string()))]
             }
             CodexBackendEvent::Thread(ev) => {
                 let mut emit_oversize_warning_len: Option<usize> = None;

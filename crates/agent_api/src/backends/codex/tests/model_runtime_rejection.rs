@@ -92,7 +92,7 @@ async fn assert_codex_runtime_model_rejection(
                 add_dirs: Vec::new(),
                 external_sandbox: false,
                 sandbox_mode: CodexSandboxMode::WorkspaceWrite,
-                enforce_sandbox: false,
+                protection: Default::default(),
                 resume: None,
                 fork: None,
                 launch: Default::default(),

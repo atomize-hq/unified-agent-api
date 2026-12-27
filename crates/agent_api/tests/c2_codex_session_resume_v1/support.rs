@@ -310,6 +310,8 @@ elif [[ "$1" == "features" && "$2" == "list" && "$3" == "--json" ]]; then
   {json_probe}
 elif [[ "$1" == "features" && "$2" == "list" ]]; then
   {text_probe}
+elif [[ "$1" == "sandbox" ]]; then
+  exit 0
 elif [[ "$1" == "--help" ]]; then
   {help_output}
 else

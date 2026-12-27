@@ -49,13 +49,14 @@ pub struct Recording {
 }
 
 /// Text that names this computer or its user, longest first, and what stands for it.
-pub fn private_words(repo: &Path, root: &Path) -> Vec<(String, &'static str)> {
+pub fn private_words(repo: &Path, root: &Path, temp: &Path) -> Vec<(String, &'static str)> {
     let env = |name: &str| std::env::var(name).unwrap_or_default();
     let host = std::process::Command::new("hostname").output();
     let host = host.map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string());
     let host = host.unwrap_or_default();
     let short_host = host.split('.').next().unwrap_or_default().to_string();
     let mut words = vec![
+        (temp.display().to_string(), "/check/temp"),
         (root.display().to_string(), "/check"),
         (repo.display().to_string(), "/repo"),
         (env("HOME"), "/home-folder"),

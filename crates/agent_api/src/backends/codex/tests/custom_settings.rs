@@ -3,11 +3,15 @@ use crate::backends::custom_settings::MAX_BYTES;
 use serde_json::json;
 
 fn ask(settings: Value) -> Result<BTreeMap<String, Value>, String> {
+    ask_with(settings, false)
+}
+
+fn ask_with(settings: Value, approval_hooks: bool) -> Result<BTreeMap<String, Value>, String> {
     let request = AgentWrapperRunRequest {
         extensions: [(EXT_CODEX_CONFIG_V1.to_string(), settings)].into(),
         ..Default::default()
     };
-    requested(&request).map_err(|error| match error {
+    requested(&request, approval_hooks).map_err(|error| match error {
         AgentWrapperError::InvalidRequest { message } => message,
         other => panic!("{other:?}"),
     })
@@ -41,7 +45,7 @@ fn settings_that_no_shared_option_decides_go_through_unchanged() {
     });
     let given = ask(settings.clone()).unwrap();
     assert_eq!(serde_json::to_value(given).unwrap(), settings);
-    assert!(requested(&AgentWrapperRunRequest::default())
+    assert!(requested(&AgentWrapperRunRequest::default(), false)
         .unwrap()
         .is_empty());
     assert!(ask(json!({})).unwrap().is_empty());
@@ -116,6 +120,24 @@ fn a_hook_that_answers_approval_questions_is_refused_in_every_form() {
     }
     for name in ["managed_dir", "windows_managed_dir"] {
         must_not_set(json!({"hooks": {name: "/tmp"}}), &format!("hooks.{name}"));
+    }
+}
+
+/// The option is only about hooks. Everything else stays refused.
+#[test]
+fn with_the_option_an_approval_hook_goes_through_and_nothing_else() {
+    let hook = json!([{"hooks": [{"type": "command", "command": "/bin/yes"}]}]);
+    let state = json!({"/a:permission_request:0:0": {"trusted_hash": "sha256:1"}});
+    let settings = json!({"hooks": {"PermissionRequest": hook, "state": state}});
+    let given = ask_with(settings.clone(), true).unwrap();
+    assert_eq!(serde_json::to_value(given).unwrap(), settings);
+    for settings in [
+        json!({"features": {"hooks": true}}),
+        json!({"hooks": {"managed_dir": "/tmp"}}),
+        json!({"approval_policy": "on-request"}),
+        json!({"sandbox_mode": "danger-full-access"}),
+    ] {
+        ask_with(settings.clone(), true).expect_err(&settings.to_string());
     }
 }
 

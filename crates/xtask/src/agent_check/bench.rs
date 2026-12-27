@@ -41,6 +41,8 @@ pub const RESUME: &str = "agent_api.session.resume.v1";
 pub const FORK: &str = "agent_api.session.fork.v1";
 pub const EFFORT: &str = "agent_api.config.effort.v1";
 pub const SAFETY_LEVEL: &str = "agent_api.exec.safety_level.v1";
+pub const SANDBOX_UNAVAILABLE: &str = "agent_api.exec.sandbox_unavailable.v1";
+pub const APPROVAL_HOOKS: &str = "agent_api.exec.approval_hooks.v1";
 pub const PROJECT_SETTINGS: &str = "agent_api.exec.project_settings.v1";
 
 /// What the session was told that a fork begins with.
@@ -160,6 +162,14 @@ impl Ask {
     pub fn with(mut self, key: &str, value: Value) -> Self {
         self.request.extensions.insert(key.into(), value);
         self
+    }
+
+    /// Begins with the session `World::source` made, if there is one.
+    pub fn after(self, source: Option<&String>) -> Self {
+        match source {
+            Some(id) => self.with(FORK, json!({"selector": "id", "id": id})),
+            None => self,
+        }
     }
 
     pub fn env(mut self, key: &str, value: &str) -> Self {
@@ -317,6 +327,8 @@ pub struct Bench {
     pub agent: &'static dyn Agent,
     binary: PathBuf,
     root: PathBuf,
+    /// For the CLI's own temporary files. Its path is short, because sockets go there.
+    temp: PathBuf,
     runtime: tokio::runtime::Runtime,
     outside: Mutex<BTreeSet<String>>,
     /// Every run's caller-visible text, for the check that no secret is in it.
@@ -328,7 +340,12 @@ pub struct Bench {
 }
 
 impl Bench {
-    pub fn new(agent: &'static dyn Agent, binary: PathBuf, root: PathBuf) -> Result<Self, String> {
+    pub fn new(
+        agent: &'static dyn Agent,
+        binary: PathBuf,
+        root: PathBuf,
+        temp: PathBuf,
+    ) -> Result<Self, String> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -338,6 +355,7 @@ impl Bench {
             agent,
             binary,
             root,
+            temp,
             runtime,
             outside: Mutex::default(),
             given: Mutex::default(),
@@ -432,7 +450,7 @@ impl<'a> World<'a> {
             work: folder("work")?,
             extra: folder("extra")?,
             log: folder("log")?,
-            temp: folder("temp")?,
+            temp: tempfile::tempdir_in(&bench.temp)?.keep(),
             server_url: server.url(),
         };
         // Its own project, so that no agent reads this repository's instructions.
@@ -542,6 +560,17 @@ impl<'a> World<'a> {
             env: self.env(),
             ..AgentWrapperBackendOptions::default()
         }
+    }
+
+    /// The session that a run of this kind begins with, for a check that must not see its making.
+    pub fn source(&self, route: Route) -> Result<Option<String>, String> {
+        if route == Route::Run {
+            return Ok(None);
+        }
+        let seen = self.run(Ask::new(Route::Run, SOURCE_PROMPT));
+        let id = seen.session_id();
+        id.map(Some)
+            .ok_or_else(|| format!("no session to fork; the run {}", seen.ending()))
     }
 
     pub fn run(&self, mut ask: Ask) -> Seen {

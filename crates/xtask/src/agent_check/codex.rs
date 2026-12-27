@@ -16,13 +16,13 @@ use codex::{CodexClient, ExecStreamRequest, SandboxCommandRequest, SandboxPlatfo
 use serde_json::{json, Value};
 
 use super::{
-    bench::{Bench, Place, Route, Unknown},
+    bench::{Bench, Place, Route, Unknown, World},
     report::{Report, Row},
     script::{
         all_text, call, call_id, say, Call, Failure, Item, ModelRequest, Reply, Script, Turn,
         CACHED_TOKENS, INPUT_TOKENS, OUTPUT_TOKENS, REASONING_TOKENS, SECRET_IN_ERROR, WRITTEN,
     },
-    server::HttpReply,
+    server::{HttpReply, MCP_RESULT},
     Agent, BackendOptions, KEY_ENV,
 };
 
@@ -207,6 +207,17 @@ url = "{url}/mcp"
             ],
             _ => vec![call(tool), say(answer)],
         }
+    }
+
+    fn save_hooks(&self, world: &World, hooks: &[(&str, String)]) -> Result<(), String> {
+        settings::save_hooks(world, hooks)
+    }
+
+    /// For commands Codex asks nobody in a run, and no hook either.
+    fn needs_approval(&self) -> (Call, &'static str) {
+        let change = json!({"type": "function_call", "name": "change", "namespace": "mcp__check",
+            "arguments": "{}"});
+        (Call::Own(change), MCP_RESULT)
     }
 
     fn unknown_events(&self) -> &'static [Unknown] {

@@ -81,14 +81,15 @@ fn request(session: Option<&str>) -> AgentWrapperRunRequest {
     request
 }
 
-/// The one program this run started was waited for, not just told to stop.
+/// The program of this run was waited for, not just told to stop. Before it came the test of the sandbox.
 #[cfg(unix)]
 fn assert_reaped(observed: agent_api::AgentWrapperProcessSettlementObservation) {
     assert!(observed.acknowledged);
     assert_eq!(observed.closed_before_any_spawn, Some(false));
     let waits = observed.observations.expect("observed waits");
-    assert_eq!(waits.len(), 1);
-    assert!(waits[0].status.is_some_and(|status| !status.success()));
+    assert_eq!(waits.len(), 2);
+    assert!(waits[0].status.is_some_and(|status| status.success()));
+    assert!(waits[1].status.is_some_and(|status| !status.success()));
 }
 
 fn codex_gateway_block_until_killed(

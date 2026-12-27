@@ -16,6 +16,10 @@ async fn claude_runtime_model_rejection_is_safely_redacted_and_parity_is_preserv
 
     let env = BTreeMap::from([
         (
+            "PATH".to_string(),
+            crate::backends::test_support::fake_sandbox::path(),
+        ),
+        (
             "FAKE_CLAUDE_SCENARIO".to_string(),
             "model_runtime_rejection_after_init".to_string(),
         ),
@@ -48,7 +52,7 @@ async fn claude_runtime_model_rejection_is_safely_redacted_and_parity_is_preserv
             effective_timeout: None,
             env,
             policy: super::super::harness::ClaudeExecPolicy {
-                non_interactive: true,
+                protection: Default::default(),
                 external_sandbox: false,
                 resume: None,
                 fork: None,

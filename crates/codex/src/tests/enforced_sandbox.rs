@@ -26,6 +26,7 @@ impl Fake {
             json!({"id": 0, "result": {}}),
             json!({"method": "some/notice", "params": {}}),
             json!({"id": 2, "result": {"requirements": limits}}),
+            json!({"id": 3, "result": {"data": [{"cwd": "/work", "hooks": []}]}}),
             json!({"id": 1, "result": {"config": settings, "layers": layers}}),
         ];
         let answers = answers.map(|answer| format!("{answer}\n")).concat();
@@ -34,7 +35,7 @@ impl Fake {
 here=$(dirname "$0")
 printf '%s\n' "$PWD|$MARK|$*" >> "$here/log"
 if [ "${@: -1}" = app-server ]; then
-  for _ in 1 2 3 4; do read -r line; echo "$line" >> "$here/asked"; done
+  for _ in 1 2 3 4 5; do read -r line; echo "$line" >> "$here/asked"; done
   [ -e "$here/hangs" ] && sleep 60
   cat "$here/answers"
   cat > /dev/null
@@ -164,6 +165,8 @@ async fn every_kind_of_run_gets_the_profile_in_place_of_the_sandbox_option() {
         let folder = json!({"cwd": fake.dir.path()}).to_string();
         let folder = folder.trim_matches(['{', '}']);
         assert_eq!(asked.matches(folder).count(), 3, "{asked}");
+        let folders = json!({"cwds": [fake.dir.path()]}).to_string();
+        assert_eq!(asked.matches(&folders).count(), 3, "{asked}");
         assert_eq!(asked.matches("\"includeLayers\":true").count(), 3);
     }
 }
@@ -398,11 +401,11 @@ async fn a_run_whose_sandbox_would_not_hold_is_never_started() {
         "",
         "not json\n",
         "{\"id\":1,\"result\":{\"config\":{}}}\n{\"id\":2,\"result\":{}}\n",
-        "{\"id\":1,\"error\":{}}\n{\"id\":2,\"error\":{}}\n",
+        "{\"id\":1,\"error\":{}}\n{\"id\":2,\"error\":{}}\n{\"id\":3,\"error\":{}}\n",
     ] {
         let fake = Fake::new(fine.clone(), Value::Null);
         // Without an answer the server has to end by itself.
-        let script = "#!/bin/bash\nhere=$(dirname \"$0\"); echo \"$*\" >> \"$here/log\"\nfor _ in 1 2 3 4; do read -r _; done; cat \"$here/answers\"\n";
+        let script = "#!/bin/bash\nhere=$(dirname \"$0\"); echo \"$*\" >> \"$here/log\"\nfor _ in 1 2 3 4 5; do read -r _; done; cat \"$here/answers\"\n";
         write_fake_codex(fake.dir.path(), script);
         std_fs::write(fake.dir.path().join("answers"), answers).unwrap();
         let client = fake.client(SandboxMode::WorkspaceWrite).build();
@@ -524,4 +527,107 @@ async fn pass(time: Duration) {
     tokio::time::pause();
     tokio::time::advance(time).await;
     tokio::time::resume();
+}
+
+/// Replaces what Codex says of its hooks.
+fn with_hooks(fake: &Fake, hooks: Value) {
+    let file = fake.dir.path().join("answers");
+    let answers = std_fs::read_to_string(&file).unwrap();
+    let lines = answers.lines().filter(|line| !line.contains("\"id\":3"));
+    let answer = json!({"id": 3, "result": {"data": [{"hooks": hooks}]}}).to_string();
+    let lines: Vec<_> = [answer.as_str()].into_iter().chain(lines).collect();
+    std_fs::write(file, lines.join("\n") + "\n").unwrap();
+}
+
+#[tokio::test]
+async fn hooks_that_answer_permission_questions_are_off_unless_asked_for() {
+    let _guard = env_guard_async().await;
+    let hook = |key: &str, event: &str, enabled: bool, managed: bool| json!({"key": key, "eventName": event, "enabled": enabled, "isManaged": managed});
+    let asked = "permissionRequest";
+    let own = json!({"hooks": {"state": {
+        "one": {"enabled": true, "trusted_hash": "h"}, "ordinary": {"trusted_hash": null},
+    }}});
+    for (hooks, allowed, state) in [
+        (
+            json!([hook("ordinary", "sessionStart", true, true)]),
+            false,
+            None,
+        ),
+        (json!([hook("one", asked, false, true)]), false, None),
+        (json!([hook("one", asked, true, false)]), true, None),
+        (
+            json!([
+                hook("one", asked, true, false),
+                hook("a \"b\"", asked, true, false)
+            ]),
+            false,
+            // Codex forgets the others otherwise.
+            Some(
+                json!({"one": {"enabled": false, "trusted_hash": "h"}, "ordinary": {},
+                        "a \"b\"": {"enabled": false}}),
+            ),
+        ),
+    ] {
+        let fake = Fake::new(effective(":workspace", own.clone()), Value::Null);
+        with_hooks(&fake, hooks);
+        let client = fake.client(SandboxMode::WorkspaceWrite);
+        let client = client.approval_hooks(allowed).build();
+        start(&client, &ExecProcessCustody::new()).await.unwrap();
+        let run = fake.runs().pop().unwrap();
+        let found = run.split("--config hooks.state=").nth(1).map(|rest| {
+            let state = rest.split(" --ask-for-approval").next().unwrap();
+            let state: toml::Table = format!("x = {state}").parse().unwrap();
+            serde_json::to_value(&state["x"]).unwrap()
+        });
+        assert_eq!(found, state, "{run}");
+    }
+
+    let fake = Fake::new(effective(":workspace", json!({})), Value::Null);
+    with_hooks(&fake, json!([hook("one", asked, true, true)]));
+    let client = fake.client(SandboxMode::WorkspaceWrite).build();
+    let ended = start(&client, &ExecProcessCustody::new()).await;
+    assert!(reason(ended.unwrap_err()).contains("an administrator has set a hook"));
+    assert_eq!(fake.runs().len(), 1, "only the question");
+}
+
+/// Only Linux and macOS have the test.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[tokio::test]
+async fn the_test_of_the_sandbox_says_why_it_cannot_start() {
+    let _guard = env_guard_async().await;
+    let known = "bwrap is not installed (package bubblewrap), and Codex's sandbox needs it";
+    let unknown = "Codex's own test of it failed (details redacted)";
+    for (script, expected) in [
+        ("echo WARNING: something >&2", None),
+        (
+            "echo 'bubblewrap is unavailable: none' >&2; exit 101",
+            Some(known),
+        ),
+        ("echo 'bad value SECRET' >&2; exit 1", Some(unknown)),
+        (
+            "echo SECRET >&2; echo 'bwrap: No permission' >&2; exit 1",
+            Some("bwrap: No permission"),
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let script =
+            format!("#!/bin/bash\necho \"$MARK|$*\" >> \"$(dirname \"$0\")/log\"\n{script}\n");
+        let binary = write_fake_codex(dir.path(), &script);
+        let client = CodexClient::builder().binary(&binary).build();
+        let env = [("MARK".to_string(), "mine".to_string())].into();
+        let custody = ExecProcessCustody::new();
+        let tested = client.check_sandbox_with_custody(&env, dir.path(), &custody);
+        let said = match tested.await {
+            Ok(()) => None,
+            Err(CodexError::SandboxUnavailable { reason }) => Some(reason),
+            Err(other) => panic!("{other:?}"),
+        };
+        assert_eq!(said.as_deref(), expected);
+        let log = std_fs::read_to_string(dir.path().join("log")).unwrap();
+        let mode = "sandbox --config sandbox_mode=\"workspace-write\"";
+        let binary = binary.display();
+        assert_eq!(log.trim(), format!("mine|{mode} -- {binary} --version"));
+        custody.settle().await.unwrap();
+        assert_eq!(custody.observed_process_terminations().len(), 1);
+    }
 }

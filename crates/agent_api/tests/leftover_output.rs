@@ -1,6 +1,9 @@
 #![cfg(all(unix, feature = "codex", feature = "claude_code"))]
 //! A process that the agent leaves behind can hold the agent's output open after the agent is gone.
 //! The run ends anyway, and the caller still gets all that the agent said.
+#[path = "support/fake_sandbox_claude.rs"]
+mod fake_sandbox;
+
 use std::{
     os::unix::fs::PermissionsExt,
     path::PathBuf,
@@ -10,7 +13,7 @@ use std::{
 
 use agent_api::{
     backends::{
-        claude_code::{ClaudeCodeBackend, ClaudeCodeBackendConfig},
+        claude_code::ClaudeCodeBackendConfig,
         codex::{CodexBackend, CodexBackendConfig},
     },
     AgentWrapperBackend, AgentWrapperRunRequest,
@@ -48,7 +51,7 @@ fn agents() -> [Agent; 2] {
             }))
         }),
         (CLAUDE, |program| {
-            Arc::new(ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+            Arc::new(fake_sandbox::claude(ClaudeCodeBackendConfig {
                 claude_home: program.parent().map(Into::into),
                 binary: Some(program),
                 ..Default::default()
@@ -80,7 +83,7 @@ async fn ends_with_everything(controlled: bool, caller_waits: Duration) {
         let answers = format!("{answer}\n").repeat(ANSWERS);
         // The process left behind holds the output and the error output, and says something itself.
         let script = format!(
-            "#!/bin/sh\ncat >/dev/null\ncat <<'END'\n{first}\n{answers}{last}\nEND\n\
+            "#!/bin/sh\n[ \"$1\" = sandbox ] && exit 0\ncat >/dev/null\ncat <<'END'\n{first}\n{answers}{last}\nEND\n\
              (sleep 0.2; echo; sleep {LEFTOVER}) &\necho $! >leftover\nexit 0\n"
         );
         std::fs::write(&program, script).unwrap();

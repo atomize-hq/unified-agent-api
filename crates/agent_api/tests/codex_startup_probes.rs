@@ -21,6 +21,7 @@ async fn test_codex_add_dirs_reuses_one_cwd_bound_probe_pass() {
         fs::write(
             &binary,
             r#"#!/bin/sh
+[ "$1" = sandbox ] && exit 0
 printf '%s\t%s\t%s\n' "$PWD" "$PROBE_CONTEXT" "$*" >> "$PROBE_LOG"
 case "$*" in
   --version) echo 'codex 0.9.0' ;;

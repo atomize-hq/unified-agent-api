@@ -14,7 +14,6 @@ const AGENT_KIND: &str = "claude_code";
 
 const EXT_ADD_DIRS_V1: &str = "agent_api.exec.add_dirs.v1";
 const EXT_NON_INTERACTIVE: &str = "agent_api.exec.non_interactive";
-const EXT_EXTERNAL_SANDBOX_V1: &str = "agent_api.exec.external_sandbox.v1";
 const CLAUDE_EXEC_POLICY_PREFIX: &str = "backend.claude_code.exec.";
 
 const SUPPORTED_EXTENSION_KEYS_DEFAULT: &[&str] = &[
@@ -23,6 +22,9 @@ const SUPPORTED_EXTENSION_KEYS_DEFAULT: &[&str] = &[
     EXT_TOOLS_CONTENTS_V1,
     EXT_AGENT_API_CONFIG_MODEL_V1,
     EXT_EFFORT_V1,
+    EXT_SAFETY_LEVEL_V1,
+    EXT_SANDBOX_UNAVAILABLE_V1,
+    EXT_APPROVAL_HOOKS_V1,
     EXT_PROJECT_SETTINGS_V1,
     EXT_CLAUDE_CONFIG_V1,
     EXT_SESSION_RESUME_V1,
@@ -35,6 +37,9 @@ const SUPPORTED_EXTENSION_KEYS_EXTERNAL_SANDBOX_OPT_IN: &[&str] = &[
     EXT_TOOLS_CONTENTS_V1,
     EXT_AGENT_API_CONFIG_MODEL_V1,
     EXT_EFFORT_V1,
+    EXT_SAFETY_LEVEL_V1,
+    EXT_SANDBOX_UNAVAILABLE_V1,
+    EXT_APPROVAL_HOOKS_V1,
     EXT_PROJECT_SETTINGS_V1,
     EXT_CLAUDE_CONFIG_V1,
     EXT_SESSION_RESUME_V1,
@@ -52,8 +57,6 @@ const CAP_SESSION_HANDLE_V1: &str = "agent_api.session.handle.v1";
 
 const SESSION_HANDLE_ID_BOUND_BYTES: usize = 1024;
 const SESSION_HANDLE_OVERSIZE_WARNING: &str = "session handle omitted: id exceeds 1024 bytes";
-const PINNED_EXTERNAL_SANDBOX_WARNING: &str =
-    "DANGEROUS: external sandbox exec policy enabled (agent_api.exec.external_sandbox.v1=true)";
 
 #[cfg(test)]
 fn claude_mcp_list_supported_on_target() -> bool {
@@ -77,6 +80,7 @@ mod launch_settings;
 mod mapping;
 mod mcp_management;
 mod outcome;
+mod protection;
 mod tools;
 mod usage;
 mod util;
@@ -84,7 +88,10 @@ mod util;
 use custom_settings::EXT_CLAUDE_CONFIG_V1;
 
 use super::{
-    run_options::{EXT_EFFORT_V1, EXT_PROJECT_SETTINGS_V1},
+    run_options::{
+        EXT_APPROVAL_HOOKS_V1, EXT_EFFORT_V1, EXT_EXTERNAL_SANDBOX_V1, EXT_PROJECT_SETTINGS_V1,
+        EXT_SAFETY_LEVEL_V1, EXT_SANDBOX_UNAVAILABLE_V1,
+    },
     session_selectors::{EXT_SESSION_FORK_V1, EXT_SESSION_RESUME_V1},
     tool_contents::EXT_TOOLS_CONTENTS_V1,
 };

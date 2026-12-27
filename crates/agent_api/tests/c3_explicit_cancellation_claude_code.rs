@@ -1,11 +1,13 @@
 #![cfg(feature = "claude_code")]
 
+#[path = "support/fake_sandbox_claude.rs"]
+mod fake_sandbox;
+
 use std::{path::PathBuf, pin::Pin, sync::Arc, time::Duration};
 
 use agent_api::{
-    backends::claude_code::{ClaudeCodeBackend, ClaudeCodeBackendConfig},
-    AgentWrapperError, AgentWrapperEvent, AgentWrapperGateway, AgentWrapperKind,
-    AgentWrapperRunRequest,
+    backends::claude_code::ClaudeCodeBackendConfig, AgentWrapperError, AgentWrapperEvent,
+    AgentWrapperGateway, AgentWrapperKind, AgentWrapperRunRequest,
 };
 use futures_core::Stream;
 
@@ -27,7 +29,7 @@ async fn drain_to_none(
 }
 
 fn claude_gateway_block_until_killed() -> (AgentWrapperGateway, AgentWrapperKind) {
-    let backend = Arc::new(ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = Arc::new(fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         claude_home: None,
         default_timeout: None,

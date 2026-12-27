@@ -147,7 +147,6 @@ fn claude_harness_extracts_add_dirs_exactly_once_and_carries_policy_state_forwar
 fn claude_fresh_run_print_request_emits_one_variadic_add_dir_group_in_order() {
     let argv = super::super::util::build_fresh_run_print_request(
         "hello".to_string(),
-        true,
         false,
         false,
         &[
@@ -185,14 +184,9 @@ fn claude_fresh_run_print_request_emits_one_variadic_add_dir_group_in_order() {
 
 #[test]
 fn claude_fresh_run_print_request_omits_add_dir_flag_when_policy_list_is_empty() {
-    let argv = super::super::util::build_fresh_run_print_request(
-        "hello".to_string(),
-        true,
-        false,
-        false,
-        &[],
-    )
-    .argv();
+    let argv =
+        super::super::util::build_fresh_run_print_request("hello".to_string(), false, false, &[])
+            .argv();
 
     assert!(
         !argv.iter().any(|arg| arg == "--add-dir"),
@@ -208,7 +202,6 @@ fn claude_fresh_run_print_request_omits_add_dir_flag_when_policy_list_is_empty()
 fn claude_fresh_run_print_request_places_allow_flag_before_variadic_add_dir_group() {
     let argv = super::super::util::build_fresh_run_print_request(
         "hello".to_string(),
-        true,
         true,
         true,
         &[

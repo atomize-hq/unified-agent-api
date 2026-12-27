@@ -1,14 +1,16 @@
 #![cfg(feature = "claude_code")]
 
+#[path = "support/fake_sandbox_claude.rs"]
+mod fake_sandbox;
+
 #[path = "c1_claude_exec_policy/sessions.rs"]
 mod sessions;
 
 use std::{collections::BTreeMap, fs, path::PathBuf, pin::Pin, time::Duration};
 
 use agent_api::{
-    backends::claude_code::{ClaudeCodeBackend, ClaudeCodeBackendConfig},
-    AgentWrapperBackend, AgentWrapperError, AgentWrapperErrorReason, AgentWrapperEvent,
-    AgentWrapperEventKind, AgentWrapperRunRequest,
+    backends::claude_code::ClaudeCodeBackendConfig, AgentWrapperBackend, AgentWrapperError,
+    AgentWrapperErrorReason, AgentWrapperEvent, AgentWrapperEventKind, AgentWrapperRunRequest,
 };
 use futures_core::Stream;
 use serde_json::json;
@@ -60,7 +62,7 @@ async fn drain_to_none(
 async fn fork_last_maps_to_continue_and_fork_session_and_prompt_is_final_token() {
     let prompt = "hello world";
     let home = home_with_session();
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         claude_home: Some(home.path().to_owned()),
         env: [
@@ -106,7 +108,7 @@ async fn fork_id_maps_to_fork_session_and_resume_flag_and_prompt_is_final_token(
     let prompt = "hello world";
     let fork_id = "sess-123";
 
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         env: [
             (
@@ -170,7 +172,7 @@ async fn fork_last_preserves_add_dir_flags_in_order() {
     env.extend(add_dir_expectations(&add_dirs));
 
     let home = home_with_session();
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         claude_home: Some(home.path().to_owned()),
         env,
@@ -232,7 +234,7 @@ async fn fork_id_preserves_add_dir_flags_in_order() {
     ]);
     env.extend(add_dir_expectations(&add_dirs));
 
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         env,
         ..Default::default()
@@ -271,7 +273,7 @@ async fn fork_id_preserves_add_dir_flags_in_order() {
 
 #[tokio::test]
 async fn invalid_fork_schema_is_rejected_pre_spawn() {
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(PathBuf::from("definitely-not-a-real-claude-binary")),
         ..Default::default()
     });
@@ -299,7 +301,7 @@ async fn fork_last_selection_failure_is_translated_and_emits_one_terminal_error_
     // Claude Code itself would start a new session, so it is not even started.
     let home = tempdir().unwrap();
     let log = home.path().join("started");
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         claude_home: Some(home.path().to_owned()),
         env: [
@@ -363,7 +365,7 @@ async fn fork_id_selection_failure_is_translated_and_emits_one_terminal_error_ev
     let prompt = "hello world";
     let fork_id = "sess-123";
 
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         env: [
             (
@@ -428,7 +430,7 @@ async fn fork_id_selection_failure_is_translated_and_emits_one_terminal_error_ev
 async fn fork_last_generic_failure_emits_tail_terminal_error_and_completion_is_an_error() {
     let prompt = "hello world";
     let home = home_with_session();
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         claude_home: Some(home.path().to_owned()),
         env: [
@@ -496,7 +498,7 @@ async fn fork_id_generic_failure_emits_tail_terminal_error_and_completion_is_an_
     let prompt = "hello world";
     let fork_id = "sess-123";
 
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         env: [
             (

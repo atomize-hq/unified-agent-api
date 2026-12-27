@@ -9,6 +9,7 @@ mod claude_code;
 mod codex;
 mod names;
 mod outcomes;
+mod protection;
 mod recordings;
 mod report;
 mod script;
@@ -103,6 +104,12 @@ pub(crate) trait Agent: Sync {
     fn replies_with(&self, call: Call, answer: &str) -> Vec<Reply> {
         vec![script::call(call), script::say(answer)]
     }
+    /// Saves hooks in the user's settings, trusted where the agent asks for that: event and command. The two
+    /// events of the check have the same name on every agent.
+    fn save_hooks(&self, world: &bench::World, hooks: &[(&str, String)]) -> Result<(), String>;
+    /// Something that is refused unless a hook answers for the caller, and what the model reads when it was
+    /// done.
+    fn needs_approval(&self) -> (Call, &'static str);
     /// One line of a made-up type for each place where the CLI's output has types.
     fn unknown_events(&self) -> &'static [Unknown];
     /// A line that is no valid JSON, on a route that goes on reading after one.
@@ -169,10 +176,17 @@ fn check(args: &CheckArgs) -> Result<bool, String> {
         .prefix("run-")
         .tempdir_in(&folder)
         .map_err(|error| format!("create a run folder: {error}"))?;
-    let private = recordings::private_words(&repo, root.path());
+    let temp = tempfile::Builder::new().prefix("uaa-").tempdir();
+    let temp = temp.map_err(|error| format!("create a temporary folder: {error}"))?;
+    let private = recordings::private_words(&repo, root.path(), temp.path());
     forget_environment(root.path());
 
-    let bench = Bench::new(agent, program, root.path().to_path_buf())?;
+    let bench = Bench::new(
+        agent,
+        program,
+        root.path().to_path_buf(),
+        temp.path().to_path_buf(),
+    )?;
     let mut report = Report::default();
     checks::run(&bench, &mut report)?;
     checks::afterwards(&bench, &mut report);

@@ -80,6 +80,7 @@ pub struct ClaudePrintRequest {
     pub(crate) session_id: Option<String>,
     pub(crate) setting_sources: Option<String>,
     pub(crate) settings: Option<String>,
+    pub(crate) managed_settings: Option<String>,
     pub(crate) system_prompt: Option<String>,
     pub(crate) tools: Vec<String>,
     pub(crate) verbose: bool,
@@ -130,6 +131,7 @@ impl ClaudePrintRequest {
             session_id: None,
             setting_sources: None,
             settings: None,
+            managed_settings: None,
             system_prompt: None,
             tools: Vec::new(),
             verbose: false,
@@ -338,6 +340,14 @@ impl ClaudePrintRequest {
         self
     }
 
+    /// Settings from the program that starts Claude Code, for `--managed-settings`. They can only restrict, and
+    /// beat the user's. Claude Code ignores them where an administrator has settings of their own, and does
+    /// not list this flag in its help.
+    pub fn managed_settings(mut self, json: impl Into<String>) -> Self {
+        self.managed_settings = Some(json.into());
+        self
+    }
+
     pub fn system_prompt(mut self, prompt: impl Into<String>) -> Self {
         self.system_prompt = Some(prompt.into());
         self
@@ -541,6 +551,11 @@ impl ClaudePrintRequest {
 
         if let Some(settings) = self.settings.as_ref() {
             out.push("--settings".to_string());
+            out.push(settings.clone());
+        }
+
+        if let Some(settings) = self.managed_settings.as_ref() {
+            out.push("--managed-settings".to_string());
             out.push(settings.clone());
         }
 

@@ -19,7 +19,11 @@ const CHILD: &str = "UAA_CODEX_BINARY_CHILD";
 /// Codex, which reads its prompt and then does `body`.
 fn program(folder: &Path, body: &str) -> CodexBackendConfig {
     let binary = folder.join("codex");
-    std::fs::write(&binary, format!("#!/bin/sh\ncat >/dev/null\n{body}\n")).unwrap();
+    std::fs::write(
+        &binary,
+        format!("#!/bin/sh\n[ \"$1\" = sandbox ] && exit 0\ncat >/dev/null\n{body}\n"),
+    )
+    .unwrap();
     std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
     CodexBackendConfig {
         binary: Some(binary),
@@ -123,7 +127,10 @@ async fn what_is_no_session_id_starts_nothing() {
     let body = format!("{}\n", in_session(ID));
     let config = program(folder.path(), &body);
     // Before anything else the program does, so that a question about its version counts too.
-    let script = format!("#!/bin/sh\ntouch '{}'\n{body}", marker.display());
+    let script = format!(
+        "#!/bin/sh\n[ \"$1\" = sandbox ] && exit 0\ntouch '{}'\n{body}",
+        marker.display()
+    );
     std::fs::write(config.binary.as_ref().unwrap(), script).unwrap();
     for name in [
         "my session".to_string(),
@@ -180,7 +187,8 @@ async fn a_run_that_nobody_reads_can_still_be_ended() {
             let gone = tokio::time::timeout(Duration::from_secs(5), gone)
                 .await
                 .expect("the program went on while nobody read its output");
-            assert_eq!(gone.observations.unwrap().len(), 1);
+            // The test of the sandbox, and the run.
+            assert_eq!(gone.observations.unwrap().len(), 2);
             let ended = async {
                 tokio::join!(run.handle.events.collect::<Vec<_>>(), run.handle.completion)
             };

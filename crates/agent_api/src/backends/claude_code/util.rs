@@ -8,8 +8,8 @@ use futures_util::stream;
 use tokio::sync::OnceCell;
 
 use crate::{
-    backend_harness::{BackendSpawn, DynBackendEventStream},
-    backends::spawn_path::resolve_effective_working_dir,
+    backend_harness::BackendSpawn,
+    backends::{run_options::Warning, spawn_path::resolve_effective_working_dir},
     AgentWrapperError,
 };
 
@@ -37,7 +37,8 @@ pub(super) fn render_backend_error_message(err: &ClaudeBackendError) -> String {
         ClaudeBackendError::Spawn(err) | ClaudeBackendError::Completion(err) => {
             format!("claude_code error: {err}")
         }
-        ClaudeBackendError::ExternalSandboxPreflight { message } => message.clone(),
+        ClaudeBackendError::ExternalSandboxPreflight { message }
+        | ClaudeBackendError::NotStarted { message } => message.clone(),
         ClaudeBackendError::StreamParse(err) => err.message.clone(),
         ClaudeBackendError::NoSession(failure) => failure.message.clone(),
     }
@@ -45,20 +46,15 @@ pub(super) fn render_backend_error_message(err: &ClaudeBackendError) -> String {
 
 pub(super) fn startup_failure_spawn(
     err: ClaudeBackendError,
-    emit_external_sandbox_warning: bool,
+    warnings: &[Warning],
 ) -> BackendSpawn<ClaudeBackendEvent, ClaudeBackendCompletion, ClaudeBackendError> {
     let message = render_backend_error_message(&err);
-    let events: DynBackendEventStream<ClaudeBackendEvent, ClaudeBackendError> =
-        if emit_external_sandbox_warning {
-            Box::pin(stream::iter(vec![
-                Ok(ClaudeBackendEvent::ExternalSandboxWarning),
-                Ok(ClaudeBackendEvent::TerminalError { message }),
-            ]))
-        } else {
-            Box::pin(stream::once(async move {
-                Ok(ClaudeBackendEvent::TerminalError { message })
-            }))
-        };
+    let warnings = warnings.iter().copied().map(ClaudeBackendEvent::Warning);
+    let events: Vec<_> = warnings
+        .chain([ClaudeBackendEvent::TerminalError { message }])
+        .map(Ok)
+        .collect();
+    let events = Box::pin(stream::iter(events));
     let completion = Box::pin(async move { Err(err) });
     BackendSpawn {
         events,
@@ -91,7 +87,6 @@ pub(super) fn resolve_claude_effective_working_dir(
 
 pub(super) fn build_fresh_run_print_request(
     prompt: String,
-    non_interactive: bool,
     external_sandbox: bool,
     allow_dangerously_skip_permissions: bool,
     add_dirs: &[PathBuf],
@@ -99,9 +94,6 @@ pub(super) fn build_fresh_run_print_request(
     let mut print_req = ClaudePrintRequest::new(prompt)
         .output_format(ClaudeOutputFormat::StreamJson)
         .include_partial_messages(true);
-    if non_interactive {
-        print_req = print_req.permission_mode("bypassPermissions");
-    }
     if external_sandbox {
         print_req = print_req.dangerously_skip_permissions(true);
         if allow_dangerously_skip_permissions {

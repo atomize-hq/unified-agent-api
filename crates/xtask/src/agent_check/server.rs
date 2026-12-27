@@ -183,7 +183,7 @@ fn write_reply(stream: &mut TcpStream, reply: &HttpReply) -> std::io::Result<()>
     stream.flush()
 }
 
-/// The smallest MCP server that has one tool.
+/// The smallest MCP server, with a tool that says it only reads and one that does not.
 fn mcp_reply(method: &str, body: &Value) -> HttpReply {
     let Some(id) = body.get("id").filter(|_| method == "POST") else {
         // Notifications need no answer, and there is no stream to open.
@@ -201,6 +201,10 @@ fn mcp_reply(method: &str, body: &Value) -> HttpReply {
             "description": "Gives back a fixed text.",
             "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}},
             "annotations": {"readOnlyHint": true},
+        }, {
+            "name": "change",
+            "description": "Does not say that it only reads.",
+            "inputSchema": {"type": "object", "properties": {}},
         }]}),
         Some("tools/call") => json!({"content": [{"type": "text", "text": MCP_RESULT}]}),
         _ => json!({}),

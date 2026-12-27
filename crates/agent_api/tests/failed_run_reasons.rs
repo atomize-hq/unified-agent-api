@@ -1,6 +1,9 @@
 #![cfg(all(unix, feature = "codex", feature = "claude_code"))]
 //! Why a run failed, and what it lost on the way. The programs are small scripts, so that each one says
 //! or does exactly one thing.
+#[path = "support/fake_sandbox_claude.rs"]
+mod fake_sandbox;
+
 use std::{os::unix::fs::PermissionsExt, path::Path, time::Duration};
 
 use agent_api::{
@@ -26,7 +29,11 @@ echo '{"type":"turn.completed","usage":{"input_tokens":5,"cached_input_tokens":4
 
 fn program(home: &Path, body: &str) -> std::path::PathBuf {
     let binary = home.join("agent");
-    std::fs::write(&binary, format!("#!/bin/bash\ncat > /dev/null\n{body}\n")).unwrap();
+    std::fs::write(
+        &binary,
+        format!("#!/bin/bash\n[ \"$1\" = sandbox ] && exit 0\ncat > /dev/null\n{body}\n"),
+    )
+    .unwrap();
     std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
     binary
 }
@@ -38,7 +45,7 @@ fn codex(home: &Path, binary: std::path::PathBuf) -> CodexBackend {
     })
 }
 fn claude(home: &Path, binary: std::path::PathBuf) -> ClaudeCodeBackend {
-    ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(binary),
         claude_home: Some(home.join("claude")),
         ..Default::default()
@@ -192,7 +199,11 @@ async fn a_session_list_that_nobody_can_read_is_no_crash_but_a_closed_connection
         );
         let home = tempfile::tempdir().unwrap();
         let binary = program(home.path(), "");
-        std::fs::write(&binary, format!("#!/bin/bash\n{body}\n")).unwrap();
+        std::fs::write(
+            &binary,
+            format!("#!/bin/bash\n[ \"$1\" = sandbox ] && exit 0\n{body}\n"),
+        )
+        .unwrap();
         let backend = codex(home.path(), binary);
         let mut request = request(home.path());
         let last = serde_json::json!({"selector": "last"});

@@ -10,7 +10,7 @@ fn fixture(dir: &Path) -> PathBuf {
     let path = dir.join("fake-custody-codex");
     std::fs::write(
         &path,
-        "#!/bin/sh\nprintf '%s' \"$*\" > \"$READY\"\nexec /bin/sleep 30\n",
+        "#!/bin/sh\n[ \"$1\" = sandbox ] && exit 0\nprintf '%s' \"$*\" > \"$READY\"\nexec /bin/sleep 30\n",
     )
     .unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -44,6 +44,7 @@ async fn test_universal_process_settlement_preserves_cancelled_and_actual_wait()
     std::fs::write(
         &binary,
         r#"#!/bin/sh
+[ "$1" = sandbox ] && exit 0
 printf '%s' "$$" > "$READY"
 exec /bin/sleep 30
 "#,
@@ -114,11 +115,14 @@ exec /bin/sleep 30
     let observations = actual
         .observations
         .expect("supported actual wait snapshot absent");
-    assert_eq!(observations.len(), 1);
-    assert_eq!(observations[0].process_id, Some(actual_pid));
+    let [test, run] = &observations[..] else {
+        panic!("the test of the sandbox and the run: {observations:?}")
+    };
+    assert!(test.status.unwrap().success());
+    assert_eq!(run.process_id, Some(actual_pid));
     // The agent is interrupted first, and this program ends then.
-    assert_eq!(observations[0].status.unwrap().signal(), Some(2));
-    assert!(observations[0].recovery_status.is_none());
+    assert_eq!(run.status.unwrap().signal(), Some(2));
+    assert!(run.recovery_status.is_none());
 }
 
 #[tokio::test(flavor = "current_thread")]

@@ -1,5 +1,8 @@
 #![cfg(feature = "claude_code")]
 
+#[path = "support/fake_sandbox_claude.rs"]
+mod fake_sandbox;
+
 use std::{
     path::PathBuf,
     pin::Pin,
@@ -31,7 +34,7 @@ fn claude_backend_advertises_live_events_capability() {
 
 #[tokio::test]
 async fn events_are_observable_before_process_exit() {
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         claude_home: None,
         default_timeout: None,
@@ -86,7 +89,7 @@ async fn events_are_observable_before_process_exit() {
 
 #[tokio::test]
 async fn completion_is_gated_until_events_stream_is_drained_to_none() {
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         claude_home: None,
         default_timeout: None,
@@ -143,7 +146,7 @@ async fn completion_is_gated_until_events_stream_is_drained_to_none() {
 
 #[tokio::test]
 async fn dropping_events_stream_unblocks_completion() {
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         claude_home: None,
         default_timeout: None,
@@ -178,7 +181,7 @@ async fn dropping_events_stream_unblocks_completion() {
 
 #[tokio::test]
 async fn final_text_is_populated_even_if_events_stream_is_dropped() {
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         claude_home: None,
         default_timeout: None,
@@ -214,7 +217,7 @@ async fn final_text_is_populated_even_if_events_stream_is_dropped() {
 
 #[tokio::test]
 async fn tools_facet_and_final_text_are_populated() {
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         claude_home: None,
         default_timeout: None,

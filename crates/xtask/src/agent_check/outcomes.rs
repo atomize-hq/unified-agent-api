@@ -614,7 +614,11 @@ pub fn process(bench: &Bench, report: &mut Report, route: Route) -> Result<(), S
             Some(how) => ask.interrupt(how, When::FileExists(started.clone())),
         });
         if !started.exists() {
-            return Err(format!("the command never started: {}", seen.ending()));
+            return Err(format!(
+                "the command never started: {}; the tool said: {}",
+                seen.ending(),
+                seen.tool_outputs()
+            ));
         }
         if how == Some(Interrupt::Cancel) {
             report.check(

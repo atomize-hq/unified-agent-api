@@ -1,10 +1,13 @@
 #![cfg(all(unix, feature = "codex", feature = "claude_code"))]
 //! A failed run can end without a completion, so its exit status has to be somewhere else.
+#[path = "support/fake_sandbox_claude.rs"]
+mod fake_sandbox;
+
 use std::{os::unix::fs::PermissionsExt, time::Duration};
 
 use agent_api::{
     backends::{
-        claude_code::{ClaudeCodeBackend, ClaudeCodeBackendConfig},
+        claude_code::ClaudeCodeBackendConfig,
         codex::{CodexBackend, CodexBackendConfig},
     },
     AgentWrapperBackend, AgentWrapperError, AgentWrapperRunRequest,
@@ -15,7 +18,11 @@ use futures_util::StreamExt;
 async fn the_exit_status_of_a_failed_run_is_in_its_process_settlement() {
     let home = tempfile::tempdir().unwrap();
     let binary = home.path().join("fails");
-    std::fs::write(&binary, "#!/bin/sh\necho 'SECRET' >&2\nexit 7\n").unwrap();
+    std::fs::write(
+        &binary,
+        "#!/bin/sh\n[ \"$1\" = sandbox ] && exit 0\necho 'SECRET' >&2\nexit 7\n",
+    )
+    .unwrap();
     std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
     let backends: [Box<dyn AgentWrapperBackend>; 2] = [
         Box::new(CodexBackend::new(CodexBackendConfig {
@@ -23,7 +30,7 @@ async fn the_exit_status_of_a_failed_run_is_in_its_process_settlement() {
             codex_home: Some(home.path().join("codex")),
             ..Default::default()
         })),
-        Box::new(ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+        Box::new(fake_sandbox::claude(ClaudeCodeBackendConfig {
             binary: Some(binary),
             claude_home: Some(home.path().join("claude")),
             ..Default::default()

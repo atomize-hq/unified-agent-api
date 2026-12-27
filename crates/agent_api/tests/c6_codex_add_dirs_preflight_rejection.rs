@@ -104,7 +104,8 @@ async fn exec_add_dirs_slow_supported_probe_is_not_limited_by_run_timeout() {
     let fixture_backend =
         build_probe_only_backend(AddDirProbeMode::SlowSupported, base_env(), None, false);
     let mut request = run_request("hello world", [add_dirs_extension(&fixture.dirs)]);
-    request.timeout = Some(std::time::Duration::from_millis(50));
+    // Shorter than the three slow answers together, and long enough for the test of the sandbox.
+    request.timeout = Some(std::time::Duration::from_millis(400));
 
     let handle = tokio::time::timeout(
         std::time::Duration::from_secs(1),

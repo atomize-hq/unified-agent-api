@@ -2,14 +2,14 @@
 use crate::{AgentWrapperError, AgentWrapperRunRequest};
 
 pub(super) const EXT_EFFORT_V1: &str = "agent_api.config.effort.v1";
-// Codex only until Claude Code has safety levels too, like the two items below.
-#[cfg(feature = "codex")]
+pub(super) const EXT_EXTERNAL_SANDBOX_V1: &str = "agent_api.exec.external_sandbox.v1";
 pub(super) const EXT_SAFETY_LEVEL_V1: &str = "agent_api.exec.safety_level.v1";
+pub(super) const EXT_SANDBOX_UNAVAILABLE_V1: &str = "agent_api.exec.sandbox_unavailable.v1";
+pub(super) const EXT_APPROVAL_HOOKS_V1: &str = "agent_api.exec.approval_hooks.v1";
 pub(super) const EXT_PROJECT_SETTINGS_V1: &str = "agent_api.exec.project_settings.v1";
 
 const EFFORT_MAX_BYTES: usize = 32;
 
-#[cfg(feature = "codex")]
 /// What the agent's own tools may change on this computer.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum SafetyLevel {
@@ -41,8 +41,7 @@ pub(super) fn effort(
     }
 }
 
-#[cfg(feature = "codex")]
-pub(super) fn safety_level(
+fn safety_level(
     request: &AgentWrapperRunRequest,
 ) -> Result<Option<SafetyLevel>, AgentWrapperError> {
     let Some(value) = request.extensions.get(EXT_SAFETY_LEVEL_V1) else {
@@ -58,14 +57,108 @@ pub(super) fn safety_level(
     }
 }
 
+/// How a run is protected, as the caller wants it.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(super) struct Protection {
+    /// None is `workspace_write` too, but there what the user once allowed still counts.
+    pub(super) level: Option<SafetyLevel>,
+    /// What to do when the sandbox cannot start. Otherwise the run is refused.
+    pub(super) run_without_sandbox: bool,
+    /// Whether a hook may answer a permission question in the caller's place.
+    pub(super) approval_hooks: bool,
+}
+
+impl Protection {
+    /// `host_allows` is the host's own permission for everything that can leave a run unprotected.
+    /// `own_keys` are the backend's own options for the same thing as a level.
+    pub(super) fn requested(
+        request: &AgentWrapperRunRequest,
+        host_allows: bool,
+        own_keys: &[&str],
+    ) -> Result<Self, AgentWrapperError> {
+        let given = |key: &str| request.extensions.get(key);
+        let level = safety_level(request)?;
+        let mut others = own_keys.iter().chain([&EXT_EXTERNAL_SANDBOX_V1]);
+        if let Some(other) = others.find(|key| level.is_some() && given(key).is_some()) {
+            return Err(invalid(format!(
+                "{EXT_SAFETY_LEVEL_V1} must not be combined with {other}"
+            )));
+        }
+        let run_without_sandbox = match given(EXT_SANDBOX_UNAVAILABLE_V1).map(|it| it.as_str()) {
+            None | Some(Some("refuse")) => false,
+            Some(Some("run_without_sandbox")) => true,
+            Some(_) => {
+                return Err(invalid(format!(
+                    "{EXT_SANDBOX_UNAVAILABLE_V1} must be one of: refuse | run_without_sandbox"
+                )))
+            }
+        };
+        let approval_hooks = flag(request, EXT_APPROVAL_HOOKS_V1)?;
+        for (asked, what) in [
+            (
+                level == Some(SafetyLevel::FullAccess),
+                format!("{EXT_SAFETY_LEVEL_V1}=full_access"),
+            ),
+            (
+                run_without_sandbox,
+                format!("{EXT_SANDBOX_UNAVAILABLE_V1}=run_without_sandbox"),
+            ),
+            (approval_hooks, format!("{EXT_APPROVAL_HOOKS_V1}=true")),
+        ] {
+            if asked && !host_allows {
+                return Err(invalid(format!(
+                    "{what} needs the host's permission for full access"
+                )));
+            }
+        }
+        Ok(Self {
+            level,
+            run_without_sandbox,
+            approval_hooks,
+        })
+    }
+}
+
+/// What a run that is less protected than usual says first, once for each reason.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Warning {
+    ExternalSandbox,
+    ApprovalHooks,
+    NoSandbox,
+}
+
+impl Warning {
+    pub(super) fn text(self) -> &'static str {
+        match self {
+            Self::ExternalSandbox => {
+                "DANGEROUS: external sandbox exec policy enabled \
+                 (agent_api.exec.external_sandbox.v1=true)"
+            }
+            Self::ApprovalHooks => {
+                "DANGEROUS: approval hooks are allowed, so a safety level may not hold \
+                 (agent_api.exec.approval_hooks.v1=true)"
+            }
+            Self::NoSandbox => {
+                "DANGEROUS: the sandbox cannot start, so this run has none \
+                 (agent_api.exec.sandbox_unavailable.v1=run_without_sandbox)"
+            }
+        }
+    }
+}
+
 /// Whether the project's own settings and instructions may change the run. Off unless asked for.
 pub(super) fn project_settings(
     request: &AgentWrapperRunRequest,
 ) -> Result<bool, AgentWrapperError> {
-    match request.extensions.get(EXT_PROJECT_SETTINGS_V1) {
+    flag(request, EXT_PROJECT_SETTINGS_V1)
+}
+
+/// Off unless asked for.
+fn flag(request: &AgentWrapperRunRequest, key: &str) -> Result<bool, AgentWrapperError> {
+    match request.extensions.get(key) {
         None => Ok(false),
         Some(value) => value
             .as_bool()
-            .ok_or_else(|| invalid(format!("{EXT_PROJECT_SETTINGS_V1} must be a boolean"))),
+            .ok_or_else(|| invalid(format!("{key} must be a boolean"))),
     }
 }

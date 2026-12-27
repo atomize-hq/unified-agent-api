@@ -1,11 +1,14 @@
 use serde_json::Value;
 
-use crate::backends::run_options::{EXT_EFFORT_V1, EXT_PROJECT_SETTINGS_V1, EXT_SAFETY_LEVEL_V1};
+pub(super) use crate::backends::run_options::EXT_EXTERNAL_SANDBOX_V1;
+use crate::backends::run_options::{
+    Protection, EXT_APPROVAL_HOOKS_V1, EXT_EFFORT_V1, EXT_PROJECT_SETTINGS_V1, EXT_SAFETY_LEVEL_V1,
+    EXT_SANDBOX_UNAVAILABLE_V1,
+};
 use crate::{AgentWrapperError, AgentWrapperRunRequest, EXT_AGENT_API_CONFIG_MODEL_V1};
 
 pub(super) const EXT_ADD_DIRS_V1: &str = "agent_api.exec.add_dirs.v1";
 pub(super) const EXT_NON_INTERACTIVE: &str = "agent_api.exec.non_interactive";
-pub(super) const EXT_EXTERNAL_SANDBOX_V1: &str = "agent_api.exec.external_sandbox.v1";
 pub(super) const EXT_CODEX_APPROVAL_POLICY: &str = "backend.codex.exec.approval_policy";
 pub(super) const EXT_CODEX_SANDBOX_MODE: &str = "backend.codex.exec.sandbox_mode";
 
@@ -20,6 +23,8 @@ pub(super) const SUPPORTED_EXTENSION_KEYS_DEFAULT: &[&str] = &[
     super::super::tool_contents::EXT_TOOLS_CONTENTS_V1,
     EXT_EFFORT_V1,
     EXT_SAFETY_LEVEL_V1,
+    EXT_SANDBOX_UNAVAILABLE_V1,
+    EXT_APPROVAL_HOOKS_V1,
     EXT_PROJECT_SETTINGS_V1,
     super::custom_settings::EXT_CODEX_CONFIG_V1,
 ];
@@ -35,6 +40,8 @@ pub(super) const SUPPORTED_EXTENSION_KEYS_EXTERNAL_SANDBOX_OPT_IN: &[&str] = &[
     super::super::tool_contents::EXT_TOOLS_CONTENTS_V1,
     EXT_EFFORT_V1,
     EXT_SAFETY_LEVEL_V1,
+    EXT_SANDBOX_UNAVAILABLE_V1,
+    EXT_APPROVAL_HOOKS_V1,
     EXT_PROJECT_SETTINGS_V1,
     super::custom_settings::EXT_CODEX_CONFIG_V1,
     EXT_EXTERNAL_SANDBOX_V1,
@@ -96,8 +103,7 @@ pub(super) struct CodexExecPolicy {
     pub(super) add_dirs: Vec<std::path::PathBuf>,
     pub(super) external_sandbox: bool,
     pub(super) sandbox_mode: CodexSandboxMode,
-    /// Saved allow rules must not open the sandbox. Only a safety level asks for this.
-    pub(super) enforce_sandbox: bool,
+    pub(super) protection: Protection,
     pub(super) resume: Option<super::SessionSelectorV1>,
     pub(super) fork: Option<super::SessionSelectorV1>,
     pub(super) launch: super::launch_settings::LaunchSettings,
@@ -146,7 +152,7 @@ pub(super) fn validate_and_extract_exec_policy(
         add_dirs: Vec::new(),
         external_sandbox,
         sandbox_mode,
-        enforce_sandbox: false,
+        protection: Protection::default(),
         resume: None,
         fork: None,
         launch: Default::default(),

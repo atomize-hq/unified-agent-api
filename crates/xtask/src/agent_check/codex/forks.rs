@@ -287,7 +287,8 @@ fn observed(bench: &Bench, report: &mut Report) -> Result<(), String> {
         });
         waits.push(matches!(
             (launched.as_slice(), seen.as_deref()),
-            ([launch], Some([wait])) if wait.status == Some(status)
+            // The test of the sandbox comes first.
+            ([.., launch], Some([_, wait])) if wait.status == Some(status)
                 && wait.process_id.map(|id| id.to_string()).as_ref() == Some(&launch.pid)
         ));
     }

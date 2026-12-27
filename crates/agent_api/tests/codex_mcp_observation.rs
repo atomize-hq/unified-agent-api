@@ -20,6 +20,7 @@ fn fixture(records: &[Value]) -> (tempfile::TempDir, CodexBackend, AgentWrapperR
         &binary,
         format!(
             r#"#!/bin/sh
+[ "$1" = sandbox ] && exit 0
 cat >/dev/null
 cat <<'JSONL'
 {{"type":"thread.started","thread_id":"0199bbbb-0000-7000-8000-00000000005e"}}

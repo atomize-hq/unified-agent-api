@@ -86,7 +86,7 @@ async fn a_command_that_is_silent_for_a_while_is_told_of_at_its_start_and_at_its
     let completion = ended.completion.as_ref().unwrap();
     assert!(completion.status.success());
     assert_eq!(completion.final_text.as_deref(), Some("after"));
-    assert_eq!(ended.processes, [Some(0)]);
+    assert_eq!(ended.processes, [Some(0), Some(0)], "the sandbox, the run");
 }
 
 /// Cancelled, out of time or killed: a command that had started has no end, and there is no answer.
@@ -124,7 +124,7 @@ async fn an_item_that_was_not_done_is_never_reported_as_done() {
             ended.failure()
         );
         assert_eq!(ended.named(), ["child-session"], "{how}");
-        assert_eq!(ended.processes, [None], "{how}: a signal ended it");
+        assert_eq!(ended.processes, [Some(0), None], "{how}: a signal ended it");
     }
 }
 

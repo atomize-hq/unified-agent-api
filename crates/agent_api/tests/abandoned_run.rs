@@ -1,6 +1,9 @@
 #![cfg(all(unix, feature = "codex", feature = "claude_code"))]
 //! A run is stopped when its caller has dropped the events, the completion and every clone of the cancel
 //! handle, and not before.
+#[path = "support/fake_sandbox_claude.rs"]
+mod fake_sandbox;
+
 use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
@@ -11,7 +14,7 @@ use std::{
 
 use agent_api::{
     backends::{
-        claude_code::{ClaudeCodeBackend, ClaudeCodeBackendConfig},
+        claude_code::ClaudeCodeBackendConfig,
         codex::{run_control_with_mcp_observations, CodexBackend, CodexBackendConfig},
     },
     AgentWrapperBackend, AgentWrapperRunRequest,
@@ -30,7 +33,7 @@ impl Agent {
     fn new() -> Self {
         let folder = tempfile::tempdir().unwrap();
         let program = folder.path().join("agent");
-        let script = "#!/bin/sh\necho $$ >pid.new\nmv pid.new pid\nexec sleep 60\n";
+        let script = "#!/bin/sh\n[ \"$1\" = sandbox ] && exit 0\necho $$ >pid.new\nmv pid.new pid\nexec sleep 60\n";
         std::fs::write(&program, script).unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
         Self { folder }
@@ -48,7 +51,7 @@ impl Agent {
     fn backends(&self) -> [Arc<dyn AgentWrapperBackend>; 2] {
         [
             Arc::new(self.codex()),
-            Arc::new(ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+            Arc::new(fake_sandbox::claude(ClaudeCodeBackendConfig {
                 binary: Some(self.program()),
                 claude_home: Some(self.folder.path().into()),
                 ..Default::default()

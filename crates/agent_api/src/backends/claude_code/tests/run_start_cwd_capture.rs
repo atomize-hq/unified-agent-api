@@ -27,6 +27,10 @@ fn capture_test_config(
             .into_iter()
             .chain([
                 (
+                    "PATH".to_string(),
+                    crate::backends::test_support::fake_sandbox::path(),
+                ),
+                (
                     "FAKE_CLAUDE_SCENARIO".to_string(),
                     "fresh_assert".to_string(),
                 ),

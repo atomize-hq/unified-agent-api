@@ -35,8 +35,6 @@ const PINNED_STREAM_ERROR: &str = "codex stream error (details redacted)";
 const PINNED_TIMEOUT: &str = "codex backend error: timeout (details redacted when unsafe)";
 const PINNED_OTHER_SESSION: &str = "codex resumed a different session";
 const PINNED_NOT_FORKED: &str = "codex continued the session instead of forking it";
-const PINNED_EXTERNAL_SANDBOX_WARNING: &str =
-    "DANGEROUS: external sandbox exec policy enabled (agent_api.exec.external_sandbox.v1=true)";
 const PINNED_EXTERNAL_SANDBOX_FLAG_UNSUPPORTED: &str =
     "codex backend error: installed codex does not support --dangerously-bypass-approvals-and-sandbox (details redacted)";
 

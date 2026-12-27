@@ -29,6 +29,12 @@ pub enum ClaudeCodeError {
     Join(String),
     #[error("request is invalid: {0}")]
     InvalidRequest(String),
+    /// Nothing was started that could run the model.
+    #[error("the sandbox cannot start: {reason}")]
+    SandboxUnavailable { reason: String },
+    /// The run was not started. `reason` is a fixed text without any setting's value.
+    #[error("the sandbox cannot be enforced: {reason}")]
+    SandboxNotEnforced { reason: &'static str },
     #[error("claude returned non-zero exit status: {status}")]
     NonZeroExit { status: ExitStatus },
     #[error("failed to parse JSON output: {0}")]

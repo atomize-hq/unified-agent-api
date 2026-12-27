@@ -10,11 +10,11 @@ use crate::fixtures::{
     STREAM_EVENT_INPUT_JSON_DELTA, SYSTEM_INIT, USER_MESSAGE, USER_MESSAGE_TOOL_RESULT,
 };
 use crate::support::{
-    assert_add_dirs, contains_ordered_subsequence, env_is_true, exit_add_dirs_runtime_rejection,
-    fail, has_flag, has_flag_value, maybe_assert_cwd, maybe_assert_flag_presence,
-    maybe_assert_model_mapping, maybe_log_invocation, maybe_write_env_snapshot, require,
-    selector_assertion_subsequence, write_line, write_refused_request, write_result_error,
-    write_result_success,
+    answer_settings_question, assert_add_dirs, contains_ordered_subsequence, env_is_true,
+    exit_add_dirs_runtime_rejection, fail, has_flag, has_flag_value, maybe_assert_cwd,
+    maybe_assert_flag_presence, maybe_assert_model_mapping, maybe_log_invocation,
+    maybe_write_env_snapshot, permission_mode, require, selector_assertion_subsequence, write_line,
+    write_refused_request, write_result_error, write_result_success,
 };
 
 /// The program puts the id behind it.
@@ -48,6 +48,15 @@ pub(crate) fn run(args: Vec<String>) -> io::Result<()> {
     }
 
     let mut out = io::stdout().lock();
+    if args.get(1).map(String::as_str) == Some("plugin") {
+        maybe_log_invocation("plugins");
+        let plugins = env::var("FAKE_CLAUDE_PLUGINS").unwrap_or_else(|_| "[]".into());
+        return write_line(&mut out, &plugins);
+    }
+    if has_flag_value(&args, "--input-format", "stream-json") {
+        maybe_log_invocation("settings");
+        return answer_settings_question(&args, &mut out);
+    }
     if has_flag(&args, "--print") {
         prepare_print_invocation(&args, &mut out);
     }
@@ -88,10 +97,11 @@ fn prepare_print_invocation(args: &[String], out: &mut dyn Write) {
         fail(out, "assertion failed: --print should not be spawned");
     }
 
-    if !has_flag_value(args, "--permission-mode", "bypassPermissions") {
+    let mode = permission_mode(args);
+    if !has_flag_value(args, "--permission-mode", mode) {
         fail(
             out,
-            "assertion failed: missing --permission-mode bypassPermissions",
+            &format!("assertion failed: missing --permission-mode {mode}"),
         );
     }
 
@@ -322,7 +332,7 @@ fn handle_assert(
     assert_prompt_and_verbose(args, out, &expected_prompt);
 
     let tail_refs: Vec<_> = tail.iter().map(String::as_str).collect();
-    let subseq = selector_assertion_subsequence(&tail_refs);
+    let subseq = selector_assertion_subsequence(permission_mode(args), &tail_refs);
     let subseq_refs: Vec<_> = subseq.iter().map(String::as_str).collect();
     if !contains_ordered_subsequence(args, &subseq_refs) {
         fail(out, missing_subsequence_message);

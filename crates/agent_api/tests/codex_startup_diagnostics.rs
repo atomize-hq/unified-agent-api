@@ -100,7 +100,7 @@ async fn test_world_codex_startup_notice_survives_start_and_resume() {
     let binary = home.path().join("fixture");
     fs::write(
         &binary,
-        format!("#!/bin/sh\ncat >/dev/null\ncat <<'JSONL'\n{STREAM}JSONL\n"),
+        format!("#!/bin/sh\n[ \"$1\" = sandbox ] && exit 0\ncat >/dev/null\ncat <<'JSONL'\n{STREAM}JSONL\n"),
     )
     .unwrap();
     fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();

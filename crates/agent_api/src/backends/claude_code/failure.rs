@@ -101,6 +101,9 @@ pub(super) fn reason(err: &ClaudeBackendError) -> Reason {
     if let ClaudeBackendError::NoSession(failure) = err {
         return failure.reason;
     }
+    if matches!(err, ClaudeBackendError::NotStarted { .. }) {
+        return Reason::NotStarted;
+    }
     let (ClaudeBackendError::Spawn(err) | ClaudeBackendError::Completion(err)) = err else {
         return Reason::Other;
     };
@@ -108,6 +111,8 @@ pub(super) fn reason(err: &ClaudeBackendError) -> Reason {
         Claude::MissingBinary
         | Claude::Spawn { .. }
         | Claude::InvalidRequest(_)
+        | Claude::SandboxUnavailable { .. }
+        | Claude::SandboxNotEnforced { .. }
         | Claude::PrepareClaudeHome { .. }
         | Claude::ClaudeHomeSeedIo { .. } => Reason::NotStarted,
         Claude::Timeout { .. } => Reason::TimedOut,

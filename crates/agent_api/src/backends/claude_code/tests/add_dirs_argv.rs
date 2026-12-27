@@ -22,6 +22,10 @@ async fn run_claude_assertion(
     let _env_lock = test_env_lock();
     env.insert("FAKE_CLAUDE_SCENARIO".to_string(), scenario.to_string());
     env.insert("FAKE_CLAUDE_EXPECT_PROMPT".to_string(), prompt.to_string());
+    env.extend([(
+        "PATH".to_string(),
+        crate::backends::test_support::fake_sandbox::path(),
+    )]);
 
     let home = home_with_session();
     let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
@@ -69,6 +73,8 @@ async fn run_claude_assertion_with_adapter(
     config
         .env
         .insert("FAKE_CLAUDE_EXPECT_PROMPT".to_string(), prompt.to_string());
+    let path = crate::backends::test_support::fake_sandbox::path();
+    config.env.insert("PATH".to_string(), path);
     let adapter = Arc::new(new_adapter_with_config_and_run_start_cwd(
         config.clone(),
         run_start_cwd,

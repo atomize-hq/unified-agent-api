@@ -90,7 +90,10 @@ async fn run(dir: &Path, session: &Way, options: &[(&str, Value)]) -> Ran {
 
 /// Programs that only say what the installed Codex can do get no settings.
 fn is_question(program: &[String]) -> bool {
-    matches!(program[0].as_str(), "--version" | "--help" | "features")
+    matches!(
+        program[0].as_str(),
+        "--version" | "--help" | "features" | "sandbox"
+    )
 }
 
 #[tokio::test]

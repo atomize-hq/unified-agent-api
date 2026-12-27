@@ -40,11 +40,18 @@ fn hook(world: &World, event: &str) -> Value {
 
 /// What Codex wants to see before it runs the hook in these settings: its key and its hash.
 fn trust(world: &World, hooks: &Value) -> Result<(String, Value), String> {
-    let folder = world.place.work.display().to_string();
     let value = codex::config_value(&hooks["hooks"]).ok_or("not TOML")?;
+    let hooks = listed(world, &["-c", &format!("hooks={value}")])?;
+    hooks.into_iter().next().ok_or("Codex lists no hook".into())
+}
+
+/// Every hook that Codex knows with these arguments: its key and its hash.
+fn listed(world: &World, arguments: &[&str]) -> Result<Vec<(String, Value)>, String> {
+    let folder = world.place.work.display().to_string();
     let mut server = world
         .cli_command()
-        .args(["-c", &format!("hooks={value}"), "app-server"])
+        .args(arguments)
+        .arg("app-server")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -71,9 +78,34 @@ fn trust(world: &World, hooks: &Value) -> Result<(String, Value), String> {
     let ended = server.wait();
     sent.and(ended.map(drop))
         .map_err(|error| error.to_string())?;
-    let hook = answer.unwrap_or_default()["result"]["data"][0]["hooks"][0].take();
-    let key = hook["key"].as_str().ok_or("Codex lists no hook")?;
-    Ok((key.into(), hook["currentHash"].clone()))
+    let hooks = answer.unwrap_or_default()["result"]["data"][0]["hooks"].take();
+    let hooks = hooks.as_array().into_iter().flatten().filter_map(|hook| {
+        let key = hook["key"].as_str()?.to_string();
+        Some((key, hook["currentHash"].clone()))
+    });
+    Ok(hooks.collect())
+}
+
+/// Hooks in the user's own settings, and the user's trust in them.
+pub fn save_hooks(world: &World, hooks: &[(&str, String)]) -> Result<(), String> {
+    let add = |text: String| {
+        let file = world.place.settings.join("config.toml");
+        let file = fs::OpenOptions::new().append(true).open(file);
+        let written = file.and_then(|mut file| file.write_all(text.as_bytes()));
+        written.map_err(|error| format!("write settings: {error}"))
+    };
+    let toml = |value: Value| codex::config_value(&value).ok_or("not TOML");
+    for (event, command) in hooks {
+        let command = toml(json!(command))?;
+        add(format!(
+            "\n[[hooks.{event}]]\n[[hooks.{event}.hooks]]\ntype = \"command\"\ncommand = {command}\n"
+        ))?;
+    }
+    for (key, hash) in listed(world, &[])? {
+        let (key, hash) = (toml(json!(key))?, toml(hash)?);
+        add(format!("\n[hooks.state.{key}]\ntrusted_hash = {hash}\n"))?;
+    }
+    Ok(())
 }
 
 /// The user decided that custom settings may do this. They run outside the sandbox, at every level.

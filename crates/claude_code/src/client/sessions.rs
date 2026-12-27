@@ -33,20 +33,23 @@ impl ClaudeClient {
         })
     }
 
-    fn variable(&self, name: &str) -> Option<OsString> {
+    pub(super) fn variable(&self, name: &str) -> Option<OsString> {
         let own = self.env.get(name).map(OsString::from);
         own.or_else(|| env::var_os(name))
             .filter(|value| !value.is_empty())
     }
 
-    fn config_dir(&self) -> Option<PathBuf> {
+    /// Where Claude Code keeps the user's settings and sessions.
+    pub fn config_dir(&self) -> Option<PathBuf> {
         let named = self.variable(CONFIG_DIR_ENV).map(PathBuf::from);
-        named.or_else(|| {
-            let user = self
-                .variable("HOME")
-                .or_else(|| self.variable("USERPROFILE"));
-            Some(PathBuf::from(user?).join(".claude"))
-        })
+        named.or_else(|| Some(self.home_dir()?.join(".claude")))
+    }
+
+    /// The user's home folder, as Claude Code sees it.
+    pub fn home_dir(&self) -> Option<PathBuf> {
+        let home = self.variable("HOME");
+        home.or_else(|| self.variable("USERPROFILE"))
+            .map(PathBuf::from)
     }
 
     fn absolute_working_dir(&self) -> Option<PathBuf> {

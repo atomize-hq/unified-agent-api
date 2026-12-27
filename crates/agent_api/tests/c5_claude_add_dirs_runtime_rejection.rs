@@ -1,5 +1,8 @@
 #![cfg(feature = "claude_code")]
 
+#[path = "support/fake_sandbox_claude.rs"]
+mod fake_sandbox;
+
 use std::{collections::BTreeMap, fs, pin::Pin, time::Duration};
 
 #[allow(dead_code, unused_imports)]
@@ -103,7 +106,7 @@ async fn assert_runtime_rejection_parity(
     env.extend(extra_env);
 
     let home = home_with_session();
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         claude_home: Some(home.path().to_owned()),
         env,

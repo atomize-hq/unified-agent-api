@@ -54,6 +54,15 @@ fn main() -> io::Result<()> {
         return Ok(());
     }
 
+    // The test of the sandbox before a run.
+    if args.get(1).is_some_and(|arg| arg == "sandbox") {
+        if let Ok(words) = env::var("FAKE_CODEX_NO_SANDBOX") {
+            eprintln!("{words}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+
     if args.get(1).is_some_and(|arg| arg == "--help") {
         write_line(&mut out, "Usage: codex --add-dir\n")?;
         return Ok(());

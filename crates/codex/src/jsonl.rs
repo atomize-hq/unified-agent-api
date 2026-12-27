@@ -166,6 +166,9 @@ fn clone_codex_error(err: &CodexError) -> CodexError {
             }
         }
         CodexError::SandboxNotEnforced { reason } => CodexError::SandboxNotEnforced { reason },
+        CodexError::SandboxUnavailable { reason } => CodexError::SandboxUnavailable {
+            reason: reason.clone(),
+        },
         CodexError::EmptyPrompt => CodexError::EmptyPrompt,
         CodexError::EmptySandboxCommand => CodexError::EmptySandboxCommand,
         CodexError::EmptyExecPolicyCommand => CodexError::EmptyExecPolicyCommand,

@@ -22,7 +22,7 @@ async fn claude_code_refuses_options_it_does_not_have_before_launch() {
         ..Default::default()
     });
     for (key, value) in [
-        ("agent_api.exec.safety_level.v1", json!("workspace_write")),
+        ("agent_api.no_such_option.v1", json!(true)),
         ("backend.codex.config.v1", json!({})),
     ] {
         assert!(!backend.capabilities().contains(key), "{key}");

@@ -8,13 +8,13 @@ use std::{
 use serde_json::Value;
 
 use crate::{
-    backends::run_options::{self, SafetyLevel},
+    backends::run_options::{self, Protection, SafetyLevel},
     AgentWrapperError, AgentWrapperRunRequest,
 };
 
 use super::{
     custom_settings,
-    policy::{CodexExecPolicy, CodexSandboxMode, EXT_CODEX_SANDBOX_MODE, EXT_EXTERNAL_SANDBOX_V1},
+    policy::{CodexExecPolicy, CodexSandboxMode, EXT_CODEX_SANDBOX_MODE},
 };
 
 #[derive(Clone, Debug, Default)]
@@ -26,10 +26,13 @@ pub(super) struct LaunchSettings {
 }
 
 impl LaunchSettings {
-    pub(super) fn requested(request: &AgentWrapperRunRequest) -> Result<Self, AgentWrapperError> {
+    pub(super) fn requested(
+        request: &AgentWrapperRunRequest,
+        approval_hooks: bool,
+    ) -> Result<Self, AgentWrapperError> {
         Ok(Self {
             effort: run_options::effort(request)?,
-            custom: custom_settings::requested(request)?,
+            custom: custom_settings::requested(request, approval_hooks)?,
             trust_project: run_options::project_settings(request)?,
         })
     }
@@ -111,34 +114,22 @@ pub(super) fn apply_safety_level(
     policy: &mut CodexExecPolicy,
     host_allows_full_access: bool,
 ) -> Result<(), AgentWrapperError> {
-    let invalid = |message: String| Err(AgentWrapperError::InvalidRequest { message });
-    let key = run_options::EXT_SAFETY_LEVEL_V1;
-    let level = run_options::safety_level(request)?;
-    if let Some(level) = level {
-        for other in [EXT_CODEX_SANDBOX_MODE, EXT_EXTERNAL_SANDBOX_V1] {
-            if request.extensions.contains_key(other) {
-                return invalid(format!("{key} must not be combined with {other}"));
-            }
+    let own_keys = &[EXT_CODEX_SANDBOX_MODE];
+    policy.protection = Protection::requested(request, host_allows_full_access, own_keys)?;
+    match policy.protection.level {
+        Some(SafetyLevel::ReadOnly) => policy.sandbox_mode = CodexSandboxMode::ReadOnly,
+        Some(SafetyLevel::WorkspaceWrite) => policy.sandbox_mode = CodexSandboxMode::WorkspaceWrite,
+        Some(SafetyLevel::FullAccess) => policy.sandbox_mode = CodexSandboxMode::DangerFullAccess,
+        None if policy.sandbox_mode == CodexSandboxMode::DangerFullAccess
+            && !host_allows_full_access =>
+        {
+            return Err(AgentWrapperError::InvalidRequest {
+                message: format!(
+                    "{EXT_CODEX_SANDBOX_MODE}=danger-full-access needs the host's permission for full access"
+                ),
+            })
         }
-        policy.sandbox_mode = match level {
-            SafetyLevel::ReadOnly => CodexSandboxMode::ReadOnly,
-            SafetyLevel::WorkspaceWrite => CodexSandboxMode::WorkspaceWrite,
-            SafetyLevel::FullAccess => CodexSandboxMode::DangerFullAccess,
-        };
-        policy.enforce_sandbox = level != SafetyLevel::FullAccess;
-    }
-    if policy.sandbox_mode == CodexSandboxMode::DangerFullAccess && !host_allows_full_access {
-        let what = match level {
-            Some(_) => format!("{key}=full_access"),
-            None => format!("{EXT_CODEX_SANDBOX_MODE}=danger-full-access"),
-        };
-        return invalid(format!(
-            "{what} needs the host's permission for full access"
-        ));
+        None => {}
     }
     Ok(())
 }
-
-#[cfg(test)]
-#[path = "tests/launch_settings.rs"]
-mod tests;

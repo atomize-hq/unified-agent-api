@@ -5,7 +5,7 @@ use super::support::*;
 /// What the CLI's process got as `CLAUDE_CONFIG_DIR` and `HOME`.
 async fn folders_of_a_run(home: &std::path::Path, env: &[(&str, &str)]) -> [String; 2] {
     let snapshot = unique_temp_log_path("claude_home_env_snapshot");
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = crate::fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         claude_home: Some(home.into()),
         env: [

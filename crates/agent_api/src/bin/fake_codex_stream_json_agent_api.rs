@@ -122,6 +122,10 @@ fn main() -> io::Result<()> {
     // The wrapper validates argv deterministically via env vars so tests can assert that the
     // universal backend pins non-interactive behavior and sandbox mode.
     let args: Vec<String> = env::args().collect();
+    // The test of the sandbox before a run.
+    if args.get(1).is_some_and(|arg| arg == "sandbox") {
+        return Ok(());
+    }
     let mut out = io::stdout().lock();
 
     if !args.iter().any(|arg| arg == "exec") {

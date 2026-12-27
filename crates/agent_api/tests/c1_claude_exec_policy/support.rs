@@ -6,9 +6,8 @@ use std::{
 };
 
 pub(super) use agent_api::{
-    backends::claude_code::{ClaudeCodeBackend, ClaudeCodeBackendConfig},
-    AgentWrapperBackend, AgentWrapperError, AgentWrapperEvent, AgentWrapperEventKind,
-    AgentWrapperRunRequest,
+    backends::claude_code::ClaudeCodeBackendConfig, AgentWrapperBackend, AgentWrapperError,
+    AgentWrapperEvent, AgentWrapperEventKind, AgentWrapperRunRequest,
 };
 pub(super) use futures_core::Stream;
 pub(super) use serde_json::json;

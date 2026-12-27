@@ -21,7 +21,10 @@ pub(super) struct LaunchSettings {
 }
 
 impl LaunchSettings {
-    pub(super) fn requested(request: &AgentWrapperRunRequest) -> Result<Self, AgentWrapperError> {
+    pub(super) fn requested(
+        request: &AgentWrapperRunRequest,
+        approval_hooks: bool,
+    ) -> Result<Self, AgentWrapperError> {
         let effort = run_options::effort(request)?;
         if effort
             .as_deref()
@@ -33,7 +36,7 @@ impl LaunchSettings {
         }
         Ok(Self {
             effort,
-            custom: custom_settings::requested(request)?,
+            custom: custom_settings::requested(request, approval_hooks)?,
             trust_project: run_options::project_settings(request)?,
         })
     }
@@ -52,15 +55,19 @@ impl LaunchSettings {
         Some((EFFORT_ENV, self.effort.as_deref()?))
     }
 
+    pub(super) fn has_custom(&self) -> bool {
+        !self.custom.is_empty()
+    }
+
     /// For `--settings`. The effort is in here too, because the user's settings file can hold an
     /// environment that beats the one of the run. One wrong value makes Claude Code drop all of this, so
     /// it must not be the only place of the effort.
-    pub(super) fn json(&self) -> Option<String> {
+    pub(super) fn settings(&self) -> Map<String, Value> {
         let mut settings = self.custom.clone();
         if let Some((name, word)) = self.env() {
             settings.insert("env".into(), serde_json::json!({ name: word }));
         }
-        (!settings.is_empty()).then(|| Value::Object(settings).to_string())
+        settings
     }
 }
 
@@ -73,17 +80,18 @@ mod tests {
 
     fn ask(options: Value) -> Result<LaunchSettings, AgentWrapperError> {
         let options = options.as_object().unwrap().clone();
-        LaunchSettings::requested(&AgentWrapperRunRequest {
+        let request = AgentWrapperRunRequest {
             extensions: options.into_iter().collect(),
             ..Default::default()
-        })
+        };
+        LaunchSettings::requested(&request, false)
     }
 
     #[test]
     fn nothing_asked_leaves_only_the_project_out() {
         let settings = ask(json!({})).unwrap();
         assert_eq!(settings.sources(), "user");
-        assert_eq!((settings.env(), settings.json()), (None, None));
+        assert_eq!((settings.env(), settings.settings()), (None, Map::new()));
         let settings = ask(json!({ EXT_PROJECT_SETTINGS_V1: true })).unwrap();
         assert_eq!(settings.sources(), "user,project,local");
     }
@@ -96,9 +104,8 @@ mod tests {
         }));
         let settings = settings.unwrap();
         assert_eq!(settings.env(), Some((EFFORT_ENV, "low")));
-        let json: Value = serde_json::from_str(&settings.json().unwrap()).unwrap();
         assert_eq!(
-            json,
+            Value::Object(settings.settings()),
             json!({"language": "German", "env": {EFFORT_ENV: "low"}})
         );
     }

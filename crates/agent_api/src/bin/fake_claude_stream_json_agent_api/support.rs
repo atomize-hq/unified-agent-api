@@ -317,13 +317,69 @@ pub(crate) fn maybe_assert_model_mapping(args: &[String], out: &mut dyn Write) {
     }
 }
 
-pub(crate) fn selector_assertion_subsequence(tail: &[&str]) -> Vec<String> {
+fn json_after(args: &[String], flag: &str) -> Option<serde_json::Value> {
+    let at = args.iter().position(|arg| arg == flag)?;
+    serde_json::from_str(args.get(at + 1)?).ok()
+}
+
+/// The mode that has to go with the sandbox and the level in the other arguments.
+pub(crate) fn permission_mode(args: &[String]) -> &'static str {
+    let settings = json_after(args, "--settings").unwrap_or_default();
+    let managed = json_after(args, "--managed-settings").unwrap_or_default();
+    if settings["sandbox"]["enabled"] == false {
+        "bypassPermissions"
+    } else if !managed["sandbox"]["filesystem"]["denyWrite"].is_null() {
+        "dontAsk"
+    } else {
+        "acceptEdits"
+    }
+}
+
+/// Answers as Claude Code does, from the arguments and `FAKE_CLAUDE_USER_SETTINGS`. A setting with the name
+/// `wrong` has a value that Claude Code does not accept, and `FAKE_CLAUDE_ADMINISTRATOR` replaces the managed
+/// settings.
+pub(crate) fn answer_settings_question(args: &[String], out: &mut dyn Write) -> io::Result<()> {
+    let mut question = String::new();
+    io::stdin().read_line(&mut question)?;
+    let question: serde_json::Value = serde_json::from_str(&question)?;
+    if question["request"]["subtype"] != "get_settings" {
+        fail(
+            out,
+            "assertion failed: expected the question for the settings",
+        );
+    }
+    let given = |key: &str| {
+        let text = env::var(key).ok()?;
+        Some(serde_json::from_str(&text).expect("settings are JSON"))
+    };
+    let managed = given("FAKE_CLAUDE_ADMINISTRATOR").or(json_after(args, "--managed-settings"));
+    let user = given("FAKE_CLAUDE_USER_SETTINGS").unwrap_or_else(|| json!({}));
+    let own = json_after(args, "--settings").filter(|own| own.get("wrong").is_none());
+    let sources = [
+        ("userSettings", Some(user.clone())),
+        ("flagSettings", own),
+        ("policySettings", managed),
+    ];
+    let sources = sources
+        .into_iter()
+        .filter_map(|(source, settings)| Some(json!({"source": source, "settings": settings?})));
+    let sources: Vec<_> = sources.collect();
+    let answer = json!({"effective": user, "sources": sources});
+    let response =
+        json!({"subtype": "success", "request_id": question["request_id"], "response": answer});
+    write_json(
+        out,
+        json!({"type": "control_response", "response": response}),
+    )
+}
+
+pub(crate) fn selector_assertion_subsequence(mode: &str, tail: &[&str]) -> Vec<String> {
     let mut subseq = vec![
         "--print".to_string(),
         "--output-format".to_string(),
         "stream-json".to_string(),
         "--permission-mode".to_string(),
-        "bypassPermissions".to_string(),
+        mode.to_string(),
     ];
     if let Some(add_dirs) = expected_add_dirs() {
         subseq.push("--add-dir".to_string());
@@ -390,7 +446,13 @@ pub(crate) fn maybe_write_env_snapshot() {
     };
 
     let mut snapshot = String::new();
-    for key in ["CLAUDE_CONFIG_DIR", "HOME", "CLAUDE_CODE_EFFORT_LEVEL"] {
+    for key in [
+        "CLAUDE_CONFIG_DIR",
+        "HOME",
+        "CLAUDE_CODE_EFFORT_LEVEL",
+        "CLAUDE_CODE_TMPDIR",
+        "CLAUDE_CODE_SHELL",
+    ] {
         let value = env::var(key).unwrap_or_default();
         snapshot.push_str(key);
         snapshot.push('=');
@@ -401,5 +463,12 @@ pub(crate) fn maybe_write_env_snapshot() {
     // One line per snapshot entry, so the arguments are one JSON list.
     let args: Vec<String> = env::args().skip(1).collect();
     snapshot.push_str(&format!("ARGS={}\n", serde_json::json!(args)));
+    // The plugin of a run is gone after it.
+    let plugin = args.iter().position(|arg| arg == "--plugin-dir");
+    if let Some(plugin) = plugin.and_then(|at| args.get(at + 1)) {
+        let hooks = std::path::Path::new(plugin).join("hooks/hooks.json");
+        let hooks = fs::read_to_string(hooks).expect("the plugin has hooks");
+        snapshot.push_str(&format!("HOOKS={hooks}\n"));
+    }
     fs::write(path, snapshot).expect("write FAKE_CLAUDE_ENV_SNAPSHOT_PATH");
 }

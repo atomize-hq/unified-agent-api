@@ -3,7 +3,7 @@ use std::{
     path::PathBuf,
     pin::Pin,
     sync::{Arc, Mutex, PoisonError},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use claude_code::ClaudeStreamJsonEvent as Event;
@@ -15,14 +15,15 @@ use super::{
     launch_settings::LaunchSettings,
     mapping::{error_event, session_handle_facet, status_event, Mapper},
     outcome::Outcome,
+    protection::{self, protect},
     util::{
         build_fresh_run_print_request, parse_bool, preflight_allow_flag_support,
         render_backend_error_message, resolve_claude_effective_working_dir, startup_failure_spawn,
     },
     ClaudeCodeBackendConfig, AGENT_KIND, CLAUDE_EXEC_POLICY_PREFIX, EXT_ADD_DIRS_V1,
-    EXT_EXTERNAL_SANDBOX_V1, EXT_NON_INTERACTIVE, PINNED_EXTERNAL_SANDBOX_WARNING,
-    SESSION_HANDLE_ID_BOUND_BYTES, SESSION_HANDLE_OVERSIZE_WARNING,
-    SUPPORTED_EXTENSION_KEYS_DEFAULT, SUPPORTED_EXTENSION_KEYS_EXTERNAL_SANDBOX_OPT_IN,
+    EXT_EXTERNAL_SANDBOX_V1, EXT_NON_INTERACTIVE, SESSION_HANDLE_ID_BOUND_BYTES,
+    SESSION_HANDLE_OVERSIZE_WARNING, SUPPORTED_EXTENSION_KEYS_DEFAULT,
+    SUPPORTED_EXTENSION_KEYS_EXTERNAL_SANDBOX_OPT_IN,
 };
 use crate::{
     backend_harness::{
@@ -34,6 +35,7 @@ use crate::{
 };
 
 use super::super::{
+    run_options::{Protection, Warning},
     session_selectors::{
         parse_session_fork_v1, parse_session_resume_v1, validate_resume_fork_mutual_exclusion,
         SessionSelectorV1, EXT_SESSION_FORK_V1, EXT_SESSION_RESUME_V1,
@@ -56,8 +58,8 @@ pub(super) struct ClaudeHarnessAdapter {
 
 #[derive(Clone, Debug)]
 pub(super) struct ClaudeExecPolicy {
-    pub(super) non_interactive: bool,
     pub(super) external_sandbox: bool,
+    pub(super) protection: Protection,
     pub(super) resume: Option<SessionSelectorV1>,
     pub(super) fork: Option<SessionSelectorV1>,
     pub(super) resolved_working_dir: Option<PathBuf>,
@@ -75,7 +77,7 @@ pub(super) struct ClaudeBackendCompletion {
 
 #[derive(Debug)]
 pub(super) enum ClaudeBackendEvent {
-    ExternalSandboxWarning,
+    Warning(Warning),
     Stream(claude_code::ClaudeStreamJsonEvent),
     TerminalError { message: String },
 }
@@ -92,7 +94,13 @@ pub(super) enum ClaudeBackendError {
     Spawn(claude_code::ClaudeCodeError),
     StreamParse(claude_code::ClaudeStreamJsonParseError),
     Completion(claude_code::ClaudeCodeError),
-    ExternalSandboxPreflight { message: String },
+    ExternalSandboxPreflight {
+        message: String,
+    },
+    /// Told before the run began.
+    NotStarted {
+        message: String,
+    },
     NoSession(Failure),
 }
 
@@ -151,12 +159,16 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
         &self,
         request: &AgentWrapperRunRequest,
     ) -> Result<Self::Policy, AgentWrapperError> {
-        let non_interactive_requested: Option<bool> = request
-            .extensions
-            .get(EXT_NON_INTERACTIVE)
-            .map(|value| parse_bool(value, EXT_NON_INTERACTIVE))
-            .transpose()?;
-        let non_interactive = non_interactive_requested.unwrap_or(true);
+        // Nobody can answer a question during `claude --print`.
+        let non_interactive = request.extensions.get(EXT_NON_INTERACTIVE);
+        let non_interactive = non_interactive.map(|value| parse_bool(value, EXT_NON_INTERACTIVE));
+        if !non_interactive.transpose()?.unwrap_or(true) {
+            return Err(AgentWrapperError::InvalidRequest {
+                message: format!(
+                    "{EXT_NON_INTERACTIVE} must be true: a claude_code run cannot ask for approval"
+                ),
+            });
+        }
 
         let contents = tool_contents::requested(request)?;
         lock(&self.mapper).contents = contents;
@@ -168,27 +180,16 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
             .transpose()?
             .unwrap_or(false);
 
-        if external_sandbox {
-            if non_interactive_requested == Some(false) {
-                return Err(AgentWrapperError::InvalidRequest {
-                    message: format!(
-                        "{EXT_EXTERNAL_SANDBOX_V1}=true must not be combined with {EXT_NON_INTERACTIVE}=false"
-                    ),
-                });
-            }
-
-            if request
-                .extensions
-                .keys()
-                .any(|key| key.starts_with(CLAUDE_EXEC_POLICY_PREFIX))
-            {
-                return Err(AgentWrapperError::InvalidRequest {
-                    message: format!(
-                        "{EXT_EXTERNAL_SANDBOX_V1}=true must not be combined with backend.claude_code.exec.* keys"
-                    ),
-                });
-            }
+        let mut keys = request.extensions.keys();
+        if external_sandbox && keys.any(|key| key.starts_with(CLAUDE_EXEC_POLICY_PREFIX)) {
+            return Err(AgentWrapperError::InvalidRequest {
+                message: format!(
+                    "{EXT_EXTERNAL_SANDBOX_V1}=true must not be combined with backend.claude_code.exec.* keys"
+                ),
+            });
         }
+        let host_allows = self.config.allow_external_sandbox_exec;
+        let protection = Protection::requested(request, host_allows, &[])?;
 
         let resume = request
             .extensions
@@ -216,13 +217,13 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
         };
 
         Ok(ClaudeExecPolicy {
-            non_interactive,
             external_sandbox,
+            protection,
             resume,
             fork,
             resolved_working_dir,
             add_dirs,
-            launch: LaunchSettings::requested(request)?,
+            launch: LaunchSettings::requested(request, protection.approval_hooks)?,
         })
     }
 
@@ -301,14 +302,15 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
             ..
         } = req;
         let ClaudeExecPolicy {
-            non_interactive,
             external_sandbox,
+            protection,
             resume,
             fork,
             resolved_working_dir,
             add_dirs,
             launch,
         } = policy;
+        let started_at = Instant::now();
         Box::pin(async move {
             let mut builder = claude_code::ClaudeClient::builder();
             if let Some(binary) = config.binary.as_ref() {
@@ -318,14 +320,11 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
                 builder = builder.claude_home(claude_home.clone());
             }
 
-            if let Some(dir) = resolved_working_dir {
-                builder = builder.working_dir(dir);
+            if let Some(dir) = &resolved_working_dir {
+                builder = builder.working_dir(dir.clone());
             }
 
-            let timeout = match effective_timeout {
-                Some(t) if t == Duration::ZERO => None,
-                other => other,
-            };
+            let timeout = effective_timeout.filter(|limit| !limit.is_zero());
             builder = builder.timeout(timeout);
 
             for (k, v) in &env {
@@ -335,7 +334,14 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
                 builder = builder.env(name, value);
             }
 
-            let client = builder.build();
+            let client = builder.clone().build();
+            let mut warnings = Vec::new();
+            if external_sandbox {
+                warnings.push(Warning::ExternalSandbox);
+            }
+            if protection.approval_hooks {
+                warnings.push(Warning::ApprovalHooks);
+            }
 
             let mut allow_dangerously_skip_permissions = false;
             if external_sandbox {
@@ -349,7 +355,7 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
                         Err(message) => {
                             return Ok(startup_failure_spawn(
                                 ClaudeBackendError::ExternalSandboxPreflight { message },
-                                true,
+                                &warnings,
                             ));
                         }
                     };
@@ -357,7 +363,6 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
 
             let mut print_req = build_fresh_run_print_request(
                 prompt,
-                non_interactive,
                 external_sandbox,
                 allow_dangerously_skip_permissions,
                 &add_dirs,
@@ -366,10 +371,34 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
             if let Some(model_id) = model_id {
                 print_req = print_req.model(model_id);
             }
-            print_req = print_req.setting_sources(launch.sources());
-            if let Some(settings) = launch.json() {
-                print_req = print_req.settings(settings);
+            let run = protection::Run {
+                protection,
+                external_sandbox,
+                launch: &launch,
+                working_dir: resolved_working_dir.as_deref(),
+                add_dirs: &add_dirs,
+            };
+            let protected = protect(run, &client, &custody, print_req, &mut warnings).await;
+            let (mut print_req, files) = match protected {
+                Ok(protected) => protected,
+                Err(err) if !warnings.is_empty() => {
+                    return Ok(startup_failure_spawn(err, &warnings));
+                }
+                Err(err) => return Err(err),
+            };
+            if let Some(files) = &files {
+                let shell = client.shell_for_sandbox();
+                for (name, value) in shell.into_iter().chain(files.env(protection)) {
+                    builder = builder.env(name, value);
+                }
             }
+            // One limit covers the questions and the run.
+            let left = timeout.map(|limit| limit.saturating_sub(started_at.elapsed()));
+            if let Some(timeout) = timeout.filter(|_| left == Some(Duration::ZERO)) {
+                let late = claude_code::ClaudeCodeError::Timeout { timeout };
+                return Err(ClaudeBackendError::Spawn(late));
+            }
+            let client = builder.timeout(left).build();
 
             print_req = print_req.fork_session(fork.is_some());
             let selector = resume.or(fork);
@@ -393,8 +422,9 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
                 .await
             {
                 Ok(handle) => handle,
-                Err(err) if external_sandbox => {
-                    return Ok(startup_failure_spawn(ClaudeBackendError::Spawn(err), true));
+                Err(err) if !warnings.is_empty() => {
+                    let err = ClaudeBackendError::Spawn(err);
+                    return Ok(startup_failure_spawn(err, &warnings));
                 }
                 Err(err) => return Err(ClaudeBackendError::Spawn(err)),
             };
@@ -427,21 +457,17 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
             let events: DynBackendEventStream<ClaudeBackendEvent, ClaudeBackendError> =
                 Box::pin(events.chain(last.filter_map(std::future::ready)));
 
-            let events = if external_sandbox {
-                Box::pin(
-                    stream::once(async move { Ok(ClaudeBackendEvent::ExternalSandboxWarning) })
-                        .chain(events),
-                )
-            } else {
-                events
-            };
+            let warnings = warnings
+                .into_iter()
+                .map(ClaudeBackendEvent::Warning)
+                .map(Ok);
+            let events = Box::pin(stream::iter(warnings.collect::<Vec<_>>()).chain(events));
 
             let completion = Box::pin(async move {
                 let _ = read_rx.await;
-                let status = handle
-                    .completion
-                    .await
-                    .map_err(ClaudeBackendError::Completion)?;
+                let status = handle.completion.await;
+                drop(files);
+                let status = status.map_err(ClaudeBackendError::Completion)?;
                 let outcome = lock(&outcome);
                 let failure = match &outcome.failure {
                     Some(failure) => Some(failure.clone()),
@@ -469,10 +495,8 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
 
     fn map_event(&self, event: Self::BackendEvent) -> Vec<AgentWrapperEvent> {
         let event = match event {
-            ClaudeBackendEvent::ExternalSandboxWarning => {
-                return vec![status_event(Some(
-                    PINNED_EXTERNAL_SANDBOX_WARNING.to_string(),
-                ))];
+            ClaudeBackendEvent::Warning(warning) => {
+                return vec![status_event(Some(warning.text().to_string()))];
             }
             ClaudeBackendEvent::Stream(event) => event,
             ClaudeBackendEvent::TerminalError { message } => {

@@ -11,6 +11,9 @@ use agent_api::{
     AgentWrapperErrorReason, AgentWrapperGateway, AgentWrapperKind, AgentWrapperRunRequest,
 };
 
+#[path = "support/fake_sandbox.rs"]
+mod fake_sandbox;
+
 /// The name of each agent, and the variable that tells its program where its home is.
 const AGENTS: [(&str, &str); 2] = [
     ("codex", "CODEX_HOME"),
@@ -32,7 +35,7 @@ fn program(folder: &Path, home: &str) -> std::path::PathBuf {
     let program = folder.join("agent");
     let seen = folder.join("seen");
     let script = format!(
-        "#!/bin/sh\nprintf '%s\\n' \"$PWD\" \"${home}\" \"$MARK\" >'{0}.new'\nmv '{0}.new' '{0}'\nexec sleep 60\n",
+        "#!/bin/sh\n[ \"$1\" = sandbox ] && exit 0\nprintf '%s\\n' \"$PWD\" \"${home}\" \"$MARK\" >'{0}.new'\nmv '{0}.new' '{0}'\nexec sleep 60\n",
         seen.display()
     );
     std::fs::write(&program, script).unwrap();
@@ -53,7 +56,11 @@ async fn program_home_folder_environment_and_time_limit_reach_the_run() {
             home: Some(home.clone()),
             default_working_dir: Some(work.clone()),
             default_timeout: Some(Duration::from_secs(2)),
-            env: [("MARK".to_string(), "marked".to_string())].into(),
+            env: [
+                ("MARK".to_string(), "marked".to_string()),
+                ("PATH".to_string(), fake_sandbox::path()),
+            ]
+            .into(),
             ..Default::default()
         };
         let mut gateway = AgentWrapperGateway::new();

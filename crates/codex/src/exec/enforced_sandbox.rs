@@ -87,6 +87,9 @@ pub(super) async fn enforce(
         keep_user_settings(&mut profile, &effective["sandbox_workspace_write"])?;
     }
     set(overrides, &profile)?;
+    if !client.cli_overrides.approval_hooks {
+        turn_off_approval_hooks(overrides, &answers)?;
+    }
     overrides.sandbox_mode = None;
     Ok(())
 }
@@ -125,6 +128,43 @@ fn set(overrides: &mut ResolvedCliOverrides, profile: &Value) -> Result<(), Code
         let setting = ConfigOverride::new(name, value);
         overrides.config_overrides.push(setting);
     }
+    Ok(())
+}
+
+/// A trusted `PermissionRequest` hook answers in the caller's place. With the approval policy `never` Codex still
+/// asks it about MCP tools, and then runs a tool that it would refuse.
+fn turn_off_approval_hooks(
+    overrides: &mut ResolvedCliOverrides,
+    answers: &Answers,
+) -> Result<(), CodexError> {
+    let Some(folders) = answers.hooks["data"].as_array() else {
+        return refuse(NO_ANSWER);
+    };
+    let hooks = folders
+        .iter()
+        .filter_map(|folder| folder["hooks"].as_array());
+    let hooks = hooks
+        .flatten()
+        .filter(|hook| hook["eventName"] == "permissionRequest" && hook["enabled"] != false);
+    // Codex takes the last `hooks.state` for all of the run's own, so it has to hold the others too.
+    let state = without_null(&answers.settings["config"]["hooks"]["state"]);
+    let mut state = state.as_object().cloned().unwrap_or_default();
+    let mut found = false;
+    for hook in hooks {
+        let (Some(key), Some(false)) = (hook["key"].as_str(), hook["isManaged"].as_bool()) else {
+            return refuse("an administrator has set a hook that answers permission questions");
+        };
+        state.entry(key).or_insert_with(|| json!({}))["enabled"] = json!(false);
+        found = true;
+    }
+    if !found {
+        return Ok(());
+    }
+    let Some(state) = crate::config_value(&Value::Object(state)) else {
+        return refuse("a hook that answers permission questions cannot be turned off");
+    };
+    let setting = ConfigOverride::new("hooks.state", state);
+    overrides.config_overrides.push(setting);
     Ok(())
 }
 
@@ -243,6 +283,7 @@ fn without_null(value: &Value) -> Value {
 struct Answers {
     settings: Value,
     limits: Value,
+    hooks: Value,
 }
 
 /// One short `codex app-server` with the run's settings, folder and environment. It opens no session.
@@ -314,7 +355,7 @@ async fn ask(
     }
 }
 
-/// The server ends when its input does, so the input stays open until both answers are there.
+/// The server ends when its input does, so the input stays open until all answers are there.
 async fn exchange(
     stdin: Option<ChildStdin>,
     stdout: UntilExit<ChildStdout>,
@@ -329,6 +370,7 @@ async fn exchange(
         json!({"jsonrpc": "2.0", "id": 1, "method": "config/read",
             "params": {"cwd": dir, "includeLayers": true}}),
         json!({"jsonrpc": "2.0", "id": 2, "method": "configRequirements/read"}),
+        json!({"jsonrpc": "2.0", "id": 3, "method": "hooks/list", "params": {"cwds": [dir]}}),
     ];
     for message in messages {
         stdin.write_all(format!("{message}\n").as_bytes()).await?;
@@ -337,7 +379,10 @@ async fn exchange(
 
     let mut answers = Answers::default();
     let mut lines = BufReader::new(stdout).lines();
-    while answers.settings.is_null() || answers.limits.is_null() {
+    while [&answers.settings, &answers.limits, &answers.hooks]
+        .iter()
+        .any(|answer| answer.is_null())
+    {
         let Some(line) = lines.next_line().await? else {
             break;
         };
@@ -347,6 +392,7 @@ async fn exchange(
         match message["id"].as_u64() {
             Some(1) => answers.settings = result.unwrap_or(Value::Bool(false)),
             Some(2) => answers.limits = result.unwrap_or(Value::Bool(false)),
+            Some(3) => answers.hooks = result.unwrap_or(Value::Bool(false)),
             _ => {}
         }
     }

@@ -14,7 +14,7 @@ use agent_api::{
 use serde_json::{json, Value};
 
 use super::{
-    bench::{Bench, Place, Route, Unknown},
+    bench::{Bench, Place, Route, Unknown, World},
     report::Report,
     script::{
         all_text, call_id, Call, Failure, Item, ModelRequest, Reply, Turn, CACHED_TOKENS,
@@ -25,6 +25,7 @@ use super::{
 };
 
 mod names;
+mod protection;
 mod settings;
 
 pub struct ClaudeCode;
@@ -153,6 +154,20 @@ impl Agent for ClaudeCode {
         }
     }
 
+    fn save_hooks(&self, world: &World, hooks: &[(&str, String)]) -> Result<(), String> {
+        let hooks = hooks.iter().map(|(event, command)| {
+            let hook = json!([{"hooks": [{"type": "command", "command": command}]}]);
+            (event.to_string(), hook)
+        });
+        let hooks: serde_json::Map<_, _> = hooks.collect();
+        protection::change_settings(world, |settings| settings["hooks"] = hooks.into())
+    }
+
+    fn needs_approval(&self) -> (Call, &'static str) {
+        let file = Call::WriteFile("../extra/approved.txt".into());
+        (file, "File created successfully")
+    }
+
     fn unknown_events(&self) -> &'static [Unknown] {
         &[
             Unknown {
@@ -185,7 +200,8 @@ impl Agent for ClaudeCode {
 
     fn own_checks(&self, bench: &Bench, report: &mut Report) -> Result<(), String> {
         settings::effort_words(bench, report)?;
-        settings::hooks(bench, report)
+        settings::hooks(bench, report)?;
+        protection::all(bench, report)
     }
 }
 

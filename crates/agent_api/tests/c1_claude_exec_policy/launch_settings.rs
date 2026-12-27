@@ -19,7 +19,7 @@ async fn launched(options: serde_json::Value) -> (BTreeMap<String, String>, Vec<
         ("FAKE_CLAUDE_SCENARIO", "claude_home_env_snapshot".into()),
         ("FAKE_CLAUDE_ENV_SNAPSHOT_PATH", snapshot.to_string_lossy()),
     ];
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = crate::fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         claude_home: Some(home.path().into()),
         env: env
@@ -36,7 +36,7 @@ async fn launched(options: serde_json::Value) -> (BTreeMap<String, String>, Vec<
     (seen, args)
 }
 
-fn after<'a>(args: &'a [String], flag: &str) -> Vec<&'a str> {
+pub fn after<'a>(args: &'a [String], flag: &str) -> Vec<&'a str> {
     let values = args.windows(2).filter(|pair| pair[0] == flag);
     values.map(|pair| pair[1].as_str()).collect()
 }
@@ -45,7 +45,10 @@ fn after<'a>(args: &'a [String], flag: &str) -> Vec<&'a str> {
 async fn a_run_leaves_the_project_out_and_brings_nothing_of_its_own() {
     let (env, args) = launched(json!({})).await;
     assert_eq!(after(&args, "--setting-sources"), ["user"]);
-    assert!(after(&args, "--settings").is_empty(), "{args:?}");
+    let settings = after(&args, "--settings");
+    let settings: serde_json::Value = serde_json::from_str(settings[0]).expect("JSON");
+    let names: Vec<_> = settings.as_object().expect("an object").keys().collect();
+    assert_eq!(names, ["sandbox"]);
     assert_eq!(env["CLAUDE_CODE_EFFORT_LEVEL"], "");
 }
 
@@ -75,16 +78,20 @@ async fn the_options_reach_new_resumed_and_forked_sessions() {
         let [settings] = settings[..] else {
             panic!("{session}: {args:?}")
         };
-        let settings: serde_json::Value = serde_json::from_str(settings).expect("JSON");
+        let mut settings: serde_json::Value = serde_json::from_str(settings).expect("JSON");
+        settings["sandbox"].take();
         let effort = json!({"CLAUDE_CODE_EFFORT_LEVEL": "low"});
-        assert_eq!(settings, json!({"language": "German", "env": effort}));
+        assert_eq!(
+            settings,
+            json!({"language": "German", "env": effort, "sandbox": null})
+        );
     }
 }
 
 #[tokio::test]
 async fn what_must_not_pass_is_refused_before_anything_starts() {
     let log = unique_temp_log_path("claude_launch_refused");
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = crate::fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         env: BTreeMap::from([(
             "FAKE_CLAUDE_INVOCATION_LOG".into(),

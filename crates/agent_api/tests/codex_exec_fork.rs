@@ -224,7 +224,7 @@ async fn a_fork_uses_the_hosts_model_unless_the_request_names_one() {
 #[tokio::test]
 async fn the_caller_gets_the_new_session_and_counts_that_include_the_old_one() {
     let folder = tempfile::tempdir().unwrap();
-    for (id, processes) in [(Some(SOURCE), 1), (None, 2)] {
+    for (id, processes) in [(Some(SOURCE), 2), (None, 3)] {
         let fork = Fork {
             scenario: "fork",
             id,
@@ -255,27 +255,28 @@ async fn the_caller_gets_the_new_session_and_counts_that_include_the_old_one() {
 #[tokio::test]
 async fn a_fork_of_nothing_fails_and_starts_no_session() {
     let folder = tempfile::tempdir().unwrap();
+    // The first of them is the test of the sandbox.
     for (scenario, id, message, programs) in [
-        ("resume_last_no_session", None, "no session found", 1),
+        ("resume_last_no_session", None, "no session found", 2),
         (
             "resume_last_lookup_fails",
             None,
             "codex app-server rpc error",
-            1,
+            2,
         ),
         (
             "resume_last_lookup_names_an_option",
             None,
             "codex app-server rpc error",
-            1,
+            2,
         ),
         (
             "resume_last_lookup_repeats_a_page",
             None,
             "codex app-server rpc error",
-            1,
+            2,
         ),
-        ("fork_not_found", Some(SOURCE), "session not found", 1),
+        ("fork_not_found", Some(SOURCE), "session not found", 2),
         ("fork", Some("--last"), "session not found", 0),
     ] {
         let fork = Fork {
@@ -333,16 +334,17 @@ async fn cancelling_a_fork_stops_its_process_and_keeps_its_name() {
     let ended = run(folder.path(), fork).await;
     assert!(ended.failure().ends_with("cancelled"));
     assert_eq!(ended.named(), ["child-session"]);
-    assert_eq!(ended.processes, [None]);
+    assert_eq!(ended.processes, [Some(0), None], "the sandbox, the run");
 }
 
 #[tokio::test]
 async fn the_time_limit_covers_a_fork_and_its_lookup() {
     let folder = tempfile::tempdir().unwrap();
     for (scenario, id, processes) in [
-        ("fork_hangs", Some(SOURCE), vec![None]),
-        ("fork_hangs", None, vec![Some(0), None]),
-        ("resume_last_lookup_hangs", None, vec![None]),
+        // The test of the sandbox is one of them, and is reported after a lookup.
+        ("fork_hangs", Some(SOURCE), vec![Some(0), None]),
+        ("fork_hangs", None, vec![Some(0), Some(0), None]),
+        ("resume_last_lookup_hangs", None, vec![None, Some(0)]),
     ] {
         let fork = Fork {
             scenario,

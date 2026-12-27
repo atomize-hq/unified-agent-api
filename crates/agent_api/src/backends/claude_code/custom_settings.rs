@@ -67,7 +67,7 @@ const REFUSED: &[&str] = &[
 
 /// The first two answered a permission question in a test of every hook of 2.1.274. The others are for
 /// questions too.
-const REFUSED_HOOKS: &[&str] = &[
+pub(super) const REFUSED_HOOKS: &[&str] = &[
     "PreToolUse",
     "PermissionRequest",
     "PermissionDenied",
@@ -75,9 +75,11 @@ const REFUSED_HOOKS: &[&str] = &[
     "ElicitationResult",
 ];
 
-/// The settings, or why the run is refused.
+/// The settings, or why the run is refused. `approval_hooks` lets hooks in that can answer a permission
+/// question.
 pub(super) fn requested(
     request: &AgentWrapperRunRequest,
+    approval_hooks: bool,
 ) -> Result<Map<String, Value>, AgentWrapperError> {
     let Some(settings) = OPTION.requested(request)? else {
         return Ok(Map::new());
@@ -86,7 +88,7 @@ pub(super) fn requested(
         if let Some(name) = REFUSED.iter().find(|refused| same(refused, name)) {
             return Err(OPTION.refused(name));
         }
-        if same("hooks", name) {
+        if same("hooks", name) && !approval_hooks {
             let mut hooks = keys(value);
             let refused =
                 hooks.find_map(|hook| REFUSED_HOOKS.iter().find(|refused| same(refused, hook)));
@@ -108,7 +110,7 @@ mod tests {
             extensions: [(EXT_CLAUDE_CONFIG_V1.to_string(), value)].into(),
             ..Default::default()
         };
-        requested(&request).map_err(|error| match error {
+        requested(&request, false).map_err(|error| match error {
             AgentWrapperError::InvalidRequest { message } => message,
             other => panic!("{other:?}"),
         })

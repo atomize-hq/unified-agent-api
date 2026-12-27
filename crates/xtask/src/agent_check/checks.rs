@@ -27,6 +27,7 @@ use super::{
         broken_line, counted, errors, failed_command, process, slow_caller, tool_events, tools,
         unknown_events,
     },
+    protection,
     report::{Report, Row},
     script::{call, say, Call, Script, SECRET_IN_ERROR},
     settings::{custom_settings, effort, project_settings, safety_levels},
@@ -53,9 +54,11 @@ const ON_EACH_ROUTE: [Section; 9] = [
     slow_caller,
     project_settings,
 ];
-const ONCE: [Section; 9] = [
+const ONCE: [Section; 11] = [
     |bench, report, _| effort(bench, report),
     |bench, report, _| safety_levels(bench, report),
+    |bench, report, _| protection::sandbox_unavailable(bench, report),
+    |bench, report, _| protection::approval_hooks(bench, report),
     |bench, report, _| custom_settings(bench, report),
     |bench, report, _| names::all(bench, report),
     |bench, report, _| unknown_events(bench, report),

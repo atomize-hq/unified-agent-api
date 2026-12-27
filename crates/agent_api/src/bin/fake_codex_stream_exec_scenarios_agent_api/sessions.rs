@@ -127,6 +127,7 @@ pub(super) fn serve(out: &mut impl Write) -> io::Result<()> {
                 let limits: serde_json::Value = serde_json::from_str(&limits)?;
                 serde_json::json!({"result": {"requirements": limits}})
             }
+            Some("hooks/list") => serde_json::json!({"result": {"data": []}}),
             Some("shutdown") => serde_json::json!({"result": {}}),
             other => panic!("an unattended lookup must not send {other:?}"),
         };

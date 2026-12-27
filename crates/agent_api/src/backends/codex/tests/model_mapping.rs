@@ -76,7 +76,7 @@ async fn spawn_and_drain(
                 add_dirs,
                 external_sandbox: false,
                 sandbox_mode: CodexSandboxMode::WorkspaceWrite,
-                enforce_sandbox: false,
+                protection: Default::default(),
                 resume,
                 fork: None,
                 launch: Default::default(),

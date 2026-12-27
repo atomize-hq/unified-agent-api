@@ -87,7 +87,7 @@ async fn exec_completion_stays_pending_until_buffered_events_are_drained() {
                 add_dirs: Vec::new(),
                 external_sandbox: false,
                 sandbox_mode: CodexSandboxMode::WorkspaceWrite,
-                enforce_sandbox: false,
+                protection: Default::default(),
                 resume: None,
                 fork: None,
                 launch: Default::default(),

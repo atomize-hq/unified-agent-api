@@ -81,9 +81,11 @@ const OTHER_HOOKS: &[&str] = &[
     "interrupt",
 ];
 
-/// The settings by top-level name, or why the run is refused.
+/// The settings by top-level name, or why the run is refused. `approval_hooks` lets hooks in that answer
+/// approval questions.
 pub(super) fn requested(
     request: &AgentWrapperRunRequest,
+    approval_hooks: bool,
 ) -> Result<BTreeMap<String, Value>, AgentWrapperError> {
     let Some(settings) = OPTION.requested(request)? else {
         return Ok(BTreeMap::new());
@@ -94,7 +96,7 @@ pub(super) fn requested(
         if name.is_empty() || !name.bytes().all(plain) {
             return Err(OPTION.invalid("must have only plain names at the top: a-z, 0-9 and _"));
         }
-        check(name, value)?;
+        check(name, value, approval_hooks)?;
         if codex::config_value(value).is_none() {
             // Without the name: it can be anything, also something pasted by mistake.
             return Err(OPTION.invalid("has a value that TOML cannot hold"));
@@ -103,7 +105,7 @@ pub(super) fn requested(
     Ok(settings.clone().into_iter().collect())
 }
 
-fn check(name: &str, value: &Value) -> Result<(), AgentWrapperError> {
+fn check(name: &str, value: &Value, approval_hooks: bool) -> Result<(), AgentWrapperError> {
     if let Some(name) = REFUSED.iter().find(|refused| same(refused, name)) {
         return Err(OPTION.refused(name));
     }
@@ -120,7 +122,7 @@ fn check(name: &str, value: &Value) -> Result<(), AgentWrapperError> {
                 return Err(OPTION.refused("agents.<name>.config_file"));
             }
         }
-        "hooks" => hooks(value)?,
+        "hooks" => hooks(value, approval_hooks)?,
         owner if TOOL_OWNERS.contains(&owner) => {
             if let Some(name) = find(value, TOOL_APPROVAL) {
                 return Err(OPTION.refused(&format!("{name} in {owner}")));
@@ -134,14 +136,18 @@ fn check(name: &str, value: &Value) -> Result<(), AgentWrapperError> {
 /// A `PermissionRequest` hook answers Codex's approval questions in place of the caller. Then the
 /// model's own command can leave the sandbox. Codex runs it only when it is trusted and turned on, so
 /// neither may come from here, for a hook from any source.
-fn hooks(value: &Value) -> Result<(), AgentWrapperError> {
+fn hooks(value: &Value, approval_hooks: bool) -> Result<(), AgentWrapperError> {
     const FOLDERS: &[&str] = &["managed_dir", "windows_managed_dir"];
+    let approval = Some(&"PermissionRequest").filter(|_| !approval_hooks);
     for key in keys(value) {
-        for name in ["PermissionRequest"].iter().chain(FOLDERS) {
+        for name in approval.into_iter().chain(FOLDERS) {
             if same(name, key) {
                 return Err(OPTION.refused(&format!("hooks.{name}")));
             }
         }
+    }
+    if approval_hooks {
+        return Ok(());
     }
     let states = value.as_object().into_iter().flatten();
     for (_, state) in states.filter(|(name, _)| same("state", name)) {

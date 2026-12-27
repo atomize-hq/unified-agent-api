@@ -6,6 +6,10 @@ fn main() -> io::Result<()> {
         std::fs::write(marker, b"spawned")?;
     }
     let args: Vec<_> = std::env::args().collect();
+    // The test of the sandbox before a run.
+    if args.get(1).is_some_and(|arg| arg == "sandbox") {
+        return Ok(());
+    }
     assert!(args.iter().any(|a| a == "exec"));
     assert!(args.iter().any(|a| a == "--json"));
     let resumed = args.iter().position(|a| a == "resume");

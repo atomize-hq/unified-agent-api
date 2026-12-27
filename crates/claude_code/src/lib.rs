@@ -35,8 +35,7 @@ mod stream_json;
 pub mod wrapper_coverage_manifest;
 
 pub use builder::ClaudeClientBuilder;
-pub use client::ClaudeClient;
-pub use client::ClaudeSetupTokenSession;
+pub use client::{ClaudeClient, ClaudeSetupTokenSession, InstalledPlugin};
 pub use commands::command::ClaudeCommandRequest;
 pub use commands::doctor::ClaudeDoctorRequest;
 pub use commands::mcp::{

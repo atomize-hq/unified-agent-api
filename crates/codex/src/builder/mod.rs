@@ -314,6 +314,14 @@ impl CodexClientBuilder {
         self
     }
 
+    /// Only next to [`Self::enforce_sandbox`]: lets the user's trusted `PermissionRequest` hooks answer in the
+    /// caller's place. Codex then runs an MCP tool that it would refuse. Off by default: such a hook is turned
+    /// off for the run. Other hooks always keep working.
+    pub fn approval_hooks(mut self, allow: bool) -> Self {
+        self.cli_overrides.approval_hooks = allow;
+        self
+    }
+
     /// Lets Codex write in the working folder (`--sandbox workspace-write`) unless sandbox or approval
     /// options are set. It is named after a flag that Codex 0.156.1 no longer has.
     pub fn full_auto(mut self, enable: bool) -> Self {

@@ -15,7 +15,10 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::{
     backend_harness::{BackendSpawn, EventObservabilitySignal, DEFAULT_EVENT_CHANNEL_CAPACITY},
-    backends::spawn_path::resolve_effective_working_dir,
+    backends::{
+        run_options::{Protection, Warning},
+        spawn_path::resolve_effective_working_dir,
+    },
     AgentWrapperErrorReason,
 };
 
@@ -61,7 +64,7 @@ pub(super) struct ExecFlowRequest {
     pub(super) add_dirs: Vec<PathBuf>,
     pub(super) external_sandbox: bool,
     pub(super) sandbox_mode: super::CodexSandboxMode,
-    pub(super) enforce_sandbox: bool,
+    pub(super) protection: Protection,
     pub(super) launch: super::launch_settings::LaunchSettings,
     pub(super) continued: Option<Continued>,
     pub(super) prompt: String,
@@ -205,6 +208,7 @@ fn map_sandbox_mode(mode: &super::CodexSandboxMode) -> codex::SandboxMode {
 
 pub(super) async fn spawn_exec_flow(
     req: ExecFlowRequest,
+    warnings: &mut Vec<Warning>,
 ) -> Result<
     BackendSpawn<super::CodexBackendEvent, super::CodexBackendCompletion, super::CodexBackendError>,
     super::CodexBackendError,
@@ -218,8 +222,8 @@ pub(super) async fn spawn_exec_flow(
         termination,
         add_dirs,
         external_sandbox,
-        sandbox_mode,
-        enforce_sandbox,
+        mut sandbox_mode,
+        protection,
         launch,
         continued,
         prompt,
@@ -240,10 +244,8 @@ pub(super) async fn spawn_exec_flow(
         .color_mode(codex::ColorMode::Never)
         // Otherwise the wrapper picks the effort itself, over the settings of the user and the caller.
         .auto_reasoning_defaults(false)
-        .sandbox_mode(map_sandbox_mode(&sandbox_mode))
         // Nobody can answer a question during a run.
-        .approval_policy(codex::ApprovalPolicy::Never)
-        .enforce_sandbox(enforce_sandbox);
+        .approval_policy(codex::ApprovalPolicy::Never);
 
     if external_sandbox {
         builder = builder.dangerously_bypass_approvals_and_sandbox(true);
@@ -292,6 +294,28 @@ pub(super) async fn spawn_exec_flow(
         }
     }
 
+    let sandboxed = !external_sandbox && sandbox_mode != super::CodexSandboxMode::DangerFullAccess;
+    if sandboxed {
+        let client = builder.clone().build();
+        let check = client.check_sandbox_with_custody(&env, &working_dir, &custody);
+        match budget.bounds(&custody, check).await? {
+            Ok(()) => {}
+            Err(CodexError::SandboxUnavailable { .. }) if protection.run_without_sandbox => {
+                sandbox_mode = super::CodexSandboxMode::DangerFullAccess;
+                warnings.push(Warning::NoSandbox);
+            }
+            Err(error) => return Err(super::CodexBackendError::Exec(error.into())),
+        }
+    }
+    // Saved allow rules and approval hooks must not open a sandbox that the caller chose.
+    let enforced = protection.level.is_some()
+        && !external_sandbox
+        && sandbox_mode != super::CodexSandboxMode::DangerFullAccess;
+    builder = builder
+        .sandbox_mode(map_sandbox_mode(&sandbox_mode))
+        .enforce_sandbox(enforced)
+        .approval_hooks(protection.approval_hooks);
+
     let has_add_dirs = !add_dirs.is_empty();
     if has_add_dirs {
         let probe_client = builder.clone().build();
@@ -334,7 +358,7 @@ pub(super) async fn spawn_exec_flow(
             Some(id)
         }
     };
-    let budgeted = looked_up || enforce_sandbox;
+    let budgeted = looked_up || enforced;
     builder = builder.timeout(match effective_timeout {
         Some(limit) if !budgeted => limit,
         _ => Duration::ZERO,

@@ -35,8 +35,15 @@ async fn resume(
         .unwrap()
 }
 
-/// How each process of the attempt ended, in the order the run owned them.
+/// How each process of the attempt ended: the lookup, then the run. Between them comes the test of the
+/// sandbox, which passed and is left out here. Windows has none.
 async fn finish(run: AgentWrapperRunControl) -> (Result<(), String>, Vec<Option<i32>>) {
+    finish_with(run, 1).await
+}
+async fn finish_with(
+    run: AgentWrapperRunControl,
+    sandbox_test: usize,
+) -> (Result<(), String>, Vec<Option<i32>>) {
     let processes = run.cancel.process_settlement().unwrap();
     let (_, completion) = tokio::time::timeout(STREAM_TIMEOUT * 2, async {
         tokio::join!(run.handle.events.collect::<Vec<_>>(), run.handle.completion)
@@ -52,10 +59,12 @@ async fn finish(run: AgentWrapperRunControl) -> (Result<(), String>, Vec<Option<
     assert!(processes.acknowledged);
     assert_eq!(processes.closed_before_any_spawn, Some(false));
     let ends = processes.observations.unwrap();
-    (
-        outcome,
-        ends.iter().map(|end| end.status.unwrap().code()).collect(),
-    )
+    let ends = ends.iter().map(|end| end.status.unwrap().code());
+    let mut ends: Vec<_> = ends.collect();
+    if !cfg!(windows) {
+        assert_eq!(ends.remove(sandbox_test), Some(0));
+    }
+    (outcome, ends)
 }
 
 #[tokio::test]
@@ -111,7 +120,8 @@ async fn refuses_another_session(selector: serde_json::Value, programs: usize) {
         Box::pin(futures_util::stream::empty()),
     );
     let events = tokio::spawn(events.collect::<Vec<_>>());
-    let (outcome, ends) = finish(run).await;
+    // A run by id has no lookup before the test.
+    let (outcome, ends) = finish_with(run, programs - 1).await;
     assert_eq!(ends.len(), programs);
     assert_ne!(ends[programs - 1], Some(0));
     assert_eq!(
