@@ -407,7 +407,7 @@ impl BackendHarnessAdapter for ClaudeHarnessAdapter {
                 external_sandbox,
                 launch: &launch,
                 working_dir: resolved_working_dir.as_deref(),
-                add_dirs: &add_dirs,
+                add_dirs,
             };
             let protected =
                 protect(run, &mut builder, limit, &custody, print_req, &mut warnings).await;

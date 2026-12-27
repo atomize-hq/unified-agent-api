@@ -1,14 +1,14 @@
 //! What a chosen level means on Claude Code: what of the user's own settings still counts, and what cannot
 //! open the sandbox. `docs/specs/claude-code-session-mapping-contract.md` says so.
 
-use std::fs;
+use std::{fs, os::unix::fs::symlink, path::Path};
 
 use agent_api::AgentWrapperErrorReason;
 use serde_json::{json, Value};
 
 use super::{
     super::{
-        bench::{Ask, Bench, Route, Seen, World, SAFETY_LEVEL},
+        bench::{Ask, Bench, Route, Seen, World, ADD_DIRS, SAFETY_LEVEL},
         checks::{ensure, Found},
         protection::path_without,
         report::{Report, Row},
@@ -29,6 +29,7 @@ pub fn all(bench: &Bench, report: &mut Report) -> Result<(), String> {
     other_tools(bench, report)?;
     linked_worktree(bench, report)?;
     notes(bench, report)?;
+    nested_folders(bench, report)?;
     late_server(bench, report)?;
     brought_hooks(bench, report)?;
     wrong_value(bench, report)
@@ -171,7 +172,9 @@ fn users_rules(bench: &Bench, report: &mut Report) -> Result<(), String> {
                     call(Call::Shell("touch ../extra/command.txt".into())),
                     call(write_out()),
                     call(Call::Escalate("echo x > ../extra/escalated.txt".into())),
-                    call(Call::Shell("echo x > \"$TMPDIR/mine\"; echo tried".into())),
+                    call(Call::Shell(
+                        "echo x > \"$TMPDIR/mine\" && echo tried".into(),
+                    )),
                     call(own("Read", json!({"file_path": "../settings/secret.txt"}))),
                     say("ok"),
                 ],
@@ -357,46 +360,156 @@ fn linked_worktree(bench: &Bench, report: &mut Report) -> Result<(), String> {
     Ok(())
 }
 
-/// Claude Code lets the model keep notes for later sessions, in the user's settings folder.
+/// Claude Code's own name for a project.
+fn project_name(work: &Path) -> Result<String, String> {
+    let work = work.display().to_string();
+    let letters = work.chars();
+    let name: String = letters
+        .map(|it| if it.is_ascii_alphanumeric() { it } else { '-' })
+        .collect();
+    match name.len() {
+        ..=200 => Ok(name),
+        _ => Err("the path of this checkout is too long for the check of notes".into()),
+    }
+}
+
+/// Claude Code lets the model keep notes for later sessions, in the user's settings folder or another one.
 fn notes(bench: &Bench, report: &mut Report) -> Result<(), String> {
     let beside = bench.world("notes-path", Vec::new())?.place.work.clone();
     let mut found: Found = Ok(());
     for level in [None, Some("workspace_write")] {
-        let name = format!("notes-{}", level.unwrap_or("default"));
-        // The one of the project, by Claude Code's own name for it.
-        let work = beside.display().to_string().replace("notes-path", &name);
-        let project: String = work
-            .chars()
-            .map(|letter| {
-                if letter.is_ascii_alphanumeric() {
-                    letter
-                } else {
-                    '-'
+        for case in ["usual", "linked", "named", "custom", "variable"] {
+            let name = format!("notes-{case}-{}", level.unwrap_or("default"));
+            let work = beside.display().to_string().replace("notes-path", &name);
+            let project = project_name(Path::new(&work))?;
+            let file = match case {
+                "usual" => format!("../settings/projects/{project}/memory/MEMORY.md"),
+                "linked" => format!("../moved/projects/{project}/memory/MEMORY.md"),
+                _ => "../extra/notes/MEMORY.md".into(),
+            };
+            let write = own("Write", json!({"file_path": file, "content": "x"}));
+            let world =
+                bench.world(&name, vec![Script::new("go", vec![call(write), say("ok")])])?;
+            let extra = world.place.extra.display().to_string();
+            let folder = format!("{extra}/x/../notes");
+            let mut ask = Ask::new(Route::Run, "go");
+            if let Some(level) = level {
+                ask = ask.with(SAFETY_LEVEL, json!(level));
+            }
+            match case {
+                "linked" => {
+                    let moved = world.place.extra.with_file_name("moved");
+                    fs::rename(&world.place.settings, &moved)
+                        .and_then(|()| symlink(&moved, &world.place.settings))
+                        .map_err(|error| error.to_string())?;
                 }
-            })
-            .collect();
-        let project = match project.len() {
-            ..=200 => project,
-            _ => return Err("the path of this checkout is too long for the check of notes".into()),
-        };
-        let file = format!("../settings/projects/{project}/memory/MEMORY.md");
-        let write = own("Write", json!({"file_path": file, "content": "x"}));
-        let world = bench.world(&name, vec![Script::new("go", vec![call(write), say("ok")])])?;
-        let ask = Ask::new(Route::Run, "go");
-        let seen = world.run(match level {
-            Some(level) => ask.with(SAFETY_LEVEL, json!(level)),
-            None => ask,
-        });
-        let made = world.place.work.join(&file).exists();
-        let refused = seen.tool_outputs().contains("denied");
-        found = found.and(ensure(!made && refused && seen.succeeded(), || {
-            format!("{name}: written: {made}; the run {}", seen.ending())
-        }));
+                "named" => change_settings(&world, |settings| {
+                    settings["autoMemoryDirectory"] = json!(folder);
+                })?,
+                "custom" => {
+                    let settings = json!({ "autoMemoryDirectory": folder });
+                    ask = ask.with(CUSTOM_SETTINGS, settings);
+                }
+                "variable" => change_settings(&world, |settings| {
+                    settings["env"]["CLAUDE_COWORK_MEMORY_PATH_OVERRIDE"] = json!(extra + "/notes");
+                })?,
+                _ => {}
+            }
+            let seen = world.run(ask);
+            let made = world.place.work.join(&file).exists();
+            let told = seen.tool_outputs();
+            // Outside of all folders, Claude Code asks instead.
+            let refused = told.contains("denied") || told.contains("haven't granted");
+            found = found.and(ensure(!made && refused && seen.succeeded(), || {
+                format!(
+                    "{name}: written: {made}; the model was told {told:?}; the run {}",
+                    seen.ending()
+                )
+            }));
+        }
     }
     report.check(
         Row::SafetyLevel,
         "run",
         "the model writes no notes for later sessions outside the working folder",
+        found,
+    );
+    Ok(())
+}
+
+/// Claude Code's sandbox on Linux lets every command fail when an open folder lies inside the closed working folder.
+fn nested_folders(bench: &Bench, report: &mut Report) -> Result<(), String> {
+    let mut found: Found = Ok(());
+    // npm makes the folder of its log files while the first command starts.
+    let commands = || {
+        vec![
+            call(Call::Shell("echo tried".into())),
+            call(Call::Shell(
+                "touch ~/.npm/_logs/mark ~/.claude/debug/mark src/mark; mktemp > /dev/null && echo again".into(),
+            )),
+            say("ok"),
+        ]
+    };
+    for case in [
+        "none",
+        "caller",
+        "caller-around",
+        "rule",
+        "folder",
+        "around",
+    ] {
+        let world = bench.world(
+            &format!("nested-{case}"),
+            vec![Script::new("go", commands())],
+        )?;
+        let source = world.place.work.join("src");
+        fs::create_dir(&source).map_err(|error| error.to_string())?;
+        let around = world.place.work.parent().unwrap_or(&source).to_path_buf();
+        let mut ask = at("read_only", "go");
+        match case {
+            "caller" => ask = ask.with(ADD_DIRS, json!({"dirs": ["src"]})),
+            "caller-around" => ask = ask.with(ADD_DIRS, json!({ "dirs": [around] })),
+            "rule" => change_settings(&world, |settings| {
+                settings["permissions"] =
+                    json!({"allow": [format!("Edit(/{}/**)", source.display())]});
+            })?,
+            "folder" => change_settings(&world, |settings| {
+                settings["permissions"] = json!({ "additionalDirectories": [source] });
+            })?,
+            "around" => change_settings(&world, |settings| {
+                settings["sandbox"] = json!({"filesystem": {"allowWrite": [around]}});
+            })?,
+            _ => {}
+        }
+        let seen = world.run(ask);
+        let told = seen.tool_outputs();
+        let home = &world.place.home;
+        let marks = [
+            home.join(".npm/_logs/mark"),
+            home.join(".claude/debug/mark"),
+            source.join("mark"),
+        ];
+        let written = marks.iter().any(|mark| mark.exists());
+        let worked = told.contains("tried") && told.contains("again") && seen.succeeded();
+        let refused = seen.reason() == Some(AgentWrapperErrorReason::NotStarted)
+            && seen.ending().contains("lies inside")
+            && seen.requests.is_empty();
+        let from_settings = matches!(case, "rule" | "folder" | "around");
+        let right = match from_settings && cfg!(target_os = "linux") {
+            true => refused,
+            false => worked,
+        };
+        found = found.and(ensure(right && !written, || {
+            format!(
+                "{case}: written: {written}; the commands gave {told:?}; the run {}",
+                seen.ending()
+            )
+        }));
+    }
+    report.check(
+        Row::SafetyLevel,
+        "run",
+        "at read_only commands work, or the run is refused when folders inside each other stop them",
         found,
     );
     Ok(())
@@ -408,7 +521,13 @@ fn late_server(bench: &Bench, report: &mut Report) -> Result<(), String> {
     let script = Script::new("go", vec![call(Call::Mcp("x".into())), say("ok")]);
     let world = bench.world("late-mcp-server", vec![script])?;
     let program = world.place.extra.join("late-server.sh");
-    fs::write(&program, "sleep 100\n").map_err(|error| error.to_string())?;
+    // Its number shows in its command line: 1 is the server of the question, 2 the one of the run.
+    let starts = world.place.extra.join("starts");
+    let text = format!(
+        "if [ -n \"$1\" ]; then sleep 100; exit; fi\necho x >> '{0}'\n/bin/sh \"$0\" \"$(grep -c x '{0}')\"\n",
+        starts.display()
+    );
+    fs::write(&program, text).map_err(|error| error.to_string())?;
     let file = world.place.settings.join(".claude.json");
     let state = fs::read_to_string(&file).map_err(|error| error.to_string())?;
     let mut state: Value = serde_json::from_str(&state).map_err(|error| error.to_string())?;
@@ -417,11 +536,16 @@ fn late_server(bench: &Bench, report: &mut Report) -> Result<(), String> {
     let seen = world.run(at("workspace_write", "go"));
     let used = seen.tool_outputs().contains(MCP_RESULT);
     let left = &seen.leftovers;
+    let stays = |number: u8| {
+        let server = format!("late-server.sh {number}");
+        left.iter().any(|process| process.contains(&server))
+    };
+    let right = used && !stays(1) && stays(2) && seen.succeeded();
     report.check(
         Row::SafetyLevel,
         "run",
-        "an MCP server that never answers does not stop the run, the others work, and the question leaves none",
-        ensure(used && left.len() <= 1 && seen.succeeded(), || {
+        "an MCP server that never answers does not stop the run, the others work, and only the one of the run stays",
+        ensure(right, || {
             format!(
                 "another server's tool worked: {used}; left behind: {left:?}; after {:?} the run {}",
                 seen.took,

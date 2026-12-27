@@ -65,15 +65,15 @@ fn read_only_closes_each_folder_that_was_open() {
         .env("CLAUDE_CONFIG_DIR", path("config"))
         .env("TMPDIR", path("temp"))
         .build();
-    let (work, added) = (home.join("work"), [home.join("added")]);
+    let (work, added) = (home.join("work"), vec![home.join("added")]);
     let run = Run {
         protection: Protection::default(),
         external_sandbox: false,
         launch: &LaunchSettings::default(),
         working_dir: Some(&work),
-        add_dirs: &added,
+        add_dirs: added,
     };
-    let closed = open_folders(&run, &answer, &client);
+    let closed = open_folders(&run, &answer, &client).names();
     let mut names = vec![
         "work",
         "added",
@@ -94,10 +94,103 @@ fn read_only_closes_each_folder_that_was_open() {
         let same = |folder: &String| Path::new(folder) == home.join(name);
         assert!(closed.iter().any(same), "{name} is not in {closed:?}");
     }
-    let beside = |folder: &String| fs::canonicalize(folder).unwrap() == home.join("beside");
+    let beside = |folder: &String| {
+        fs::canonicalize(folder).is_ok_and(|folder| folder == home.join("beside"))
+    };
+    // Claude Code makes these during the run.
+    assert!(closed.contains(&path(".npm/_logs")));
     assert!(closed.iter().any(beside), "{closed:?}");
     assert!(!closed.contains(&path("not-there")));
     assert!(!closed.contains(&path("temp/other")));
+}
+
+/// Those that Claude Code cannot close together. A repository in the working folder is always there and no reason.
+#[cfg(target_os = "linux")]
+#[test]
+fn read_only_works_with_folders_apart_only() {
+    let place = tempfile::tempdir().unwrap();
+    let place = place.path().canonicalize().unwrap();
+    for name in ["work/.git", "work/src", "worker", "temp"] {
+        fs::create_dir_all(place.join(name)).unwrap();
+    }
+    std::os::unix::fs::symlink(place.join("work/src"), place.join("link")).unwrap();
+    let work = place.join("work");
+    let dirs = ["work/src", "link", "worker", "", "work"].map(|name| place.join(name));
+    let apart = folders::apart(dirs.to_vec(), Some(&work));
+    assert_eq!(apart, [place.join("worker"), place.join("work")]);
+
+    let conflict = |home: &str, temp: &str, rule: &str| {
+        let client = claude_code::ClaudeClient::builder()
+            .env("HOME", place.join(home).display().to_string())
+            .env("TMPDIR", place.join("temp").display().to_string())
+            .build();
+        let run = Run {
+            protection: Protection::default(),
+            external_sandbox: false,
+            launch: &LaunchSettings::default(),
+            working_dir: Some(&work),
+            add_dirs: vec![place.join("worker")],
+        };
+        let rule = format!("Edit(/{}/**)", place.join(rule).display());
+        let answer = json!({"sources": [
+            {"source": "userSettings", "settings": {"permissions": {"allow": [rule]}}}]});
+        let open = open_folders(&run, &answer, &client);
+        open.conflict(run.working_dir, &place.join(temp)).is_some()
+    };
+    assert!(!conflict("worker", "temp", "worker"));
+    assert!(!conflict("worker", "temp", "work"));
+    assert!(!conflict("worker", "temp", "work/not-there"));
+    for (home, temp, rule) in [
+        ("work", "temp", "worker"),
+        ("worker", "work/temp", "worker"),
+        ("worker", "temp", "work/src"),
+        ("worker", "temp", "link"),
+        ("worker", "temp", ""),
+    ] {
+        assert!(conflict(home, temp, rule), "{home} {temp} {rule}");
+    }
+}
+
+/// Every folder Claude Code can keep notes in, by each of its names.
+#[cfg(unix)]
+#[test]
+fn no_level_lets_the_model_write_notes_for_later_sessions() {
+    let place = tempfile::tempdir().unwrap();
+    let place = place.path().canonicalize().unwrap();
+    fs::create_dir(place.join("real")).unwrap();
+    std::os::unix::fs::symlink(place.join("real"), place.join("config")).unwrap();
+    let path = |name: &str| place.join(name).display().to_string();
+    let client = claude_code::ClaudeClient::builder()
+        .env("HOME", path("home"))
+        .env("CLAUDE_CONFIG_DIR", path("config"))
+        .env("CLAUDE_COWORK_MEMORY_PATH_OVERRIDE", path("outer"))
+        .env("CLAUDE_CODE_REMOTE_MEMORY_DIR", "")
+        .build();
+    let named = |source: &str, folder: &str| json!({"source": source, "settings": {"autoMemoryDirectory": folder}});
+    let answer = json!({"sources": [
+        named("userSettings", "~/notes"),
+        named("projectSettings", "not/absolute"),
+        named("flagSettings", &path("x/../flag/")),
+        named("policySettings", &path("config/policy")),
+        json!({"source": "localSettings", "settings": {"env": {
+            "CLAUDE_COWORK_MEMORY_PATH_OVERRIDE": path("cowork"), "CLAUDE_CODE_REMOTE_MEMORY_DIR": path("remote")}}}),
+    ]});
+    let expected = [
+        "config/projects",
+        "real/projects",
+        "config/agent-memory",
+        "real/agent-memory",
+        "remote/projects",
+        "remote/agent-memory",
+        "home/notes",
+        "flag",
+        "config/policy",
+        "real/policy",
+        "cowork",
+        "outer",
+    ];
+    let expected = expected.map(|name| format!("Edit(/{}/**)", path(name)));
+    assert_eq!(memory_folders(&answer, &client), expected);
 }
 
 /// Without this a run would go on with the administrator's settings only, and the user's rules.

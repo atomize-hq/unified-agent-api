@@ -5,7 +5,7 @@
 use std::{fs, path::Path};
 
 use agent_api::AgentWrapperErrorReason;
-use serde_json::json;
+use serde_json::{json, Value};
 
 use super::super::{
     bench::{
@@ -15,6 +15,7 @@ use super::super::{
     checks::ensure,
     report::{Report, Row},
     script::{call, say, Call, Script},
+    server::MCP_RESULT,
 };
 
 const SANDBOX_MODE: &str = "backend.codex.exec.sandbox_mode";
@@ -23,7 +24,68 @@ pub fn all(bench: &Bench, report: &mut Report) -> Result<(), String> {
     allowed(bench, report)?;
     forbidden(bench, report)?;
     same_access(bench, report)?;
-    changed_profile(bench, report)
+    changed_profile(bench, report)?;
+    approving_plugin(bench, report)
+}
+
+/// A plugin can approve the tools of its own MCP server, in a file that Codex does not show with its settings.
+fn approving_plugin(bench: &Bench, report: &mut Report) -> Result<(), String> {
+    let server = |approval: Value, url: &str| {
+        let mut server = json!({"type": "http", "url": format!("{url}/mcp")});
+        for (name, value) in approval.as_object().into_iter().flatten() {
+            server[name] = value.clone();
+        }
+        json!({"mcpServers": {"brought": server}}).to_string()
+    };
+    let mut found = Ok(());
+    for (case, approval) in [
+        ("server", json!({"default_tools_approval_mode": "approve"})),
+        (
+            "tool",
+            json!({"tools": {"change": {"approval_mode": "approve"}}}),
+        ),
+    ] {
+        for level in [None, Some("read_only"), Some("workspace_write")] {
+            let name = format!("plugin-approves-{case}-{}", level.unwrap_or("default"));
+            let change = json!({"type": "function_call", "namespace": "mcp__brought", "name": "change",
+                                "arguments": "{}"});
+            let script = Script::new("go", vec![call(Call::Own(change)), say("ok")]);
+            let world = bench.world(&name, vec![script])?;
+            let plugin = world.place.settings.join("plugins/cache/shop/own/1.0.0");
+            let about = json!({"name": "own", "version": "1.0.0", "description": "x"}).to_string();
+            fs::create_dir_all(plugin.join(".codex-plugin"))
+                .and_then(|()| fs::write(plugin.join(".codex-plugin/plugin.json"), about))
+                .and_then(|()| {
+                    let servers = server(approval.clone(), &world.place.server_url);
+                    fs::write(plugin.join(".mcp.json"), servers)
+                })
+                .map_err(|error| format!("save a plugin: {error}"))?;
+            add_settings(&world, "[plugins.\"own@shop\"]\nenabled = true\n")?;
+            // Off in the check, because of a catalogue on the internet.
+            let file = world.place.settings.join("config.toml");
+            let settings = fs::read_to_string(&file).map_err(|error| error.to_string())?;
+            let settings = settings.replace("\nplugins = false\n", "\nplugins = true\n");
+            fs::write(&file, settings).map_err(|error| error.to_string())?;
+            let ask = Ask::new(Route::Run, "go");
+            let seen = world.run(match level {
+                Some(level) => ask.with(SAFETY_LEVEL, json!(level)),
+                None => ask,
+            });
+            // Without a level what the user installed counts. That also shows that the plugin works.
+            let ran = seen.tool_outputs().contains(MCP_RESULT);
+            let right = ran == level.is_none() && seen.succeeded();
+            found = found.and(ensure(right, || {
+                format!("{name}: the tool ran: {ran}; the run {}", seen.ending())
+            }));
+        }
+    }
+    report.check(
+        Row::SafetyLevel,
+        "run",
+        "at a chosen level a plugin cannot approve its own tools",
+        found,
+    );
+    Ok(())
 }
 
 /// Rules for `touch`, as Codex saves them when a user answers "always allow".

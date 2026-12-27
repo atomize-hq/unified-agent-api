@@ -82,9 +82,17 @@ What is said here about Claude Code was tested with 2.1.274 on Linux, except whe
   folder of the run's own, where commands can write, and those of its other sessions are closed. **It has only a
   fixed list of tools** (`--tools`), because others write without a question and outside the sandbox
   (`EnterWorktree`, `CronCreate`), and a new version can bring more. A sub-agent gets no copy of the project: a
-  hook of the run refuses it. Where the user turned all hooks off, there are no sub-agents instead.
+  hook of the run refuses it. Where the user turned all hooks off, or an administrator has settings of their own that
+  are merged with the run's, there are no sub-agents instead.
+- **At `read_only` the open folders must lie apart, on Linux.** When one lies inside another and both hold or are the
+  working folder, Claude Code's sandbox cannot start any command, and the run would still end as a success. An extra
+  folder of the request inside the working folder, or around it, is left out: it can be read anyway. Where the user's
+  settings open such a folder, for example with `Edit(src/**)`, or the working folder is the user's home, the run MUST
+  fail (`NotStarted`) and name both.
 - **The model writes no notes for later sessions** with its file tools, neither the project's memory nor that of an
-  agent, whether there is a level or not. Both are in the user's settings folder.
+  agent, whether there is a level or not. They are in the user's settings folder, or where `autoMemoryDirectory` or the
+  variables `CLAUDE_COWORK_MEMORY_PATH_OVERRIDE` and `CLAUDE_CODE_REMOTE_MEMORY_DIR` say. The backend MUST forbid each of
+  these folders, by its name and by its name without links.
 - `WebFetch` is not allowed at any of them. It reaches the network from outside the sandbox.
 - Managed settings that an administrator put on the computer replace the run's. The backend MUST read back what
   counts, and fail the run (`NotStarted`) when its own do not.
@@ -148,6 +156,35 @@ without `agent_api.exec.approval_hooks.v1`:
   Code in a plugin of the run;
 - **a plugin that names such a hook anywhere is turned off for the run, with its skills, agents and MCP servers.**
   So is one whose files cannot be read.
+
+With `agent_api.exec.approval_hooks.v1` they count. At `read_only` Claude Code asks no `PermissionRequest` hook, but a
+`PreToolUse` hook that says yes lets a tool of an MCP server run there too. No command left the sandbox.
+
+### Log files of MCP servers
+
+A run that starts MCP servers writes log files to `~/.cache/claude-cli-nodejs/<folder of the run>/mcp-logs-<server>/`,
+outside of `claude_home`. Claude Code 2.1.274 has no switch for it. This was accepted on 2026-12-27.
+
+- **Other users of the computer can read them** (mode 644). They hold, as plain text: the steps of the connection, the
+  server's address, the names of the tools called, the session id, the working folder, all that a server prints to
+  stderr, and the whole error text of a tool that failed.
+- They do not hold the prompt, the answer, the arguments of tools or what a tool that worked gave back. A key in the
+  address, the `Authorization` header and the values of a server's environment were hidden or not there.
+- Claude Code removes those older than its setting `cleanupPeriodDays`, 30 when not set, at most once a day, only in runs
+  that last longer than 5 seconds, and only for the folder of that run.
+- On Linux a caller can move them with `XDG_CACHE_HOME` in the backend's `env`. **That also moves the caches of the
+  commands and MCP servers of the run.** The wrapper does not set it by itself.
+- macOS was not tested. The program's code names `~/Library/Caches` there, and no variable.
+
+### Other files in the user's home
+
+Claude Code 2.1.274 writes these outside of `claude_home` too, and has no switch for them. **Nobody has accepted them,
+so `agent check claude_code` fails row 11.** Seen in the check:
+
+- `~/.npm/_logs/<time>-debug-0.log`: logs of npm. Claude Code runs `npm root --global` to look for a helper of its
+  sandbox. npm itself keeps the last 10.
+- `~/.config/anthropic` and `~/.claude/bridge-spawn`: empty folders.
+- `~/.config/git/ignore`: one line, `**/.claude/.cc-writes/`, in the user's global list of files that git ignores.
 
 ### What a caller should know
 

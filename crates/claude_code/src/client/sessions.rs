@@ -36,7 +36,8 @@ impl ClaudeClient {
         })
     }
 
-    pub(super) fn variable(&self, name: &str) -> Option<OsString> {
+    /// What Claude Code finds in an environment variable that is not empty.
+    pub fn variable(&self, name: &str) -> Option<OsString> {
         let own = self.env.get(name).map(OsString::from);
         own.or_else(|| env::var_os(name))
             .filter(|value| !value.is_empty())
@@ -102,6 +103,10 @@ fn holds_session(folder: &Path, project: &Path) -> bool {
 }
 
 fn is_session(file: &Path, project: &Path) -> bool {
+    // Opening a pipe could wait for ever.
+    if !file.is_file() {
+        return false;
+    }
     let Ok(file) = std::fs::File::open(file) else {
         return false;
     };
@@ -137,6 +142,13 @@ mod tests {
         assert!(sessions.to_string_lossy().ends_with("-a-work-1"));
         std::fs::create_dir_all(sessions.join("memory")).unwrap();
         assert!(!client(&work).has_session_to_continue());
+        #[cfg(unix)]
+        {
+            let pipe = sessions.join("pipe.jsonl");
+            let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+            assert!(made.unwrap().success());
+            assert!(!client(&work).has_session_to_continue());
+        }
         // None of these is a session that can go on.
         let file = sessions.join("id.jsonl");
         for (file, line) in [

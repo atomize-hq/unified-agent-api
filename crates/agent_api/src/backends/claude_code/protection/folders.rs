@@ -7,26 +7,84 @@ use std::{
 use claude_code::ClaudeClient;
 use serde_json::Value;
 
-use super::{from_anywhere, saved, texts, Run};
+use super::{from_anywhere, real, saved, texts, Run};
 
 /// Claude Code's sandbox always opens these, beside the working folder and its own temporary one.
 const OPEN_IN_HOME: &[&str] = &[".npm/_logs", ".claude/debug"];
 const ALWAYS_OPEN: &[&str] = &["/tmp/claude", "/private/tmp/claude"];
 
-/// Every folder that commands could write in.
-pub(super) fn open_folders(run: &Run<'_>, answer: &Value, client: &ClaudeClient) -> Vec<String> {
-    let mut folders: Vec<PathBuf> = run.add_dirs.to_vec();
+/// Without the ones inside the working folder or around it. Commands and tools can read everywhere.
+pub(super) fn apart(dirs: Vec<PathBuf>, working_dir: Option<&Path>) -> Vec<PathBuf> {
+    let work = working_dir.map(real);
+    let nested = |dir: &Path| {
+        let work = work.as_ref();
+        work.is_some_and(|work| dir != *work && (dir.starts_with(work) || work.starts_with(dir)))
+    };
+    let mut dirs = dirs;
+    dirs.retain(|dir| !nested(&real(dir)));
+    dirs
+}
+
+/// The folders that commands could write in.
+pub(super) struct Open {
+    /// What the run and the settings open.
+    folders: Vec<PathBuf>,
+    /// Always open, and Claude Code can make them during the run.
+    always: Vec<PathBuf>,
+    /// Open only in some runs.
+    others: Vec<PathBuf>,
+}
+
+impl Open {
+    pub(super) fn names(&self) -> Vec<String> {
+        let folders = self.folders.iter().chain(&self.others);
+        // The sandbox would create one that is not there. Commands can't, with the folder around it closed.
+        let there = folders.filter_map(|folder| {
+            let real = fs::canonicalize(folder).ok()?;
+            Some([folder.clone(), real])
+        });
+        let always = self.always.iter().map(|it| [it.clone(), real(it)]);
+        let names = there.chain(always).flatten();
+        let mut names: Vec<_> = names.map(|it| it.to_string_lossy().into_owned()).collect();
+        names.sort();
+        names.dedup();
+        names
+    }
+
+    /// On Linux Claude Code hides files that are not in the working folder, so that nobody makes them. It skips that
+    /// in a closed folder, but not when another open one lies inside. Then every command fails.
+    pub(super) fn conflict(&self, working_dir: Option<&Path>, temp: &Path) -> Option<String> {
+        let work = real(working_dir?);
+        let there = self.folders.iter().filter(|folder| folder.exists());
+        let open: Vec<_> = there.chain(&self.always).map(|it| real(it)).collect();
+        let around = open.iter().filter(|folder| work.starts_with(folder));
+        let nested = around.flat_map(|outer| {
+            let inner = open.iter().map(PathBuf::as_path).chain([temp]);
+            let inner = inner.filter(move |inner| inner != outer && inner.starts_with(outer));
+            inner.map(move |inner| (outer, inner))
+        });
+        let (outer, inner) = nested.into_iter().next()?;
+        let reason = format!(
+            "the sandbox cannot be enforced: at read_only Claude Code runs no command when {} lies inside {} and both \
+             are folders that it or the settings open for writing",
+            inner.display(),
+            outer.display()
+        );
+        cfg!(target_os = "linux").then_some(reason)
+    }
+}
+
+pub(super) fn open_folders(run: &Run<'_>, answer: &Value, client: &ClaudeClient) -> Open {
+    let mut folders: Vec<PathBuf> = run.add_dirs.clone();
     folders.extend(run.working_dir.map(Path::to_path_buf));
-    let repositories: Vec<_> = folders.iter().flat_map(|dir| git_folders(dir)).collect();
-    folders.extend(repositories);
-    folders.extend(ALWAYS_OPEN.iter().map(PathBuf::from));
-    folders.extend(shared_temp_folders(&client.temp_dir()));
+    let mut others: Vec<_> = folders.iter().flat_map(|dir| git_folders(dir)).collect();
+    others.extend(shared_temp_folders(&client.temp_dir()));
     let home = client.home_dir();
     let home = home.as_deref();
-    folders.extend(
-        home.iter()
-            .flat_map(|home| OPEN_IN_HOME.iter().map(|name| home.join(name))),
-    );
+    let in_home = home.into_iter();
+    let in_home = in_home.flat_map(|home| OPEN_IN_HOME.iter().map(|name| home.join(name)));
+    let always = ALWAYS_OPEN.iter().map(PathBuf::from).chain(in_home);
+    let always = always.collect();
 
     let config_dir = client.config_dir();
     for (settings, folder) in saved(answer, config_dir.as_deref(), run.working_dir) {
@@ -56,20 +114,11 @@ pub(super) fn open_folders(run: &Run<'_>, answer: &Value, client: &ClaudeClient)
             }
         }
     }
-    let mut names: Vec<String> = folders
-        .iter()
-        // The sandbox would create one that is not there. Commands can't, with the folder around it closed.
-        .filter_map(|folder| {
-            fs::canonicalize(folder)
-                .ok()
-                .map(|real| [folder.clone(), real])
-        })
-        .flatten()
-        .map(|folder| folder.to_string_lossy().into_owned())
-        .collect();
-    names.sort();
-    names.dedup();
-    names
+    Open {
+        folders,
+        always,
+        others,
+    }
 }
 
 /// In a linked worktree the sandbox opens the folder of the main repository, for commits.

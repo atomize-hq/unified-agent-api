@@ -5,7 +5,7 @@
 //! the real program.
 use std::{
     fs, io,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -45,6 +45,10 @@ const OTHER_MANAGED: &str =
     replace those of the run";
 /// Claude Code puts its own temporary files here, and commands may write there at every level.
 const TEMP_DIR_ENV: &str = "CLAUDE_CODE_TMPDIR";
+/// Anthropic's own hosts put the notes for later sessions somewhere else with these: a folder for them, and one
+/// that takes the place of the settings folder.
+const MEMORY_ENV: &str = "CLAUDE_COWORK_MEMORY_PATH_OVERRIDE";
+const MEMORY_HOME_ENV: &str = "CLAUDE_CODE_REMOTE_MEMORY_DIR";
 
 /// The caller's limit, for the questions before the run and the run together.
 #[derive(Clone, Copy)]
@@ -152,7 +156,7 @@ pub(super) struct Run<'a> {
     pub(super) external_sandbox: bool,
     pub(super) launch: &'a LaunchSettings,
     pub(super) working_dir: Option<&'a Path>,
-    pub(super) add_dirs: &'a [PathBuf],
+    pub(super) add_dirs: Vec<PathBuf>,
 }
 
 fn not_started(message: impl Into<String>) -> ClaudeBackendError {
@@ -168,7 +172,7 @@ fn no_files(error: io::Error) -> ClaudeBackendError {
 /// Tests the sandbox when the run needs one, and puts everything about its protection into the request and
 /// into the client. The files must stay until the run has ended.
 pub(super) async fn protect(
-    run: Run<'_>,
+    mut run: Run<'_>,
     builder: &mut ClaudeClientBuilder,
     limit: Limit,
     custody: &ClaudeProcessCustody,
@@ -204,13 +208,20 @@ pub(super) async fn protect(
 
     let files = RunFiles::new(run.working_dir).map_err(no_files)?;
     let level = run.protection.level.filter(|_| !open);
+    // The user's settings can hold others, and they beat the environment.
+    let mut env: Vec<(&str, String)> = Vec::new();
     if level == Some(SafetyLevel::ReadOnly) {
-        // The usual one belongs to all of the user's sessions. The user's settings can hold another one, and
-        // they beat the environment.
-        let folder = files.temp.path().display().to_string();
-        *builder = builder.clone().env(TEMP_DIR_ENV, folder.clone());
+        // The usual one belongs to all of the user's sessions.
+        env.push((TEMP_DIR_ENV, files.temp.path().display().to_string()));
+        // The working folder shows these to the model without it, and the sandbox cannot work with both.
+        let apart = folders::apart(std::mem::take(&mut run.add_dirs), run.working_dir);
+        run.add_dirs = apart.clone();
+        request = request.add_dirs(apart.iter().map(|dir| dir.display().to_string()));
+    }
+    for (name, value) in env {
+        *builder = builder.clone().env(name, value.clone());
         let env = settings.entry("env").or_insert_with(|| Map::new().into());
-        env[TEMP_DIR_ENV] = Value::String(folder);
+        env[name] = Value::String(value);
     }
     let mut managed = level.map(|level| managed(level, run.protection.approval_hooks, &files));
     let mut answer = Value::Null;
@@ -239,20 +250,25 @@ pub(super) async fn protect(
     }
     let client = limit.client(builder).map_err(failed)?;
     let config_dir = client.config_dir();
+    // Theirs can turn off the hooks of the run, and the question hides one of the two switches.
+    let mut administrators = false;
     if let Some(managed) = &managed {
-        if !holds(
-            managed,
-            source(&answer, "policySettings").unwrap_or(&Value::Null),
-        ) {
+        let mut found = source(&answer, "policySettings").cloned();
+        let found = found.get_or_insert(Value::Null);
+        if !holds(managed, found) {
             return Err(not_started(OTHER_MANAGED));
         }
+        if let Some(found) = found.as_object_mut() {
+            found.remove("allowManagedHooksOnly");
+        }
+        administrators = !holds(found, managed);
     }
     if !holds(&sandbox, &answer["effective"]["sandbox"]) {
         return Err(not_started(NOT_ENFORCED));
     }
 
     let mut hooks = Map::new();
-    let memory = memory_folders(config_dir.as_deref());
+    let memory = memory_folders(&answer, &client);
     request = request.permission_mode("acceptEdits");
     if let (Some(level), Some(managed)) = (level, &mut managed) {
         keep_the_users_rules(managed, &answer, config_dir.as_deref(), run.working_dir);
@@ -269,12 +285,20 @@ pub(super) async fn protect(
             }
         }
         if level == SafetyLevel::ReadOnly {
-            let folders = open_folders(&run, &answer, &client);
-            managed["sandbox"]["filesystem"]["denyWrite"] = serde_json::json!(folders);
+            let temp = files.temp.path();
+            let open = open_folders(&run, &answer, &client);
+            if let Some(reason) = open.conflict(run.working_dir, temp) {
+                return Err(not_started(reason));
+            }
+            managed["sandbox"]["filesystem"]["denyWrite"] = serde_json::json!(open.names());
+            // Claude Code opens only its own folder in there, and `TMPDIR` of a command is this one.
+            let writable = no_edits(temp);
+            push(&mut managed["permissions"]["allow"], writable);
             let refuse =
                 serde_json::json!([{"hooks": [{"type": "command", "command": NO_COPIES}]}]);
             hooks.insert(COPIES.into(), refuse);
             let tools = match without_hooks(&answer)
+                || administrators
                 || settings.get("disableAllHooks") == Some(&Value::Bool(true))
             {
                 // Then nothing would refuse the copy.
@@ -308,11 +332,63 @@ pub(super) async fn protect(
     Ok((request, Some(files)))
 }
 
-/// Claude Code lets the `Write` tool keep notes here for later sessions, outside of the working folder.
-fn memory_folders(config_dir: Option<&Path>) -> Vec<String> {
-    let folders = ["projects", "agent-memory"].into_iter();
-    let folders = folders.filter_map(|name| Some(config_dir?.join(name)));
-    folders.map(|folder| no_edits(&folder)).collect()
+/// Claude Code lets the `Write` tool keep notes here for later sessions, outside of the working folder. Any of the
+/// settings and the environment can name other folders for them.
+fn memory_folders(answer: &Value, client: &ClaudeClient) -> Vec<String> {
+    let sources = || answer["sources"].as_array().into_iter().flatten();
+    let variable = |name: &str| {
+        let saved = sources().filter_map(|it| it["settings"]["env"][name].as_str());
+        let saved: Vec<_> = saved.map(PathBuf::from).collect();
+        saved
+            .into_iter()
+            .chain(client.variable(name).map(PathBuf::from))
+    };
+    let homes = client
+        .config_dir()
+        .into_iter()
+        .chain(variable(MEMORY_HOME_ENV));
+    let usual = homes.flat_map(|home| ["projects", "agent-memory"].map(|name| home.join(name)));
+    let named = sources().filter_map(|it| it["settings"]["autoMemoryDirectory"].as_str());
+    let named = named.filter_map(|folder| match folder.strip_prefix("~/") {
+        Some(rest) => Some(client.home_dir()?.join(rest)),
+        None => Some(PathBuf::from(folder)),
+    });
+    let named = named.chain(variable(MEMORY_ENV));
+    let mut rules: Vec<String> = Vec::new();
+    for folder in usual.chain(named).filter(|folder| folder.is_absolute()) {
+        // Links on the way there have a second name.
+        for folder in [plain(&folder), real(&folder)] {
+            let rule = no_edits(&folder);
+            if !rules.contains(&rule) {
+                rules.push(rule);
+            }
+        }
+    }
+    rules
+}
+
+/// Without `..`.
+fn plain(folder: &Path) -> PathBuf {
+    let mut plain = PathBuf::new();
+    for part in folder.components() {
+        match part {
+            Component::ParentDir => {
+                plain.pop();
+            }
+            part => plain.push(part),
+        }
+    }
+    plain
+}
+
+/// Without links, also when the last parts of it are not there yet.
+fn real(folder: &Path) -> PathBuf {
+    let there = folder.ancestors().find_map(|parent| {
+        let rest = folder.strip_prefix(parent).ok()?;
+        Some(fs::canonicalize(parent).ok()?.join(rest))
+    });
+    // `join` with nothing leaves a `/` at the end.
+    plain(&there.unwrap_or_else(|| folder.into()))
 }
 
 fn no_edits(folder: &Path) -> String {

@@ -205,6 +205,12 @@ async fn each_level_has_its_own_mode_and_rules() {
     assert!(tools.contains(&"Agent"));
     assert!(!after(&without_hooks.args, "--tools")[0].contains("Agent,"));
 
+    // Nor would the hook of the run count with an administrator who allows only their own.
+    let theirs = json!({"parentSettingsBehavior": "merge", "allowManagedHooksOnly": true});
+    let theirs = [("FAKE_CLAUDE_ADMINISTRATOR_ADDS", theirs.to_string())];
+    let with_theirs = started(home, json!({LEVEL: "read_only"}), &theirs, false).await;
+    assert!(!after(&with_theirs.args, "--tools")[0].contains("Agent,"));
+
     let full = started(home, json!({LEVEL: "full_access"}), &[], true).await;
     assert_eq!(full.mode(), "bypassPermissions");
     assert_eq!(
