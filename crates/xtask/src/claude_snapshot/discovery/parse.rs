@@ -16,6 +16,13 @@ enum Section {
     Args,
 }
 
+/// The room of `-h, `, which some programs leave free before a flag that has no short name.
+const SHORT_FLAG: usize = 4;
+
+fn indent(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
 pub(super) fn parse_help(help: &str) -> ParsedHelp {
     let lines: Vec<&str> = help.lines().collect();
 
@@ -86,27 +93,37 @@ pub(super) fn parse_help(help: &str) -> ParsedHelp {
     let mut args = Vec::new();
 
     let mut section: Option<Section> = None;
+    // How far the first entry of a section stands in. A line further in is the text of an entry.
+    let mut entries_at: Option<usize> = None;
+    let mut rest = lines
+        .into_iter()
+        .filter(|line| !line.trim().is_empty())
+        .peekable();
 
-    for line in lines {
+    while let Some(line) = rest.next() {
         let t = line.trim();
-        if t.is_empty() {
-            continue;
-        }
-
         if let Some(s) = parse_section_header(t) {
             section = Some(s);
+            entries_at = None;
             continue;
         }
 
         match section {
             Some(Section::Commands) => {
-                if let Some(token) = parse_command_token(line) {
-                    subcommands.push(token);
+                let at = *entries_at.get_or_insert(indent(line));
+                // Where the names leave no room beside them, the description starts on the next line.
+                let described_below = rest.peek().is_some_and(|next| indent(next) > at);
+                if indent(line) <= at {
+                    subcommands.extend(parse_command_token(line, described_below));
                 }
             }
-            Some(Section::Options) => {
+            // Some commands list their flags without a heading.
+            Some(Section::Options) | None => {
                 if let Some(flag) = parse_flag_line(line) {
-                    flags.push(flag);
+                    let at = *entries_at.get_or_insert(indent(line));
+                    if indent(line) <= at + SHORT_FLAG {
+                        flags.push(flag);
+                    }
                 }
             }
             Some(Section::Args) => {
@@ -128,7 +145,6 @@ pub(super) fn parse_help(help: &str) -> ParsedHelp {
                     }
                 }
             }
-            None => {}
         }
     }
 
@@ -172,7 +188,7 @@ fn is_clap_placeholder(tok: &str) -> bool {
     false
 }
 
-fn parse_command_token(line: &str) -> Option<String> {
+fn parse_command_token(line: &str, described_below: bool) -> Option<String> {
     if !line.starts_with(' ') && !line.starts_with('\t') {
         return None;
     }
@@ -181,10 +197,9 @@ fn parse_command_token(line: &str) -> Option<String> {
         return None;
     }
 
-    // Only treat "command list" entries as subcommands when the help output includes an
-    // on-the-same-line description.
+    // Only treat "command list" entries as subcommands when the help output describes them.
     let (head, desc) = split_tokens_and_desc(trimmed);
-    if desc.is_empty() {
+    if desc.is_empty() && !described_below {
         return None;
     }
 
@@ -427,5 +442,59 @@ Commands:
 "#;
         let parsed = parse_help(help);
         assert!(!parsed.subcommands.contains(&"add".to_string()));
+    }
+
+    fn flags(help: &str) -> Vec<String> {
+        let flags = parse_help(help).flags.into_iter();
+        flags.filter_map(|flag| flag.long).collect()
+    }
+
+    /// As `claude mcp --help` of 2.1.352 prints it.
+    #[test]
+    fn a_command_can_have_its_description_on_the_next_line() {
+        let help = r#"
+Usage: claude mcp [options] [command]
+
+Commands:
+  add [options] <name> <commandOrUrl> [args...]
+      Add an MCP server
+  add-json [options] <name> <json>      Add an MCP server (stdio, SSE, HTTP, or
+                                        WebSocket) with a JSON string, or - to
+                                        list  it from stdin
+  get <name>                            Get details about an MCP server.
+"#;
+        assert_eq!(parse_help(help).subcommands, ["add", "add-json", "get"]);
+    }
+
+    /// As `claude rm --help` of 2.1.352 prints them.
+    #[test]
+    fn flags_can_come_without_a_heading() {
+        let help = r#"
+Usage: claude rm <id> [--discard-unpushed <commit>@<worktree-id>]
+
+  Remove a background session.
+  --discard-unpushed <commit>@<worktree-id>  also discard the unpushed commits
+  --force-remove-worktree <worktree-id>      delete the worktree directory
+"#;
+        assert_eq!(
+            flags(help),
+            ["--discard-unpushed", "--force-remove-worktree"]
+        );
+    }
+
+    /// As `claude plugin eval --help` of 2.1.274 printed them, and a program that aligns long names.
+    #[test]
+    fn a_wrapped_text_that_starts_with_a_flag_is_no_flag() {
+        let help = r#"
+Usage: claude plugin eval [options]
+
+Options:
+  --verbose             Print more. Use it with
+                        --debug-file for a log
+  -h, --help            Display help for command
+"#;
+        assert_eq!(flags(help), ["--verbose", "--help"]);
+        let aligned = "Usage: x\n\nOptions:\n  -h, --help  Help\n      --all   All of them\n";
+        assert_eq!(flags(aligned), ["--help", "--all"]);
     }
 }

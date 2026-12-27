@@ -71,6 +71,11 @@ CI, and the checklist.
 
 - Do not weaken, skip or remove a test to make it pass. If a test is wrong because the CLI changed, change it and
   say why. A person sees every change to an existing test first.
+- Do not repair a check by taking something away from the user or the caller. What worked with the version before has
+  to do its work with this one too. A feature that is still listed, but is refused or does nothing when it is used, does
+  not work. If the CLI itself no longer has it, say so at the end.
+- Do not remove or narrow code that protects something because no check covers it, or because you cannot see when it
+  counts. If it does not fit this version, put in its place what protects in the same cases, with a test for each of them.
 - Do not add to the checks that are "not claimed". Only a maintainer can agree to that.
 - Do not commit, push or change branches.
 
@@ -100,5 +105,5 @@ not put it down to the sandbox: find the cause.
 
 ## At the end
 
-Say in at most 10 plain lines: what was wrong, what you changed, which existing tests you changed and why, how you
-sorted each new setting, and what you could not repair or test.
+Say in at most 10 plain lines: what was wrong, what you changed, which existing tests you changed and why, what no
+longer works or protects as before, how you sorted each new setting, and what you could not repair or test.
