@@ -121,9 +121,9 @@ fn update(args: &UpdateArgs) -> Result<bool, String> {
     place::enough_room(args.free_gb)?;
     // Short, as some tests make sockets there, whose paths have a small limit. On disk, as builds need room.
     // And not in the repo: tools and agents also read what is in the folders above theirs.
-    let folder = tempfile::Builder::new()
-        .prefix("uaa-")
-        .tempdir_in(place::COPIES);
+    // By its real path, as git gives that one: on macOS `/var` is a link.
+    let copies = fs::canonicalize(place::COPIES).map_err(|error| error.to_string())?;
+    let folder = tempfile::Builder::new().prefix("uaa-").tempdir_in(copies);
     let folder = folder.map_err(|error| error.to_string())?;
     let scratch = folder.path().join("tmp");
     fs::create_dir(&scratch).map_err(|error| error.to_string())?;
