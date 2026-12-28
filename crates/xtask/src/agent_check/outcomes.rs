@@ -632,12 +632,17 @@ pub fn process(bench: &Bench, report: &mut Report, route: Route) -> Result<(), S
             );
         }
         if how != Some(Interrupt::DropHandle) {
+            let told = seen.tool_outputs();
+            let under_way = told.is_empty() || told.contains("Process running with session ID");
+            let ended = seen.completion.is_some() && !seen.succeeded();
             report.check(
                 Row::Process,
                 name,
                 &format!("{what} ends a run with a command under way"),
-                ensure(seen.completion.is_some() && !seen.succeeded(), || {
-                    format!("after {} s the run {}", seen.took.as_secs(), seen.ending())
+                ensure(under_way && ended, || {
+                    let after = seen.took.as_secs();
+                    let ending = seen.ending();
+                    format!("after {after} s the run {ending}; the model was told {told:?}")
                 }),
             );
         }

@@ -83,8 +83,7 @@ impl CodexClient {
         if status.success() {
             return Ok(());
         }
-        // Codex can also complain about a setting here, with its value. Only the words of
-        // the program that makes the sandbox are safe.
+        // Codex can also complain about a setting here, with its value. Only the words of `bwrap` are safe.
         let words = outcome.stderr.ok().flatten().unwrap_or_default();
         let words = String::from_utf8_lossy(&words);
         if words.contains("bubblewrap is unavailable") {
@@ -92,9 +91,12 @@ impl CodexClient {
                 "bwrap is not installed (package bubblewrap), and Codex's sandbox needs it",
             );
         }
-        let own = ["bwrap: ", "sandbox-exec: "];
-        let mut lines = words.lines();
-        let words = lines.find(|line| own.iter().any(|name| line.starts_with(name)));
+        if words.contains("sandbox_apply: ") {
+            return unavailable(
+                "macOS refused to start it, as it does when the caller itself runs in a sandbox",
+            );
+        }
+        let words = words.lines().find(|line| line.starts_with("bwrap: "));
         unavailable(match words {
             Some(words) => words.chars().take(200).collect(),
             None => "Codex's own test of it failed (details redacted)".to_string(),

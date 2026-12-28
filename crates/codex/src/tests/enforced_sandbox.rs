@@ -611,8 +611,8 @@ async fn the_test_of_the_sandbox_says_why_it_cannot_start() {
             Some("bwrap: No permission"),
         ),
         (
-            "echo SECRET >&2; echo 'sandbox-exec: No permission' >&2; exit 71",
-            Some("sandbox-exec: No permission"),
+            "echo 'sandbox-exec: sandbox_apply: SECRET' >&2; exit 71",
+            Some("macOS refused to start it, as it does when the caller itself runs in a sandbox"),
         ),
     ] {
         let dir = tempfile::tempdir().unwrap();

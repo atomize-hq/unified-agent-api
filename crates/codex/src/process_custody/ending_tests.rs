@@ -1,5 +1,6 @@
 //! Asking a child to end, killing it, and ending what a crashed one left.
 use super::*;
+#[cfg(target_os = "linux")]
 use tokio::io::AsyncReadExt;
 
 /// The agent gets the time to end its commands, and no more than that.

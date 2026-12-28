@@ -76,8 +76,10 @@ impl ClaudeClient {
             command
         } else if cfg!(target_os = "macos") {
             let mut command = Command::new("/usr/bin/sandbox-exec");
-            // With no rule at all it starts inside another sandbox too, where Claude Code's own cannot.
-            let profile = "(version 1)(allow default)(deny network*)";
+            // Inside another sandbox macOS starts only one with the very same rules. So this has a rule that nobody
+            // else has, or it would start where Claude Code's own cannot.
+            let profile =
+                "(version 1)(allow default)(deny file-write* (literal \"/uaa-sandbox-test\"))";
             command.args(["-p", profile, "/usr/bin/true"]);
             command
         } else {

@@ -231,8 +231,8 @@ impl Agent for ClaudeCode {
                 super::protection::NO_SANDBOX_ON_MACOS,
                 (
                     sub_agents::ADMINISTRATOR,
-                    "On macOS these settings have one fixed place that only an administrator can change, and a \
-                     program cannot be shown another one. Tests with a stand-in cover it",
+                    "On macOS these settings have fixed places that only an administrator can change, and a \
+                     program cannot be shown other ones. Tests with a stand-in cover it",
                 ),
                 (
                     "a crash leaves no process behind",
@@ -460,6 +460,20 @@ mod tests {
         }
         for other in [".npm/_cacache", ".config/other", ".claude/projects"] {
             assert!(!accepted(other, None, Some(Entry::Folder)), "{other}");
+        }
+        // Only a Mac has the logs of MCP servers there, and nothing else in that folder is accepted.
+        let on_mac = cfg!(target_os = "macos");
+        for (path, right) in [
+            ("Library", on_mac),
+            ("Library/Caches", on_mac),
+            (
+                "Library/Caches/claude-cli-nodejs/-work/mcp-logs-check",
+                on_mac,
+            ),
+            ("Library/Caches/other", false),
+            ("Library/Preferences", false),
+        ] {
+            assert_eq!(accepted(path, None, Some(Entry::Folder)), right, "{path}");
         }
         let ignore = ".config/git/ignore";
         let line = "**/.claude/.cc-writes/";

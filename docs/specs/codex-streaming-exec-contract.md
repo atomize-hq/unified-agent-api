@@ -189,7 +189,8 @@ something, and the sandbox would refuse that.
 - It is a process of the run, in the run's folder and environment. It may take 30 seconds. A time limit of the
   caller covers it and the run together.
 - When it fails, the run fails with `codex backend error: the sandbox cannot start: <reason>` (`NotStarted`). The
-  reason says that `bwrap` is missing (package `bubblewrap`), or has the first line that `bwrap`, or `sandbox-exec` on macOS, itself printed.
+  reason says that `bwrap` is missing (package `bubblewrap`) or that macOS refused to start it, or it has the first
+  line that `bwrap` itself printed.
   Codex's other words can hold a setting, so they are not passed on.
 - With `agent_api.exec.sandbox_unavailable.v1` = `run_without_sandbox` the run then gets `--sandbox danger-full-access`,
   and a warning event.

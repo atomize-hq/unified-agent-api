@@ -478,8 +478,8 @@ async fn stdio_to_uds_relays_bytes() -> Result<(), Box<dyn std::error::Error>> {
     {
         Ok(child) => child,
         Err(CodexError::Spawn { source, .. }) => {
+            // The server still waits for somebody to connect, so nobody waits for it.
             cli.note_skip(format!("failed to spawn stdio-to-uds: {source}"));
-            let _ = server.join();
             return Ok(());
         }
         Err(err) => {
@@ -499,7 +499,6 @@ async fn stdio_to_uds_relays_bytes() -> Result<(), Box<dyn std::error::Error>> {
         other => {
             cli.note_skip(format!("stdio-to-uds did not echo data: {other:?}"));
             let _ = child.kill().await;
-            let _ = server.join();
             return Ok(());
         }
     };

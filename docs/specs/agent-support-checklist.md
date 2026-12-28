@@ -64,8 +64,9 @@ says "pass, with an exception".
 | Codex | macOS | Row 10: a crash leaves no process behind | macOS does not end a command when the Codex that started it is gone. The run ends as crashed, and whoever started it has to look for what is left. Time limits, cancel and dropped runs do clean up. On Linux the check has to pass |
 | Claude Code | All | Row 11: nothing is added to the user's home | Claude Code writes these with no switch for them: logs of its MCP servers in `~/.cache/claude-cli-nodejs/<folder>/mcp-logs-<server>/` (on macOS below `~/Library/Caches`), logs of npm in `~/.npm/_logs`, the empty folders `~/.config/anthropic` and `~/.claude/bridge-spawn`, and the line `**/.claude/.cc-writes/` in the user's global git ignore file. The user accepted them on 2026-12-27, and nothing else: any other change in the home fails the row, any other change to the git ignore file too. See "Log files of MCP servers" and "Other files in the user's home" in `claude-code-session-mapping-contract.md` |
 | Claude Code | macOS | Row 10: a crash leaves no process behind | As for Codex |
-| Claude Code | macOS | Row 9: an administrator's settings | On Linux the check gives the real CLI a view of the computer with another `/etc`. On macOS these settings have one fixed place that only an administrator can change. Tests with a stand-in cover it |
+| Claude Code | macOS | Row 9: an administrator's settings | On Linux the check gives the real CLI a view of the computer with another `/etc`. On macOS these settings have fixed places that only an administrator can change. Tests with a stand-in cover it |
 | Both | macOS | Row 9: a sandbox that cannot start stops the run | A Mac's sandbox is part of the system, and only inside another sandbox does it not start. To try it by hand, put `sandbox-exec -p '(version 1)(allow default)'` before a program that starts a run: the run has to fail with `the sandbox cannot start` |
+| Claude Code | macOS | Row 6: a sandbox that cannot start says what is missing | Not run. `socat` and a short `TMPDIR` are needed on Linux only |
 
 ## Known traps when fixing
 
