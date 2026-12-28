@@ -166,3 +166,61 @@ fn c0_validate_rejects_the_flags_model_when_the_root_command_is_parity_excluded(
         "stderr should name the conflicting pair; got:\n{stderr}"
     );
 }
+
+#[test]
+fn c0_validate_rejects_files_of_the_wrong_shape() {
+    let version = format!("versions/{VERSION}.json");
+    let table = "../support_matrix/current.json";
+    for (file, contents, code) in [
+        ("current.json", "{}", "CURRENT_SCHEMA_INVALID"),
+        ("current.json", "{}", "CURRENT_WRONG_KIND"),
+        (&*version, "{}", "VERSION_METADATA_SCHEMA_INVALID"),
+        (table, "not json", "SUPPORT_MATRIX_INVALID_JSON"),
+        (
+            table,
+            r#"{"schema_version": 9, "rows": []}"#,
+            "SUPPORT_MATRIX_SCHEMA_INVALID",
+        ),
+    ] {
+        let temp = make_temp_dir("ccm-c0-validate-shape");
+        let codex_dir = materialize_minimal_valid_workspace(&temp);
+        assert!(run_xtask_validate(&codex_dir).status.success());
+
+        write_text(&codex_dir.join(file), contents);
+
+        let output = run_xtask_validate(&codex_dir);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{file} was accepted: {contents}");
+        assert!(stderr.contains(code), "{file} without {code}:\n{stderr}");
+    }
+}
+
+#[test]
+fn c0_validate_accepts_an_empty_pointer_only_before_the_first_validated_version() {
+    for (allow_none, latest, accepted) in [
+        (true, "none\n", true),
+        (false, "none\n", false),
+        (true, "0.61.0\n", false),
+    ] {
+        let temp = make_temp_dir("ccm-c0-validate-empty-pointer");
+        let codex_dir = materialize_minimal_valid_workspace(&temp);
+        let rules_path = codex_dir.join("RULES.json");
+        let mut rules: Value =
+            serde_json::from_str(&fs::read_to_string(&rules_path).unwrap()).unwrap();
+        rules["versioning"]["pointers"]["root_pointers_allow_none"] = json!(allow_none);
+        write_json(&rules_path, &rules);
+        write_json(
+            &codex_dir.join("current.json"),
+            &json!({"expected_targets": rules["union"]["expected_targets"], "inputs": []}),
+        );
+        write_text(&codex_dir.join("latest_validated.txt"), latest);
+
+        let output = run_xtask_validate(&codex_dir);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            !stderr.contains("CURRENT_SCHEMA_INVALID"),
+            accepted,
+            "allow_none={allow_none}, latest={latest:?}:\n{stderr}"
+        );
+    }
+}

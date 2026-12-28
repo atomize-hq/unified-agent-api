@@ -82,8 +82,8 @@ Semantics (pinned):
 
 - The matrix is derived from the agent registry (`crates/xtask/data/agent_registry.toml`), not from the backends' constructors.
 - It covers the agents whose entry sets `publication.capability_matrix_enabled = true`.
-- Before an agent's capabilities are published, generation checks that the registry and the agent's committed manifest
-  name the same targets.
+- Before an agent's capabilities are published, generation checks that the agent's committed manifest names every
+  target in the registry's `canonical_targets`.
 - The matrix lists only capability ids published by at least one published agent at generation time.
 - Generation is evaluated against the repository's canonical publication target profile, not the host OS running the
   generator. In v1 that profile is:

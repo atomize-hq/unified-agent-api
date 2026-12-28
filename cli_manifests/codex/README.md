@@ -6,13 +6,13 @@ Source of truth for the policy is `docs/adr/0001-codex-cli-parity-maintenance.md
 
 ## Workflow
 
-How a version is checked, updated and approved: [docs/agent-workflow.md](../../docs/agent-workflow.md). `agent update` makes all files here for a new version. The commands below are what it runs.
+How a version is checked, updated and approved: [docs/agent-workflow.md](../../docs/agent-workflow.md). `agent update` makes all files here for a new version.
 
-## Generate / Update (`current.json`)
+## Generate a snapshot
 
-Canonical generator command:
+`agent update` runs this for the system it is on, then `manifest-union`, which writes the combined snapshot:
 
-`cargo run -p xtask -- codex-snapshot --codex-binary <PATH_TO_CODEX> --out-dir cli_manifests/codex --capture-raw-help --supplement cli_manifests/codex/supplement/commands.json`
+`cargo run -p xtask -- codex-snapshot --codex-binary <PATH_TO_CODEX> --out-file cli_manifests/codex/snapshots/<version>/<target>.json --supplement cli_manifests/codex/supplement/commands.json`
 
 Notes:
 - The generator must be pointed at a local `codex` binary; it does not download binaries and should not use the network.
@@ -52,7 +52,7 @@ Versioning/timestamps:
 
 Optional/generated:
 
-- `raw_help/<semantic_version>/**` — raw `--help` captures (for debugging help parser drift; stored as CI artifacts, not committed):
+- `raw_help/<semantic_version>/**` — raw `--help` captures (for debugging the help parser; made only with `--capture-raw-help`, and not committed):
   - Root help: `raw_help/<semantic_version>/help.txt`
   - Per-command help: `raw_help/<semantic_version>/commands/<token1>/<token2>/help.txt`
 - `supplement/commands.json` — small, explicit hand-maintained supplements for known “help omissions”.

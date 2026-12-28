@@ -158,6 +158,32 @@ mod capability_matrix {
         }
 
         #[test]
+        fn capability_matrix_parity_rejects_a_manifest_without_targets() {
+            let workspace = tempfile::tempdir().unwrap();
+            for (file, contents) in [
+                (
+                    "crates/xtask/data/agent_registry.toml",
+                    crate::registry_fixture::committed_registry(),
+                ),
+                (
+                    "cli_manifests/codex/current.json",
+                    r#"{"expected_targets": [], "commands": []}"#,
+                ),
+            ] {
+                let path = workspace.path().join(file);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, contents).unwrap();
+            }
+
+            let err = xtask::capability_publication::collect_capability_publication_inventory(
+                workspace.path(),
+            )
+            .expect_err("a manifest without targets should fail closed");
+
+            assert!(err.contains("at least one expected target"), "{err}");
+        }
+
+        #[test]
         fn capability_matrix_parity_header_tracks_shared_publication_semantics() {
             let registry = seeded_registry();
             let inventory =

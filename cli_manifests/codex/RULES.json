@@ -495,14 +495,6 @@
           "versions/<version>.json.validation.passed_targets includes target_triple"
         ]
       }
-    },
-    "ci_artifacts": {
-      "provider": "github_actions",
-      "raw_help": "cli_manifests/codex/raw_help/<version>/<target_triple>/**",
-      "notes": [
-        "Raw help is uploaded via CI artifact storage (not committed).",
-        "conflicts[].evidence.help_ref_by_target paths are relative to this raw_help bundle."
-      ]
     }
   },
   "version_metadata": {

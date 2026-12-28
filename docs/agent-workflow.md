@@ -32,8 +32,9 @@ version's checksums, records its commands and output, writes the reports and sup
 one fails, it starts `codex exec` with the instructions in
 [`.claude/skills/update-agent/SKILL.md`](../.claude/skills/update-agent/SKILL.md), then checks again.
 
-It ends with a one-page summary and a branch `agent-update/<agent>-<version>`. If the checks do not pass, the version
-is not marked as supported. `--continue` goes on from there, and `--help` lists the limits you can set.
+It ends with a one-page summary. If the run changed anything, that is on a local branch
+`agent-update/<agent>-<version>`. If the checks do not pass, the version is not marked as supported there, and
+`--continue` goes on from that branch. `--help` lists the limits you can set.
 
 To find a new version, look at the CLI's own releases: `openai/codex` on GitHub, and the `stable` tag of
 `@anthropic-ai/claude-code` on npm. Nothing in this repo watches for them.
@@ -42,7 +43,8 @@ To find a new version, look at the CLI's own releases: `openai/codex` on GitHub,
 
 Read the summary, which is also the commit's text. Look first at changes to existing tests, at new settings, and at
 what no longer works as before. Run `agent check` on a Mac from the same branch. Then open a pull request to
-`staging`. CI runs all tests on Linux, also with the pinned programs.
+`staging`. CI runs all tests on Linux. It runs the Codex wrapper's tests with the
+pinned Codex too, but only checks that the pinned Claude Code starts.
 
 ## 4. Publish
 
@@ -68,7 +70,8 @@ cargo run -p xtask -- support-matrix
 cargo run -p xtask -- capability-matrix
 ```
 
-`make preflight` checks that they are up to date, with everything else CI checks.
+`make preflight` checks that they are up to date and runs all tests. CI also checks each manifest folder, which you
+can do with `cargo run -p xtask -- manifest-validate --root cli_manifests/<agent>`.
 
 ## A new agent
 

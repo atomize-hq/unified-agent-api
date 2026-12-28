@@ -55,8 +55,8 @@ cargo run -p xtask -- runtime-advertising-model --check
 ```
 
 The first command regenerates only `data.rs`, deterministically. `--check` MUST write nothing and MUST fail when
-the committed data differ from the registry's projection. Exit status is 0 for success, 2 for a mismatch
-and 1 for an operational failure.
+the committed data differ from the registry's projection. Exit status is 0 for success and not 0 for a
+mismatch or an error.
 
 `--check` compares data, not behaviour. What the real backends advertise is tested by
 `crates/agent_api/tests/runtime_advertising_bridge.rs`: it builds each backend with each combination of its

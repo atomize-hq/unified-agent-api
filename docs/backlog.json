@@ -342,11 +342,9 @@
         ],
         "files_to_read": [
           "cli_manifests/claude_code/latest_validated.txt",
-          "cli_manifests/claude_code/OPS_PLAYBOOK.md",
           "docs/specs/claude-stream-json-parser-contract.md",
           "docs/specs/claude-stream-json-parser-scenarios-v1.md",
-          "crates/claude_code/src/stream_json.rs",
-          "crates/agent_api/src/backends/claude_code.rs"
+          "crates/claude_code/src/stream_json.rs"
         ],
         "deliverables": [
           "Updated Claude stream-json parser contract/fixtures for new result subtype(s)",
@@ -355,7 +353,8 @@
       },
       "notes": [
         "Avoid validating against an arbitrary local `claude` on PATH; use the binary under promotion and compare to cli_manifests pointers.",
-        "If new result subtypes appear, treat it as a promotion gate: update parser contract + fixtures before bumping latest_validated/min_supported."
+        "If new result subtypes appear, treat it as a promotion gate: update parser contract + fixtures before bumping latest_validated/min_supported.",
+        "2026-12-28: files that this item names and that no longer exist went with the old maintenance system. Follow docs/agent-workflow.md for how a version is updated now."
       ],
       "priority": "P2"
     },
@@ -757,23 +756,20 @@
       "kickoff": {
         "prompt": [
           "Work item: uaa-0024 — Define a union-vs-per-target coverage coherence contract.",
-          "Context: `maintenance-audit-status` derives the live support-surface audit from a single selected coverage report (`select_report_path` prefers `coverage.any.json`, then `coverage.all.json`, then the first `coverage.*.json` by sort order). Since T1 round 5 the gate also requires that every `coverage.*.json` in the version directory declares the correct `inputs.upstream.semantic_version`, and that `snapshots/<version>/union.json` has `complete=true`.",
+          "Context: `support-matrix` and `manifest-validate` read the coverage reports of each version: the ones of a single target and the combined ones (`coverage.any.json`, `coverage.all.json`).",
           "Gap: nothing validates that the union report's contents are actually consistent with the per-target reports it claims to summarize. A per-target report can be stale or partial in content while still carrying the right version string and sitting alongside a complete union.",
           "Why it was deferred: closing this requires first defining what coherence means between the union and its per-target inputs — a contract that does not exist today. It is a design task, not a bug fix.",
           "Goal: decide and document whether the union is authoritative-by-construction (per-target reports being provenance only), or whether the gate should cross-validate, and implement whichever the contract says.",
           "Steps:",
           "1) Determine how `crates/xtask/src/manifest_report.rs` builds `coverage.any.json` / `coverage.all.json` from per-target inputs, and whether the union is reconstructible from them.",
           "2) Decide the contract: authoritative union (document it and close this item), or cross-validated union (specify exactly which fields must agree).",
-          "3) If cross-validating, implement it in the acquisition/report-generation lane rather than in the audit gate, so the invariant holds at write time rather than being re-checked at read time.",
-          "4) Record the decision where the maintenance lifecycle docs will surface it.",
+          "3) If cross-validating, implement it in report generation, so the invariant holds at write time rather than being re-checked at read time.",
+          "4) Record the decision in `cli_manifests/codex/VALIDATOR_SPEC.md` and its Claude Code counterpart.",
           "Output: a written coherence contract, and either an implementation or an explicit documented decision that the union is authoritative."
         ],
         "files_to_read": [
           "crates/xtask/src/manifest_report.rs",
-          "crates/xtask/src/manifest_union.rs",
-          "crates/xtask/src/agent_maintenance/support_audit.rs",
-          "crates/xtask/src/agent_maintenance/audit_status.rs",
-          "docs/agents/lifecycle/parity-generalization-plan.md"
+          "crates/xtask/src/manifest_union.rs"
         ],
         "deliverables": [
           "Written union-vs-per-target coherence contract",
@@ -1262,7 +1258,6 @@
         "files_to_read": [
           "crates/xtask/src/codex_snapshot.rs",
           "crates/xtask/src/codex_snapshot/layout.rs",
-          ".github/workflows/parity-acquire.yml",
           "docs/adr/0002-codex-cli-parity-coverage-mapping.md"
         ],
         "deliverables": [
@@ -1272,7 +1267,8 @@
         ]
       },
       "notes": [
-        "Raised 2026-09-15 by the Codex review lane (HIGH) reviewing the removed-stage feature pass fix (candidate eefa2a02); accepted as pre-existing and deferred."
+        "Raised 2026-09-15 by the Codex review lane (HIGH) reviewing the removed-stage feature pass fix (candidate eefa2a02); accepted as pre-existing and deferred.",
+        "2026-12-28: files that this item names and that no longer exist went with the old maintenance system. Follow docs/agent-workflow.md for how a version is updated now."
       ],
       "priority": "P3"
     },
@@ -1390,8 +1386,7 @@
         "files_to_read": [
           "crates/xtask/src/manifest_snapshot_schema.rs",
           "crates/xtask/src/codex_snapshot/supplements.rs",
-          "crates/xtask/src/claude_snapshot/discovery/mod.rs",
-          "docs/specs/maintenance-request-contract-v1.md"
+          "crates/xtask/src/claude_snapshot/discovery/mod.rs"
         ],
         "deliverables": [
           "Supplement format v2 with flag and argument entries",
@@ -1401,7 +1396,8 @@
         ]
       },
       "notes": [
-        "Recorded 2026-09-15 with the unmatched debt classification, which made `not_observed` the only derived label for an absent surface."
+        "Recorded 2026-09-15 with the unmatched debt classification, which made `not_observed` the only derived label for an absent surface.",
+        "2026-12-28: files that this item names and that no longer exist went with the old maintenance system. Follow docs/agent-workflow.md for how a version is updated now."
       ],
       "priority": "P3"
     },
@@ -1424,7 +1420,6 @@
           "4) Remove the pointer once resolved."
         ],
         "files_to_read": [
-          "docs/specs/maintenance-request-contract-v1.md",
           "crates/xtask/src/manifest_report/report.rs",
           "cli_manifests/codex/wrapper_coverage.json",
           "cli_manifests/claude_code/wrapper_coverage.json"
@@ -1436,7 +1431,8 @@
         ]
       },
       "notes": [
-        "Recorded 2026-09-15 with the retirement of the seven opencode debt rows."
+        "Recorded 2026-09-15 with the retirement of the seven opencode debt rows.",
+        "2026-12-28: files that this item names and that no longer exist went with the old maintenance system. Follow docs/agent-workflow.md for how a version is updated now."
       ],
       "priority": "P3"
     },
@@ -1533,10 +1529,7 @@
           "4) Remove the pointers once resolved."
         ],
         "files_to_read": [
-          "docs/adr/0001-codex-cli-parity-maintenance.md",
-          "cli_manifests/codex/OPS_PLAYBOOK.md",
-          "docs/specs/maintenance-request-contract-v1.md",
-          ".github/workflows/parity-acquire.yml"
+          "docs/adr/0001-codex-cli-parity-maintenance.md"
         ],
         "deliverables": [
           "A decision on where warn-only signals surface",
@@ -1545,7 +1538,8 @@
         ]
       },
       "notes": [
-        "Recorded 2026-09-15 while investigating CLI surface discovery after the first post-merge nightly."
+        "Recorded 2026-09-15 while investigating CLI surface discovery after the first post-merge nightly.",
+        "2026-12-28: files that this item names and that no longer exist went with the old maintenance system. Follow docs/agent-workflow.md for how a version is updated now."
       ],
       "priority": "P4"
     },
@@ -1995,8 +1989,7 @@
         ],
         "files_to_read": [
           "crates/xtask/src/manifest_report/report/parity.rs",
-          "cli_manifests/codex/RULES.json",
-          "docs/specs/unified-agent-api/acquisition-maintenance-lifecycle-spec.md"
+          "cli_manifests/codex/RULES.json"
         ],
         "deliverables": [
           "A decided exclusion form covering a path pattern",
@@ -2006,7 +1999,8 @@
       },
       "notes": [
         "Raised 2026-09-22 out of uaa-0052. It is the enabling change for uaa-0053 step 4 and for any future agent whose CLI repeats its globals.",
-        "Not on the lifecycle spec's critical path. uaa-0039 needs concrete excluded rows, which this preserves either way."
+        "Not on the lifecycle spec's critical path. uaa-0039 needs concrete excluded rows, which this preserves either way.",
+        "2026-12-28: files that this item names and that no longer exist went with the old maintenance system. Follow docs/agent-workflow.md for how a version is updated now."
       ],
       "priority": "P3"
     },
@@ -2535,7 +2529,6 @@
           "docs/specs/codex-streaming-exec-contract.md",
           "docs/specs/codex-app-server-jsonrpc-contract.md",
           "docs/specs/claude-stream-json-parser-contract.md",
-          "cli_manifests/codex/reports/0.156.1/pilot-protocol-facts.json",
           "crates/agent_api/src/backends/codex/mapping.rs",
           "crates/agent_api/src/backends/claude_code/mapping.rs"
         ],
@@ -2546,7 +2539,8 @@
       },
       "notes": [
         "Raised by the maintainer on 2026-12-20, to be done later.",
-        "Related: uaa-0014 (event and completion metadata), uaa-0019 (Claude result subtypes), uaa-0023 (typed audit errors)."
+        "Related: uaa-0014 (event and completion metadata), uaa-0019 (Claude result subtypes), uaa-0023 (typed audit errors).",
+        "2026-12-28: files that this item names and that no longer exist went with the old maintenance system. Follow docs/agent-workflow.md for how a version is updated now."
       ]
     },
     {
@@ -2557,25 +2551,22 @@
       "type": "task",
       "kickoff": {
         "prompt": [
-          "Work item: uaa-0075 — let CI take its agents from the registry, as the release watcher, the packet opener and the acquisition workflow already do.",
-          "Context: `ci.yml` has one artifact-validation job for Codex and one for Claude Code, a list of both for the acquisition descriptors, a version-pointer job for each and separate jobs that run the real CLI. `depth-tip.yml` loops over a list of both. Onboarding does not add an agent to any of them.",
+          "Work item: uaa-0075 — let CI take its agents from the registry.",
+          "Context: `ci.yml` has one artifact-validation job for Codex and one for Claude Code, a list of both for the acquisition descriptors, a version-pointer job for each and separate jobs that run the real CLI. A new agent has to be added to each of them.",
           "Steps:",
-          "1) Replace the two validation jobs with one that validates the manifest root of every registry agent, and take the list in `depth-tip.yml` from the registry too.",
+          "1) Replace the two validation jobs with one that validates the manifest root of every registry agent.",
           "2) Decide what the jobs that run a real CLI need per agent, and describe that in the registry instead of in the workflow.",
-          "3) Keep the names of required checks independent of the agents. Changing them needs the maintainer's approval for ruleset 25609013, the committed record in docs/agents/lifecycle/staging-integration-ruleset.json and the staging gate together.",
+          "3) Keep the names of required checks independent of the agents. Changing them needs the maintainer's approval, and a change of ruleset 25609013 together with the staging gate.",
           "4) Show with a made-up third agent that it is validated without any workflow edit."
         ],
         "files_to_read": [
           ".github/workflows/ci.yml",
-          ".github/workflows/depth-tip.yml",
           "crates/xtask/data/agent_registry.toml",
           "crates/xtask/tests/c4_spec_ci_wiring.rs",
-          "scripts/check_staging_integration.py",
-          "docs/agents/lifecycle/staging-integration-ruleset.json",
-          "docs/cli-agent-onboarding-factory-operator-guide.md"
+          "scripts/check_staging_integration.py"
         ],
         "deliverables": [
-          "CI jobs driven by the registry, with the required checks and the ruleset record in step",
+          "CI jobs driven by the registry, with the required checks and the ruleset in step",
           "A test that fails when an enrolled agent is missing from them"
         ]
       },
@@ -2594,20 +2585,15 @@
         "prompt": [
           "Work item: uaa-0076 — let `codex::rollout_jsonl` read a `custom_tool_call_output` whose `output` is a list of content parts, without breaking its public API.",
           "Context: every model a ChatGPT sign-in offers Codex 0.156.1 runs its tools in code mode. Native then records each tool result as `{\"type\":\"custom_tool_call_output\",\"output\":[{\"type\":\"input_text\",\"text\":...}]}`. `RolloutResponseItemPayload.output` is `Option<String>`, so the shared reader refuses the whole line, and a caller that stops on the first error loses the rest of the session log.",
-          "Interim: xtask's native session-log reader skips exactly those lines: every part exactly `{\"type\":\"input_text\",\"text\":...}`, no key named twice, and only when the line parses once the list is replaced by text (`list_output` in `crates/xtask/src/depth_evidence/native/context/turn.rs`). Any other unreadable line still refuses. Remove that exception once the shared reader takes the list.",
-          "Constraint: `RolloutResponseItemPayload` and its `output: Option<String>` are public. Keep them source-compatible: for example accept both forms when deserializing and keep the parts in a new field, or keep `output` for text and add one for the parts. Coordinate with the Substrate session before changing `crates/codex`.",
-          "Timing: `crates/codex/src` is in the support-depth classification bases and frozen from the Codex 0.156.1 live run until its promotion. Land this after the promotion, then prepare the packet again."
+          "Constraint: `RolloutResponseItemPayload` and its `output: Option<String>` are public. Keep them source-compatible: for example accept both forms when deserializing and keep the parts in a new field, or keep `output` for text and add one for the parts. Coordinate with the Substrate session before changing `crates/codex`."
         ],
         "files_to_read": [
           "crates/codex/src/rollout_jsonl.rs",
-          "crates/codex/examples/filter_rollout_event_msg.rs",
-          "crates/xtask/src/depth_evidence/native/context/turn.rs",
-          "crates/xtask/tests/codex_context_checks/turn_log.rs"
+          "crates/codex/examples/filter_rollout_event_msg.rs"
         ],
         "deliverables": [
           "The shared reader reads the list form; existing callers compile unchanged",
-          "Tests for both forms, and for a malformed record that still refuses",
-          "xtask's interim exception removed, with its regression kept against the shared reader"
+          "Tests for both forms, and for a malformed record that still refuses"
         ]
       },
       "notes": [

@@ -290,8 +290,8 @@ jobs:
           set -euo pipefail
           cargo run -p xtask -- manifest-validate --root cli_manifests/claude_code
 
-      # Only `agent update` uses these descriptors, on a computer of ours. Read each of them here, so
-      # that a broken one fails on the PR that brings it.
+      # `agent update` and the job that starts the pinned Claude Code use these descriptors. Read each
+      # of them here, so that a broken one fails on the PR that brings it.
       - name: Resolve every acquisition descriptor
         shell: bash
         run: |

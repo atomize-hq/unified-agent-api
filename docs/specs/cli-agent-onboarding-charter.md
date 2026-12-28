@@ -145,15 +145,16 @@ Backend-specific exec-policy knobs (pattern):
 
 No command does these steps yet. In an order that works:
 
-1. An entry in `crates/xtask/data/agent_registry.toml` ([registry contract](agent-registry-contract.md)) and a
-   manifest folder `cli_manifests/<agent>/` with its `RULES.json`.
+1. An entry in `crates/xtask/data/agent_registry.toml` ([registry contract](agent-registry-contract.md)), with the
+   `maintenance.release_watch` block that says where its releases are, and a manifest folder `cli_manifests/<agent>/` with its `RULES.json`.
 2. A wrapper crate at the entry's `crate_path`, with `README.md`, `LICENSE-APACHE` and `LICENSE-MIT`:
    - builder and request types
    - typed streaming events and completion
    - an offline parser
    - fixtures or a fake program for tests
 3. A backend in `crates/agent_api` that maps typed events to the shared ones, keeps the limits and the redaction,
-   completes after the last event (DR-0012), and advertises its capabilities and extension keys.
+   completes after the last event (DR-0012), and advertises its capabilities and extension keys. Its id goes into
+   `BUILT_IN_AGENTS` in `crates/xtask/src/agent_registry.rs`.
 4. A wrapper coverage manifest that says which of the CLI's commands and flags are supported.
 5. Tests in `agent_api` that need no real CLI: an event arrives before completion, no raw line leaks, and runs
    never wait for a person by default.
@@ -170,7 +171,7 @@ No command does these steps yet. In an order that works:
    ```sh
    cargo run -p xtask -- manifest-acquisition-plan --agent <agent_id> --version <semver>
    ```
-7. An adapter for `agent check` in `crates/xtask/src/agent_check/`, and recordings of the real CLI.
+7. An adapter for `agent check` in `crates/xtask/src/agent_check/`, listed in `AGENTS` in its `mod.rs`, and recordings of the real CLI.
 
 The agent is supported at a version when `agent check` passes every row of the
 [support checklist](agent-support-checklist.md) for it, and a maintainer approved the change.
