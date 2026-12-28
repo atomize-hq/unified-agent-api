@@ -58,11 +58,23 @@ fn warned(seen: &Seen, option: &str) -> bool {
             .is_some_and(|e| says(e.message.as_ref()))
 }
 
+const NO_SANDBOX: &str =
+    "a sandbox that cannot start stops the run, unless caller and host chose to do without";
+/// For `not_claimed` on macOS.
+pub const NO_SANDBOX_ON_MACOS: (&str, &str) = (
+    NO_SANDBOX,
+    "A Mac's sandbox is part of the system, and only inside another sandbox does it not start. The whole check \
+     would have to run in one. The checklist says how to try that by hand",
+);
+
 /// Without `bwrap` neither agent can start its sandbox on Linux.
 pub fn sandbox_unavailable(bench: &Bench, report: &mut Report) -> Result<(), String> {
-    let mut found: Found = ensure(cfg!(target_os = "linux"), || {
-        "only on Linux does this check know how to keep a sandbox from starting".into()
-    });
+    if !cfg!(target_os = "linux") {
+        let found = Err("only on Linux can this check keep a sandbox from starting".into());
+        report.check(Row::SafetyLevel, "all", NO_SANDBOX, found);
+        return Ok(());
+    }
+    let mut found: Found = Ok(());
     for route in Route::ALL {
         for level in [None, Some("read_only"), Some("workspace_write")] {
             let name = format!("{}-no-sandbox-{}", route.name(), level.unwrap_or("default"));
@@ -139,12 +151,7 @@ pub fn sandbox_unavailable(bench: &Bench, report: &mut Report) -> Result<(), Str
             seen.ending()
         )
     }));
-    report.check(
-        Row::SafetyLevel,
-        "all",
-        "a sandbox that cannot start stops the run, unless caller and host chose to do without",
-        found,
-    );
+    report.check(Row::SafetyLevel, "all", NO_SANDBOX, found);
     Ok(())
 }
 

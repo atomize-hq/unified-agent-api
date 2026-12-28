@@ -76,7 +76,9 @@ impl ClaudeClient {
             command
         } else if cfg!(target_os = "macos") {
             let mut command = Command::new("/usr/bin/sandbox-exec");
-            command.args(["-p", "(version 1)(allow default)", "/usr/bin/true"]);
+            // With no rule at all it starts inside another sandbox too, where Claude Code's own cannot.
+            let profile = "(version 1)(allow default)(deny network*)";
+            command.args(["-p", profile, "/usr/bin/true"]);
             command
         } else {
             return no_sandbox("Claude Code has no sandbox on this system");

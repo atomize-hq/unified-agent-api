@@ -271,11 +271,14 @@ url = "{url}/mcp"
 
     fn not_claimed(&self) -> &'static [(&'static str, &'static str)] {
         if cfg!(target_os = "macos") {
-            &[(
-                "a crash leaves no process behind",
-                "macOS does not end a command when the Codex that started it is gone. Whoever started \
-                 the run has to look for what is left after a crash",
-            )]
+            &[
+                (
+                    "a crash leaves no process behind",
+                    "macOS does not end a command when the Codex that started it is gone. Whoever started \
+                     the run has to look for what is left after a crash",
+                ),
+                super::protection::NO_SANDBOX_ON_MACOS,
+            ]
         } else {
             &[]
         }

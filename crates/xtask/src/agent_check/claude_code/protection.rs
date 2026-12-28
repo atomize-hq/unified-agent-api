@@ -59,8 +59,12 @@ pub fn own(name: &str, input: Value) -> Call {
     Call::Own(json!({"name": name, "input": input}))
 }
 
-/// Claude Code itself looks for `socat` only, or starts and lets every command fail.
+/// Claude Code itself looks for `socat` only, or starts and lets every command fail. Only on Linux does its
+/// sandbox need programs that can be missing, and a short `TMPDIR`.
 fn clear_errors(bench: &Bench, report: &mut Report) -> Result<(), String> {
+    if !cfg!(target_os = "linux") {
+        return Ok(());
+    }
     let mut found: Found = Ok(());
     let mut refused = |name: &str, seen: Seen, words: &str| {
         let ending = seen.ending();
@@ -440,13 +444,18 @@ fn notes(bench: &Bench, report: &mut Report) -> Result<(), String> {
 /// Claude Code's sandbox on Linux lets every command fail when an open folder lies inside the closed working folder.
 fn nested_folders(bench: &Bench, report: &mut Report) -> Result<(), String> {
     let mut found: Found = Ok(());
+    // The one of macOS does not go by TMPDIR, and the folder it uses belongs to all of the user's programs.
+    let mktemp = match cfg!(target_os = "macos") {
+        true => "mktemp \"$TMPDIR/x.XXXXXX\"",
+        false => "mktemp",
+    };
     // npm makes the folder of its log files while the first command starts.
     let commands = || {
         vec![
             call(Call::Shell("echo tried".into())),
-            call(Call::Shell(
-                "touch ~/.npm/_logs/mark ~/.claude/debug/mark src/mark; mktemp > /dev/null && echo again".into(),
-            )),
+            call(Call::Shell(format!(
+                "touch ~/.npm/_logs/mark ~/.claude/debug/mark src/mark; {mktemp} > /dev/null && echo again"
+            ))),
             say("ok"),
         ]
     };

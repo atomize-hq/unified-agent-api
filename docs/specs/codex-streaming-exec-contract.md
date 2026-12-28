@@ -183,10 +183,13 @@ success. So the shared API MUST start the sandbox before every run that has one,
 codex sandbox --config sandbox_mode="workspace-write" -- <codex> --version
 ```
 
+On macOS it is `/usr/bin/true` in place of `<codex> --version`: a caller's `codex` can be a script that writes
+something, and the sandbox would refuse that.
+
 - It is a process of the run, in the run's folder and environment. It may take 30 seconds. A time limit of the
   caller covers it and the run together.
 - When it fails, the run fails with `codex backend error: the sandbox cannot start: <reason>` (`NotStarted`). The
-  reason says that `bwrap` is missing (package `bubblewrap`), or has the first line that `bwrap` itself printed.
+  reason says that `bwrap` is missing (package `bubblewrap`), or has the first line that `bwrap`, or `sandbox-exec` on macOS, itself printed.
   Codex's other words can hold a setting, so they are not passed on.
 - With `agent_api.exec.sandbox_unavailable.v1` = `run_without_sandbox` the run then gets `--sandbox danger-full-access`,
   and a warning event.

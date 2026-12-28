@@ -217,13 +217,32 @@ impl Agent for ClaudeCode {
     }
 
     fn not_claimed(&self) -> &'static [(&'static str, &'static str)] {
-        &[(
+        const HOME: (&str, &str) = (
             HOME_ADDITIONS,
-            "Claude Code has no switch for these: logs of its MCP servers in ~/.cache/claude-cli-nodejs, logs of npm in \
-             ~/.npm/_logs, the empty folders ~/.config/anthropic and ~/.claude/bridge-spawn, and one line in the user's \
-             global git ignore file. The user accepted them on 2026-12-27. The contract for its runs says when they \
-             are written and what they hold",
-        )]
+            "Claude Code has no switch for these: logs of its MCP servers in ~/.cache/claude-cli-nodejs (on macOS \
+             ~/Library/Caches/claude-cli-nodejs), logs of npm in ~/.npm/_logs, the empty folders \
+             ~/.config/anthropic and ~/.claude/bridge-spawn, and one line in the user's global git ignore file. The \
+             user accepted them on 2026-12-27. The contract for its runs says when they are written and what they \
+             hold",
+        );
+        if cfg!(target_os = "macos") {
+            &[
+                HOME,
+                super::protection::NO_SANDBOX_ON_MACOS,
+                (
+                    sub_agents::ADMINISTRATOR,
+                    "On macOS these settings have one fixed place that only an administrator can change, and a \
+                     program cannot be shown another one. Tests with a stand-in cover it",
+                ),
+                (
+                    "a crash leaves no process behind",
+                    "macOS does not end a command when the Claude Code that started it is gone. Whoever started \
+                     the run has to look for what is left after a crash",
+                ),
+            ]
+        } else {
+            &[HOME]
+        }
     }
 
     fn may_change_in_home(&self, change: &Change) -> bool {
@@ -232,7 +251,15 @@ impl Agent for ClaudeCode {
             .iter()
             .map(|part| part.to_string_lossy())
             .collect();
-        let parts: Vec<&str> = parts.iter().map(AsRef::as_ref).collect();
+        let mut parts: Vec<&str> = parts.iter().map(AsRef::as_ref).collect();
+        if cfg!(target_os = "macos") {
+            // The place for caches there. The rest of the path is the same.
+            match parts[..] {
+                ["Library"] => parts = vec![".cache"],
+                ["Library", "Caches", ..] => drop(parts.splice(..2, [".cache"])),
+                _ => {}
+            }
+        }
         match parts[..] {
             [".cache"]
             | [".cache", "claude-cli-nodejs"]

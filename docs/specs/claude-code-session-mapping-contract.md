@@ -159,7 +159,9 @@ missing:
 
 - **Linux:** `bwrap` (package `bubblewrap`) and `socat` MUST be there. The path of the temporary folder (`TMPDIR`)
   MUST NOT be longer than 74 bytes, because Claude Code's sandbox makes sockets there.
-- **macOS:** `sandbox-exec` is part of the system. Not tested yet.
+- **macOS:** `sandbox-exec` is part of the system. It fails when the caller itself runs in a sandbox. At `read_only`,
+  `mktemp` fails too when it gets no template: that of macOS does not go by `TMPDIR`, and the folder it uses belongs
+  to all of the user's programs. `mktemp "$TMPDIR/x.XXXXXX"` works.
 - **Windows: Claude Code has no sandbox.** Every run there is refused, except with `full_access`, with an external
   sandbox, or with `agent_api.exec.sandbox_unavailable.v1` = `run_without_sandbox`.
 
@@ -213,7 +215,7 @@ outside of `claude_home`. Claude Code 2.1.274 has no switch for it. This was acc
   that last longer than 5 seconds, and only for the folder of that run.
 - On Linux a caller can move them with `XDG_CACHE_HOME` in the backend's `env`. **That also moves the caches of the
   commands and MCP servers of the run.** The wrapper does not set it by itself.
-- macOS was not tested. The program's code names `~/Library/Caches` there, and no variable.
+- On macOS they are in `~/Library/Caches/claude-cli-nodejs/`. The program's code names no variable for it.
 
 ### Other files in the user's home
 

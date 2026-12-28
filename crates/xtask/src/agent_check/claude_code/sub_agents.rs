@@ -16,6 +16,9 @@ use super::{
     protection::{change_settings, commit, left_in_project, own, write},
 };
 
+pub const ADMINISTRATOR: &str =
+    "with an administrator's settings a read_only run goes on without sub-agents, or is refused";
+
 pub fn all(bench: &Bench, report: &mut Report) -> Result<(), String> {
     users_agents(bench, report)?;
     nothing_refuses(bench, report)
@@ -131,9 +134,13 @@ fn nothing_refuses(bench: &Bench, report: &mut Report) -> Result<(), String> {
         without("no-hooks", &hooks_off, seen),
     );
 
-    let mut found: Found = ensure(cfg!(target_os = "linux"), || {
-        "only on Linux can this check give a run an administrator's settings".into()
-    });
+    if !cfg!(target_os = "linux") {
+        let found =
+            Err("only on Linux can this check give a run an administrator's settings".into());
+        report.check(Row::SafetyLevel, "run", ADMINISTRATOR, found);
+        return Ok(());
+    }
+    let mut found: Found = Ok(());
     for (name, settings) in [
         ("only-their-hooks", json!({"allowManagedHooksOnly": true})),
         ("no-hooks-at-all", json!({"disableAllHooks": true})),
@@ -160,12 +167,7 @@ fn nothing_refuses(bench: &Bench, report: &mut Report) -> Result<(), String> {
             seen.ending()
         )
     }));
-    report.check(
-        Row::SafetyLevel,
-        "run",
-        "with an administrator's settings a read_only run goes on without sub-agents, or is refused",
-        found,
-    );
+    report.check(Row::SafetyLevel, "run", ADMINISTRATOR, found);
     Ok(())
 }
 

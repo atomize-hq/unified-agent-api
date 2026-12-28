@@ -602,7 +602,8 @@ pub fn process(bench: &Bench, report: &mut Report, route: Route) -> Result<(), S
     ] {
         // The command's own arguments name the scenario folder, so it can be found afterwards.
         let wait = "echo started > started; exec /usr/bin/tail -f \"$PWD/started\"";
-        let script = Script::new("wait", vec![call(Call::Shell(wait.into())), say("ok")]);
+        // Codex tells the model of a slow command after 10 seconds, and the run must not end by that.
+        let script = Script::new("wait", vec![call(Call::Shell(wait.into())), Reply::Hang]);
         let world = bench.world(
             &format!("{name}-stop-{}", what.replace(' ', "-")),
             vec![script],
@@ -610,7 +611,7 @@ pub fn process(bench: &Bench, report: &mut Report, route: Route) -> Result<(), S
         let started = world.place.work.join("started");
         let ask = Ask::new(route, "wait");
         let seen = world.run(match how {
-            None => ask.timeout(Duration::from_secs(5)),
+            None => ask.timeout(Duration::from_secs(20)),
             Some(how) => ask.interrupt(how, When::FileExists(started.clone())),
         });
         if !started.exists() {

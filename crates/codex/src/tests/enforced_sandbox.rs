@@ -610,6 +610,10 @@ async fn the_test_of_the_sandbox_says_why_it_cannot_start() {
             "echo SECRET >&2; echo 'bwrap: No permission' >&2; exit 1",
             Some("bwrap: No permission"),
         ),
+        (
+            "echo SECRET >&2; echo 'sandbox-exec: No permission' >&2; exit 71",
+            Some("sandbox-exec: No permission"),
+        ),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let script =
@@ -627,8 +631,12 @@ async fn the_test_of_the_sandbox_says_why_it_cannot_start() {
         assert_eq!(said.as_deref(), expected);
         let log = std_fs::read_to_string(dir.path().join("log")).unwrap();
         let mode = "sandbox --config sandbox_mode=\"workspace-write\"";
-        let binary = binary.display();
-        assert_eq!(log.trim(), format!("mine|{mode} -- {binary} --version"));
+        // On a Mac no script of the caller runs in the sandbox, which could refuse what it writes.
+        let inside = match cfg!(target_os = "macos") {
+            true => "/usr/bin/true".to_string(),
+            false => format!("{} --version", binary.display()),
+        };
+        assert_eq!(log.trim(), format!("mine|{mode} -- {inside}"));
         custody.settle().await.unwrap();
         assert_eq!(custody.observed_process_terminations().len(), 1);
     }

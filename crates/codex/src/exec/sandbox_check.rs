@@ -1,6 +1,6 @@
 //! Whether Codex's sandbox can start on this computer. Without one, every command of the model fails, and
 //! `codex exec` still ends as a success.
-use std::{collections::BTreeMap, path::Path, process::Stdio, time::Duration};
+use std::{collections::BTreeMap, ffi::OsStr, path::Path, process::Stdio, time::Duration};
 
 use tokio::{io::AsyncReadExt, process::Command, sync::oneshot};
 
@@ -16,7 +16,7 @@ fn unavailable<T>(reason: impl Into<String>) -> Result<T, CodexError> {
 }
 
 impl CodexClient {
-    /// Starts Codex's sandbox once, with `codex --version` in it:
+    /// Starts Codex's sandbox once, with `codex --version` in it, or on macOS `/usr/bin/true`:
     /// `codex sandbox --config sandbox_mode="workspace-write" -- <codex> --version`.
     ///
     /// Fails with [`CodexError::SandboxUnavailable`] when it does not start. Only for Linux and macOS:
@@ -31,6 +31,12 @@ impl CodexClient {
             return Ok(());
         }
         let binary = self.command_env.binary_path();
+        // A caller's `codex` can be a script that writes something, which the sandbox refuses. Every Mac has this
+        // program. Linux has none in a fixed place.
+        let inside = match cfg!(target_os = "macos") {
+            true => vec![OsStr::new("/usr/bin/true")],
+            false => vec![binary.as_os_str(), OsStr::new("--version")],
+        };
         let mut command = Command::new(binary);
         command
             .args([
@@ -39,8 +45,7 @@ impl CodexClient {
                 "sandbox_mode=\"workspace-write\"",
                 "--",
             ])
-            .arg(binary)
-            .arg("--version")
+            .args(inside)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -78,7 +83,8 @@ impl CodexClient {
         if status.success() {
             return Ok(());
         }
-        // Codex can also complain about a setting here, with its value. Only the words of `bwrap` are safe.
+        // Codex can also complain about a setting here, with its value. Only the words of
+        // the program that makes the sandbox are safe.
         let words = outcome.stderr.ok().flatten().unwrap_or_default();
         let words = String::from_utf8_lossy(&words);
         if words.contains("bubblewrap is unavailable") {
@@ -86,7 +92,9 @@ impl CodexClient {
                 "bwrap is not installed (package bubblewrap), and Codex's sandbox needs it",
             );
         }
-        let words = words.lines().find(|line| line.starts_with("bwrap: "));
+        let own = ["bwrap: ", "sandbox-exec: "];
+        let mut lines = words.lines();
+        let words = lines.find(|line| own.iter().any(|name| line.starts_with(name)));
         unavailable(match words {
             Some(words) => words.chars().take(200).collect(),
             None => "Codex's own test of it failed (details redacted)".to_string(),
