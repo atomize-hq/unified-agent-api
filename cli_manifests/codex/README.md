@@ -4,13 +4,9 @@ This directory is the home for **Codex CLI snapshot artifacts** used to maintain
 
 Source of truth for the policy is `docs/adr/0001-codex-cli-parity-maintenance.md`.
 
-## Ops Playbook
+## Workflow
 
-Maintainer runbook (Release Watch triage, snapshot update + review checklist, intentionally-unwrapped policy, and promotion criteria): [OPS_PLAYBOOK.md](OPS_PLAYBOOK.md)
-
-## CI Plan
-
-CI triggers + binary acquisition + PR automation plan (v1 target state): [CI_WORKFLOWS_PLAN.md](CI_WORKFLOWS_PLAN.md)
+How a version is checked, updated and approved: [docs/agent-workflow.md](../../docs/agent-workflow.md). `agent update` makes all files here for a new version. The commands below are what it runs.
 
 ## Generate / Update (`current.json`)
 
@@ -65,7 +61,6 @@ Optional/generated:
 
 - Keep JSON deterministic: stable sort order, avoid timestamps in fields that would churn diffs unnecessarily (use `collected_at` only).
 - Treat `min_supported.txt` and `latest_validated.txt` as the only authoritative promotion pointers.
-- Retention: keep snapshots + reports for the last 3 validated versions (sliding window), plus the versions referenced by `min_supported.txt` and `latest_validated.txt`.
 
 ## Snapshot Schema (v1)
 
@@ -175,6 +170,3 @@ Promotion (v1):
 Pointer file format:
 - Each pointer file contains a single line (`<semver>` or `none`) and must end with a newline.
 - Pointer files should always exist for every expected target; use `none` until a value is known.
-
-Retention enforcement:
-- Pruning snapshots/reports outside the sliding window should be done mechanically/deterministically by CI tooling (no LLM decisions).

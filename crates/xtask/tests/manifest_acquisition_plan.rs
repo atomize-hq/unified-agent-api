@@ -462,9 +462,7 @@ fn path_shaped_descriptor_fields_cannot_escape_the_workspace() {
 
 #[test]
 fn gate_misses_and_real_failures_use_distinguishable_exit_codes() {
-    // The packet opener uses the planner as a boolean gate. If a malformed descriptor exited the
-    // same way as "this agent is docs-only", a real regression would silently downgrade an
-    // enrolled agent instead of failing the run.
+    // A caller must be able to tell "this agent has no downloads" from a malformed descriptor.
     let unenrolled = unenrolled_workspace();
     let expected_gate_miss =
         plan_for_agent(unenrolled.path(), "fixture", "1.2.3").expect_err("not enrolled");

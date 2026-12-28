@@ -80,77 +80,26 @@ The repository capability matrix is a generated artifact:
 
 Semantics (pinned):
 
-- The matrix is derived from lifecycle-backed publication truth, not from a built-in backend constructor inventory.
-- Only lifecycle-eligible agents participate in publication truth. In v1, eligibility requires lifecycle stage
-  `runtime_integrated`, `publication_ready`, `published`, or `closed_baseline`.
-- The canonical committed create-mode publication path is `publication_ready -> published -> closed_baseline`.
-- In that path, `publication_ready` is the pre-refresh handoff stage only, `published` is committed only after `refresh-publication --write` succeeds, and `closed_baseline` is the post-closeout steady state.
-- While lifecycle stage remains `published`, the required post-publication handoff is `refresh-publication -> prepare-proving-run-closeout -> bounded human edits -> close-proving-run`.
-- During that `published` interval, the canonical closeout artifact remains `docs/agents/lifecycle/<prefix>/governance/proving-run-closeout.json`, its states are exactly `prepared` and `closed`, and prepared preview surfaces must not present the run as closed.
-- Any remaining use of `publication_ready` as a publication-eligible compatibility branch is narrow and transitional, not a second steady-state meaning of published truth.
-- Before an agent's advertised capability set is accepted into publication truth, generation validates approval/registry
-  continuity, lifecycle/approval continuity, and manifest target continuity for that agent.
-- The matrix lists only capability ids published by at least one lifecycle-eligible agent at generation time.
+- The matrix is derived from the agent registry (`crates/xtask/data/agent_registry.toml`), not from the backends' constructors.
+- It covers the agents whose entry sets `publication.capability_matrix_enabled = true`.
+- Before an agent's capabilities are published, generation checks that the registry and the agent's committed manifest
+  name the same targets.
+- The matrix lists only capability ids published by at least one published agent at generation time.
 - Generation is evaluated against the repository's canonical publication target profile, not the host OS running the
   generator. In v1 that profile is:
   - `codex` -> `x86_64-unknown-linux-musl`
   - `claude_code` -> `linux-x64`
-  - agents without an explicit publication target use their default lifecycle-backed target profile
+  - an agent without an explicit publication target uses its default target
 - The generated header MUST describe that same canonical publication target profile, including that agents without an
-  explicit target use their default lifecycle-backed target profile.
+  explicit target use their default target.
 - The matrix is **not** an exhaustive registry of standard `agent_api.*` capability ids.
-- If a standard capability id defined in this spec is absent from the matrix, that means no lifecycle-eligible agent
+- If a standard capability id defined in this spec is absent from the matrix, that means no published agent
   currently publishes it for its publication target profile (not that the id is invalid or removed).
 - Config-conditional standard capabilities may therefore be absent from the matrix when safe defaults leave them off; for
   example, `agent_api.tools.mcp.add.v1` / `agent_api.tools.mcp.remove.v1` may be absent because built-in backends default
   `allow_mcp_write` to `false`.
 - Runtime availability checks MUST use `AgentWrapperCapabilities.ids` from the selected backend; the matrix is a
   maintenance/overview artifact, not a runtime truth source.
-
-## Support depth
-
-The [support-depth contract](../support-depth-contract.md) owns the rules for support depth,
-including when a capability is depth-qualified and which changes to capability publication need
-depth admission. This section states only what this spec owns: how a capability id's semantics and
-the capability matrix relate to those rules. It redefines none of that contract's terms.
-
-While the support-depth contract is a Draft this section binds nothing.
-
-Rules:
-
-1. A capability id and its minimum semantics are defined by this spec and by the capability's owner
-   document, as before. They are what the support-depth contract's `M` obligations require of a
-   depth enrollment that claims the capability. A change to a capability's minimum semantics is a
-   change to a requirement those obligations cover, and that contract's reuse and invalidation
-   rules say what it invalidates.
-2. A cell of the capability matrix states advertising and nothing else. It MUST NOT be read as
-   depth qualification, and generation MUST NOT set, clear or annotate a cell from a depth record.
-   An advertised capability that no depth enrollment claims is not assessed.
-3. The capability matrix publishes no depth fact. Capability-level depth results are published by
-   the [support matrix](support-matrix.md#support-depth), for each agent, version and target. The
-   capability matrix is generated for one publication target per agent and names no version, so a
-   cell cannot state a result for each version and target. Whether a cell later shows a depth
-   result is left to a later revision of this spec.
-4. The support-depth contract lists capability publication among its depth-gated outputs, for the
-   capabilities a depth enrollment claims, and makes added advertising an acceptance effect. Its
-   Annex A lists the routes: regenerating the matrix, and a merge of adapter code that changes an
-   advertised set. This spec adds no condition of its own.
-5. Runtime availability checks still use `AgentWrapperCapabilities.ids`, as
-   [Capability matrix](#capability-matrix-generated-artifact) says. A depth result is not a runtime
-   truth source.
-
-### Present behavior
-
-`capability-matrix` continues to derive the matrix from lifecycle-backed publication truth and
-reads no depth record (`crates/xtask/src/capability_matrix.rs`,
-`crates/xtask/src/capability_publication.rs`). Its generated inventory documents advertising,
-not support or promotion status. The [runtime advertising model](runtime-advertising-model.md)
-constrains the two built-ins to a checked registry projection, including opt-in, host and
-feature contexts beyond the publication matrix. The bridge preserves runtime behavior.
-`manifest-validate --tip` now compares new advertising in all supported model contexts and actual
-positive matrix cells for relevant recorded scope, requiring a current record-wide entry under
-check 9. Continuous support publication checks decide depth qualification. Neither supplies
-route admission or production enablement.
 
 ## Change control and verification (normative)
 
@@ -159,7 +108,7 @@ capability id is introduced or promoted:
 
 - This spec MUST be updated in the same change that introduces the capability.
 - The capability matrix MUST be regenerated, and reviewers SHOULD verify the id appears in both
-  this spec and the generated matrix when at least one lifecycle-eligible agent publishes it for
+  this spec and the generated matrix when at least one published agent publishes it for
   its publication target profile (noting that config-conditional capabilities may be absent from
   the matrix under default generator settings).
 - `cargo run -p xtask -- capability-matrix --check` is the authoritative freshness contract and
