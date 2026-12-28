@@ -13,15 +13,11 @@ use thiserror::Error;
 
 use crate::support_matrix::{self, SupportMatrixArtifact};
 
-mod check;
-pub(crate) use check::{check_acquisition, check_root};
 mod current;
-mod depth;
 mod fix_mode;
 mod models;
 mod pointer_consistency;
 mod pointers;
-pub(crate) use pointers::parse_pointer_content;
 mod report_invariants;
 mod schema;
 mod versions;
@@ -36,8 +32,8 @@ use models::{
 pub struct Args {
     /// Root directory containing `SCHEMA.json`, `RULES.json`, pointer files, snapshots, reports,
     /// and version metadata.
-    #[arg(long, alias = "codex-dir")]
-    pub root: Option<PathBuf>,
+    #[arg(long)]
+    pub root: PathBuf,
 
     /// Path to `RULES.json`.
     #[arg(long)]
@@ -58,10 +54,6 @@ pub struct Args {
     /// Emit a machine-readable JSON report to stdout in addition to human text.
     #[arg(long)]
     pub json: bool,
-
-    /// Integration-tip commit to compare with the current workspace for depth merge checks.
-    #[arg(long)]
-    pub tip: Option<String>,
 }
 
 #[derive(Debug, Copy, Clone, ValueEnum)]
@@ -80,10 +72,6 @@ pub enum FatalError {
     SchemaCompile(String),
     #[error("invalid RULES.json: {0}")]
     Rules(String),
-    #[error("--root is required (no manifest root default is available for this subcommand)")]
-    MissingRoot,
-    #[error("--tip cannot be combined with --mode fix")]
-    TipWithFix,
 }
 
 #[derive(Debug)]
@@ -100,21 +88,11 @@ struct ValidateCtx {
     parity_exclusions_schema_version: Option<u32>,
     parity_exclusions_raw: Option<Vec<ParityExclusionUnit>>,
     parity_exclusions: Option<ParityExclusionsIndex>,
-    depth_record_path: Option<String>,
-    rules_path: PathBuf,
 }
 
 pub fn run(args: Args) -> i32 {
-    run_with_default_root(args, None)
-}
-
-/// Run the validator, falling back to `default_root` when `--root` was omitted.
-///
-/// The neutral `manifest-validate` subcommand passes `None` (root is mandatory); the per-agent
-/// back-compat aliases pass their historical default so existing callers keep working.
-pub fn run_with_default_root(args: Args, default_root: Option<&str>) -> i32 {
     let json_out = args.json;
-    match run_inner(args, default_root) {
+    match run_checks(args) {
         Ok(violations) => {
             if json_out {
                 let out = json!({
@@ -149,28 +127,8 @@ pub fn run_with_default_root(args: Args, default_root: Option<&str>) -> i32 {
     }
 }
 
-/// The violation codes `run` would report, for in-crate route tests.
-#[cfg(test)]
-pub(crate) fn violation_codes(args: Args) -> Result<Vec<&'static str>, FatalError> {
-    Ok(run_inner(args, None)?.iter().map(|v| v.code).collect())
-}
-
-fn run_inner(args: Args, default_root: Option<&str>) -> Result<Vec<Violation>, FatalError> {
-    run_checks(args, default_root, true)
-}
-
-fn run_checks(
-    args: Args,
-    default_root: Option<&str>,
-    publication: bool,
-) -> Result<Vec<Violation>, FatalError> {
-    if args.tip.is_some() && matches!(args.mode, Mode::Fix) {
-        return Err(FatalError::TipWithFix);
-    }
-    let root = args
-        .root
-        .or_else(|| default_root.map(PathBuf::from))
-        .ok_or(FatalError::MissingRoot)?;
+fn run_checks(args: Args) -> Result<Vec<Violation>, FatalError> {
+    let root = args.root;
     let rules_path = args.rules.unwrap_or_else(|| root.join("RULES.json"));
     let schema_path = args.schema.unwrap_or_else(|| root.join("SCHEMA.json"));
     let version_schema_path = args
@@ -305,8 +263,6 @@ fn run_checks(
         parity_exclusions_schema_version,
         parity_exclusions_raw,
         parity_exclusions,
-        depth_record_path: rules.storage.committed.reports.depth_record,
-        rules_path,
     };
 
     if matches!(args.mode, Mode::Fix) {
@@ -353,21 +309,8 @@ fn run_checks(
         &version_metadata,
     );
 
-    if publication {
-        // 7) Support-matrix publication drift checks reuse the shared support-matrix policy.
-        depth::validate_support_matrix_publication(
-            &ctx,
-            args.tip.as_deref(),
-            &mut violations,
-            validate_support_matrix_publication,
-        );
-
-        // 8) Depth records.
-        depth::validate_depth_records(&ctx, &mut violations);
-        if let Some(tip) = args.tip.as_deref() {
-            depth::merge::validate(&ctx, tip, &mut violations);
-        }
-    }
+    // 7) Support-matrix publication drift checks reuse the shared support-matrix policy.
+    validate_support_matrix_publication(&ctx, &mut violations);
 
     violations.sort_by(|a, b| {
         a.sort_key()

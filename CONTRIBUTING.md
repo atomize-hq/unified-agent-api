@@ -1,15 +1,13 @@
 # Contributing
 
-Use `docs/cli-agent-onboarding-factory-operator-guide.md` as the procedural hub for the shipped factory workflow. This file is only the contributor entrypoint for repo basics, verification, and hygiene.
+This file is the contributor entrypoint for repo basics, verification, and hygiene.
 
 ## Contribution entrypoints
 
-- Operator procedure hub: `docs/cli-agent-onboarding-factory-operator-guide.md`
+- How an agent is checked, updated and published: `docs/agent-workflow.md`
 - Documentation index: `docs/README.md`
 - Normative contract index: `docs/specs/unified-agent-api/README.md`
 - Onboarding charter: `docs/specs/cli-agent-onboarding-charter.md`
-
-The operator guide owns the create-mode onboarding flow, maintenance-mode refresh flow, and command ordering. The charter remains normative rather than a duplicate how-to guide.
 
 ## Green gate
 

@@ -179,37 +179,11 @@ fn run_xtask_validate(codex_dir: &Path) -> std::process::Output {
         .and_then(|p| p.parent())
         .expect("codex_dir is <fixture_root>/cli_manifests/codex");
 
-    let help = Command::new(&xtask_bin)
-        .arg("codex-validate")
-        .arg("--help")
-        .current_dir(fixture_root)
-        .output()
-        .expect("spawn xtask codex-validate --help");
-    assert!(
-        help.status.success(),
-        "xtask codex-validate --help failed:\nstatus: {}\nstdout:\n{}\nstderr:\n{}",
-        help.status,
-        String::from_utf8_lossy(&help.stdout),
-        String::from_utf8_lossy(&help.stderr)
-    );
-    let help_text = format!(
-        "{}\n{}",
-        String::from_utf8_lossy(&help.stdout),
-        String::from_utf8_lossy(&help.stderr)
-    );
-
     let mut cmd = Command::new(xtask_bin);
-    cmd.arg("codex-validate");
+    cmd.arg("manifest-validate");
     cmd.current_dir(fixture_root);
-    if help_text.contains("--root") {
-        cmd.arg("--root").arg(codex_dir);
-    } else if help_text.contains("--codex-dir") {
-        cmd.arg("--codex-dir").arg(codex_dir);
-    } else {
-        panic!("codex-validate help did not contain --root or --codex-dir:\n{help_text}");
-    }
-
-    cmd.output().expect("spawn xtask codex-validate")
+    cmd.arg("--root").arg(codex_dir);
+    cmd.output().expect("spawn xtask manifest-validate")
 }
 
 fn read_wrapper_version(cargo_toml: &Path) -> String {

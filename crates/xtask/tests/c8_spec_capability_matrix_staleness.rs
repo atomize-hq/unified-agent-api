@@ -50,10 +50,10 @@ fn seed_fixture_workspace(fixture_root: &Path) {
     );
     write_text(
         &fixture_root.join("crates/xtask/data/agent_registry.toml"),
-        registry_fixture::undeclared_registry(),
+        registry_fixture::committed_registry(),
     );
     let registry =
-        xtask::agent_registry::AgentRegistry::parse(registry_fixture::undeclared_registry())
+        xtask::agent_registry::AgentRegistry::parse(registry_fixture::committed_registry())
             .expect("parse ordinary fixture registry");
     for entry in &registry.agents {
         copy_repo_file(

@@ -384,8 +384,7 @@
       },
       "reports": {
         "json": "cli_manifests/claude_code/reports/<version>/coverage.<filter>.json",
-        "markdown_optional": "cli_manifests/claude_code/reports/<version>/coverage.<filter>.md",
-        "depth_record": "cli_manifests/claude_code/reports/<version>/depth-record.json"
+        "markdown_optional": "cli_manifests/claude_code/reports/<version>/coverage.<filter>.md"
       }
     },
     "pointers": {
@@ -433,36 +432,6 @@
           "versions/<version>.json.coverage.supported_targets includes target_triple",
           "versions/<version>.json.validation.passed_targets includes target_triple"
         ]
-      }
-    },
-    "ci_artifacts": {
-      "provider": "github_actions",
-      "raw_help": "cli_manifests/claude_code/raw_help/<version>/<target_triple>/**",
-      "notes": [
-        "Raw help is uploaded via CI artifact storage (not committed).",
-        "conflicts[].evidence.help_ref_by_target paths are relative to this raw_help bundle."
-      ]
-    },
-    "retention": {
-      "mode": "sliding_window",
-      "keep_last_validated": 3,
-      "always_keep": [
-        "min_supported",
-        "latest_validated"
-      ],
-      "applies_to": [
-        "snapshots",
-        "reports"
-      ],
-      "notes": [
-        "Keep union + per-target snapshots and reports for the last 3 promoted 'validated' versions (passed validation matrix), plus min_supported and latest_validated pointers.",
-        "Raw help retention is governed by CI artifact retention settings."
-      ],
-      "enforcement": {
-        "mode": "mechanical",
-        "actor": "ci",
-        "meaning": "Retention pruning must be performed deterministically by tooling (no LLM decisions). CI computes the keep-set from pointers/versions metadata and deletes everything outside the window.",
-        "recommended_implementation": "A small deterministic script/xtask that computes the keep-set and removes out-of-window snapshots/reports."
       }
     }
   },
@@ -526,32 +495,6 @@
         "requires": [
           "validation_passed_on_target",
           "supported_on_target"
-        ]
-      }
-    }
-  },
-  "automation": {
-    "pr_loop": {
-      "enabled": true,
-      "allowed_actions": [
-        "open_pr_with_snapshots_and_reports",
-        "push_commits_back_to_pr_branch",
-        "re_run_ci_until_supported_and_validated"
-      ],
-      "coverage_gap_resolution": [
-        "implement_wrapper_support",
-        "mark_intentionally_unsupported_with_rationale"
-      ],
-      "branch_policy": {
-        "require_dedicated_branch_per_version": true,
-        "disallow_direct_push_to": [
-          "main",
-          "master",
-          "feat/*"
-        ],
-        "notes": [
-          "Automation must only push commits to the dedicated PR branch for the target upstream version.",
-          "Human approval gates can be applied at merge time or via a separate staging branch."
         ]
       }
     }

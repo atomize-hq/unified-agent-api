@@ -64,7 +64,7 @@ The generator MUST include the following flags under `path=[]`:
 Notes:
 - `passthrough` is reserved in v1 for stringly/generic forwarding (currently: `--config`, `--enable`, `--disable`).
 - `--full-auto` is no longer sent. `CodexClientBuilder::full_auto` sends `--sandbox workspace-write`, because
-  Codex 0.156.1 refuses the old flag. The entry stays because the paused support-depth records pin this list.
+  Codex 0.156.1 refuses the old flag. The entry is left from older versions.
 - Always-on wrapper defaults (e.g., `--skip-git-repo-check`) MUST be recorded in the specific command scenario where they are emitted.
 
 ## Scenario 1: `codex exec` (single-response)
@@ -301,8 +301,8 @@ The generator MUST emit the following sandbox-specific flags:
 
 Codex 0.156.1 has no platform subcommands: it would run `linux` as the command. The wrapper therefore sends
 `codex sandbox [OPTIONS] -- <COMMAND...>`, with `--permission-profile`, and on macOS `--log-denials` and one
-`--allow-unix-socket <PATH>` for each socket. The entries above stay as they are because the paused
-support-depth records pin this list.
+`--allow-unix-socket <PATH>` for each socket. The entries above still describe
+older versions.
 
 ## Scenario 11: `codex execpolicy check`
 

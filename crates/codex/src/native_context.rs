@@ -1,5 +1,5 @@
 //! Passive finite launch diagnostics; no SDK dispatch/validation changes.
-// The depth checks include this file too, and know facts this crate no longer reports.
+// It also knows facts that this crate does not report.
 #[allow(dead_code)]
 mod projection;
 mod replies;

@@ -61,7 +61,7 @@ fn write_workspace_manifest(workspace_root: &Path) {
     );
     write_text(
         &workspace_root.join("crates/xtask/data/agent_registry.toml"),
-        registry_fixture::undeclared_registry(),
+        registry_fixture::committed_registry(),
     );
 }
 
@@ -417,16 +417,6 @@ fn materialize_minimal_valid_claude_dir(claude_dir: &Path) {
     );
 }
 
-fn root_flag_from_help(help_text: &str) -> &'static str {
-    if help_text.contains("--root") {
-        "--root"
-    } else if help_text.contains("--codex-dir") {
-        "--codex-dir"
-    } else {
-        panic!("help did not contain --root or --codex-dir:\n{help_text}");
-    }
-}
-
 fn run_xtask_validate(manifest_root: &Path) -> std::process::Output {
     let xtask_bin = PathBuf::from(env!("CARGO_BIN_EXE_xtask"));
     let fixture_root = manifest_root
@@ -434,29 +424,10 @@ fn run_xtask_validate(manifest_root: &Path) -> std::process::Output {
         .and_then(|p| p.parent())
         .expect("manifest_root is <fixture_root>/cli_manifests/<agent>");
 
-    let help = Command::new(&xtask_bin)
-        .arg("codex-validate")
-        .arg("--help")
-        .current_dir(fixture_root)
-        .output()
-        .expect("spawn xtask codex-validate --help");
-    assert!(
-        help.status.success(),
-        "xtask codex-validate --help failed:\nstatus: {}\nstdout:\n{}\nstderr:\n{}",
-        help.status,
-        String::from_utf8_lossy(&help.stdout),
-        String::from_utf8_lossy(&help.stderr)
-    );
-    let help_text = format!(
-        "{}\n{}",
-        String::from_utf8_lossy(&help.stdout),
-        String::from_utf8_lossy(&help.stderr)
-    );
-
     let mut cmd = Command::new(xtask_bin);
-    cmd.arg("codex-validate").current_dir(fixture_root);
-    cmd.arg(root_flag_from_help(&help_text)).arg(manifest_root);
-    cmd.output().expect("spawn xtask codex-validate")
+    cmd.arg("manifest-validate").current_dir(fixture_root);
+    cmd.arg("--root").arg(manifest_root);
+    cmd.output().expect("spawn xtask manifest-validate")
 }
 
 fn write_invalid_report_fixture(codex_dir: &Path) {

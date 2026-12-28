@@ -8,22 +8,14 @@ use serde::{Deserialize, Serialize};
 
 #[path = "support_matrix/consistency.rs"]
 mod consistency;
-#[path = "support_matrix/depth.rs"]
-pub mod depth;
 #[path = "support_matrix/derive.rs"]
 mod derive;
-#[path = "support_matrix/preparation.rs"]
-mod preparation;
 #[path = "support_matrix/publication.rs"]
 mod publication;
-pub use preparation::preview_preparation;
-pub use preparation::{load_preparation, PreparationInputs};
 #[path = "support_matrix/runtime_support.rs"]
 mod runtime_support;
 
-use publication::validate_publication_artifacts;
-// Crate-visible so tests can drive the NE1 writer guard with a bundle from an installed route.
-pub(crate) use publication::write_publication_artifacts;
+use publication::{validate_publication_artifacts, write_publication_artifacts};
 
 pub use consistency::{format_publication_issues, validate_publication_consistency};
 pub use derive::derive_rows;
@@ -55,10 +47,6 @@ pub struct Args {
     /// Verify the checked-in publication artifacts without rewriting them.
     #[arg(long)]
     pub check: bool,
-    /// Write them also when that marks a version of an agent with support depth, whose own rules want its
-    /// evidence first. `agent update` does so, as it runs the real CLI instead.
-    #[arg(long, conflicts_with = "check")]
-    pub marks_version: bool,
 }
 
 pub fn run(args: Args) -> Result<(), String> {
@@ -67,22 +55,12 @@ pub fn run(args: Args) -> Result<(), String> {
         check_in_workspace(&workspace_root)?;
     } else {
         let bundle = generate_publication_bundle(&workspace_root)?;
-        if args.marks_version {
-            publication::write_unguarded(&workspace_root, &bundle)?;
-        } else {
-            write_publication_artifacts(&workspace_root, &bundle)?;
-        }
+        write_publication_artifacts(&workspace_root, &bundle)?;
     }
     Ok(())
 }
 
-/// Independently authenticate committed inputs for the standalone read-only gate.
 pub fn check_in_workspace(root: &Path) -> Result<(), String> {
-    crate::readonly_gates::with_committed_evaluation(root, || check_publication(root))
-}
-
-/// The same checker also runs inside the controller's borrowed proposal evaluation.
-pub(crate) fn check_publication(root: &Path) -> Result<(), String> {
     let bundle = generate_publication_bundle(root)?;
     validate_publication_artifacts(root, &bundle)
 }
@@ -99,9 +77,6 @@ pub struct SupportRow {
     pub pointer_promotion: PointerPromotionState,
     #[serde(default)]
     pub evidence_notes: Vec<String>,
-    /// Revision 2 only: present exactly on a depth-enrolled row.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub depth: Option<depth::DepthFacts>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -206,36 +181,15 @@ pub fn generate_publication_bundle(workspace_root: &Path) -> Result<PublicationB
 }
 
 pub fn generate_publication_artifacts(workspace_root: &Path) -> Result<PublicationBundle, String> {
-    generate_publication_artifacts_with(workspace_root, || {
-        let existing_markdown = fs::read_to_string(workspace_root.join(MARKDOWN_OUTPUT_PATH))
-            .map_err(|err| {
-                format!(
-                    "read {}: {err}",
-                    workspace_root.join(MARKDOWN_OUTPUT_PATH).display()
-                )
-            })?;
-        Ok(existing_markdown)
-    })
-}
-
-/// Derive candidate rows while preserving surrounding Markdown from an authenticated source.
-pub(crate) fn generate_publication_artifacts_from_markdown(
-    workspace_root: &Path,
-    existing_markdown: &str,
-) -> Result<PublicationBundle, String> {
-    generate_publication_artifacts_with(workspace_root, || Ok(existing_markdown.to_owned()))
-}
-
-fn generate_publication_artifacts_with(
-    workspace_root: &Path,
-    markdown: impl FnOnce() -> Result<String, String>,
-) -> Result<PublicationBundle, String> {
     let rows = derive_rows(workspace_root)?;
     if let Err(issues) = validate_publication_consistency(workspace_root, &rows) {
         return Err(format_publication_issues(&issues));
     }
+    let markdown_path = workspace_root.join(MARKDOWN_OUTPUT_PATH);
+    let existing_markdown = fs::read_to_string(&markdown_path)
+        .map_err(|err| format!("read {}: {err}", markdown_path.display()))?;
     render_publication_artifacts(
-        &markdown()?,
+        &existing_markdown,
         &rows,
         render_agent_api_runtime_support_data(workspace_root)?,
     )

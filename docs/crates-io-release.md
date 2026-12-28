@@ -125,7 +125,6 @@ This updates:
 
 The command fails closed if the resulting manifests are not in sync.
 
-<!-- generated-by: xtask onboard-agent; section: crates-io-release -->
 ## Published crates
 
 This repository publishes 4 Rust packages for each root `VERSION` bump:
@@ -143,7 +142,6 @@ Always publish in this order:
 2. `unified-agent-api-claude-code`
 3. `unified-agent-api-wrapper-events`
 4. `unified-agent-api`
-<!-- /generated-by: xtask onboard-agent; section: crates-io-release -->
 
 The dependent crates (`wrapper-events` and `agent-api`) require the leaf crates
 to be visible in the crates.io index before `cargo publish --dry-run` can

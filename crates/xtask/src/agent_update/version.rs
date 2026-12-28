@@ -176,7 +176,7 @@ impl<'a> Version<'a> {
         if self.is_new() {
             self.mark()?;
         }
-        self.xtask(&["support-matrix", "--marks-version"])?;
+        self.xtask(&["support-matrix"])?;
         self.xtask(&["capability-matrix"])?;
         self.keep_dates()
     }

@@ -21,9 +21,9 @@ pub(super) fn validate_current_json(
                 && ctx.root_pointers_allow_none
                 && is_bootstrap_pointer(&v, &ctx.expected_targets)
             {
-                // Bootstrap mode: the pointer `onboard-agent` writes before any version is
-                // promoted names the expected targets and no inputs. The support matrix reads it
-                // as a root with no current version. Promotion replaces it with a union snapshot.
+                // Bootstrap mode: the pointer of an agent without a validated version
+                // names the expected targets and no inputs. The support matrix reads it
+                // as a root with no current version. The first validated version replaces it with a union snapshot.
                 return;
             }
             schema::schema_validate(

@@ -1,10 +1,10 @@
 # Documentation Index
 
-## Operator procedure
+## Guides
 
-- Canonical factory workflow: `docs/cli-agent-onboarding-factory-operator-guide.md`
-
-Use that guide for create-mode onboarding, maintenance-mode refresh, artifact ownership boundaries, and command sequencing. This index stays as a docs map, not a competing procedure manual.
+- How an agent is checked, updated and published: `docs/agent-workflow.md`
+- Releases to crates.io: `docs/crates-io-release.md`
+- Notes for Substrate: `docs/integrations/substrate.md`
 
 ## Normative docs
 
@@ -12,6 +12,7 @@ Use that guide for create-mode onboarding, maintenance-mode refresh, artifact ow
 - Runtime support contract: `docs/specs/unified-agent-api/runtime-support-contract.md`
 - Normative contracts: `docs/specs/`
 - Architecture decisions: `docs/adr/`
+- What an agent must do to count as supported: `docs/specs/agent-support-checklist.md`
 - Onboarding charter: `docs/specs/cli-agent-onboarding-charter.md`
 
 ## Repo entry docs
@@ -29,5 +30,3 @@ cargo run -p xtask -- capability-matrix --check
 cargo run -p xtask -- capability-matrix-audit
 make preflight
 ```
-
-The operator guide is the procedural source of truth for how that gate fits into the factory lifecycle.

@@ -21,7 +21,7 @@ Normative language: this contract uses RFC 2119 requirement keywords (`MUST`, `M
    `(runtime_family, target_triple)` tuple rather than exposing both pointer tiers.
 5. Consuming crates and hosts own binary acquisition, checksum verification, extraction, caching, and install layout.
 6. Target identity is the full `target_triple`, not an OS-only label.
-7. The surface MUST participate in onboarding, publication/promotion, and maintenance automation flows.
+7. The surface MUST be regenerated with the support matrix.
 
 ## Objective
 
@@ -40,7 +40,7 @@ Primary user stories:
   `(runtime_family, target_triple)`.
 - As a consuming crate, I can enumerate the target triples and resolved validated versions for one
   runtime family.
-- As an onboarding/publication/maintenance automation path, I can regenerate or validate the embedded support
+- As `agent update` or a maintainer, I can regenerate or validate the embedded support
   metadata from committed repo truth and fail closed when that truth is missing or contradictory.
 - As Substrate or another host, I can use UAA as the authority for version/target support while still owning
   the runtime binary sourcing and install mechanics.
@@ -71,10 +71,6 @@ Refresh commands for the committed projection:
 
 ```sh
 cargo run -p xtask -- support-matrix
-cargo run -p xtask -- prepare-publication --approval <approval_path> --write
-cargo run -p xtask -- refresh-publication --approval <approval_path> --check
-cargo run -p xtask -- prepare-agent-maintenance --agent <agent_id> ... --write
-cargo run -p xtask -- refresh-agent --request <request_path> --check
 ```
 
 ## Project Structure
@@ -84,7 +80,7 @@ Relevant source-of-truth and consumer paths for this change:
 ```text
 crates/agent_api/                         → public umbrella crate; consumer-facing API lives here
 crates/codex/                             → Codex-first implementation details or embedded support data helpers
-crates/xtask/                             → generation, validation, onboarding/publication/maintenance automation
+crates/xtask/                             → generation, validation, checking and updating agents
 cli_manifests/<agent>/                    → committed manifest truth (versions, pointers, reports, current.json)
 docs/specs/unified-agent-api/             → normative UAA contracts
 ```
@@ -129,8 +125,7 @@ Testing must cover three layers:
    - in `crates/xtask/**`
    - verify embedded support metadata derives only from committed repo truth and fails on drift
 3. **Automation integration tests**
-   - onboarding/publication/maintenance command tests
-   - verify the new support metadata surface is included anywhere publication or maintenance support truth is refreshed or audited
+   - verify that `support-matrix` writes this surface with the tables, and that `support-matrix --check` fails when it is stale
 
 Coverage expectations:
 
@@ -148,12 +143,11 @@ Coverage expectations:
   - keep this library surface limited to the `latest_validated` projection for v1
   - make the runtime-support payload crate-owned and usable without a repo checkout
   - keep consumer installs fail-closed when the tuple is unknown or unsupported
-  - include onboarding, promotion/publication, and maintenance automation touchpoints in the implementation plan
 - Ask first:
   - changing the existing `agent_api` crate-root public API contract shape
   - introducing new dependencies for embedded data generation or runtime loading
   - changing support-tier semantics in `docs/specs/unified-agent-api/support-matrix.md`
-  - changing maintenance packet schema or registry schema beyond what is needed to route this surface through existing flows
+  - changing the registry schema for this surface
 - Never:
   - make consuming crates read `cli_manifests/**` directly at runtime
   - put download URLs, checksums, or install paths into the generic UAA support contract
@@ -180,8 +174,7 @@ The first contract revision MUST expose only:
 
 - `latest_validated`
 
-This value is a library-level projection chosen because it matches current maintenance and publication
-operational truth most closely.
+This value is a library-level projection chosen because it is the version that passed all checks.
 It MUST be documented as a validated-runtime baseline, not as a redefinition of the support matrix.
 
 ### Data ownership split
@@ -227,21 +220,9 @@ redefining the API.
 
 ### Automation integration
 
-The following flows MUST remain aligned with the new runtime-support surface:
-
-- onboarding control-plane enrollment and publication enablement
-- publication preparation and refresh
-- proving-run closeout where publication truth becomes part of the committed baseline
-- automated maintenance packet preparation, refresh, and closeout checks
-- operator-facing docs that describe the onboarding and maintenance factory
-
-The automation contract MUST ensure that when support publication truth changes, the embedded runtime-support
-surface is regenerated or validated in the same lane rather than drifting separately.
-
-For automated release-watch maintenance, this integration MUST stay within the existing packet/publication
-machinery.
-It MUST NOT widen `requested_control_plane_actions` beyond the current normative
-`["packet_doc_refresh"]` contract.
+`cargo run -p xtask -- support-matrix` MUST write this surface together with the support tables, and
+`support-matrix --check` MUST fail when it is stale. `agent update` runs the first, `make preflight` and CI the
+second.
 
 ## Conformance Criteria
 
@@ -253,8 +234,8 @@ This contract is satisfied when all of the following are true:
 4. The surface returns versions only; binary sourcing and integrity remain consumer-owned.
 5. Consumers do not need a repo checkout or direct manifest file access to use the API.
 6. The implementation derives embedded metadata from committed repo truth and fails closed on drift.
-7. Onboarding, publication/promotion, and maintenance automation flows are updated so this support surface is regenerated or validated alongside existing support publication truth without expanding automated maintenance `requested_control_plane_actions`.
-8. Operator docs clearly describe this ownership split so future agents do not reintroduce repo-file runtime coupling.
+7. The surface is regenerated and checked with the support matrix.
+8. The docs clearly describe this ownership split so future agents do not reintroduce repo-file runtime coupling.
 
 ## Open Questions
 

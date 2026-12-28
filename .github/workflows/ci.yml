@@ -179,170 +179,17 @@ jobs:
           toolchain: "1.100.1"
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
-
-      # Isolated source-contract evidence; this never enrolls a production version.
-      - name: Install isolated depth toolchain
-        if: ${{ always() }}
-        run: |
-          rustup toolchain install 1.89.0 --profile minimal
-          cargo +1.89.0 fetch --locked --target x86_64-unknown-linux-gnu
-      - name: Collect isolated depth witness
-        if: ${{ always() }}
-        env:
-          DEPTH_WORKFLOW_SHA: ${{ github.workflow_sha }}
-        run: cargo run -p xtask -- depth-ci-collect
-      - name: Upload isolated depth witness
-        if: ${{ always() }}
-        id: depth-upload
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: depth-channel-v1-${{ github.run_id }}-${{ github.run_attempt }}
-          path: target/depth-ci/witness.json
-          if-no-files-found: error
-          retention-days: 30
-      - name: Bind isolated depth artifact
-        if: ${{ always() && steps.depth-upload.outcome == 'success' }}
-        env:
-          DEPTH_ARTIFACT_ID: ${{ steps.depth-upload.outputs.artifact-id }}
-          DEPTH_ARTIFACT_DIGEST: ${{ steps.depth-upload.outputs.artifact-digest }}
+      - name: Every test, with every feature
         shell: bash
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import json, os
-          binding = {
-              "id": int(os.environ["DEPTH_ARTIFACT_ID"]),
-              "digest": os.environ["DEPTH_ARTIFACT_DIGEST"],
-              "name": f'depth-channel-v1-{os.environ["GITHUB_RUN_ID"]}-{os.environ["GITHUB_RUN_ATTEMPT"]}',
-          }
-          print("DEPTH_ARTIFACT_BINDING=" + json.dumps(binding, separators=(",", ":")))
-          PY
-
-      - name: Collect isolated CORE depth witness
-        if: ${{ always() }}
-        env:
-          DEPTH_WORKFLOW_SHA: ${{ github.workflow_sha }}
-        run: cargo run -p xtask -- depth-core-collect
-      - name: Upload isolated CORE depth witness
-        if: ${{ always() }}
-        id: depth-core-upload
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: depth-codex-core-v1-${{ github.run_id }}-${{ github.run_attempt }}
-          path: target/depth-core/witness.json
-          if-no-files-found: error
-          retention-days: 30
-      - name: Bind isolated CORE depth artifact
-        if: ${{ always() && steps.depth-core-upload.outcome == 'success' }}
-        env:
-          DEPTH_ARTIFACT_ID: ${{ steps.depth-core-upload.outputs.artifact-id }}
-          DEPTH_ARTIFACT_DIGEST: ${{ steps.depth-core-upload.outputs.artifact-digest }}
+          make test
+      # The workspace build turns the agents on for everyone, so the plain library is tested alone.
+      - name: The library without an agent
         shell: bash
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import json, os
-          binding = {
-              "id": int(os.environ["DEPTH_ARTIFACT_ID"]),
-              "digest": os.environ["DEPTH_ARTIFACT_DIGEST"],
-              "name": f'depth-codex-core-v1-{os.environ["GITHUB_RUN_ID"]}-{os.environ["GITHUB_RUN_ATTEMPT"]}',
-          }
-          print("DEPTH_ARTIFACT_BINDING=" + json.dumps(binding, separators=(",", ":")))
-          PY
-      # synthetic-wrapper-v1: machinery proof on the synthetic depth_fixture subject; it qualifies
-      # no real agent. Evidence is admitted only under IR-P3 producer-job terminality.
-      - name: Collect isolated synthetic depth witness
-        if: ${{ always() }}
-        env:
-          DEPTH_WORKFLOW_SHA: ${{ github.workflow_sha }}
-        run: cargo run -p xtask -- depth-synthetic-collect
-      - name: Upload isolated synthetic depth witness
-        if: ${{ always() }}
-        id: depth-synthetic-upload
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: depth-synthetic-wrapper-v1-${{ github.run_id }}-${{ github.run_attempt }}
-          path: target/depth-synthetic/witness.json
-          if-no-files-found: error
-          retention-days: 30
-      - name: Bind isolated synthetic depth artifact
-        if: ${{ always() && steps.depth-synthetic-upload.outcome == 'success' }}
-        env:
-          DEPTH_ARTIFACT_ID: ${{ steps.depth-synthetic-upload.outputs.artifact-id }}
-          DEPTH_ARTIFACT_DIGEST: ${{ steps.depth-synthetic-upload.outputs.artifact-digest }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import json, os
-          binding = {
-              "id": int(os.environ["DEPTH_ARTIFACT_ID"]),
-              "digest": os.environ["DEPTH_ARTIFACT_DIGEST"],
-              "name": f'depth-synthetic-wrapper-v1-{os.environ["GITHUB_RUN_ID"]}-{os.environ["GITHUB_RUN_ATTEMPT"]}',
-          }
-          print("DEPTH_ARTIFACT_BINDING=" + json.dumps(binding, separators=(",", ":")))
-          PY
-
-  rust-workspace-shards:
-    name: Rust workspace tests (${{ matrix.features }}, ${{ matrix.partition }}/10)
-    # PR admission profile: PRs into staging skip the matrix; every staging merge group runs it.
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'staging') }}
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      max-parallel: 20
-      matrix: {"features": ["default", "all"], "partition": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]}
-    env:
-      CARGO_FEATURES: ${{ matrix.features == 'all' && '--all-features' || '' }}
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.sha }}
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.100.1"
-          components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: workspace-shards-${{ matrix.features }}
-      - name: Install pinned nextest
-        run: cargo install cargo-nextest --locked --version 0.9.154
-      - name: Check partition integrity
-        id: partition
-        shell: bash
-        env:
-          PARTITION: ${{ matrix.partition }}
-        run: |
-          set -euo pipefail
-          python3 scripts/ci_test_partition.py validate
-          filterset="$(cargo nextest list --workspace --all-targets ${CARGO_FEATURES:+"$CARGO_FEATURES"} \
-            --config-file .config/nextest.toml --user-config-file none --target-dir target \
-            --profile ci --ignore-default-filter --message-format json \
-            | python3 scripts/ci_test_partition.py select "$PARTITION")"
-          printf 'filterset=%s\n' "$filterset" >> "$GITHUB_OUTPUT"
-      - name: Run workspace partition
-        shell: bash
-        env:
-          FILTERSET: ${{ steps.partition.outputs.filterset }}
-        run: |
-          set -euo pipefail
-          python3 scripts/ci_test_partition.py validate
-          rm -f target/nextest/ci/junit.xml
-          cargo nextest run --workspace --all-targets ${CARGO_FEATURES:+"$CARGO_FEATURES"} \
-            --config-file .config/nextest.toml --user-config-file none --target-dir target \
-            --profile ci --ignore-default-filter --no-tests=fail -E "$FILTERSET"
-      - name: Verify execution and record shard evidence
-        env:
-          FEATURES: ${{ matrix.features }}
-          PARTITION: ${{ matrix.partition }}
-        run: python3 scripts/ci_test_partition.py record "$FEATURES" "$PARTITION"
-      - name: Upload workspace shard evidence
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: workspace-shard-${{ matrix.features }}-${{ matrix.partition }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/workspace-shard.json
-          if-no-files-found: error
-          retention-days: 7
+          cargo test -p unified-agent-api
 
   agent-api-all-features:
     name: Agent API tests (all features)
@@ -412,15 +259,8 @@ jobs:
   codex-validate-artifacts:
     name: Validate Codex committed artifacts
     runs-on: ubuntu-latest
-    # Accepted depth results are confirmed in the comments of their packet PR. Nothing is written.
-    permissions:
-      contents: read
-      issues: read
-      pull-requests: read
     steps:
       - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.100.1"
@@ -429,27 +269,15 @@ jobs:
 
       - name: xtask manifest-validate (codex root)
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          DEPTH_TIP="$(python3 scripts/check_staging_integration.py tip)"
-          ARGS=(--root cli_manifests/codex)
-          if [ -n "$DEPTH_TIP" ]; then ARGS+=(--tip "$DEPTH_TIP"); fi
-          cargo run -p xtask -- manifest-validate "${ARGS[@]}"
+          cargo run -p xtask -- manifest-validate --root cli_manifests/codex
 
   claude-validate-artifacts:
     name: Validate Claude Code committed artifacts
     runs-on: ubuntu-latest
-    # Accepted depth results are confirmed in the comments of their packet PR. Nothing is written.
-    permissions:
-      contents: read
-      issues: read
-      pull-requests: read
     steps:
       - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.100.1"
@@ -458,19 +286,12 @@ jobs:
 
       - name: xtask manifest-validate (claude_code root)
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          DEPTH_TIP="$(python3 scripts/check_staging_integration.py tip)"
-          ARGS=(--root cli_manifests/claude_code)
-          if [ -n "$DEPTH_TIP" ]; then ARGS+=(--tip "$DEPTH_TIP"); fi
-          cargo run -p xtask -- manifest-validate "${ARGS[@]}"
+          cargo run -p xtask -- manifest-validate --root cli_manifests/claude_code
 
-      # `manifest-validate` covers the committed artifacts; the acquisition descriptors are a
-      # separate surface that is only exercised at CI-dispatch time. Resolve every enrolled
-      # agent's descriptor here so a malformed block fails on the PR that introduces it rather
-      # than on the next watcher run.
+      # `agent update` and the job that starts the pinned Claude Code use these descriptors. Read each
+      # of them here, so that a broken one fails on the PR that brings it.
       - name: Resolve every acquisition descriptor
         shell: bash
         run: |
@@ -634,8 +455,7 @@ jobs:
       # pinned for this one. They disagree across the distribution migration — 2.1.29 is pinned
       # as a bare binary from the old bucket, while the descriptor resolves an npm platform
       # tarball — so taking the asset name from the descriptor would demand a row that does not
-      # exist. Reading the row keeps this job correct on both sides of the migration, including
-      # after parity-acquire starts writing tarball-shaped rows.
+      # exist. Reading the row keeps this job correct on both sides of the migration.
       - name: Acquire Claude Code CLI (required target)
         shell: bash
         run: |
@@ -655,7 +475,7 @@ jobs:
             '.artifacts[] | select(.[$key]==$v and .target_triple==$t)' "$LOCK")"
 
           if [ -z "$ROW" ]; then
-            echo "::error title=No usable lockfile pin::${LOCK} has no row for ${VERSION_KEY}=${VERSION} target=${REQUIRED_TARGET}. Re-run parity-acquire for this version." >&2
+            echo "::error title=No usable lockfile pin::${LOCK} has no row for ${VERSION_KEY}=${VERSION} target=${REQUIRED_TARGET}. Update the agent to this version again." >&2
             exit 1
           fi
 
@@ -720,7 +540,6 @@ jobs:
       - publish-readiness
       - preflight
       - rust-tests
-      - rust-workspace-shards
       - agent-api-all-features
       - loc-check
       - agent-api-backend-type-leak-guard
@@ -737,16 +556,6 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
-      - name: Download workspace shard evidence
-        if: >-
-          ${{ needs.rust-workspace-shards.result == 'success' &&
-              ((github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'staging') ||
-               (github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/staging')) }}
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          pattern: workspace-shard-*-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/workspace-shards
-          merge-multiple: false
       - name: Evaluate existing CI results
         shell: bash
         env:

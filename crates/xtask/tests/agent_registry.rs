@@ -1,13 +1,6 @@
-#[path = "support/candidate_registry.rs"]
-#[allow(clippy::duplicate_mod)]
-mod candidate_registry;
-
 #[path = "support/registry_fixture.rs"]
 #[allow(clippy::duplicate_mod)]
 mod registry_fixture;
-
-// The registry's per-unit policy uses the shared surface identity from the public audit module.
-use xtask::agent_maintenance;
 
 #[path = "../src/agent_registry.rs"]
 mod agent_registry;
@@ -19,11 +12,7 @@ mod capability_projection {
 
 use std::path::PathBuf;
 
-use agent_registry::{
-    normalize_release_watch_metadata, normalized_release_watch_sha256, AgentRegistry,
-    ReleaseWatchDispatchKind, ReleaseWatchSourceKind, ReleaseWatchVersionPolicy,
-    REGISTRY_RELATIVE_PATH,
-};
+use agent_registry::{AgentRegistry, ReleaseWatchSourceKind, ReleaseWatchVersionPolicy};
 
 const SEEDED_REGISTRY: &str = crate::registry_fixture::stand_in_registry();
 const CLAUDE_NPM_RELEASE_WATCH_UPSTREAM: &str =
@@ -102,11 +91,6 @@ fn seeded_registry_parses_successfully() {
         ReleaseWatchVersionPolicy::LatestStableMinusOne
     );
     assert_eq!(
-        codex_watch.dispatch_kind,
-        ReleaseWatchDispatchKind::PacketPr
-    );
-    assert_eq!(codex_watch.dispatch_workflow, None);
-    assert_eq!(
         codex_watch.upstream.source_kind,
         ReleaseWatchSourceKind::GithubReleases
     );
@@ -130,11 +114,6 @@ fn seeded_registry_parses_successfully() {
         claude_watch.version_policy,
         ReleaseWatchVersionPolicy::UpstreamStablePointer
     );
-    assert_eq!(
-        claude_watch.dispatch_kind,
-        ReleaseWatchDispatchKind::PacketPr
-    );
-    assert_eq!(claude_watch.dispatch_workflow, None);
     assert_eq!(
         claude_watch.upstream.source_kind,
         ReleaseWatchSourceKind::NpmDistTag
@@ -171,11 +150,6 @@ fn seeded_registry_parses_successfully() {
         orchid.capability_declaration.config_gated.is_empty(),
         "orchid defaults absent config-gated bucket to empty"
     );
-    assert_eq!(
-        orchid.maintenance.governance_checks.len(),
-        2,
-        "orchid seeds explicit governance checks"
-    );
     let orchid_watch = orchid
         .maintenance
         .release_watch
@@ -186,11 +160,6 @@ fn seeded_registry_parses_successfully() {
         orchid_watch.version_policy,
         ReleaseWatchVersionPolicy::LatestStableMinusOne
     );
-    assert_eq!(
-        orchid_watch.dispatch_kind,
-        ReleaseWatchDispatchKind::PacketPr
-    );
-    assert_eq!(orchid_watch.dispatch_workflow, None);
     assert_eq!(
         orchid_watch.upstream.source_kind,
         ReleaseWatchSourceKind::GithubReleases
@@ -207,11 +176,6 @@ fn seeded_registry_parses_successfully() {
     assert!(
         hazel.capability_declaration.config_gated.is_empty(),
         "hazel_cli defaults absent config-gated bucket to empty"
-    );
-    assert_eq!(
-        hazel.maintenance.governance_checks.len(),
-        1,
-        "hazel_cli seeds approval-artifact governance checks"
     );
     assert_eq!(hazel.publication.capability_matrix_target, None);
     assert!(
@@ -230,17 +194,9 @@ fn seeded_registry_parses_successfully() {
 fn workspace_loader_reads_seeded_registry() {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
 
-    let registry = candidate_registry::registry(&workspace_root);
-    let actual = xtask::agent_registry::AgentRegistry::parse_unenforced(
-        &std::fs::read_to_string(workspace_root.join(REGISTRY_RELATIVE_PATH)).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(registry, actual);
-    assert_eq!(candidate_registry::registry(&workspace_root), registry);
-    assert_eq!(
-        workspace_root.join(REGISTRY_RELATIVE_PATH),
-        workspace_root.join("crates/xtask/data/agent_registry.toml")
-    );
+    let registry = AgentRegistry::load(&workspace_root).expect("load the committed registry");
+    let expected = AgentRegistry::parse(crate::registry_fixture::committed_registry()).unwrap();
+    assert_eq!(registry, expected);
 }
 
 #[test]
@@ -251,7 +207,7 @@ fn malformed_toml_fails_closed() {
 }
 
 #[test]
-fn hyphenated_crate_path_basename_normalizes_into_scaffold_lib_name() {
+fn hyphenated_crate_path_basename_is_accepted() {
     let raw = SEEDED_REGISTRY.replacen(
         "crate_path = \"crates/hazel_cli\"",
         "crate_path = \"crates/hazel-cli\"",
@@ -264,10 +220,6 @@ fn hyphenated_crate_path_basename_normalizes_into_scaffold_lib_name() {
         .expect("seeded hazel_cli entry should still exist");
 
     assert_eq!(hazel.crate_path, "crates/hazel-cli");
-    assert_eq!(
-        hazel.scaffold_lib_name().expect("normalize lib name"),
-        "hazel_cli"
-    );
 }
 
 #[test]
@@ -475,66 +427,8 @@ fn capability_matrix_publication_target_validation_fails_closed() {
 }
 
 #[test]
-fn malformed_governance_checks_fail_closed() {
-    let cases = [
-        (
-            "duplicate governance path",
-            SEEDED_REGISTRY.replacen(
-                "path = \"docs/integrations/orchid/governance/seam-3-closeout.md\"",
-                "path = \"docs/integrations/orchid/governance/seam-2-closeout.md\"",
-                1,
-            ),
-            "maintenance.governance_checks contains duplicate path",
-        ),
-        (
-            "missing markdown start marker",
-            SEEDED_REGISTRY.replacen(
-                "start_marker = \"<!-- xtask-governance-check:orchid-capabilities:start -->\"\n",
-                "",
-                1,
-            ),
-            "missing required `start_marker`",
-        ),
-        (
-            "unsupported extraction mode for descriptor",
-            SEEDED_REGISTRY.replacen(
-                "comparison_kind = \"approved_agent_descriptor\"",
-                "comparison_kind = \"approved_agent_descriptor\"\nstart_marker = \"<!-- nope:start -->\"\nend_marker = \"<!-- nope:end -->\"\nextraction_mode = \"inline_code_ids\"",
-                1,
-            ),
-            "must not declare markdown parser config",
-        ),
-    ];
-
-    for (label, raw, expected) in cases {
-        let err = AgentRegistry::parse(&raw).unwrap_err();
-        let text = err.to_string();
-        assert!(text.contains(expected), "{label}: {text}");
-    }
-}
-
-#[test]
 fn malformed_release_watch_metadata_fails_closed() {
     let cases = [
-        (
-            "missing workflow for workflow dispatch",
-            SEEDED_REGISTRY.replacen(
-                "dispatch_kind = \"packet_pr\"",
-                "dispatch_kind = \"workflow_dispatch\"",
-                1,
-            ),
-            "dispatch_workflow is required when dispatch_kind = `workflow_dispatch`",
-        ),
-        (
-            "packet pr must not keep workflow field",
-            SEEDED_REGISTRY
-                .replacen(
-                    "dispatch_kind = \"packet_pr\"",
-                    "dispatch_kind = \"packet_pr\"\ndispatch_workflow = \"codex-cli-update-snapshot.yml\"",
-                    1,
-                ),
-            "dispatch_workflow must be omitted when dispatch_kind = `packet_pr`",
-        ),
         (
             "github release watch missing repo",
             SEEDED_REGISTRY.replacen("repo = \"codex\"\n", "", 1),
@@ -601,17 +495,6 @@ fn malformed_release_watch_metadata_fails_closed() {
             ),
             "enabled=false is not allowed",
         ),
-        (
-            "workflow dispatch path still requires source-specific fields",
-            SEEDED_REGISTRY
-                .replacen(
-                    "dispatch_kind = \"packet_pr\"",
-                    "dispatch_kind = \"workflow_dispatch\"\ndispatch_workflow = \"codex-cli-update-snapshot.yml\"",
-                    1,
-                )
-                .replacen("repo = \"codex\"\n", "", 1),
-            "upstream.repo is required for this upstream source",
-        ),
     ];
 
     for (label, raw, expected) in cases {
@@ -621,116 +504,5 @@ fn malformed_release_watch_metadata_fails_closed() {
     }
 }
 
-#[test]
-fn release_watch_normalization_skips_npm_fields_and_preserves_legacy_sha() {
-    let registry = AgentRegistry::parse(SEEDED_REGISTRY).expect("parse seeded registry");
-
-    for (agent_id, expected_sha) in [
-        (
-            "codex",
-            "72aa6a74149f62301a30bd787bad3fbd635b04dfe4b093248413d5a6d63452d7",
-        ),
-        (
-            "orchid",
-            "d32116758dc94aef7a39c5f47ff6106eac503cd6113099d63be5c9a730598cdc",
-        ),
-    ] {
-        let agent = registry
-            .find(agent_id)
-            .unwrap_or_else(|| panic!("missing {agent_id}"));
-        let release_watch = agent
-            .maintenance
-            .release_watch
-            .as_ref()
-            .unwrap_or_else(|| panic!("{agent_id} release watch"));
-        let normalized = normalize_release_watch_metadata(release_watch)
-            .unwrap_or_else(|err| panic!("normalize {agent_id}: {err}"));
-        let normalized_json = serde_json::to_string(&normalized)
-            .unwrap_or_else(|err| panic!("serialize {agent_id} normalized json: {err}"));
-
-        assert!(
-            !normalized_json.contains("\"package\""),
-            "{agent_id}: {normalized_json}"
-        );
-        assert!(
-            !normalized_json.contains("\"dist_tag\""),
-            "{agent_id}: {normalized_json}"
-        );
-        assert_eq!(
-            normalized_release_watch_sha256(release_watch)
-                .unwrap_or_else(|err| panic!("sha {agent_id}: {err}")),
-            expected_sha
-        );
-    }
-
-    let raw = seeded_registry_with_claude_gcs("latest_stable_minus_one");
-    let registry = AgentRegistry::parse(&raw).expect("parse seeded registry with gcs claude");
-    let claude = registry
-        .find("claude_code")
-        .expect("seeded claude_code gcs entry");
-    let release_watch = claude
-        .maintenance
-        .release_watch
-        .as_ref()
-        .expect("claude_code gcs release watch");
-    let normalized = normalize_release_watch_metadata(release_watch)
-        .expect("normalize claude_code gcs release watch");
-    let normalized_json =
-        serde_json::to_string(&normalized).expect("serialize claude_code gcs normalized json");
-
-    assert!(
-        !normalized_json.contains("\"package\""),
-        "{normalized_json}"
-    );
-    assert!(
-        !normalized_json.contains("\"dist_tag\""),
-        "{normalized_json}"
-    );
-    assert_eq!(
-        normalized_release_watch_sha256(release_watch).expect("gcs normalized sha"),
-        "09b21b899ca16085104560cb9e95903be6e09eabc57eb3c86db7e3da6c1c9b65"
-    );
-}
-
-#[test]
-fn generic_packet_pr_release_watch_schema_remains_valid() {
-    let raw = SEEDED_REGISTRY.replacen(
-        "[agents.maintenance]\n\n[[agents.maintenance.governance_checks]]",
-        "[agents.maintenance]\n[agents.maintenance.release_watch]\nenabled = true\nversion_policy = \"latest_stable_minus_one\"\ndispatch_kind = \"packet_pr\"\n\n[agents.maintenance.release_watch.upstream]\nsource_kind = \"github_releases\"\nowner = \"example\"\nrepo = \"future-agent\"\ntag_prefix = \"v\"\n\n[[agents.maintenance.governance_checks]]",
-        1,
-    );
-
-    let registry = AgentRegistry::parse(&raw).expect("packet_pr release_watch should parse");
-    let orchid = registry.find("orchid").expect("seeded orchid entry");
-    let release_watch = orchid
-        .maintenance
-        .release_watch
-        .as_ref()
-        .expect("packet_pr release_watch should be present");
-
-    assert!(release_watch.enabled);
-    assert_eq!(
-        release_watch.dispatch_kind,
-        ReleaseWatchDispatchKind::PacketPr
-    );
-    assert_eq!(release_watch.dispatch_workflow, None);
-    assert_eq!(
-        release_watch.upstream.source_kind,
-        ReleaseWatchSourceKind::GithubReleases
-    );
-}
-
-#[test]
-fn invalid_governance_comparison_kind_fails_closed() {
-    let raw = SEEDED_REGISTRY.replacen(
-        "comparison_kind = \"approved_agent_descriptor\"",
-        "comparison_kind = \"not_a_real_check\"",
-        1,
-    );
-    let err = AgentRegistry::parse(&raw).unwrap_err();
-    let text = err.to_string();
-    assert!(text.contains("unknown variant"), "{text}");
-}
-
-#[path = "agent_registry/support_depth.rs"]
-mod support_depth;
+#[path = "agent_registry/non_runtime.rs"]
+mod non_runtime;

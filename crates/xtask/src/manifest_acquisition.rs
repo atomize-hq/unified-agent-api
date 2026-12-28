@@ -13,7 +13,7 @@ use clap::Parser;
 use serde::Deserialize;
 use thiserror::Error;
 
-use crate::agent_registry::AgentRegistryError;
+use crate::agent_registry::{AgentRegistry, AgentRegistryError};
 
 pub mod descriptor;
 pub mod plan;
@@ -48,10 +48,6 @@ pub enum AcquisitionError {
     Json(#[from] serde_json::Error),
     #[error("agent registry error: {0}")]
     Registry(#[from] AgentRegistryError),
-    /// The routed registry load (`isolated_maintenance::registry`), which keeps the production
-    /// refusals on the ordinary route.
-    #[error("agent registry error: {0}")]
-    RoutedRegistry(String),
     #[error("unknown agent `{0}` (not present in the committed agent registry)")]
     UnknownAgent(String),
     #[error(
@@ -61,7 +57,7 @@ pub enum AcquisitionError {
     NotEnrolled(String),
     #[error(
         "agent `{agent}` has no `acquisition` block in {path}; add one to enable multi-target \
-         acquisition, or leave it absent to keep the agent on the docs-only maintenance path"
+         acquisition"
     )]
     NoAcquisitionBlock { agent: String, path: String },
     #[error("invalid acquisition descriptor: {0}")]
@@ -74,7 +70,7 @@ pub enum AcquisitionError {
 ///
 /// Callers use the planner as a gate. Collapsing an expected gate miss and a genuine regression
 /// (a malformed descriptor, a broken registry) into one non-zero code would let a real defect
-/// silently downgrade an enrolled agent to the docs-only path.
+/// look like an agent that has no downloads.
 pub const EXIT_NOT_ELIGIBLE: i32 = 3;
 
 impl AcquisitionError {
@@ -141,27 +137,14 @@ pub fn run(args: Args) -> Result<(), AcquisitionError> {
 ///
 /// The gate is deliberately data-driven rather than a hardcoded agent list: an agent participates
 /// in multi-target acquisition exactly when it is enrolled in `maintenance.release_watch` **and**
-/// its manifest carries an `acquisition` descriptor. Docs-only agents satisfy neither and keep
-/// their existing single-host maintenance behavior untouched.
+/// its manifest carries an `acquisition` descriptor.
 pub fn plan_for_agent(
     workspace_root: &std::path::Path,
     agent_id: &str,
     version: &str,
 ) -> Result<AcquisitionPlan, AcquisitionError> {
     validate_bare_semver(version)?;
-    let registry = crate::isolated_maintenance::registry(workspace_root)
-        .map_err(|err| AcquisitionError::RoutedRegistry(err.to_string()))?;
-    plan_with_registry(workspace_root, agent_id, version, &registry)
-}
-
-/// Protected admission supplies a registry parsed from authenticated predecessor bytes.
-pub(crate) fn plan_with_registry(
-    workspace_root: &std::path::Path,
-    agent_id: &str,
-    version: &str,
-    registry: &crate::agent_registry::AgentRegistry,
-) -> Result<AcquisitionPlan, AcquisitionError> {
-    validate_bare_semver(version)?;
+    let registry = AgentRegistry::load(workspace_root)?;
     let entry = registry
         .find(agent_id)
         .ok_or_else(|| AcquisitionError::UnknownAgent(agent_id.to_string()))?;
@@ -200,8 +183,7 @@ pub(crate) fn plan_with_registry(
 
 /// Reject anything that is not a bare `MAJOR.MINOR.PATCH`.
 ///
-/// Acquisition only ever runs against a stable upstream release the watcher already selected;
-/// accepting prerelease or `v`-prefixed input here would let a malformed packet reach the runner.
+/// Only stable releases are acquired, and the version becomes a part of URLs and paths.
 fn validate_bare_semver(version: &str) -> Result<(), AcquisitionError> {
     let mut parts = version.split('.');
     let ok = matches!(

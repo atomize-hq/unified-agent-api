@@ -18,15 +18,15 @@ use models::{UnionSnapshotV2, WrapperCoverageV1};
 
 #[derive(Debug, Parser)]
 pub struct Args {
-    /// Root `cli_manifests/codex` directory.
+    /// Manifest root directory (e.g. `cli_manifests/codex`).
     #[arg(long)]
-    pub root: Option<PathBuf>,
+    pub root: PathBuf,
 
     /// Path to `RULES.json` (default: <root>/RULES.json).
     #[arg(long)]
     pub rules: Option<PathBuf>,
 
-    /// Upstream Codex semantic version (e.g., 0.12.0).
+    /// Upstream agent semantic version (e.g., 0.12.0).
     #[arg(long)]
     pub version: String,
 
@@ -58,10 +58,6 @@ pub enum Status {
 
 #[derive(Debug, Error)]
 pub enum VersionMetadataError {
-    #[error("--root is required (no manifest root default is available for this subcommand)")]
-    MissingRoot,
-    #[error("{0}")]
-    Depth(String),
     #[error("I/O error: {0}")]
     Io(#[from] io::Error),
     #[error("failed to parse JSON: {0}")]
@@ -184,78 +180,7 @@ struct PromotionV1 {
 }
 
 pub fn run(args: Args) -> Result<(), VersionMetadataError> {
-    run_with_default_root(args, None)
-}
-
-/// Run the engine, falling back to `default_root` when `--root` was omitted.
-///
-/// The neutral `manifest-*` subcommand passes `None` (root is mandatory); the per-agent
-/// back-compat aliases pass their historical default so existing callers keep working.
-pub fn run_with_default_root(
-    args: Args,
-    default_root: Option<&str>,
-) -> Result<(), VersionMetadataError> {
-    let requested_root = args
-        .root
-        .clone()
-        .or_else(|| default_root.map(PathBuf::from))
-        .ok_or(VersionMetadataError::MissingRoot)?;
-    let reporting = xtask::depth_routes::reporting(
-        &requested_root,
-        xtask::depth_routes::Route::VersionMetadata,
-    )
-    .map_err(VersionMetadataError::Depth)?;
-    let (version_path, bytes) = plan(args, default_root)?;
-    if let Some(reporting) = reporting {
-        // `plan` already resolved the manifest root this path extends.
-        return reporting
-            .deliver(vec![(version_path, bytes)])
-            .map(drop)
-            .map_err(VersionMetadataError::Depth);
-    }
-    fs::create_dir_all(
-        version_path
-            .parent()
-            .ok_or(VersionMetadataError::MissingRoot)?,
-    )?;
-    fs::write(version_path, bytes)?;
-    Ok(())
-}
-
-pub(crate) fn plan(
-    args: Args,
-    default_root: Option<&str>,
-) -> Result<(PathBuf, Vec<u8>), VersionMetadataError> {
-    plan_with(
-        args,
-        default_root,
-        read_existing_metadata,
-        deterministic_rfc3339_now,
-    )
-}
-
-/// Reuse NE3 with authenticated parent metadata and the candidate's validated writer timestamp.
-pub(crate) fn plan_at(
-    args: Args,
-    existing: Option<&[u8]>,
-    updated_at: &str,
-) -> Result<(PathBuf, Vec<u8>), VersionMetadataError> {
-    let existing = existing.map(serde_json::from_slice).transpose()?;
-    plan_with(args, None, |_| Ok(existing), || updated_at.to_owned())
-}
-
-fn plan_with(
-    args: Args,
-    default_root: Option<&str>,
-    existing: impl FnOnce(&Path) -> Result<Option<VersionMetadataV1>, VersionMetadataError>,
-    updated_at: impl FnOnce() -> String,
-) -> Result<(PathBuf, Vec<u8>), VersionMetadataError> {
-    let requested_root = args
-        .root
-        .clone()
-        .or_else(|| default_root.map(PathBuf::from))
-        .ok_or(VersionMetadataError::MissingRoot)?;
-    let root = fs::canonicalize(&requested_root).unwrap_or(requested_root);
+    let root = fs::canonicalize(&args.root).unwrap_or_else(|_| args.root.clone());
     let rules_path = args
         .rules
         .clone()
@@ -320,11 +245,11 @@ fn plan_with(
     };
 
     let version_path = root.join("versions").join(format!("{}.json", args.version));
-    let existing = existing(&version_path)?;
+    let existing = read_existing_metadata(&version_path)?;
 
     let validation = build_validation(args.status, &args, existing.as_ref())?;
 
-    let updated_at = updated_at();
+    let updated_at = deterministic_rfc3339_now();
 
     let artifacts = Some(ArtifactsV1 {
         snapshots_dir: Some(format!("snapshots/{}", args.version)),
@@ -355,10 +280,14 @@ fn plan_with(
         eligible_for_latest_validated: Some(matches!(args.status, Status::Validated)),
     });
 
-    Ok((
+    if let Some(parent) = version_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(
         version_path,
-        format!("{}\n", serde_json::to_string_pretty(&out)?).into_bytes(),
-    ))
+        format!("{}\n", serde_json::to_string_pretty(&out)?),
+    )?;
+    Ok(())
 }
 
 fn build_validation(

@@ -34,19 +34,14 @@ says "pass, with an exception".
 
 ## Where the rows come from
 
-| Source | What it asks for | Row |
-|---|---|---|
-| `feature_rich` profile, in `crates/xtask/src/agent_lifecycle.rs` | Extra folders; external sandbox; MCP; resume and fork; structured tools | 1; 9; 12; 8; 3 |
-| Onboarding tiers, in `docs/backlog/uaa-0022-runtime-follow-on-codex-runner.md` | Sessions and a run through the shared API as the least; the richer features as optional | 8, 13; now required where the CLI has them |
-| [Onboarding charter](cli-agent-onboarding-charter.md) | Unknown keys refused before launch; no prompts by default; limited sizes; no secrets or raw lines in errors; completion last; unmapped events kept | 1; 9; 4; 11; 5; 2 |
-| [Support-depth contract](support-depth-contract.md), dimensions | `R1`, `V1`, `G1`; `E1`; `X1`, `X3`; `X2`; `X4`; `A1` | 1; 6; 11 (sizes: 4); 9, 11; 9; the pinned version and checksum of each run |
-| Support-depth contract, templates | `OUT3`; `LC2`; `S1`; `MCP1` | 2, 5; 5, 10; 8; 12 |
+The rows were collected in December 2026 from the [onboarding charter](cli-agent-onboarding-charter.md) and from
+documents and code that are gone since: the onboarding tiers, the `feature_rich` profile and the support-depth
+contract. This list replaces those.
 
 ## Left out, and why
 
 - **Evidence, receipts, approvals and qualification states.** The check is run again instead.
-- **Obligations for commands other than running an agent** (`OUT1`, `OUT2`, `OUT4`, `LC1`, `LC3`,
-  `LC4`, `FX1`, `B1`, `N1`, `EX1`). No caller of the shared API can reach those commands. The
+- **Commands other than running an agent**, such as plugin management. No caller of the shared API can reach them. The
   exception is MCP, which has its own row.
 - **Backend types stay out of the public API; supported keys are advertised.** The type-leak guard,
   the capability matrix and the `agent_api` tests already check these.

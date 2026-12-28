@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at_utc": "2026-12-21T00:00:00Z",
+  "updated_at_utc": "2026-12-28T00:00:00Z",
   "items": [
     {
       "id": "uaa-0022",
@@ -342,11 +342,9 @@
         ],
         "files_to_read": [
           "cli_manifests/claude_code/latest_validated.txt",
-          "cli_manifests/claude_code/OPS_PLAYBOOK.md",
           "docs/specs/claude-stream-json-parser-contract.md",
           "docs/specs/claude-stream-json-parser-scenarios-v1.md",
-          "crates/claude_code/src/stream_json.rs",
-          "crates/agent_api/src/backends/claude_code.rs"
+          "crates/claude_code/src/stream_json.rs"
         ],
         "deliverables": [
           "Updated Claude stream-json parser contract/fixtures for new result subtype(s)",
@@ -355,7 +353,8 @@
       },
       "notes": [
         "Avoid validating against an arbitrary local `claude` on PATH; use the binary under promotion and compare to cli_manifests pointers.",
-        "If new result subtypes appear, treat it as a promotion gate: update parser contract + fixtures before bumping latest_validated/min_supported."
+        "If new result subtypes appear, treat it as a promotion gate: update parser contract + fixtures before bumping latest_validated/min_supported.",
+        "2026-12-28: files that this item names and that no longer exist went with the old maintenance system. Follow docs/agent-workflow.md for how a version is updated now."
       ],
       "priority": "P2"
     },
@@ -709,7 +708,7 @@
     {
       "id": "uaa-0023",
       "title": "Typed errors for support-audit evidence faults (remove exit-code string matching)",
-      "status": "todo",
+      "status": "done",
       "bucket": "agent_api.onboarding",
       "type": "task",
       "kickoff": {
@@ -743,7 +742,8 @@
       "notes": [
         "Introduced by T1 remediation round 5 (commit b55cef4f) as a deliberate, documented compromise: the round-5 packet scoped support_audit.rs out of the write set to avoid regression risk in shared code.",
         "Failure direction is safe (worst case exit 1, never a false clean), which is why it was deferred rather than blocking T1.",
-        "2026-09-23 scope correction, measured against the tree. The kickoff understates this item in two ways. `is_bad_support_audit_evidence_message` (`crates/xtask/src/agent_maintenance/audit_status.rs:583`) now matches five patterns, not the four the kickoff lists: it gained `cannot classify unmatched debt rows`. And `uaa-0039` added two further consumers of the same untyped `String` errors, in `crates/xtask/src/agent_maintenance/closeout/support_audit_truth.rs` — `wrapper_only_baseline` at :232 and `derive_support_surface_audit` at :366 — each mapping unconditionally to `MaintenanceCloseoutError::Validation`. That is the opposite default to `audit_status.rs`, which defaults to `Internal` and string-matches its way out. One untyped error source now feeds two consumers with inverted defaults, so an I/O fault at closeout reports as a bad artifact (exit 2) rather than an internal fault (exit 1). Still fails closed, so still not urgent, but the deliverable is three call sites rather than one."
+        "2026-09-23 scope correction, measured against the tree. The kickoff understates this item in two ways. `is_bad_support_audit_evidence_message` (`crates/xtask/src/agent_maintenance/audit_status.rs:583`) now matches five patterns, not the four the kickoff lists: it gained `cannot classify unmatched debt rows`. And `uaa-0039` added two further consumers of the same untyped `String` errors, in `crates/xtask/src/agent_maintenance/closeout/support_audit_truth.rs` — `wrapper_only_baseline` at :232 and `derive_support_surface_audit` at :366 — each mapping unconditionally to `MaintenanceCloseoutError::Validation`. That is the opposite default to `audit_status.rs`, which defaults to `Internal` and string-matches its way out. One untyped error source now feeds two consumers with inverted defaults, so an I/O fault at closeout reports as a bad artifact (exit 2) rather than an internal fault (exit 1). Still fails closed, so still not urgent, but the deliverable is three call sites rather than one.",
+        "Closed 2026-12-28 without a fix: the old maintenance, lifecycle and support-depth system that this is about was removed."
       ],
       "priority": "P3"
     },
@@ -756,23 +756,20 @@
       "kickoff": {
         "prompt": [
           "Work item: uaa-0024 — Define a union-vs-per-target coverage coherence contract.",
-          "Context: `maintenance-audit-status` derives the live support-surface audit from a single selected coverage report (`select_report_path` prefers `coverage.any.json`, then `coverage.all.json`, then the first `coverage.*.json` by sort order). Since T1 round 5 the gate also requires that every `coverage.*.json` in the version directory declares the correct `inputs.upstream.semantic_version`, and that `snapshots/<version>/union.json` has `complete=true`.",
+          "Context: `support-matrix` and `manifest-validate` read the coverage reports of each version: the ones of a single target and the combined ones (`coverage.any.json`, `coverage.all.json`).",
           "Gap: nothing validates that the union report's contents are actually consistent with the per-target reports it claims to summarize. A per-target report can be stale or partial in content while still carrying the right version string and sitting alongside a complete union.",
           "Why it was deferred: closing this requires first defining what coherence means between the union and its per-target inputs — a contract that does not exist today. It is a design task, not a bug fix.",
           "Goal: decide and document whether the union is authoritative-by-construction (per-target reports being provenance only), or whether the gate should cross-validate, and implement whichever the contract says.",
           "Steps:",
           "1) Determine how `crates/xtask/src/manifest_report.rs` builds `coverage.any.json` / `coverage.all.json` from per-target inputs, and whether the union is reconstructible from them.",
           "2) Decide the contract: authoritative union (document it and close this item), or cross-validated union (specify exactly which fields must agree).",
-          "3) If cross-validating, implement it in the acquisition/report-generation lane rather than in the audit gate, so the invariant holds at write time rather than being re-checked at read time.",
-          "4) Record the decision where the maintenance lifecycle docs will surface it.",
+          "3) If cross-validating, implement it in report generation, so the invariant holds at write time rather than being re-checked at read time.",
+          "4) Record the decision in `cli_manifests/codex/VALIDATOR_SPEC.md` and its Claude Code counterpart.",
           "Output: a written coherence contract, and either an implementation or an explicit documented decision that the union is authoritative."
         ],
         "files_to_read": [
           "crates/xtask/src/manifest_report.rs",
-          "crates/xtask/src/manifest_union.rs",
-          "crates/xtask/src/agent_maintenance/support_audit.rs",
-          "crates/xtask/src/agent_maintenance/audit_status.rs",
-          "docs/agents/lifecycle/parity-generalization-plan.md"
+          "crates/xtask/src/manifest_union.rs"
         ],
         "deliverables": [
           "Written union-vs-per-target coherence contract",
@@ -874,7 +871,7 @@
     {
       "id": "uaa-0027",
       "title": "Snapshot capture retry can mix two attempts in the raw_help artifact",
-      "status": "todo",
+      "status": "done",
       "bucket": "agent_api.onboarding",
       "type": "task",
       "kickoff": {
@@ -898,14 +895,15 @@
         ]
       },
       "notes": [
-        "Raised by the T2 adversarial review lane (L7); accepted and deferred during T2 adjudication."
+        "Raised by the T2 adversarial review lane (L7); accepted and deferred during T2 adjudication.",
+        "Closed 2026-12-28 without a fix: the old maintenance, lifecycle and support-depth system that this is about was removed."
       ],
       "priority": "P3"
     },
     {
       "id": "uaa-0028",
       "title": "maintenance-audit-status deletes whatever path --emit-json names",
-      "status": "todo",
+      "status": "done",
       "bucket": "agent_api.onboarding",
       "type": "task",
       "kickoff": {
@@ -932,7 +930,8 @@
       "notes": [
         "Raised by the T2 adversarial review lane (L8), labelled suspected; accepted and deferred during T2 adjudication.",
         "Resolve before or with T3 if T3 makes the projection path durable.",
-        "2026-09-23 sequencing, superseding the 2026-09-19 note that scheduled this with T3: the trigger did not fire. T3 chose a managed PR comment, and the projection stayed in a per-invocation directory created by `mktemp -d` under `$RUNNER_TEMP` — outside the commit and outside the `_ci_tmp` sweep — so nothing durable is handed to `--emit-json`. `prepare-agent-closeout` takes `--write`, not `--emit-json`, so T6 does not extend the deletion surface either. The defect is unchanged; only its trigger moved. Resolve before the first of: a stable or shared projection location, an artifact-supplied output path, or cleanup broadened to more failure paths."
+        "2026-09-23 sequencing, superseding the 2026-09-19 note that scheduled this with T3: the trigger did not fire. T3 chose a managed PR comment, and the projection stayed in a per-invocation directory created by `mktemp -d` under `$RUNNER_TEMP` — outside the commit and outside the `_ci_tmp` sweep — so nothing durable is handed to `--emit-json`. `prepare-agent-closeout` takes `--write`, not `--emit-json`, so T6 does not extend the deletion surface either. The defect is unchanged; only its trigger moved. Resolve before the first of: a stable or shared projection location, an artifact-supplied output path, or cleanup broadened to more failure paths.",
+        "Closed 2026-12-28 without a fix: the old maintenance, lifecycle and support-depth system that this is about was removed."
       ],
       "priority": "P3"
     },
@@ -1092,7 +1091,7 @@
     {
       "id": "uaa-0033",
       "title": "parity-acquire artifact bundle does not match what the run committed",
-      "status": "todo",
+      "status": "done",
       "bucket": "agent_api.onboarding",
       "type": "task",
       "kickoff": {
@@ -1118,7 +1117,8 @@
       },
       "notes": [
         "Raised in the T2c review round (2026-09-13) by both lanes; accepted and deferred as low severity.",
-        "Finding 2 is resolved by the code PR: the bundle now names the support-matrix outputs and the packet docs, and `c4_spec_acquisition_commit_and_bundle_name_the_same_paths` binds it to the commit set. Finding 1 (a stale upload after an earlier union-step failure) remains open."
+        "Finding 2 is resolved by the code PR: the bundle now names the support-matrix outputs and the packet docs, and `c4_spec_acquisition_commit_and_bundle_name_the_same_paths` binds it to the commit set. Finding 1 (a stale upload after an earlier union-step failure) remains open.",
+        "Closed 2026-12-28 without a fix: the old maintenance, lifecycle and support-depth system that this is about was removed."
       ],
       "priority": "P2"
     },
@@ -1258,7 +1258,6 @@
         "files_to_read": [
           "crates/xtask/src/codex_snapshot.rs",
           "crates/xtask/src/codex_snapshot/layout.rs",
-          ".github/workflows/parity-acquire.yml",
           "docs/adr/0002-codex-cli-parity-coverage-mapping.md"
         ],
         "deliverables": [
@@ -1268,7 +1267,8 @@
         ]
       },
       "notes": [
-        "Raised 2026-09-15 by the Codex review lane (HIGH) reviewing the removed-stage feature pass fix (candidate eefa2a02); accepted as pre-existing and deferred."
+        "Raised 2026-09-15 by the Codex review lane (HIGH) reviewing the removed-stage feature pass fix (candidate eefa2a02); accepted as pre-existing and deferred.",
+        "2026-12-28: files that this item names and that no longer exist went with the old maintenance system. Follow docs/agent-workflow.md for how a version is updated now."
       ],
       "priority": "P3"
     },
@@ -1386,8 +1386,7 @@
         "files_to_read": [
           "crates/xtask/src/manifest_snapshot_schema.rs",
           "crates/xtask/src/codex_snapshot/supplements.rs",
-          "crates/xtask/src/claude_snapshot/discovery/mod.rs",
-          "docs/specs/maintenance-request-contract-v1.md"
+          "crates/xtask/src/claude_snapshot/discovery/mod.rs"
         ],
         "deliverables": [
           "Supplement format v2 with flag and argument entries",
@@ -1397,7 +1396,8 @@
         ]
       },
       "notes": [
-        "Recorded 2026-09-15 with the unmatched debt classification, which made `not_observed` the only derived label for an absent surface."
+        "Recorded 2026-09-15 with the unmatched debt classification, which made `not_observed` the only derived label for an absent surface.",
+        "2026-12-28: files that this item names and that no longer exist went with the old maintenance system. Follow docs/agent-workflow.md for how a version is updated now."
       ],
       "priority": "P3"
     },
@@ -1420,7 +1420,6 @@
           "4) Remove the pointer once resolved."
         ],
         "files_to_read": [
-          "docs/specs/maintenance-request-contract-v1.md",
           "crates/xtask/src/manifest_report/report.rs",
           "cli_manifests/codex/wrapper_coverage.json",
           "cli_manifests/claude_code/wrapper_coverage.json"
@@ -1432,14 +1431,15 @@
         ]
       },
       "notes": [
-        "Recorded 2026-09-15 with the retirement of the seven opencode debt rows."
+        "Recorded 2026-09-15 with the retirement of the seven opencode debt rows.",
+        "2026-12-28: files that this item names and that no longer exist went with the old maintenance system. Follow docs/agent-workflow.md for how a version is updated now."
       ],
       "priority": "P3"
     },
     {
       "id": "uaa-0042",
       "title": "A command whose wrapper coverage level is `unsupported` is never a support-audit gap",
-      "status": "todo",
+      "status": "done",
       "bucket": "agent_api.onboarding",
       "type": "task",
       "kickoff": {
@@ -1470,7 +1470,8 @@
       },
       "notes": [
         "Found 2026-09-15 by the lead session while reading report classification for the unmatched debt classifier; pre-existing.",
-        "2026-09-23: this is a prerequisite for `uaa-0053`, and for no T in the acquisition-maintenance lifecycle spec. Re-confirmed latent — no `wrapper_coverage.json` declares a command `unsupported` (codex 64 explicit / 22 passthrough / 1 intentionally_unsupported; claude_code 29 explicit / 1 intentionally_unsupported; opencode 1 explicit). `uaa-0053` step 1 decides opencode's target surface across 60 unwrapped commands, which is the most likely first such declaration; resolve this item before that decision lands rather than after."
+        "2026-09-23: this is a prerequisite for `uaa-0053`, and for no T in the acquisition-maintenance lifecycle spec. Re-confirmed latent — no `wrapper_coverage.json` declares a command `unsupported` (codex 64 explicit / 22 passthrough / 1 intentionally_unsupported; claude_code 29 explicit / 1 intentionally_unsupported; opencode 1 explicit). `uaa-0053` step 1 decides opencode's target surface across 60 unwrapped commands, which is the most likely first such declaration; resolve this item before that decision lands rather than after.",
+        "Closed 2026-12-28 without a fix: the old maintenance, lifecycle and support-depth system that this is about was removed."
       ],
       "priority": "P3"
     },
@@ -1528,10 +1529,7 @@
           "4) Remove the pointers once resolved."
         ],
         "files_to_read": [
-          "docs/adr/0001-codex-cli-parity-maintenance.md",
-          "cli_manifests/codex/OPS_PLAYBOOK.md",
-          "docs/specs/maintenance-request-contract-v1.md",
-          ".github/workflows/parity-acquire.yml"
+          "docs/adr/0001-codex-cli-parity-maintenance.md"
         ],
         "deliverables": [
           "A decision on where warn-only signals surface",
@@ -1540,7 +1538,8 @@
         ]
       },
       "notes": [
-        "Recorded 2026-09-15 while investigating CLI surface discovery after the first post-merge nightly."
+        "Recorded 2026-09-15 while investigating CLI surface discovery after the first post-merge nightly.",
+        "2026-12-28: files that this item names and that no longer exist went with the old maintenance system. Follow docs/agent-workflow.md for how a version is updated now."
       ],
       "priority": "P4"
     },
@@ -1739,7 +1738,7 @@
     {
       "id": "uaa-0049",
       "title": "A generic engine branches on the codex agent id to grant an extra writable surface",
-      "status": "todo",
+      "status": "done",
       "bucket": "agent_api.onboarding",
       "type": "task",
       "kickoff": {
@@ -1770,7 +1769,8 @@
       "notes": [
         "Found 2026-09-19 while checking whether anything codex-specific survives the parity generalization. The answer: the reusable lanes are clean and all three maintained agents now carry dispatch_kind = \"packet_pr\", but this branch and the per-agent jobs in ci.yml are not.",
         "Related but out of scope here: ci.yml still hand-writes per-agent validate jobs (a codex-validate-artifacts job, a separate claude_code manifest-validate step), so enrolling an agent still means editing that workflow. Worth its own item if the generalization is meant to reach CI.",
-        "Not the relay host. codex as the local execution host for the uplift relay is intentional; see the lifecycle spec's verified-state table and §4 'Deliberately untouched'."
+        "Not the relay host. codex as the local execution host for the uplift relay is intentional; see the lifecycle spec's verified-state table and §4 'Deliberately untouched'.",
+        "Closed 2026-12-28 without a fix: the old maintenance, lifecycle and support-depth system that this is about was removed."
       ],
       "priority": "P3"
     },
@@ -1989,8 +1989,7 @@
         ],
         "files_to_read": [
           "crates/xtask/src/manifest_report/report/parity.rs",
-          "cli_manifests/codex/RULES.json",
-          "docs/specs/unified-agent-api/acquisition-maintenance-lifecycle-spec.md"
+          "cli_manifests/codex/RULES.json"
         ],
         "deliverables": [
           "A decided exclusion form covering a path pattern",
@@ -2000,14 +1999,15 @@
       },
       "notes": [
         "Raised 2026-09-22 out of uaa-0052. It is the enabling change for uaa-0053 step 4 and for any future agent whose CLI repeats its globals.",
-        "Not on the lifecycle spec's critical path. uaa-0039 needs concrete excluded rows, which this preserves either way."
+        "Not on the lifecycle spec's critical path. uaa-0039 needs concrete excluded rows, which this preserves either way.",
+        "2026-12-28: files that this item names and that no longer exist went with the old maintenance system. Follow docs/agent-workflow.md for how a version is updated now."
       ],
       "priority": "P3"
     },
     {
       "id": "uaa-0056",
       "title": "runtime_evidence_drift has no closeout category, so an affected packet has no valid closeout",
-      "status": "todo",
+      "status": "done",
       "bucket": "agent_api.maintenance",
       "type": "defect",
       "kickoff": {
@@ -2038,7 +2038,8 @@
       "notes": [
         "Raised 2026-09-23 while building T5. Found by reading the two enums against each other rather than by any failure: nothing reports it today because no agent is runtime_integrated.",
         "Does not gate T4-T8. T5 refuses on it, T6 inherits that refusal, and T8's three packets are all on agents that cannot produce the finding.",
-        "The asymmetry is easy to reintroduce: DriftCategory is the richer enum and gains variants as detectors are added, while MaintenanceDriftCategory only changes when the artifact schema does."
+        "The asymmetry is easy to reintroduce: DriftCategory is the richer enum and gains variants as detectors are added, while MaintenanceDriftCategory only changes when the artifact schema does.",
+        "Closed 2026-12-28 without a fix: the old maintenance, lifecycle and support-depth system that this is about was removed."
       ],
       "priority": "P2"
     },
@@ -2114,7 +2115,7 @@
     {
       "id": "uaa-0059",
       "title": "Debt-row metadata is chosen from every row of an identity, not from the rows that grant the target version",
-      "status": "todo",
+      "status": "done",
       "bucket": "agent_api.maintenance",
       "type": "defect",
       "kickoff": {
@@ -2133,7 +2134,8 @@
       "notes": [
         "Reproduced 2026-09-24 by the Opus review lane with a lower-sorting re-authorization row.",
         "Related scalar gap: Satisfied does not directly compare pre_run_debt_count or expected_post_run_debt_count once its other predicates pass.",
-        "PR B does not resolve the baseline decision; it records the trigger beside the current min_by selection."
+        "PR B does not resolve the baseline decision; it records the trigger beside the current min_by selection.",
+        "Closed 2026-12-28 without a fix: the old maintenance, lifecycle and support-depth system that this is about was removed."
       ],
       "priority": "P2"
     },
@@ -2192,7 +2194,7 @@
     {
       "id": "uaa-0062",
       "title": "Every documented packet recovery command is `refresh-agent`, which cannot load a pre-relay request",
-      "status": "todo",
+      "status": "done",
       "bucket": "agent_api.maintenance",
       "type": "defect",
       "kickoff": {
@@ -2209,14 +2211,15 @@
       },
       "notes": [
         "uaa-0058 fixes the normal acquisition lane, not this recovery case.",
-        "refresh-agent remains strict and cannot itself transition a placeholder under the current contract."
+        "refresh-agent remains strict and cannot itself transition a placeholder under the current contract.",
+        "Closed 2026-12-28 without a fix: the old maintenance, lifecycle and support-depth system that this is about was removed."
       ],
       "priority": "P2"
     },
     {
       "id": "uaa-0063",
       "title": "A stand-down declared before the post-acquisition re-freeze locks a packet on its placeholder request",
-      "status": "todo",
+      "status": "done",
       "bucket": "agent_api.maintenance",
       "type": "defect",
       "kickoff": {
@@ -2235,14 +2238,15 @@
         "The ordinary instruction should read as two conditions together: freeze before first adjudication, and only after the acquisition commit.",
         "The direct parity-acquire commit behavior is older than uaa-0058 and remains a separate concern.",
         "When a stand-down skips the re-freeze, the audit gate still judges the placeholder and still publishes a relay invocation that exits 2 (`parity-acquire.yml:895-969` at `7c640b73`). The nightly acquisition (`commit: true`) can also commit onto a packet whose marker landed mid-matrix; this is not limited to a direct dispatch.",
-        "The re-freeze now also skips when `inputs.ref` is not this version's packet branch, so a mismatched direct dispatch leaves the request untouched."
+        "The re-freeze now also skips when `inputs.ref` is not this version's packet branch, so a mismatched direct dispatch leaves the request untouched.",
+        "Closed 2026-12-28 without a fix: the old maintenance, lifecycle and support-depth system that this is about was removed."
       ],
       "priority": "P3"
     },
     {
       "id": "uaa-0064",
       "title": "`parity-promote` never checks that the packet it promotes has a valid closeout",
-      "status": "todo",
+      "status": "done",
       "bucket": "agent_api.maintenance",
       "type": "defect",
       "kickoff": {
@@ -2259,14 +2263,15 @@
       },
       "notes": [
         "The lifecycle ordering is documented but not enforced by parity-promote.",
-        "Maintainer dispatch and maintainer merge reduce exposure; they do not prove the closeout."
+        "Maintainer dispatch and maintainer merge reduce exposure; they do not prove the closeout.",
+        "Closed 2026-12-28 without a fix: the old maintenance, lifecycle and support-depth system that this is about was removed."
       ],
       "priority": "P2"
     },
     {
       "id": "uaa-0065",
       "title": "`prepare-agent-maintenance` and `maintenance-watch` resolve the workspace from the build checkout, not the working directory",
-      "status": "todo",
+      "status": "done",
       "bucket": "agent_api.maintenance",
       "type": "defect",
       "kickoff": {
@@ -2283,7 +2288,8 @@
       },
       "notes": [
         "Observed directly on 2026-09-24; nine unintended packet-doc writes were reverted from the lead checkout.",
-        "CI remains unaffected because its build checkout and working checkout are the same."
+        "CI remains unaffected because its build checkout and working checkout are the same.",
+        "Closed 2026-12-28 without a fix: the old maintenance, lifecycle and support-depth system that this is about was removed."
       ],
       "priority": "P3"
     },
@@ -2372,7 +2378,7 @@
     {
       "id": "uaa-0069",
       "title": "spawn_codex_exec has no timeout, so a relay session is bounded by nothing the child cannot remove",
-      "status": "todo",
+      "status": "done",
       "bucket": "agent_api.maintenance",
       "type": "defect",
       "kickoff": {
@@ -2385,14 +2391,15 @@
         ]
       },
       "notes": [
-        "Raised 2026-09-25 from remediation review of uaa-0068; timeout design and cleanup semantics remain to be specified."
+        "Raised 2026-09-25 from remediation review of uaa-0068; timeout design and cleanup semantics remain to be specified.",
+        "Closed 2026-12-28 without a fix: the old maintenance, lifecycle and support-depth system that this is about was removed."
       ],
       "priority": "P2"
     },
     {
       "id": "uaa-0070",
       "title": "the frozen request repeats recovery instructions naming guarded commands, with no relay framing",
-      "status": "todo",
+      "status": "done",
       "bucket": "agent_api.maintenance",
       "type": "defect",
       "kickoff": {
@@ -2407,7 +2414,8 @@
       },
       "notes": [
         "Raised 2026-09-25 during uaa-0068's second remediation review, and deferred by the lead the same day: the change would touch the nightly's own workflow days before the first closeout rehearsal, for a surface two other controls already cover.",
-        "The regression test added with uaa-0068 (`crates/xtask/tests/agent_maintenance_prepare.rs`) enforces the set of rendered docs that name guarded tooling, but checks the framing only at document level, so it would not catch a single section that frames one command and orders another. Section-level proof needs a heading parser and a per-doc exception table; fold that into this row rather than adding it separately."
+        "The regression test added with uaa-0068 (`crates/xtask/tests/agent_maintenance_prepare.rs`) enforces the set of rendered docs that name guarded tooling, but checks the framing only at document level, so it would not catch a single section that frames one command and orders another. Section-level proof needs a heading parser and a per-doc exception table; fold that into this row rather than adding it separately.",
+        "Closed 2026-12-28 without a fix: the old maintenance, lifecycle and support-depth system that this is about was removed."
       ],
       "priority": "P3"
     },
@@ -2437,7 +2445,7 @@
     {
       "id": "uaa-0072",
       "title": "Implement delegated debt transitions and separate support-depth policy, obligation and evidence bindings",
-      "status": "todo",
+      "status": "done",
       "bucket": "agent_api.maintenance",
       "type": "task",
       "kickoff": {
@@ -2463,14 +2471,15 @@
       },
       "notes": [
         "Raised 2026-09-28 after Pro found no P1/P2 in the proposal and identified debt ownership, policy/obligation identity and overlapping OpenCode accounting as non-blocking clarifications. Maintainer authorized recording these decisions and scheduling implementation, not runtime implementation now.",
-        "Broader policy implementation remains staged by the proposal; uaa-0041 and uaa-0042 own related semantic/accounting work, uaa-0053 owns subsequent OpenCode expansion, and uaa-0066 owns staged lifecycle acceptance."
+        "Broader policy implementation remains staged by the proposal; uaa-0041 and uaa-0042 own related semantic/accounting work, uaa-0053 owns subsequent OpenCode expansion, and uaa-0066 owns staged lifecycle acceptance.",
+        "Closed 2026-12-28 without a fix: the old maintenance, lifecycle and support-depth system that this is about was removed."
       ],
       "priority": "P2"
     },
     {
       "id": "uaa-0073",
       "title": "Finish support-depth acceptance-effect validation and enforce integration before path enablement",
-      "status": "todo",
+      "status": "done",
       "bucket": "agent_api.maintenance",
       "type": "task",
       "priority": "P1",
@@ -2492,7 +2501,8 @@
         ]
       },
       "notes": [
-        "Approved 2026-10-20: slice 2a implements checks 2, 4 and 11 plus tip CI; slice 2b adds full check 9 comparison. Staging ruleset installation is the maintainer's action before enablement. No production depth declaration is enabled by either slice. Route admission, strict staging rules, Annex A re-establishment, reviewed gate evidence, isolated end-to-end proof and per-agent enablement approval remain."
+        "Approved 2026-10-20: slice 2a implements checks 2, 4 and 11 plus tip CI; slice 2b adds full check 9 comparison. Staging ruleset installation is the maintainer's action before enablement. No production depth declaration is enabled by either slice. Route admission, strict staging rules, Annex A re-establishment, reviewed gate evidence, isolated end-to-end proof and per-agent enablement approval remain.",
+        "Closed 2026-12-28 without a fix: the old maintenance, lifecycle and support-depth system that this is about was removed."
       ]
     },
     {
@@ -2519,7 +2529,6 @@
           "docs/specs/codex-streaming-exec-contract.md",
           "docs/specs/codex-app-server-jsonrpc-contract.md",
           "docs/specs/claude-stream-json-parser-contract.md",
-          "cli_manifests/codex/reports/0.156.1/pilot-protocol-facts.json",
           "crates/agent_api/src/backends/codex/mapping.rs",
           "crates/agent_api/src/backends/claude_code/mapping.rs"
         ],
@@ -2530,7 +2539,8 @@
       },
       "notes": [
         "Raised by the maintainer on 2026-12-20, to be done later.",
-        "Related: uaa-0014 (event and completion metadata), uaa-0019 (Claude result subtypes), uaa-0023 (typed audit errors)."
+        "Related: uaa-0014 (event and completion metadata), uaa-0019 (Claude result subtypes), uaa-0023 (typed audit errors).",
+        "2026-12-28: files that this item names and that no longer exist went with the old maintenance system. Follow docs/agent-workflow.md for how a version is updated now."
       ]
     },
     {
@@ -2541,25 +2551,22 @@
       "type": "task",
       "kickoff": {
         "prompt": [
-          "Work item: uaa-0075 — let CI take its agents from the registry, as the release watcher, the packet opener and the acquisition workflow already do.",
-          "Context: `ci.yml` has one artifact-validation job for Codex and one for Claude Code, a list of both for the acquisition descriptors, a version-pointer job for each and separate jobs that run the real CLI. `depth-tip.yml` loops over a list of both. Onboarding does not add an agent to any of them.",
+          "Work item: uaa-0075 — let CI take its agents from the registry.",
+          "Context: `ci.yml` has one artifact-validation job for Codex and one for Claude Code, a list of both for the acquisition descriptors, a version-pointer job for each and separate jobs that run the real CLI. A new agent has to be added to each of them.",
           "Steps:",
-          "1) Replace the two validation jobs with one that validates the manifest root of every registry agent, and take the list in `depth-tip.yml` from the registry too.",
+          "1) Replace the two validation jobs with one that validates the manifest root of every registry agent.",
           "2) Decide what the jobs that run a real CLI need per agent, and describe that in the registry instead of in the workflow.",
-          "3) Keep the names of required checks independent of the agents. Changing them needs the maintainer's approval for ruleset 25609013, the committed record in docs/agents/lifecycle/staging-integration-ruleset.json and the staging gate together.",
+          "3) Keep the names of required checks independent of the agents. Changing them needs the maintainer's approval, and a change of ruleset 25609013 together with the staging gate.",
           "4) Show with a made-up third agent that it is validated without any workflow edit."
         ],
         "files_to_read": [
           ".github/workflows/ci.yml",
-          ".github/workflows/depth-tip.yml",
           "crates/xtask/data/agent_registry.toml",
           "crates/xtask/tests/c4_spec_ci_wiring.rs",
-          "scripts/check_staging_integration.py",
-          "docs/agents/lifecycle/staging-integration-ruleset.json",
-          "docs/cli-agent-onboarding-factory-operator-guide.md"
+          "scripts/check_staging_integration.py"
         ],
         "deliverables": [
-          "CI jobs driven by the registry, with the required checks and the ruleset record in step",
+          "CI jobs driven by the registry, with the required checks and the ruleset in step",
           "A test that fails when an enrolled agent is missing from them"
         ]
       },
@@ -2578,20 +2585,15 @@
         "prompt": [
           "Work item: uaa-0076 — let `codex::rollout_jsonl` read a `custom_tool_call_output` whose `output` is a list of content parts, without breaking its public API.",
           "Context: every model a ChatGPT sign-in offers Codex 0.156.1 runs its tools in code mode. Native then records each tool result as `{\"type\":\"custom_tool_call_output\",\"output\":[{\"type\":\"input_text\",\"text\":...}]}`. `RolloutResponseItemPayload.output` is `Option<String>`, so the shared reader refuses the whole line, and a caller that stops on the first error loses the rest of the session log.",
-          "Interim: xtask's native session-log reader skips exactly those lines: every part exactly `{\"type\":\"input_text\",\"text\":...}`, no key named twice, and only when the line parses once the list is replaced by text (`list_output` in `crates/xtask/src/depth_evidence/native/context/turn.rs`). Any other unreadable line still refuses. Remove that exception once the shared reader takes the list.",
-          "Constraint: `RolloutResponseItemPayload` and its `output: Option<String>` are public. Keep them source-compatible: for example accept both forms when deserializing and keep the parts in a new field, or keep `output` for text and add one for the parts. Coordinate with the Substrate session before changing `crates/codex`.",
-          "Timing: `crates/codex/src` is in the support-depth classification bases and frozen from the Codex 0.156.1 live run until its promotion. Land this after the promotion, then prepare the packet again."
+          "Constraint: `RolloutResponseItemPayload` and its `output: Option<String>` are public. Keep them source-compatible: for example accept both forms when deserializing and keep the parts in a new field, or keep `output` for text and add one for the parts. Coordinate with the Substrate session before changing `crates/codex`."
         ],
         "files_to_read": [
           "crates/codex/src/rollout_jsonl.rs",
-          "crates/codex/examples/filter_rollout_event_msg.rs",
-          "crates/xtask/src/depth_evidence/native/context/turn.rs",
-          "crates/xtask/tests/codex_context_checks/turn_log.rs"
+          "crates/codex/examples/filter_rollout_event_msg.rs"
         ],
         "deliverables": [
           "The shared reader reads the list form; existing callers compile unchanged",
-          "Tests for both forms, and for a malformed record that still refuses",
-          "xtask's interim exception removed, with its regression kept against the shared reader"
+          "Tests for both forms, and for a malformed record that still refuses"
         ]
       },
       "notes": [

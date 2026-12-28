@@ -1,9 +1,7 @@
 //! Resolution of an [`AcquisitionDescriptor`] into a concrete, version-pinned acquisition plan.
 //!
-//! The emitted plan is the whole contract between the committed manifest data and the reusable
-//! `parity-acquire` / `parity-promote` workflows: `include` drops straight into a GitHub Actions
-//! `strategy.matrix`, and every URL is already resolved. Keeping the resolution here — rather than
-//! in workflow `jq`/`case` blocks — is what lets it be unit-tested and shared by every agent.
+//! The plan names the systems of a version, with every web address already resolved. `agent update`
+//! reads it to get the version, and CI to run the newest one.
 
 use serde::Serialize;
 
@@ -38,11 +36,6 @@ pub struct AcquisitionPlan {
     pub wrapper_coverage_command: Option<String>,
     pub validation_commands: Vec<String>,
     pub include: Vec<PlannedTarget>,
-    /// Literal generator-owned files to stage before maintenance freeze. Missing optional
-    /// target/report files remain absent; no directory conveys ownership of evidence within it.
-    pub input_paths: Vec<String>,
-    /// All acquisition-owned delivery files, including metadata and lock provenance.
-    pub output_paths: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -139,8 +132,6 @@ pub fn resolve(
         )?);
     }
 
-    let (input_paths, output_paths) = delivery_paths(manifest_root, version, expected_targets);
-
     Ok(AcquisitionPlan {
         plan_schema_version: 1,
         agent_id: agent_id.to_string(),
@@ -170,8 +161,6 @@ pub fn resolve(
         wrapper_coverage_command: descriptor.wrapper_coverage_command.clone(),
         validation_commands: descriptor.validation.commands.clone(),
         include,
-        input_paths,
-        output_paths,
     })
 }
 
@@ -276,30 +265,4 @@ impl AcquisitionPlan {
             .iter()
             .any(|t| t.archive == ArchiveKind::NpmTgz.as_str())
     }
-}
-
-/// Literal acquisition destinations shared with the freeze admission boundary.
-pub(crate) fn delivery_paths(
-    manifest_root: &str,
-    version: &str,
-    expected_targets: &[String],
-) -> (Vec<String>, Vec<String>) {
-    // These are the canonical paths written by manifest-union/report and the wrapper generator.
-    // Keep the target set from RULES rather than discovering files in a report directory.
-    let mut input_paths = vec![
-        format!("{manifest_root}/snapshots/{version}/union.json"),
-        format!("{manifest_root}/wrapper_coverage.json"),
-        format!("{manifest_root}/reports/{version}/coverage.any.json"),
-        format!("{manifest_root}/reports/{version}/coverage.all.json"),
-    ];
-    for target in expected_targets {
-        input_paths.push(format!("{manifest_root}/snapshots/{version}/{target}.json"));
-        input_paths.push(format!(
-            "{manifest_root}/reports/{version}/coverage.{target}.json"
-        ));
-    }
-    let mut output_paths = input_paths.clone();
-    output_paths.push(format!("{manifest_root}/versions/{version}.json"));
-    output_paths.push(format!("{manifest_root}/artifacts.lock.json"));
-    (input_paths, output_paths)
 }

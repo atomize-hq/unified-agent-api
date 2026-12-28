@@ -2,22 +2,8 @@ use std::{fs, path::PathBuf};
 
 use super::{pointers, FatalError, ValidateCtx};
 
-const ROUTE: &str = "manifest-validate fix";
-
 pub(super) fn apply_fix_mode(ctx: &ValidateCtx) -> Result<(), FatalError> {
-    let beside = xtask::depth_routes::beside(&ctx.root, ROUTE).map_err(FatalError::Rules)?;
-    let fixes = fixes(ctx)?;
-    if let Some(beside) = beside {
-        let root = fs::canonicalize(&ctx.root)?;
-        let written: Vec<_> = fixes
-            .iter()
-            .map(|(path, bytes)| (root.join(path), bytes.as_slice()))
-            .collect();
-        beside
-            .check(ROUTE, &written, &[])
-            .map_err(FatalError::Rules)?;
-    }
-    for (path, bytes) in fixes {
+    for (path, bytes) in fixes(ctx)? {
         let path = ctx.root.join(path);
         fs::create_dir_all(path.parent().unwrap_or(&ctx.root))?;
         fs::write(path, bytes)?;

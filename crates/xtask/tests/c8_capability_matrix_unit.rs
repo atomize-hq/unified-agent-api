@@ -53,6 +53,13 @@ mod capability_matrix {
         AgentRegistry::parse(SEEDED_REGISTRY).expect("parse seeded registry")
     }
 
+    fn collect_published_capabilities() -> BTreeMap<String, AgentWrapperCapabilities> {
+        crate::capability_publication::collect_published_backend_capabilities(
+            crate::registry_fixture::stand_in_workspace(),
+        )
+        .expect("collect capabilities")
+    }
+
     fn capability_matrix_backend_ids(registry: &AgentRegistry) -> Vec<String> {
         registry
             .capability_matrix_entries()
@@ -130,15 +137,12 @@ mod capability_matrix {
     }
 
     #[test]
-    fn collect_builtin_backend_capabilities_includes_orchid() {
-        if crate::registry_fixture::run_in_ordinary_workspace(
-            "capability_matrix::collect_builtin_backend_capabilities_includes_orchid",
-        ) {
-            return;
-        }
-        let backends = collect_builtin_backend_capabilities().expect("collect backends");
+    fn published_capabilities_cover_every_enrolled_agent() {
+        let backends = collect_published_capabilities();
 
-        assert!(backends.contains_key("orchid"));
+        let mut enrolled = capability_matrix_backend_ids(&seeded_registry());
+        enrolled.sort();
+        assert_eq!(backends.keys().cloned().collect::<Vec<_>>(), enrolled);
         assert_eq!(
             backends["orchid"].ids,
             [
@@ -171,29 +175,13 @@ mod capability_matrix {
     }
 
     #[test]
-    fn runtime_backend_kinds_match_seeded_registry_agent_ids() {
-        if crate::registry_fixture::run_in_ordinary_workspace(
-            "capability_matrix::runtime_backend_kinds_match_seeded_registry_agent_ids",
-        ) {
-            return;
-        }
-        let registry = seeded_registry();
-
-        for entry in registry.capability_matrix_entries() {
-            let (backend_kind, _) =
-                runtime_backend_capabilities(&entry.agent_id).expect("runtime backend");
-            assert_eq!(backend_kind, entry.agent_id);
-        }
-    }
-
-    #[test]
     fn canonical_target_header_uses_registry_publication_targets() {
         let registry = seeded_registry();
         let entries: Vec<&AgentRegistryEntry> = registry.capability_matrix_entries().collect();
 
         assert_eq!(
             render_canonical_target_header(&entries).expect("render header"),
-            "Canonical publication target profile: `codex=x86_64-unknown-linux-musl`, `claude_code=linux-x64`; `orchid`, `hazel_cli`, `acorn` use their default lifecycle-backed target profile.\n"
+            "Canonical publication target profile: `codex=x86_64-unknown-linux-musl`, `claude_code=linux-x64`; `orchid`, `hazel_cli`, `acorn` use their default target profile.\n"
         );
     }
 

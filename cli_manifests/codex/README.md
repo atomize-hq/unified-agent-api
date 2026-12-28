@@ -4,19 +4,15 @@ This directory is the home for **Codex CLI snapshot artifacts** used to maintain
 
 Source of truth for the policy is `docs/adr/0001-codex-cli-parity-maintenance.md`.
 
-## Ops Playbook
+## Workflow
 
-Maintainer runbook (Release Watch triage, snapshot update + review checklist, intentionally-unwrapped policy, and promotion criteria): [OPS_PLAYBOOK.md](OPS_PLAYBOOK.md)
+How a version is checked, updated and approved: [docs/agent-workflow.md](../../docs/agent-workflow.md). `agent update` makes all files here for a new version.
 
-## CI Plan
+## Generate a snapshot
 
-CI triggers + binary acquisition + PR automation plan (v1 target state): [CI_WORKFLOWS_PLAN.md](CI_WORKFLOWS_PLAN.md)
+`agent update` runs this for the system it is on, then `manifest-union`, which writes the combined snapshot:
 
-## Generate / Update (`current.json`)
-
-Canonical generator command:
-
-`cargo run -p xtask -- codex-snapshot --codex-binary <PATH_TO_CODEX> --out-dir cli_manifests/codex --capture-raw-help --supplement cli_manifests/codex/supplement/commands.json`
+`cargo run -p xtask -- codex-snapshot --codex-binary <PATH_TO_CODEX> --out-file cli_manifests/codex/snapshots/<version>/<target>.json --supplement cli_manifests/codex/supplement/commands.json`
 
 Notes:
 - The generator must be pointed at a local `codex` binary; it does not download binaries and should not use the network.
@@ -56,7 +52,7 @@ Versioning/timestamps:
 
 Optional/generated:
 
-- `raw_help/<semantic_version>/**` — raw `--help` captures (for debugging help parser drift; stored as CI artifacts, not committed):
+- `raw_help/<semantic_version>/**` — raw `--help` captures (for debugging the help parser; made only with `--capture-raw-help`, and not committed):
   - Root help: `raw_help/<semantic_version>/help.txt`
   - Per-command help: `raw_help/<semantic_version>/commands/<token1>/<token2>/help.txt`
 - `supplement/commands.json` — small, explicit hand-maintained supplements for known “help omissions”.
@@ -65,7 +61,6 @@ Optional/generated:
 
 - Keep JSON deterministic: stable sort order, avoid timestamps in fields that would churn diffs unnecessarily (use `collected_at` only).
 - Treat `min_supported.txt` and `latest_validated.txt` as the only authoritative promotion pointers.
-- Retention: keep snapshots + reports for the last 3 validated versions (sliding window), plus the versions referenced by `min_supported.txt` and `latest_validated.txt`.
 
 ## Snapshot Schema (v1)
 
@@ -175,6 +170,3 @@ Promotion (v1):
 Pointer file format:
 - Each pointer file contains a single line (`<semver>` or `none`) and must end with a newline.
 - Pointer files should always exist for every expected target; use `none` until a value is known.
-
-Retention enforcement:
-- Pruning snapshots/reports outside the sliding window should be done mechanically/deterministically by CI tooling (no LLM decisions).

@@ -59,7 +59,7 @@ fn write_workspace_manifest(workspace_root: &Path) {
     );
     write_text(
         &workspace_root.join("crates/xtask/data/agent_registry.toml"),
-        registry_fixture::undeclared_registry(),
+        registry_fixture::committed_registry(),
     );
 }
 
@@ -73,25 +73,6 @@ fn copy_from_repo(codex_dir: &Path, filename: &str) {
         fs::create_dir_all(parent).expect("mkdir dst parent");
     }
     fs::copy(&src, &dst).unwrap_or_else(|e| panic!("copy {:?} -> {:?}: {}", src, dst, e));
-}
-
-fn copy_dir_recursive(src: &Path, dst: &Path) {
-    fs::create_dir_all(dst).expect("create destination directory");
-    for entry in fs::read_dir(src).unwrap_or_else(|e| panic!("read_dir {:?}: {}", src, e)) {
-        let entry = entry.unwrap_or_else(|e| panic!("read_dir entry {:?}: {}", src, e));
-        let src_path = entry.path();
-        let dst_path = dst.join(entry.file_name());
-        if entry
-            .file_type()
-            .unwrap_or_else(|e| panic!("file_type {:?}: {}", src_path, e))
-            .is_dir()
-        {
-            copy_dir_recursive(&src_path, &dst_path);
-        } else {
-            fs::copy(&src_path, &dst_path)
-                .unwrap_or_else(|e| panic!("copy {:?} -> {:?}: {}", src_path, dst_path, e));
-        }
-    }
 }
 
 fn target_platform(target: &str) -> (&'static str, &'static str) {
@@ -536,16 +517,6 @@ fn write_minimal_report_files(
     }
 }
 
-fn root_flag_from_help(help_text: &str) -> &'static str {
-    if help_text.contains("--root") {
-        "--root"
-    } else if help_text.contains("--codex-dir") {
-        "--codex-dir"
-    } else {
-        panic!("help did not contain --root or --codex-dir:\n{help_text}");
-    }
-}
-
 fn run_xtask_validate(codex_dir: &Path) -> std::process::Output {
     let xtask_bin = PathBuf::from(env!("CARGO_BIN_EXE_xtask"));
     let fixture_root = codex_dir
@@ -553,47 +524,15 @@ fn run_xtask_validate(codex_dir: &Path) -> std::process::Output {
         .and_then(|p| p.parent())
         .expect("codex_dir is <fixture_root>/cli_manifests/codex");
 
-    let help = Command::new(&xtask_bin)
-        .arg("codex-validate")
-        .arg("--help")
-        .current_dir(fixture_root)
-        .output()
-        .expect("spawn xtask codex-validate --help");
-    assert!(
-        help.status.success(),
-        "xtask codex-validate --help failed:\nstatus: {}\nstdout:\n{}\nstderr:\n{}",
-        help.status,
-        String::from_utf8_lossy(&help.stdout),
-        String::from_utf8_lossy(&help.stderr)
-    );
-    let help_text = format!(
-        "{}\n{}",
-        String::from_utf8_lossy(&help.stdout),
-        String::from_utf8_lossy(&help.stderr)
-    );
-
     let mut cmd = Command::new(xtask_bin);
-    cmd.arg("codex-validate").current_dir(fixture_root);
-    cmd.arg(root_flag_from_help(&help_text)).arg(codex_dir);
-    cmd.output().expect("spawn xtask codex-validate")
+    cmd.arg("manifest-validate").current_dir(fixture_root);
+    cmd.arg("--root").arg(codex_dir);
+    cmd.output().expect("spawn xtask manifest-validate")
 }
 
-#[path = "c0_spec_validate/depth_records.rs"]
-mod depth_records;
 #[path = "c0_spec_validate/happy_path.rs"]
 mod happy_path;
 #[path = "c0_spec_validate/reported_versions.rs"]
 mod reported_versions;
 #[path = "c0_spec_validate/validation_errors.rs"]
 mod validation_errors;
-
-#[path = "support/onboard_agent_harness.rs"]
-mod harness;
-mod release_doc {
-    pub use xtask::release_doc::*;
-}
-mod support_matrix {
-    pub use xtask::support_matrix::*;
-}
-#[path = "support/agent_maintenance_harness.rs"]
-mod maintenance_harness;

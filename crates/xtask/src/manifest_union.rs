@@ -11,20 +11,17 @@ use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 use crate::manifest_snapshot_schema::SnapshotV1;
 
-pub(crate) mod intake;
 mod merge;
 mod schema;
 use merge::build_union_commands;
-pub(crate) use merge::RawHelpLayout;
+use merge::RawHelpLayout;
 use schema::{SnapshotUnionV2, UnionCommandSnapshotV2, UnionInputV2};
 
 #[derive(Debug, Parser)]
 pub struct Args {
     /// Manifest root directory (e.g. `cli_manifests/codex`).
-    ///
-    /// Required for `manifest-union`; the per-agent back-compat aliases supply their own default.
     #[arg(long)]
-    pub root: Option<PathBuf>,
+    pub root: PathBuf,
 
     /// Path to `RULES.json` (default: <root>/RULES.json).
     #[arg(long)]
@@ -43,8 +40,6 @@ pub enum Error {
     Json(#[from] serde_json::Error),
     #[error("invalid rules file: {0}")]
     Rules(String),
-    #[error("--root is required (no manifest root default is available for this subcommand)")]
-    MissingRoot,
     #[error("missing required snapshot for target {target_triple}: {path}")]
     MissingRequiredSnapshot {
         target_triple: String,
@@ -124,33 +119,7 @@ struct RulesSorting {
 }
 
 pub fn run(args: Args) -> Result<(), Error> {
-    run_with_default_root(args, None)
-}
-
-/// Run the union engine, falling back to `default_root` when `--root` was omitted.
-///
-/// The neutral `manifest-union` subcommand passes `None` (root is mandatory); the per-agent
-/// back-compat aliases pass their historical default so existing callers keep working verbatim.
-pub fn run_with_default_root(args: Args, default_root: Option<&str>) -> Result<(), Error> {
-    run_with_clock(args, default_root, deterministic_rfc3339_now)
-}
-
-#[cfg(test)]
-pub(crate) fn run_at(args: Args, collected_at: &str) -> Result<(), Error> {
-    run_with_clock(args, None, || collected_at.to_owned())
-}
-
-fn run_with_clock(
-    args: Args,
-    default_root: Option<&str>,
-    now: impl FnOnce() -> String,
-) -> Result<(), Error> {
-    let requested_root = args
-        .root
-        .clone()
-        .or_else(|| default_root.map(PathBuf::from))
-        .ok_or(Error::MissingRoot)?;
-    let root = fs::canonicalize(&requested_root).unwrap_or(requested_root);
+    let root = fs::canonicalize(&args.root).unwrap_or_else(|_| args.root.clone());
     let rules_path = args
         .rules
         .clone()
@@ -233,7 +202,7 @@ fn run_with_clock(
         .cloned()
         .collect();
 
-    let collected_at = now();
+    let collected_at = deterministic_rfc3339_now();
 
     let mut inputs = Vec::new();
     for target in &present_targets {
