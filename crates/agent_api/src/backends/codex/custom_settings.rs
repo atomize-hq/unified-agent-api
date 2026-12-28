@@ -138,7 +138,7 @@ fn check(name: &str, value: &Value, approval_hooks: bool) -> Result<(), AgentWra
 /// may come from here, for a hook from any source, unless the caller allows such hooks.
 fn hooks(value: &Value, approval_hooks: bool) -> Result<(), AgentWrapperError> {
     const FOLDERS: &[&str] = &["managed_dir", "windows_managed_dir"];
-    let approval = Some(&"PermissionRequest").filter(|_| !approval_hooks);
+    let approval = (!approval_hooks).then_some(&"PermissionRequest");
     for key in keys(value) {
         for name in approval.into_iter().chain(FOLDERS) {
             if same(name, key) {
