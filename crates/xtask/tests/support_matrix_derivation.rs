@@ -1,7 +1,3 @@
-#[path = "support/candidate_registry.rs"]
-#[allow(clippy::duplicate_mod)]
-mod candidate_registry;
-
 #[path = "support/registry_fixture.rs"]
 #[allow(clippy::duplicate_mod)]
 mod registry_fixture;
@@ -219,7 +215,8 @@ fn checked_in_agent_api_runtime_support_data_matches_committed_truth() {
         .expect("workspace root")
         .to_path_buf();
 
-    let rendered = candidate_registry::runtime_support_data(&workspace_root);
+    let rendered = xtask::support_matrix::render_agent_api_runtime_support_data(&workspace_root)
+        .expect("render runtime support data");
     let checked_in =
         fs::read_to_string(workspace_root.join("crates/agent_api/src/runtime_support_data.rs"))
             .expect("read checked-in runtime support data");

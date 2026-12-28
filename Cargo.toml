@@ -4,7 +4,6 @@ members = [
     "crates/codex",
     "crates/claude_code",
     "crates/wrapper_events",
-    "crates/depth_fixture",
     "crates/xtask",
 ]
 resolver = "2"

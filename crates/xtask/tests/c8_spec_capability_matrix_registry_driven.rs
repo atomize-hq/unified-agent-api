@@ -2,10 +2,6 @@
 //! the inputs each registry entry names, and an enrolled agent outside the compiled built-in
 //! inventory gets its own column without any code change.
 
-#[path = "support/candidate_registry.rs"]
-#[allow(clippy::duplicate_mod)]
-mod candidate_registry;
-
 #[path = "support/registry_fixture.rs"]
 #[allow(clippy::duplicate_mod)]
 mod registry_fixture;
@@ -17,7 +13,6 @@ use std::{
 };
 
 use xtask::{
-    agent_lifecycle::lifecycle_state_path_for_entry,
     agent_registry::{AgentRegistry, BUILT_IN_AGENTS, REGISTRY_RELATIVE_PATH},
     capability_matrix::DEFAULT_OUT_PATH,
 };
@@ -39,18 +34,15 @@ fn write(path: &Path, contents: &str) {
 }
 
 /// A workspace holding the registry and, for every entry, exactly the files the capability
-/// matrix reads for it: the root's `current.json` and the lifecycle state, where committed.
+/// matrix reads for it: the root's `current.json`.
 fn seed(dir: &Path, registry_text: &str, registry: &AgentRegistry) {
     write(&dir.join("Cargo.toml"), "[workspace]\nmembers = []\n");
     write(&dir.join(REGISTRY_RELATIVE_PATH), registry_text);
     for entry in &registry.agents {
-        let lifecycle = lifecycle_state_path_for_entry(entry);
         let manifest = format!("{}/current.json", entry.manifest_root);
-        for relative in [lifecycle, manifest] {
-            let source = registry_fixture::ordinary_workspace().join(&relative);
-            if source.is_file() {
-                write(&dir.join(&relative), &read(&source));
-            }
+        let source = registry_fixture::stand_in_workspace().join(&manifest);
+        if source.is_file() {
+            write(&dir.join(&manifest), &read(&source));
         }
     }
 }
@@ -108,9 +100,10 @@ fn registry_inputs_alone_reproduce_the_checked_in_matrix() {
 }
 
 #[test]
-fn authenticated_actual_candidate_reproduces_the_checked_in_matrix() {
-    let parsed = candidate_registry::registry(&repo_root());
-    let generated = candidate_registry::capability_markdown(&repo_root());
+fn the_committed_registry_reproduces_the_checked_in_matrix() {
+    let parsed = AgentRegistry::load(&repo_root()).unwrap();
+    let generated =
+        xtask::capability_matrix::generate_markdown_for_workspace(&repo_root()).unwrap();
     assert_eq!(
         generated,
         read(&repo_root().join(DEFAULT_OUT_PATH)),
@@ -122,7 +115,6 @@ fn authenticated_actual_candidate_reproduces_the_checked_in_matrix() {
         .collect();
     enrolled.sort();
     assert_eq!(header_backends(&generated), enrolled);
-    assert_eq!(candidate_registry::registry(&repo_root()), parsed);
 }
 
 #[test]
@@ -141,27 +133,11 @@ fn an_enrolled_agent_outside_the_built_in_inventory_gets_a_column() {
     seed(temp.path(), &registry, &parsed);
     let new_entry = parsed.find(NEW_AGENT).unwrap();
     let template_entry = parsed.find(TEMPLATE_AGENT).unwrap();
-    for (from, to) in [
-        (
-            lifecycle_state_path_for_entry(template_entry),
-            lifecycle_state_path_for_entry(new_entry),
-        ),
-        (
-            format!("{}/current.json", template_entry.manifest_root),
-            format!("{}/current.json", new_entry.manifest_root),
-        ),
-    ] {
-        let mut json: serde_json::Value =
-            serde_json::from_str(&read(&temp.path().join(from))).unwrap();
-        // The runtime template lineage names a compiled template, not this agent, so it keeps
-        // the template's id; every other mention of the template agent is renamed.
-        let summary = json.get("implementation_summary").cloned();
-        json = serde_json::from_str(&json.to_string().replace(TEMPLATE_AGENT, NEW_AGENT)).unwrap();
-        if let Some(summary) = summary {
-            json["implementation_summary"] = summary;
-        }
-        write(&temp.path().join(to), &json.to_string());
-    }
+    let manifest = |root: &str| temp.path().join(root).join("current.json");
+    write(
+        &manifest(&new_entry.manifest_root),
+        &read(&manifest(&template_entry.manifest_root)).replace(TEMPLATE_AGENT, NEW_AGENT),
+    );
 
     let generated = generate(temp.path());
     let backends = header_backends(&generated);

@@ -8,6 +8,8 @@ use super::{
     MARKDOWN_OUTPUT_PATH,
 };
 
+const SCHEMA_VERSION: u8 = 1;
+
 #[derive(Debug, Clone)]
 pub struct PublicationBundle {
     pub json: String,
@@ -15,7 +17,6 @@ pub struct PublicationBundle {
     pub runtime_support_data: String,
 }
 
-/// A reader rejects any member the artifact's revision does not define (Support depth rule 9).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SupportMatrixArtifact {
@@ -24,25 +25,13 @@ pub struct SupportMatrixArtifact {
 }
 
 impl SupportMatrixArtifact {
-    /// Support depth rule 9: a reader requires the revision its rows are written in, so it never
-    /// reads an artifact of one revision as the other.
     pub fn revision_error(&self) -> Option<String> {
-        let expected = revision(&self.rows);
-        (self.schema_version != expected).then(|| {
+        (self.schema_version != SCHEMA_VERSION).then(|| {
             format!(
-                "schema_version must be {expected} for these rows (got {})",
+                "schema_version must be {SCHEMA_VERSION} (got {})",
                 self.schema_version
             )
         })
-    }
-}
-
-/// Revision 2 carries depth facts; revision 1 cannot, so a row with them makes the artifact 2.
-fn revision(rows: &[SupportRow]) -> u8 {
-    if rows.iter().any(|row| row.depth.is_some()) {
-        2
-    } else {
-        1
     }
 }
 
@@ -51,7 +40,7 @@ pub fn render_publication_bundle(
     runtime_support_data: String,
 ) -> Result<PublicationBundle, String> {
     let json = serde_json::to_string_pretty(&SupportMatrixArtifact {
-        schema_version: revision(rows),
+        schema_version: SCHEMA_VERSION,
         rows: rows.to_vec(),
     })
     .map_err(|err| format!("serialize support-matrix json: {err}"))?;
@@ -77,16 +66,13 @@ pub fn render_publication_artifacts(
     })
 }
 
-/// The generated Markdown block's body: each agent's table, followed by its rows' depth facts.
+/// The generated Markdown block's body: each agent's table.
 pub fn render_markdown_projection(rows: &[SupportRow]) -> String {
     let mut out = String::new();
     let mut current_agent: Option<&str> = None;
-    // An agent's depth facts follow its table.
-    let mut depth = String::new();
 
     for row in rows {
         if current_agent != Some(row.agent.as_str()) {
-            out.push_str(&std::mem::take(&mut depth));
             if current_agent.is_some() {
                 out.push('\n');
             }
@@ -113,51 +99,12 @@ pub fn render_markdown_projection(rows: &[SupportRow]) -> String {
             row.pointer_promotion.as_str(),
             notes
         ));
-        if let Some(facts) = &row.depth {
-            depth.push_str(&super::depth::render_markdown(
-                &row.agent,
-                &row.version,
-                &row.target,
-                facts,
-            ));
-        }
     }
-    out.push_str(&depth);
 
     out
 }
 
 pub fn write_publication_artifacts(
-    workspace_root: &Path,
-    bundle: &PublicationBundle,
-) -> Result<(), String> {
-    let reporting =
-        xtask::depth_routes::reporting(workspace_root, xtask::depth_routes::Route::SupportMatrix)?;
-    let Some(reporting) = reporting else {
-        return write_unguarded(workspace_root, bundle);
-    };
-    let updated_markdown = updated_markdown(workspace_root, bundle)?;
-    reporting
-        .deliver(vec![
-            (JSON_OUTPUT_PATH.into(), bundle.json.clone().into_bytes()),
-            (MARKDOWN_OUTPUT_PATH.into(), updated_markdown.into_bytes()),
-            (
-                AGENT_API_RUNTIME_SUPPORT_DATA_OUTPUT_PATH.into(),
-                bundle.runtime_support_data.clone().into_bytes(),
-            ),
-        ])
-        .map(drop)
-}
-
-fn updated_markdown(workspace_root: &Path, bundle: &PublicationBundle) -> Result<String, String> {
-    let path = workspace_root.join(MARKDOWN_OUTPUT_PATH);
-    let existing =
-        fs::read_to_string(&path).map_err(|err| format!("read({}): {err}", path.display()))?;
-    Ok(splice_markdown_projection(&existing, &bundle.markdown))
-}
-
-/// Without asking what support depth has to say.
-pub(super) fn write_unguarded(
     workspace_root: &Path,
     bundle: &PublicationBundle,
 ) -> Result<(), String> {
@@ -169,6 +116,13 @@ pub(super) fn write_unguarded(
     write_file(&markdown_path, &updated_markdown)?;
     write_file(&runtime_support_data_path, &bundle.runtime_support_data)?;
     Ok(())
+}
+
+fn updated_markdown(workspace_root: &Path, bundle: &PublicationBundle) -> Result<String, String> {
+    let path = workspace_root.join(MARKDOWN_OUTPUT_PATH);
+    let existing =
+        fs::read_to_string(&path).map_err(|err| format!("read({}): {err}", path.display()))?;
+    Ok(splice_markdown_projection(&existing, &bundle.markdown))
 }
 
 pub fn validate_publication_artifacts(
@@ -289,7 +243,6 @@ mod tests {
                     "backend report includes backend-only surface outside unified support"
                         .to_string(),
                 ],
-                depth: None,
             },
             SupportRow {
                 agent: "codex".to_string(),
@@ -300,7 +253,6 @@ mod tests {
                 uaa_support: UaaSupportState::Unsupported,
                 pointer_promotion: PointerPromotionState::None,
                 evidence_notes: vec!["current root snapshot omits this target".to_string()],
-                depth: None,
             },
         ]
     }

@@ -102,19 +102,14 @@ fn write_snapshot_json(codex_root: &Path, version: &str, target_triple: &str, sn
 fn run_xtask_union(codex_root: &Path, version: &str) -> std::process::Output {
     let xtask_bin = PathBuf::from(env!("CARGO_BIN_EXE_xtask"));
     let output = Command::new(xtask_bin)
-        .arg("codex-union")
+        .arg("manifest-union")
         .arg("--root")
         .arg(codex_root)
         .arg("--version")
         .arg(version)
         .env("SOURCE_DATE_EPOCH", "0")
         .output()
-        .expect("spawn xtask codex-union");
-
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    if stderr.contains("unrecognized subcommand 'codex-union'") {
-        panic!("xtask is missing `codex-union` (C1-code must add the subcommand)");
-    }
+        .expect("spawn xtask manifest-union");
 
     output
 }
@@ -179,7 +174,7 @@ fn c1_union_emits_complete_false_and_missing_targets_for_non_required_missing() 
     let output = run_xtask_union(&codex_root, version);
     if !output.status.success() {
         panic!(
-            "xtask codex-union failed:\nstatus: {}\nstdout:\n{}\nstderr:\n{}",
+            "xtask manifest-union failed:\nstatus: {}\nstdout:\n{}\nstderr:\n{}",
             output.status,
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
@@ -258,7 +253,7 @@ fn c1_union_records_conflicts_and_is_deterministic_with_source_date_epoch() {
     let output_a = run_xtask_union(&codex_root, version);
     if !output_a.status.success() {
         panic!(
-            "xtask codex-union failed:\nstatus: {}\nstdout:\n{}\nstderr:\n{}",
+            "xtask manifest-union failed:\nstatus: {}\nstdout:\n{}\nstderr:\n{}",
             output_a.status,
             String::from_utf8_lossy(&output_a.stdout),
             String::from_utf8_lossy(&output_a.stderr)
@@ -273,7 +268,7 @@ fn c1_union_records_conflicts_and_is_deterministic_with_source_date_epoch() {
     let output_b = run_xtask_union(&codex_root, version);
     if !output_b.status.success() {
         panic!(
-            "xtask codex-union failed:\nstatus: {}\nstdout:\n{}\nstderr:\n{}",
+            "xtask manifest-union failed:\nstatus: {}\nstdout:\n{}\nstderr:\n{}",
             output_b.status,
             String::from_utf8_lossy(&output_b.stdout),
             String::from_utf8_lossy(&output_b.stderr)
@@ -387,7 +382,7 @@ fn c1_union_dedupes_per_command_flags_against_root() {
     let output = run_xtask_union(&codex_root, version);
     if !output.status.success() {
         panic!(
-            "xtask codex-union failed:\nstatus: {}\nstdout:\n{}\nstderr:\n{}",
+            "xtask manifest-union failed:\nstatus: {}\nstdout:\n{}\nstderr:\n{}",
             output.status,
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)

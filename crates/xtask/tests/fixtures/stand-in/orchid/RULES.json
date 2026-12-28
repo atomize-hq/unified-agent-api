@@ -207,7 +207,7 @@
     "promotion_policy": {
       "allow_promote_when_incomplete": false,
       "notes": [
-        "This block declares the one field a consumer reads: manifest_acquisition.rs resolves allow_promote_when_incomplete and .github/workflows/parity-promote.yml gates on the resolved value. It states explicitly the stance orchid previously held by omitting the key, and changes no behaviour.",
+        "This block declares the one field a consumer reads: manifest_acquisition.rs resolves allow_promote_when_incomplete. It states explicitly the stance orchid previously held by omitting the key, and changes no behaviour.",
         "orchid does not adopt codex's mode/requirements_for_latest_validated_and_current keys: nothing deserializes them, so declaring them here would document promotion behaviour this descriptor does not control."
       ]
     }
@@ -332,8 +332,7 @@
         "current_union_pointer": "cli_manifests/orchid/current.json"
       },
       "reports": {
-        "json": "cli_manifests/orchid/reports/<version>/coverage.<filter>.json",
-        "depth_record": "cli_manifests/orchid/reports/<version>/depth-record.json"
+        "json": "cli_manifests/orchid/reports/<version>/coverage.<filter>.json"
       }
     },
     "pointers": {
@@ -404,32 +403,6 @@
         "requires": [
           "validation_passed_on_target",
           "supported_on_target"
-        ]
-      }
-    }
-  },
-  "automation": {
-    "pr_loop": {
-      "enabled": true,
-      "allowed_actions": [
-        "open_pr_with_snapshots_and_reports",
-        "push_commits_back_to_pr_branch",
-        "re_run_ci_until_supported_and_validated"
-      ],
-      "coverage_gap_resolution": [
-        "implement_wrapper_support",
-        "mark_intentionally_unsupported_with_rationale"
-      ],
-      "branch_policy": {
-        "require_dedicated_branch_per_version": true,
-        "disallow_direct_push_to": [
-          "main",
-          "master",
-          "feat/*"
-        ],
-        "notes": [
-          "Automation must only push commits to the dedicated PR branch for the target upstream version.",
-          "Human approval gates can be applied at merge time or via a separate staging branch."
         ]
       }
     }

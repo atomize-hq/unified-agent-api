@@ -4,7 +4,6 @@ use clap::Parser;
 use thiserror::Error;
 
 pub mod claim_validation;
-pub(crate) mod intake;
 mod models;
 mod report;
 mod rules;
@@ -15,23 +14,21 @@ use models::{UnionSnapshotV2, WrapperCoverageV1};
 
 #[derive(Debug, Parser)]
 pub struct Args {
-    /// Root `cli_manifests/codex` directory.
+    /// Manifest root directory (e.g. `cli_manifests/codex`).
     #[arg(long)]
-    pub root: Option<PathBuf>,
+    pub root: PathBuf,
 
     /// Path to `RULES.json` (default: <root>/RULES.json).
     #[arg(long)]
     pub rules: Option<PathBuf>,
 
-    /// Upstream Codex semantic version (e.g., 0.12.0).
+    /// Upstream agent semantic version (e.g., 0.12.0).
     #[arg(long)]
     pub version: String,
 }
 
 #[derive(Debug, Error)]
 pub enum ReportError {
-    #[error("--root is required (no manifest root default is available for this subcommand)")]
-    MissingRoot,
     #[error("I/O error: {0}")]
     Io(#[from] io::Error),
     #[error("failed to parse JSON: {0}")]
@@ -51,38 +48,7 @@ pub enum ReportError {
 }
 
 pub fn run(args: Args) -> Result<(), ReportError> {
-    run_with_default_root(args, None)
-}
-
-/// Run the engine, falling back to `default_root` when `--root` was omitted.
-///
-/// The neutral `manifest-*` subcommand passes `None` (root is mandatory); the per-agent
-/// back-compat aliases pass their historical default so existing callers keep working.
-pub fn run_with_default_root(args: Args, default_root: Option<&str>) -> Result<(), ReportError> {
-    generate(args, default_root, || {
-        util::require_source_date_epoch_if_ci()?;
-        Ok(util::deterministic_rfc3339_now())
-    })
-}
-
-/// Run the engine with a fixed `generated_at`, so in-process tests stay deterministic
-/// without reading or mutating the process environment (`CI`, `SOURCE_DATE_EPOCH`).
-#[cfg(test)]
-pub(crate) fn run_at(args: Args, generated_at: &str) -> Result<(), ReportError> {
-    generate(args, None, || Ok(generated_at.to_string()))
-}
-
-fn generate(
-    args: Args,
-    default_root: Option<&str>,
-    generated_at: impl FnOnce() -> Result<String, ReportError>,
-) -> Result<(), ReportError> {
-    let requested_root = args
-        .root
-        .clone()
-        .or_else(|| default_root.map(PathBuf::from))
-        .ok_or(ReportError::MissingRoot)?;
-    let root = fs::canonicalize(&requested_root).unwrap_or(requested_root);
+    let root = fs::canonicalize(&args.root).unwrap_or_else(|_| args.root.clone());
     let rules_path = args
         .rules
         .clone()
@@ -138,7 +104,8 @@ fn generate(
     let reports_dir = root.join("reports").join(&args.version);
     fs::create_dir_all(&reports_dir)?;
 
-    let generated_at = generated_at()?;
+    util::require_source_date_epoch_if_ci()?;
+    let generated_at = util::deterministic_rfc3339_now();
 
     // coverage.any.json (always)
     {

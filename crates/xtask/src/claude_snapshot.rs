@@ -83,15 +83,7 @@ pub enum Error {
     CollectedAt(String),
 }
 
-const ROUTE: &str = "legacy snapshot";
-
 pub fn run(args: Args) -> Result<(), Error> {
-    let beside = match (&args.out_file, &args.out_dir) {
-        (None, Some(root)) => {
-            xtask::depth_routes::beside_destination(root, ROUTE).map_err(Error::RulesUnsupported)?
-        }
-        _ => None,
-    };
     let claude_binary = fs::canonicalize(&args.claude_binary)
         .map_err(|_| Error::InvalidClaudeBinary(args.claude_binary.clone()))?;
     if !claude_binary.is_file() {
@@ -116,14 +108,6 @@ pub fn run(args: Args) -> Result<(), Error> {
 
     let (snapshot_out_path, raw_help_dir, inferred_target_triple) =
         layout::resolve_outputs(&args, &version_dir)?;
-    if let Some(beside) = &beside {
-        // Raw help is written before the snapshot's own bytes are known.
-        for path in raw_help_dir.iter().chain([&snapshot_out_path]) {
-            xtask::depth_routes::check_location(beside, path, ROUTE)
-                .map_err(Error::RulesUnsupported)?;
-        }
-    }
-
     let discovery = discovery::discover_commands(
         &claude_binary,
         raw_help_dir.as_deref(),
@@ -170,10 +154,6 @@ pub fn run(args: Args) -> Result<(), Error> {
     };
 
     let json = format!("{}\n", serde_json::to_string_pretty(&snapshot)?);
-    if let Some(beside) = &beside {
-        xtask::depth_routes::check_destination(beside, &snapshot_out_path, json.as_bytes(), ROUTE)
-            .map_err(Error::RulesUnsupported)?;
-    }
     if let Some(parent) = snapshot_out_path.parent() {
         fs::create_dir_all(parent)?;
     }

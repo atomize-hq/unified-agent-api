@@ -6,8 +6,3 @@
 /cli_manifests/*/RULES.json      @spenquatch
 /crates/xtask/data/agent_registry.toml  @spenquatch
 
-# The reusable lanes those descriptors drive.
-/.github/workflows/parity-acquire.yml   @spenquatch
-/.github/workflows/parity-promote.yml   @spenquatch
-/.github/workflows/agent-maintenance-open-pr.yml     @spenquatch
-/.github/workflows/agent-maintenance-release-watch.yml @spenquatch

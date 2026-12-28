@@ -12,23 +12,11 @@ import sys
 
 
 JOBS = frozenset("""pr-purpose repo-version-guards publish-readiness preflight rust-tests
-rust-workspace-shards
 agent-api-all-features loc-check agent-api-backend-type-leak-guard capability-matrix
 codex-validate-artifacts claude-validate-artifacts
 versions claude-versions linux-latest-validated linux-min-supported
 linux-claude-latest-validated
 """.split())
-PARTITIONS = 10
-WORKSPACE_CELLS = frozenset((features, partition)
-                            for features in ("default", "all") for partition in range(1, PARTITIONS + 1))
-SHARD_FIELDS = frozenset("""schema head_sha run_id run_attempt features partition
-selected_count executed_count selected_test_ids_sha256""".split())
-# A PR into staging runs the admission profile: every job except the workspace matrix. Its
-# verdict admits the PR to the merge queue and is never staging integration evidence. Every
-# staging merge group runs the full profile, which alone can establish that evidence.
-PR_ADMISSION, STAGING_INTEGRATION = "pr_admission", "staging_integration"
-ADMISSION_SKIP = ("PR admission profile: the workspace matrix runs only in the staging merge "
-                  "group, whose full verdict is the integration evidence")
 
 
 def require(condition, message):
@@ -63,7 +51,7 @@ def context(root, event_name, event, expected_sha):
     candidate = git(root, "rev-parse", "HEAD")
     require(isinstance(event, dict), "event payload must be an object")
     require(candidate == commit(root, expected_sha), "checkout differs from GITHUB_SHA")
-    result = dict(event=event_name, staging_candidate=False, profile="", candidate=candidate,
+    result = dict(event=event_name, staging_candidate=False, candidate=candidate,
                   tree=git(root, "rev-parse", "HEAD^{tree}"), tip="", head="")
     if event_name == "pull_request":
         pr = event.get("pull_request", {})
@@ -78,7 +66,7 @@ def context(root, event_name, event, expected_sha):
         parents = git(root, "rev-list", "--parents", "-n", "1", candidate).split()
         require(parents == [candidate, base, head],
                 "PR checkout must be the two-parent merge of the event base and head")
-        result.update(staging_candidate=True, profile=PR_ADMISSION, tip=base, head=head)
+        result.update(staging_candidate=True, tip=base, head=head)
     elif event_name == "merge_group":
         group = event.get("merge_group", {})
         require(isinstance(group, dict) and event.get("action") == "checks_requested"
@@ -86,13 +74,13 @@ def context(root, event_name, event, expected_sha):
                 "expected checks_requested for a staging merge group")
         base = sha(group.get("base_sha"))
         # Full-history checkout plus this explicit fetch makes the supplied base readable.
-        # Never resolve a branch name in place of a missing base or continue without --tip.
+        # Never resolve a branch name in place of a missing base.
         git(root, "fetch", "--no-tags", "origin", base)
         commit(root, base)
         require(candidate == commit(root, group.get("head_sha"))
                 == commit(root, expected_sha), "checkout differs from the merge-group SHA")
         git(root, "merge-base", "--is-ancestor", base, candidate)
-        result.update(staging_candidate=True, profile=STAGING_INTEGRATION, tip=base)
+        result.update(staging_candidate=True, tip=base)
     if result["staging_candidate"]:
         require(not git(root, "status", "--porcelain=v1", "--untracked-files=all"),
                 "integration checkout must contain exactly the committed candidate")
@@ -128,80 +116,8 @@ def pointer(root, candidate, agent, name, allow_none=False):
     return value
 
 
-def unique_json_object(pairs):
-    result = dict(pairs)
-    require(len(result) == len(pairs), "duplicate JSON key")
-    return result
-
-
-def check_workflow_matrix(root):
-    # Parse the shard job's strategy with its matrix in YAML's JSON-compatible flow syntax.
-    # Require the complete strategy so include/exclude or another matrix declaration fails.
-    workflow = (root / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    jobs = re.split(r"(?m)^jobs:$", workflow)
-    require(len(jobs) == 2, "cannot locate jobs for the workflow matrix")
-    shards = [job for job in re.split(r"(?m)^  (?=\S)", jobs[1])
-              if job.startswith("rust-workspace-shards:\n")]
-    require(len(shards) == 1, "expected one workspace shard job in the workflow matrix")
-    sections = re.split(r"(?m)^    strategy:\n", shards[0])
-    require(len(sections) == 2, "expected one strategy for the workflow matrix")
-    strategy = re.split(r"(?m)^    \S", sections[1], maxsplit=1)[0]
-    declaration = re.fullmatch(
-        rf"      fail-fast: false\n      max-parallel: {len(WORKSPACE_CELLS)}\n      matrix: (\{{[^\n]+\}})\n",
-        strategy.rstrip("\n") + "\n",
-    )
-    require(declaration is not None, "workflow matrix must declare the governed shard strategy")
-    matrix = json.loads(declaration[1], object_pairs_hook=unique_json_object)
-    require(set(matrix) == {"features", "partition"}, "unexpected workflow matrix axes or modifiers")
-    features, partitions = matrix["features"], matrix["partition"]
-    require(isinstance(features, list) and all(isinstance(value, str) for value in features)
-            and isinstance(partitions, list) and all(type(value) is int for value in partitions)
-            and len(features) * len(partitions) == len(WORKSPACE_CELLS)
-            and {(feature, partition) for feature in features for partition in partitions} == WORKSPACE_CELLS,
-            "workflow matrix does not declare exactly the expected workspace shard cells")
-
-
-def check_workspace_shards(artifacts, head_sha, run_id, run_attempt):
-    require(all(re.fullmatch(r"[1-9][0-9]*", value) for value in (run_id, run_attempt)),
-            "missing or malformed workflow run identity")
-    seen = set()
-    directories = sorted(artifacts.iterdir()) if artifacts.is_dir() else []
-    for directory in directories:
-        record = directory / "workspace-shard.json"
-        require(directory.is_dir() and not directory.is_symlink()
-                and list(directory.iterdir()) == [record] and record.is_file() and not record.is_symlink(),
-                f"invalid workspace shard artifact: {directory.name}")
-        data = json.loads(record.read_text(encoding="utf-8"), object_pairs_hook=unique_json_object)
-        require(isinstance(data, dict) and set(data) == SHARD_FIELDS, f"invalid workspace shard record: {directory.name}")
-        for key, expected in (("schema", "workspace-shard-v1"), ("head_sha", head_sha),
-                              ("run_id", run_id), ("run_attempt", run_attempt)):
-            require(data[key] == expected, f"{directory.name}: workspace shard {key} mismatch")
-        features, partition = cell = data["features"], data["partition"]
-        require(isinstance(features, str) and type(partition) is int and cell in WORKSPACE_CELLS,
-                f"unexpected workspace shard cell: {cell!r}")
-        require(cell not in seen, f"duplicate workspace shard cell: {cell!r}")
-        require(directory.name == f"workspace-shard-{features}-{partition}-{run_id}-{run_attempt}",
-                f"workspace shard artifact name does not match its record: {directory.name}")
-        count, executed = data["selected_count"], data["executed_count"]
-        require(type(count) is int and count > 0, f"{directory.name}: invalid selected_count")
-        require(type(executed) is int and executed == count,
-                f"{directory.name}: executed_count must equal selected_count")
-        digest = data["selected_test_ids_sha256"]
-        require(isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest),
-                f"{directory.name}: malformed workspace shard selection digest")
-        seen.add(cell)
-    require(seen == WORKSPACE_CELLS,
-            f"missing workspace shard cells for run attempt {run_attempt}: "
-            f"{sorted(WORKSPACE_CELLS - seen)}. Shard evidence is bound to the run attempt. "
-            '"Re-run all jobs" is required to regenerate evidence for every shard. '
-            '"Re-run failed jobs" can reuse shard results from an earlier attempt.')
-
-
-def evaluate(root, candidate, needs, changed, *, artifacts, run_id, run_attempt):
-    profile = candidate.get("profile")
-    require(candidate.get("staging_candidate") is True
-            and profile in (PR_ADMISSION, STAGING_INTEGRATION),
-            f"unknown staging verdict profile: {profile!r}")
+def evaluate(root, candidate, needs, changed):
+    require(candidate.get("staging_candidate") is True, "not a staging candidate")
     require(isinstance(needs, dict) and set(needs) == JOBS,
             f"dependency inventory must contain exactly the declared {len(JOBS)} CI jobs")
     require(changed in ("0", "1"), "unknown version-change predicate")
@@ -234,20 +150,11 @@ def evaluate(root, candidate, needs, changed, *, artifacts, run_id, run_attempt)
         allowed_skips["linux-min-supported"] = "min_supported equals latest_validated"
     if claude == "none":
         allowed_skips["linux-claude-latest-validated"] = "Claude latest_validated is none"
-    if profile == PR_ADMISSION:
-        # Exactly skipped: a full PR execution is never offered as admission or integration evidence.
-        require(needs["rust-workspace-shards"]["result"] == "skipped",
-                "rust-workspace-shards must be skipped under the PR admission profile; "
-                "the staging merge group runs the full workspace matrix")
-        allowed_skips["rust-workspace-shards"] = ADMISSION_SKIP
     skipped = {}
     for job in sorted(JOBS):
         if needs[job]["result"] == "skipped":
             require(job in allowed_skips, f"unexpected skipped job: {job}")
             skipped[job] = allowed_skips[job]
-    check_workflow_matrix(root)
-    if profile == STAGING_INTEGRATION:
-        check_workspace_shards(artifacts, candidate["candidate"], run_id, run_attempt)
     return skipped
 
 
@@ -261,15 +168,12 @@ def report_summary(report):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("tip", "version", "gate"))
+    parser.add_argument("mode", choices=("version", "gate"))
     args = parser.parse_args()
     root = Path.cwd()
     event_name = os.environ["GITHUB_EVENT_NAME"]
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     candidate = context(root, event_name, event, os.environ.get("GITHUB_SHA", ""))
-    if args.mode == "tip":
-        print(candidate["tip"])
-        return
     changed = version_change(root, event_name, event, candidate)
     if args.mode == "version":
         outputs = {"candidate": candidate["candidate"], "tip": candidate["tip"],
@@ -288,19 +192,12 @@ def main():
         "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT", ""),
         "evaluator_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "version_changed": changed,
-        "verdict_scope": candidate["profile"],
-        "integration_evidence": False,
         "dependency_results": {job: data.get("result") if isinstance(data, dict) else None
                                for job, data in needs.items()} if isinstance(needs, dict) else None,
     }
     try:
-        report["skip_reasons"] = evaluate(
-            root, candidate, needs, changed,
-            artifacts=Path(os.environ["RUNNER_TEMP"]) / "workspace-shards",
-            run_id=report["run_id"], run_attempt=report["run_attempt"],
-        )
+        report["skip_reasons"] = evaluate(root, candidate, needs, changed)
         report["verdict"] = "success"
-        report["integration_evidence"] = candidate["profile"] == STAGING_INTEGRATION
     except (OSError, ValueError) as error:
         report.update(verdict="failure", error=str(error))
         raise

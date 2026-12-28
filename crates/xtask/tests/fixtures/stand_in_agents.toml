@@ -30,36 +30,16 @@ capability_matrix_enabled = true
 [agents.release]
 docs_release_track = "crates-io"
 
-[agents.scaffold]
-onboarding_pack_prefix = "orchid-cli-onboarding"
-
 [agents.maintenance]
 [agents.maintenance.release_watch]
 enabled = true
 version_policy = "latest_stable_minus_one"
-dispatch_kind = "packet_pr"
 
 [agents.maintenance.release_watch.upstream]
 source_kind = "github_releases"
 owner = "orchid-org"
 repo = "orchid"
 tag_prefix = "v"
-
-[[agents.maintenance.governance_checks]]
-path = "docs/integrations/orchid/governance/seam-2-closeout.md"
-required = true
-comparison_kind = "markdown_capability_claim"
-start_marker = "<!-- xtask-governance-check:orchid-capabilities:start -->"
-end_marker = "<!-- xtask-governance-check:orchid-capabilities:end -->"
-extraction_mode = "inline_code_ids"
-
-[[agents.maintenance.governance_checks]]
-path = "docs/integrations/orchid/governance/seam-3-closeout.md"
-required = true
-comparison_kind = "markdown_support_claim"
-start_marker = "<!-- xtask-governance-check:orchid-support:start -->"
-end_marker = "<!-- xtask-governance-check:orchid-support:end -->"
-extraction_mode = "support_state_lines"
 
 [[agents]]
 agent_id = "hazel_cli"
@@ -84,15 +64,7 @@ capability_matrix_enabled = true
 [agents.release]
 docs_release_track = "crates-io"
 
-[agents.scaffold]
-onboarding_pack_prefix = "hazel-cli-onboarding"
-
 [agents.maintenance]
-
-[[agents.maintenance.governance_checks]]
-path = "docs/agents/lifecycle/hazel-cli-onboarding/governance/approved-agent.toml"
-required = true
-comparison_kind = "approved_agent_descriptor"
 
 [[agents]]
 agent_id = "acorn"
@@ -116,6 +88,3 @@ capability_matrix_enabled = true
 
 [agents.release]
 docs_release_track = "crates-io"
-
-[agents.scaffold]
-onboarding_pack_prefix = "acorn-onboarding"

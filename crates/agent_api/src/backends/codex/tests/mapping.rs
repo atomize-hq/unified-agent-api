@@ -210,7 +210,7 @@ fn unknown_events_map_to_unknown_with_only_their_type_name() {
     for name in [
         "a SECRET in words",
         "SECRET",
-        "SYNTHETIC_DEPTH_CREDENTIAL",
+        "SYNTHETIC_CREDENTIAL",
         "leak.SECRET",
         "sk-proj-abcdef",
         "token_a1b2c3",

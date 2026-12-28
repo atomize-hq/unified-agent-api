@@ -10,7 +10,7 @@ use serde::Deserialize;
 
 use agent_api::RuntimeSupportRecord;
 
-use crate::depth_record::{self, DepthRecord};
+use crate::agent_registry::AgentRegistry;
 use crate::root_intake_layout::RootIntakeLayout;
 
 use super::runtime_support::{
@@ -19,20 +19,13 @@ use super::runtime_support::{
     render_agent_api_runtime_support_data_from_projection,
 };
 use super::{
-    depth, BackendSupportState, ManifestSupportState, PointerPromotionState, SupportRow,
-    UaaSupportState,
+    BackendSupportState, ManifestSupportState, PointerPromotionState, SupportRow, UaaSupportState,
 };
 
 #[derive(Debug, Clone)]
 pub(super) struct AgentRoot {
     pub(super) agent: String,
     pub(super) root: PathBuf,
-    /// The root's path in the workspace, which names where it holds its depth records.
-    manifest_root: String,
-    /// Evidence a depth record binds is named relative to the workspace.
-    workspace: PathBuf,
-    /// The targets of each version the registry declares with depth, also before a record exists.
-    pub(super) declared: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl AgentRoot {
@@ -40,9 +33,6 @@ impl AgentRoot {
         Self {
             agent: agent.to_string(),
             root: workspace_root.join(manifest_root),
-            manifest_root: manifest_root.to_string(),
-            workspace: workspace_root.to_path_buf(),
-            declared: BTreeMap::new(),
         }
     }
 }
@@ -54,11 +44,6 @@ pub(super) struct LoadedAgentRoot {
     pub(super) pointers: PointerSet,
     pub(super) layout: RootIntakeLayout,
     pub(super) versions: Vec<VersionMetadata>,
-    pub(super) records: BTreeMap<String, DepthRecord>,
-    pub(super) declared: BTreeMap<String, BTreeSet<String>>,
-    /// The content identity of each file the records bind, where the revision holds it.
-    evidence: BTreeMap<String, String>,
-    verdicts: BTreeMap<String, crate::depth_evidence::EvidenceVerdicts>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -259,27 +244,11 @@ fn render_agent_api_runtime_support_data_for_roots(roots: &[AgentRoot]) -> Resul
 }
 
 pub(super) fn enrolled_agent_roots(workspace_root: &Path) -> Result<Vec<AgentRoot>, String> {
-    let registry = crate::isolated_maintenance::registry(workspace_root)
-        .map_err(|err| format!("load agent registry: {err}"))?;
-
-    // A root the support matrix does not publish would publish its depth facts nowhere.
-    for entry in registry
-        .agents
-        .iter()
-        .filter(|entry| !entry.publication.support_matrix_enabled)
-    {
-        let root = workspace_root.join(&entry.manifest_root);
-        if !depth_record::record_files(&root).is_empty() {
-            return Err(format!(
-                "{}: holds a depth record, and the support matrix does not publish agent `{}`",
-                root.display(),
-                entry.agent_id
-            ));
-        }
-    }
+    let registry =
+        AgentRegistry::load(workspace_root).map_err(|err| format!("load agent registry: {err}"))?;
     Ok(registry
         .support_matrix_entries()
-        .map(|entry| AgentRoot::registered(workspace_root, entry))
+        .map(|entry| AgentRoot::new(workspace_root, &entry.agent_id, &entry.manifest_root))
         .collect())
 }
 
@@ -301,40 +270,14 @@ fn derive_rows_for_loaded_root(root: &LoadedAgentRoot) -> Result<Vec<SupportRow>
         .iter()
         .map(|metadata| (metadata.semantic_version.as_str(), metadata))
         .collect::<BTreeMap<_, _>>();
-    let versions = metadata
-        .keys()
-        .copied()
-        .chain(root.records.keys().map(String::as_str))
-        .chain(root.declared.keys().map(String::as_str))
-        .collect::<BTreeSet<_>>();
-    let evidence = |path: &str| root.evidence.get(path).cloned();
     let mut rows = Vec::new();
 
-    for version in versions {
-        let metadata = metadata.get(version);
-        let record = root.records.get(version);
-        // Support depth rule 4: a target the record covers implies a row, whether or not the
-        // version has metadata and whether or not `expected_targets` lists the target.
-        let mut targets = record.map(depth::covered_targets).unwrap_or_default();
-        if let Some(declared) = root.declared.get(version) {
-            targets.extend(declared.iter().map(String::as_str));
-        }
-        if metadata.is_some() {
-            targets.extend(root.posture.expected_targets.iter().map(String::as_str));
-        }
-
-        for target in targets {
-            let manifest_support = match metadata {
-                Some(metadata)
-                    if metadata
-                        .coverage
-                        .supported_targets
-                        .iter()
-                        .any(|t| t == target) =>
-                {
-                    ManifestSupportState::Supported
-                }
-                _ => ManifestSupportState::Unsupported,
+    for (version, metadata) in metadata {
+        for target in &root.posture.expected_targets {
+            let manifest_support = if metadata.coverage.supported_targets.contains(target) {
+                ManifestSupportState::Supported
+            } else {
+                ManifestSupportState::Unsupported
             };
 
             let report = load_support_report(&root.layout, version, target)?;
@@ -342,25 +285,8 @@ fn derive_rows_for_loaded_root(root: &LoadedAgentRoot) -> Result<Vec<SupportRow>
             let pointer_promotion = classify_pointer_promotion(&root.pointers, target, version);
             let evidence_notes =
                 build_evidence_notes(report.as_ref(), &root.posture, target, version);
-            let depth = depth::derive_evaluated_depth_facts(
-                record,
-                root.declared
-                    .get(version)
-                    .is_some_and(|t| t.contains(target)),
-                target,
-                &evidence,
-                &root.verdicts.get(version).cloned().unwrap_or_default(),
-            )
-            .map_err(|err| {
-                format!(
-                    "agent `{}` version `{version}` target `{target}`: {err}",
-                    root.agent
-                )
-            })?;
-            let uaa_support = depth::apply_depth(
-                classify_uaa_support(manifest_support, backend_support, &evidence_notes),
-                depth.as_ref(),
-            );
+            let uaa_support =
+                classify_uaa_support(manifest_support, backend_support, &evidence_notes);
 
             rows.push(SupportRow {
                 agent: root.agent.clone(),
@@ -371,7 +297,6 @@ fn derive_rows_for_loaded_root(root: &LoadedAgentRoot) -> Result<Vec<SupportRow>
                 uaa_support,
                 pointer_promotion,
                 evidence_notes,
-                depth,
             });
         }
     }
@@ -381,81 +306,17 @@ fn derive_rows_for_loaded_root(root: &LoadedAgentRoot) -> Result<Vec<SupportRow>
 
 pub(super) fn load_agent_root(root: &AgentRoot) -> Result<LoadedAgentRoot, String> {
     let posture = read_current_root_posture(&root.root)?;
-    let records = read_depth_records(root)?;
-    let evidence =
-        match crate::depth_evidence::EvidenceVerdicts::publication_evidence(&root.workspace)? {
-            Some(evidence) => evidence,
-            None => depth_record::bound_evidence(&root.workspace, records.values())?,
-        };
-    let covered = records
-        .values()
-        .flat_map(depth::covered_targets)
-        .map(str::to_string)
-        .collect::<BTreeSet<_>>();
-    let pointers = read_pointers(&root.root, &posture.expected_targets, &covered)?;
+    let pointers = read_pointers(&root.root, &posture.expected_targets)?;
     let layout = RootIntakeLayout::new(root.root.clone());
     let versions = read_version_metadata(&layout)?;
 
-    let verdicts = records
-        .iter()
-        .map(|(version, record)| {
-            // Production unless an owning publication/IN1 invocation explicitly supplied
-            // fresh, record-sealed verdicts for this exact root. A route alone supplies none.
-            crate::depth_evidence::EvidenceVerdicts::publication_results(&root.workspace, record)
-                .map(|v| (version.clone(), v))
-        })
-        .collect::<Result<BTreeMap<_, _>, _>>()?;
     Ok(LoadedAgentRoot {
         agent: root.agent.clone(),
         posture,
         pointers,
         layout,
         versions,
-        records,
-        verdicts,
-        declared: root.declared.clone(),
-        evidence,
     })
-}
-
-/// The root's depth records by version. A record that does not read fails publication rather than
-/// leaving its version's rows without depth facts (Support depth rule 3), and so does one in a root
-/// whose `RULES.json` does not adopt Annex B by naming where the root holds its records (record
-/// invariant 1), as `manifest-validate` requires.
-fn read_depth_records(root: &AgentRoot) -> Result<BTreeMap<String, DepthRecord>, String> {
-    let files = depth_record::record_files(&root.root);
-    if files.is_empty() {
-        return Ok(BTreeMap::new());
-    }
-    let expected = format!(
-        "{}/reports/<version>/{}",
-        root.manifest_root,
-        depth_record::DEPTH_RECORD_FILE_NAME
-    );
-    let rules = fs::read_to_string(root.root.join("RULES.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
-    let adopted = rules.is_some_and(|rules| {
-        rules.pointer("/storage/committed/reports/depth_record")
-            == Some(&serde_json::Value::String(expected.clone()))
-    });
-    if !adopted {
-        return Err(format!(
-            "{}: holds a depth record, and its RULES.json does not name storage.committed.reports.depth_record `{expected}`, so the root does not adopt Annex B",
-            root.root.display()
-        ));
-    }
-    let agent = &root.agent;
-    files
-        .into_iter()
-        .map(|(version, path)| {
-            let record = fs::read_to_string(&path)
-                .map_err(|err| err.to_string())
-                .and_then(|raw| DepthRecord::parse(&raw, agent, &version))
-                .map_err(|err| format!("{}: {err}", path.display()))?;
-            Ok((version, record))
-        })
-        .collect()
 }
 
 fn read_version_metadata(layout: &RootIntakeLayout) -> Result<Vec<VersionMetadata>, String> {
@@ -517,13 +378,8 @@ fn read_current_root_posture(root: &Path) -> Result<CurrentRootPosture, String> 
     })
 }
 
-/// The pointers of every expected target, whose files must exist, and of each other target a
-/// depth record covers, which has no pointer when it has no file (Support depth rule 4).
-fn read_pointers(
-    root: &Path,
-    expected_targets: &[String],
-    covered: &BTreeSet<String>,
-) -> Result<PointerSet, String> {
+/// The pointers of every expected target, whose files must exist.
+fn read_pointers(root: &Path, expected_targets: &[String]) -> Result<PointerSet, String> {
     let layout = RootIntakeLayout::new(root.to_path_buf());
     let mut latest_supported = BTreeMap::new();
     let mut latest_validated = BTreeMap::new();
@@ -538,23 +394,6 @@ fn read_pointers(
             read_pointer_file(&layout.latest_validated_pointer_path(target))?,
         );
     }
-    for target in covered.iter().filter(|t| !expected_targets.contains(t)) {
-        for (pointers, path) in [
-            (
-                &mut latest_supported,
-                layout.latest_supported_pointer_path(target),
-            ),
-            (
-                &mut latest_validated,
-                layout.latest_validated_pointer_path(target),
-            ),
-        ] {
-            if path.exists() {
-                pointers.insert(target.clone(), read_pointer_file(&path)?);
-            }
-        }
-    }
-
     Ok(PointerSet {
         latest_supported,
         latest_validated,

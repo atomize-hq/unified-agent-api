@@ -166,7 +166,7 @@ mod capability_matrix {
 
             assert_eq!(
                 inventory.canonical_target_header,
-                "Canonical publication target profile: `codex=x86_64-unknown-linux-musl`, `claude_code=linux-x64`; `orchid`, `hazel_cli`, `acorn` use their default lifecycle-backed target profile.\n"
+                "Canonical publication target profile: `codex=x86_64-unknown-linux-musl`, `claude_code=linux-x64`; `orchid`, `hazel_cli`, `acorn` use their default target profile.\n"
             );
         }
     }

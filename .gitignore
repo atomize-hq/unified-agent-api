@@ -21,9 +21,6 @@ target
 /_download
 /_extract
 /_ci_tmp
-/_codex_cli_pr_body.md
-/_codex_cli_work_queue.md
-/_claude_code_update_summary.md
 /.codex-bins
 cli_manifests/codex/raw_help/
 *:Zone.Identifier
@@ -37,15 +34,6 @@ universal-agent-api-planning-pack_*.zip
 __pycache__/
 *.pyc
 *.pyo
-/docs/agents/.uaa-temp/*
-!/docs/agents/.uaa-temp/runtime-follow-on/
-/docs/agents/.uaa-temp/runtime-follow-on/*
-!/docs/agents/.uaa-temp/runtime-follow-on/runs/
-/docs/agents/.uaa-temp/runtime-follow-on/runs/*
-!/docs/agents/.uaa-temp/runtime-follow-on/runs/historical-codex-runtime-follow-on/
-!/docs/agents/.uaa-temp/runtime-follow-on/runs/historical-codex-runtime-follow-on/**
-!/docs/agents/.uaa-temp/runtime-follow-on/runs/historical-claude_code-runtime-follow-on/
-!/docs/agents/.uaa-temp/runtime-follow-on/runs/historical-claude_code-runtime-follow-on/**
 **/logs/
 **audit.*.json
 **audit-trio**

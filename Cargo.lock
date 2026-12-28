@@ -1568,15 +1568,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "unified-agent-api-depth-fixture"
-version = "0.3.7"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
 name = "unified-agent-api-wrapper-events"
 version = "0.3.7"
 dependencies = [
@@ -1805,7 +1796,6 @@ dependencies = [
  "futures-util",
  "hex",
  "jsonschema",
- "proc-macro2",
  "quote",
  "regex",
  "rustix",
@@ -1819,11 +1809,9 @@ dependencies = [
  "time",
  "tokio",
  "toml_edit",
- "tracing",
  "unified-agent-api",
  "unified-agent-api-claude-code",
  "unified-agent-api-codex",
- "unified-agent-api-depth-fixture",
  "wait-timeout",
 ]
 

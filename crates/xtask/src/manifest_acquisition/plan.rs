@@ -1,9 +1,7 @@
 //! Resolution of an [`AcquisitionDescriptor`] into a concrete, version-pinned acquisition plan.
 //!
-//! The emitted plan is the whole contract between the committed manifest data and the reusable
-//! `parity-acquire` / `parity-promote` workflows: `include` drops straight into a GitHub Actions
-//! `strategy.matrix`, and every URL is already resolved. Keeping the resolution here — rather than
-//! in workflow `jq`/`case` blocks — is what lets it be unit-tested and shared by every agent.
+//! The plan names the systems of a version, with every web address already resolved. `agent update`
+//! reads it to get the version, and CI to run the newest one.
 
 use serde::Serialize;
 

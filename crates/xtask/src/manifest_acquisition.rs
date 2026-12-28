@@ -13,7 +13,7 @@ use clap::Parser;
 use serde::Deserialize;
 use thiserror::Error;
 
-use crate::agent_registry::AgentRegistryError;
+use crate::agent_registry::{AgentRegistry, AgentRegistryError};
 
 pub mod descriptor;
 pub mod plan;
@@ -48,10 +48,6 @@ pub enum AcquisitionError {
     Json(#[from] serde_json::Error),
     #[error("agent registry error: {0}")]
     Registry(#[from] AgentRegistryError),
-    /// The routed registry load (`isolated_maintenance::registry`), which keeps the production
-    /// refusals on the ordinary route.
-    #[error("agent registry error: {0}")]
-    RoutedRegistry(String),
     #[error("unknown agent `{0}` (not present in the committed agent registry)")]
     UnknownAgent(String),
     #[error(
@@ -149,19 +145,7 @@ pub fn plan_for_agent(
     version: &str,
 ) -> Result<AcquisitionPlan, AcquisitionError> {
     validate_bare_semver(version)?;
-    let registry = crate::isolated_maintenance::registry(workspace_root)
-        .map_err(|err| AcquisitionError::RoutedRegistry(err.to_string()))?;
-    plan_with_registry(workspace_root, agent_id, version, &registry)
-}
-
-/// Protected admission supplies a registry parsed from authenticated predecessor bytes.
-pub(crate) fn plan_with_registry(
-    workspace_root: &std::path::Path,
-    agent_id: &str,
-    version: &str,
-    registry: &crate::agent_registry::AgentRegistry,
-) -> Result<AcquisitionPlan, AcquisitionError> {
-    validate_bare_semver(version)?;
+    let registry = AgentRegistry::load(workspace_root)?;
     let entry = registry
         .find(agent_id)
         .ok_or_else(|| AcquisitionError::UnknownAgent(agent_id.to_string()))?;

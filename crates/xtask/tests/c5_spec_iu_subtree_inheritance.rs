@@ -200,59 +200,23 @@ fn materialize_minimal_codex_dir_for_report(codex_dir: &Path) {
     write_wrapper_coverage(codex_dir);
 }
 
-fn assert_xtask_subcommand_exists(subcommand: &str, fixture_root: &Path) -> String {
-    let xtask_bin = PathBuf::from(env!("CARGO_BIN_EXE_xtask"));
-    let output = Command::new(&xtask_bin)
-        .arg(subcommand)
-        .arg("--help")
-        .current_dir(fixture_root)
-        .output()
-        .unwrap_or_else(|e| panic!("spawn xtask {subcommand} --help: {e}"));
-
-    assert!(
-        output.status.success(),
-        "xtask is missing `{subcommand}`.\nstatus: {}\nstdout:\n{}\nstderr:\n{}",
-        output.status,
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-
-    format!(
-        "{}\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    )
-}
-
-fn root_flag_from_help(help_text: &str) -> &'static str {
-    if help_text.contains("--root") {
-        "--root"
-    } else if help_text.contains("--codex-dir") {
-        "--codex-dir"
-    } else {
-        panic!("help did not contain --root or --codex-dir:\n{help_text}");
-    }
-}
-
 fn run_xtask_codex_report(codex_dir: &Path) -> std::process::Output {
     let fixture_root = codex_dir
         .parent()
         .and_then(|p| p.parent())
         .expect("codex_dir is <fixture_root>/cli_manifests/codex");
-    let help_text = assert_xtask_subcommand_exists("codex-report", fixture_root);
-    let root_flag = root_flag_from_help(&help_text);
 
     let xtask_bin = PathBuf::from(env!("CARGO_BIN_EXE_xtask"));
     Command::new(xtask_bin)
-        .arg("codex-report")
-        .arg(root_flag)
+        .arg("manifest-report")
+        .arg("--root")
         .arg(codex_dir)
         .arg("--version")
         .arg(VERSION)
         .env("SOURCE_DATE_EPOCH", "0")
         .current_dir(fixture_root)
         .output()
-        .expect("spawn xtask codex-report")
+        .expect("spawn xtask manifest-report")
 }
 
 fn to_path_tokens(v: &Value) -> Vec<String> {
@@ -287,7 +251,7 @@ fn c5_iu_subtree_inheritance_classifies_descendants_and_sorts_deterministically(
     let output = run_xtask_codex_report(&codex_dir);
     assert!(
         output.status.success(),
-        "expected codex-report success:\nstatus: {}\nstdout:\n{}\nstderr:\n{}",
+        "expected manifest-report success:\nstatus: {}\nstdout:\n{}\nstderr:\n{}",
         output.status,
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)

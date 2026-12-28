@@ -294,14 +294,10 @@ capability_matrix_enabled = true
 [agents.release]
 docs_release_track = "crates-io"
 
-[agents.scaffold]
-onboarding_pack_prefix = "fixture-onboarding"
-
 [agents.maintenance]
 [agents.maintenance.release_watch]
 enabled = true
 version_policy = "upstream_stable_pointer"
-dispatch_kind = "packet_pr"
 
 [agents.maintenance.release_watch.upstream]
 source_kind = "npm_dist_tag"
@@ -550,9 +546,6 @@ fn acquisition_transport_lists_only_exact_owned_files() {
         assert!(outputs
             .iter()
             .all(|p| p.as_str().unwrap().ends_with(".json")));
-        assert!(!outputs
-            .iter()
-            .any(|p| p.as_str().unwrap().contains("depth-record")));
         assert_eq!(inputs.len(), 4 + expected_targets(agent).len() * 2);
         assert_eq!(outputs.len(), inputs.len() + 2);
     }

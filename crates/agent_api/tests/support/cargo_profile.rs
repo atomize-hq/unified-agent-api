@@ -1,5 +1,4 @@
-// Shared by the integration targets with `include!` (not `mod`): depth_ci_core loads the other
-// targets as modules, and a file loaded as several modules trips clippy::duplicate_mod.
+// Shared by the integration targets with `include!`.
 
 /// Cargo profile directory (`target/<profile>`) holding the uplifted workspace binaries,
 /// resolved from the running test executable's position in one of Cargo's two layouts:

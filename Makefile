@@ -182,10 +182,6 @@ ensure-security-tools:
 	  echo "ensure-security-tools: installing cargo-deny into $(CARGO_TOOLS_ROOT)"; \
 	  cargo install cargo-deny --locked --root "$(CARGO_TOOLS_ROOT)"; \
 	fi
-	@if ! command -v cargo-geiger >/dev/null 2>&1 && [ ! -x "$(CARGO_TOOLS_BIN)/cargo-geiger" ]; then \
-	  echo "ensure-security-tools: installing cargo-geiger into $(CARGO_TOOLS_ROOT)"; \
-	  cargo install cargo-geiger --locked --root "$(CARGO_TOOLS_ROOT)"; \
-	fi
 
 .PHONY: security
 security: ensure-security-tools
@@ -198,14 +194,35 @@ security: ensure-security-tools
 	  PATH="$(CARGO_TOOLS_BIN):$$PATH" CARGO_HOME="$(SEC_CARGO_HOME)" cargo deny check $$c; \
 	done
 
+.PHONY: ensure-geiger
+ensure-geiger:
+	@mkdir -p "$(CARGO_TOOLS_ROOT)"
+	@if ! command -v cargo-geiger >/dev/null 2>&1 && [ ! -x "$(CARGO_TOOLS_BIN)/cargo-geiger" ]; then \
+	  echo "ensure-geiger: installing cargo-geiger into $(CARGO_TOOLS_ROOT)"; \
+	  cargo install cargo-geiger --locked --root "$(CARGO_TOOLS_ROOT)"; \
+	fi
+
+# Lists the unsafe code in two crates and their dependencies. For reading, on your own computer; no
+# check runs it. cargo-geiger has to start inside a crate, and ends with an error after a complete
+# report too, when it could not read some file. Any other error means that there is no report.
 .PHONY: unsafe-report
-unsafe-report: ensure-security-tools
+unsafe-report: ensure-geiger
 	@mkdir -p "$(LOG_DIR)"
-	@echo "## unsafe-report (cargo geiger) — informational only"
-	@echo "## NOTE: cargo-geiger currently emits parse warnings for some deps; do not treat as hard gate."
-	@PATH="$(CARGO_TOOLS_BIN):$$PATH" cargo geiger -p codex 2>&1 | tee "$(LOG_DIR)/geiger_codex_$(RUN_TS).log" || true
-	@PATH="$(CARGO_TOOLS_BIN):$$PATH" cargo geiger -p xtask 2>&1 | tee "$(LOG_DIR)/geiger_xtask_$(RUN_TS).log" || true
-	@echo "Geiger logs: $(LOG_DIR)/geiger_*_$(RUN_TS).log"
+	@set -e; \
+	for c in codex xtask; do \
+	  log="$(CURDIR)/$(LOG_DIR)/geiger_$${c}_$(RUN_TS)"; \
+	  echo "## unsafe-report: $$c"; \
+	  if ! (cd "crates/$$c" && PATH="$(CARGO_TOOLS_BIN):$$PATH" CARGO_TARGET_DIR="$(CURDIR)/target/geiger" \
+	    cargo geiger >"$$log.log" 2>"$$log.err"); then \
+	    if ! grep -Eq '^error: Found [0-9]+ warnings?$$' "$$log.err"; then \
+	      cat "$$log.err" >&2; \
+	      echo "unsafe-report: cargo geiger gave no report for $$c" >&2; \
+	      exit 1; \
+	    fi; \
+	  fi; \
+	  cat "$$log.log"; \
+	done; \
+	echo "Reports: $(LOG_DIR)/geiger_*_$(RUN_TS).log"
 
 .PHONY: flightcheck flightcheck-ci
 flightcheck flightcheck-ci:
@@ -223,7 +240,6 @@ flightcheck flightcheck-ci:
 	$(MAKE) loc-check
 	$(MAKE) actionlint
 	$(MAKE) security
-	$(MAKE) unsafe-report
 
 .PHONY: support-matrix-check
 support-matrix-check:

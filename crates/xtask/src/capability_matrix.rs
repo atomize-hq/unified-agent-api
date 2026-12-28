@@ -4,10 +4,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::agent_registry::AgentRegistryEntry;
 use agent_api::AgentWrapperCapabilities;
 use clap::Parser;
 
+#[cfg(test)]
+use crate::agent_registry::AgentRegistryEntry;
 #[cfg(test)]
 use serde::Deserialize;
 
@@ -30,56 +31,17 @@ pub fn run(args: Args) -> Result<(), String> {
     if args.check {
         return check_in_workspace(&resolve_workspace_root()?);
     }
-    // Only the owned publication path has a reporting delivery; a caller-selected file under depth
-    // keeps the refusal.
-    if args.out.is_none() {
-        if let Some(reporting) = xtask::depth_routes::reporting(
-            &resolve_workspace_root()?,
-            xtask::depth_routes::Route::CapabilityMatrix,
-        )? {
-            return reporting
-                .deliver(vec![(
-                    DEFAULT_OUT_PATH.into(),
-                    generate_markdown()?.into_bytes(),
-                )])
-                .map(drop);
-        }
-    } else {
-        xtask::depth_routes::beside(&resolve_workspace_root()?, "capability-matrix")?;
-    }
     let markdown = generate_markdown()?;
     let out = resolve_output_path(args.out.as_deref())?;
-    xtask::depth_routes::write_file_destination(&out, markdown.as_bytes(), "capability-matrix")?;
-    Ok(())
-}
-
-/// Standalone check with its own authenticated route and closing observations.
-pub fn check_in_workspace(root: &Path) -> Result<(), String> {
-    // This module is also embedded by the parity harness, so use the library's public route.
-    let route = xtask::isolated_maintenance::route(root)?;
-    let result = check_publication(root);
-    if let Some(route) = route {
-        route.recheck(root)?;
+    if let Some(parent) = out.parent() {
+        fs::create_dir_all(parent).map_err(|err| format!("create_dir_all({parent:?}): {err}"))?;
     }
-    result
+    fs::write(&out, markdown).map_err(|err| format!("write({out:?}): {err}"))
 }
 
-/// Shared checker for standalone and borrowed proposal scopes.
-pub(crate) fn check_publication(root: &Path) -> Result<(), String> {
+pub fn check_in_workspace(root: &Path) -> Result<(), String> {
     let markdown = generate_markdown_for_workspace(root)?;
     validate_checked_in_file(&root.join(DEFAULT_OUT_PATH), &markdown)
-}
-
-pub fn collect_builtin_backend_capabilities(
-) -> Result<BTreeMap<String, AgentWrapperCapabilities>, String> {
-    capability_publication_mod::collect_published_backend_capabilities(&resolve_workspace_root()?)
-}
-
-pub fn validate_agent_publication_continuity(
-    workspace_root: &Path,
-    entry: &AgentRegistryEntry,
-) -> Result<(), String> {
-    capability_publication_mod::validate_agent_publication_continuity(workspace_root, entry)
 }
 
 pub fn generate_markdown() -> Result<String, String> {
@@ -282,19 +244,6 @@ fn resolve_workspace_root() -> Result<PathBuf, String> {
 
 #[cfg(test)]
 #[allow(dead_code)]
-fn runtime_backend_capabilities(
-    agent_id: &str,
-) -> Result<(String, AgentWrapperCapabilities), String> {
-    let backends = collect_builtin_backend_capabilities()?;
-    let capabilities = backends
-        .get(agent_id)
-        .cloned()
-        .ok_or_else(|| format!("runtime backend `{agent_id}` is not present"))?;
-    Ok((agent_id.to_string(), capabilities))
-}
-
-#[cfg(test)]
-#[allow(dead_code)]
 fn projected_advertised_capabilities(
     registry_entry: &AgentRegistryEntry,
     manifest: &UnionManifest,
@@ -315,14 +264,6 @@ fn validate_capability_publication_target(
         registry_entry,
         &manifest.as_publication_manifest(),
     )
-}
-
-#[cfg(test)]
-#[allow(dead_code)]
-fn render_publication_target_description(
-    registry_entry: &AgentRegistryEntry,
-) -> Result<String, String> {
-    capability_publication_mod::render_publication_target_description(registry_entry)
 }
 
 #[cfg(test)]

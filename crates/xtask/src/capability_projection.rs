@@ -30,15 +30,6 @@ pub enum CapabilityPublicationTarget<'a> {
     Explicit(&'a str),
 }
 
-impl CapabilityPublicationTarget<'_> {
-    pub fn render_for_header(self, agent_id: &str) -> Option<String> {
-        match self {
-            Self::DefaultBuiltInConfig => None,
-            Self::Explicit(target) => Some(format!("`{agent_id}={target}`")),
-        }
-    }
-}
-
 pub fn validate_config_key_allowlist(config_key: &str, field_name: &str) -> Result<(), String> {
     if ALLOWED_CONFIG_KEYS.contains(&config_key) {
         return Ok(());
