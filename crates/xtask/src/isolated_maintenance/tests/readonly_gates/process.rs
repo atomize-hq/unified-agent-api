@@ -82,7 +82,11 @@ fn independent_process() {
     std::env::set_current_dir(root).unwrap();
     // These are the actual command entry points, with the fixed command arguments.
     EvidenceVerdicts::take_publication_evaluations();
-    crate::support_matrix::run(crate::support_matrix::Args { check: true }).unwrap();
+    crate::support_matrix::run(crate::support_matrix::Args {
+        check: true,
+        marks_version: false,
+    })
+    .unwrap();
     let evaluations = EvidenceVerdicts::take_publication_evaluations();
     let entries = super::super::ma5_closeout::record(root).acceptance_entries;
     assert!(!entries.is_empty());

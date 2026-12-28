@@ -52,9 +52,13 @@ pub(super) async fn run_codex_mcp(
     runner::finalize_codex_mcp_output(&argv, captured)
 }
 
-fn backend_error(message: &'static str) -> AgentWrapperError {
+fn backend_error(
+    message: &'static str,
+    reason: crate::AgentWrapperErrorReason,
+) -> AgentWrapperError {
     AgentWrapperError::Backend {
         message: message.to_string(),
+        reason,
     }
 }
 

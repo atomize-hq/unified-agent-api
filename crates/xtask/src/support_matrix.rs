@@ -35,7 +35,6 @@ pub use derive::derive_validated_runtime_support_for_test_roots;
 pub use derive::render_agent_api_runtime_support_data;
 pub use derive::render_agent_api_runtime_support_data_for_agent_root;
 pub use derive::render_agent_api_runtime_support_data_for_test_roots;
-pub use derive::runtime_support_family_is_embedded;
 pub use publication::{
     render_markdown_projection, render_publication_artifacts, render_publication_bundle,
     PublicationBundle, SupportMatrixArtifact,
@@ -56,6 +55,10 @@ pub struct Args {
     /// Verify the checked-in publication artifacts without rewriting them.
     #[arg(long)]
     pub check: bool,
+    /// Write them also when that marks a version of an agent with support depth, whose own rules want its
+    /// evidence first. `agent update` does so, as it runs the real CLI instead.
+    #[arg(long, conflicts_with = "check")]
+    pub marks_version: bool,
 }
 
 pub fn run(args: Args) -> Result<(), String> {
@@ -64,7 +67,11 @@ pub fn run(args: Args) -> Result<(), String> {
         check_in_workspace(&workspace_root)?;
     } else {
         let bundle = generate_publication_bundle(&workspace_root)?;
-        write_publication_artifacts(&workspace_root, &bundle)?;
+        if args.marks_version {
+            publication::write_unguarded(&workspace_root, &bundle)?;
+        } else {
+            write_publication_artifacts(&workspace_root, &bundle)?;
+        }
     }
     Ok(())
 }
@@ -235,5 +242,6 @@ fn generate_publication_artifacts_with(
 }
 
 pub use runtime_support::{
-    render_agent_api_runtime_support_data_from_projection, RuntimeSupportProjectionRecord,
+    render_agent_api_runtime_support_data_from_projection, render_runtime_support_lists,
+    runtime_support_family_is_embedded, RuntimeSupportProjectionRecord,
 };

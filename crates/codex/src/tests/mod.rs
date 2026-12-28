@@ -30,6 +30,7 @@ mod capabilities;
 mod cli;
 mod cli_overrides;
 mod cloud;
+mod enforced_sandbox;
 mod jsonl;
 mod mcp;
 mod sandbox_execpolicy;

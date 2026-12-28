@@ -1,7 +1,5 @@
 //! Read-only interpretation of the fixed pilot. This module installs no writer profile.
 mod context;
-mod routes;
-pub use routes::{decode_route, PilotRoute, PilotTransport};
 
 use super::{freeze, FreezePlan, FreezeRequest};
 use crate::agent_registry::support_depth::ModeSelector;

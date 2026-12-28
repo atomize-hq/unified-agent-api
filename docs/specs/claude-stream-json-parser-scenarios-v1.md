@@ -26,12 +26,11 @@ This document maps fixtures to required outcomes. Fixtures live under:
 - Inputs:
   - `result_success.jsonl` → `ResultSuccess`
   - `result_error.jsonl` → `ResultError`
-- These fixtures differ only by `raw["subtype"]` and `raw["is_error"]`.
 
-## Scenario 5: result inconsistency normalize
+## Scenario 5: a success that is an error
 
-- Input: `result_inconsistent_is_error.jsonl`
-- Outcome: `Normalize` error
+- Input: `result_success_with_error.jsonl`
+- Outcome: `ResultError`
 
 ## Scenario 6: stream event typed wrapper
 
@@ -51,7 +50,7 @@ For every fixture line used in Scenarios 1–7:
   `parse_line` applies).
 - `parse_json(&value)` MUST return the same outcome as `parse_line` on the original line:
   - On success, the same `ClaudeStreamJsonEvent` variant with identical extracted fields.
-  - On failure, the same `ClaudeStreamJsonParseError.code` (`TypedParse` or `Normalize`).
+  - On failure, the same `ClaudeStreamJsonParseError.code` (`TypedParse`).
 
 This scenario exists to keep the two public entry points in strict lockstep on the same fixture
 corpus and normalization semantics.

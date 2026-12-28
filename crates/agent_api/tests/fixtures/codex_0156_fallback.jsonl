@@ -1,4 +1,4 @@
-{"type":"thread.started","thread_id":"thread-test"}
+{"type":"thread.started","thread_id":"0199bbbb-0000-7000-8000-000000007e57"}
 {"type":"item.completed","item":{"id":"item_0","type":"error","message":"Model metadata for `gpt-6.1-terra` not found. Defaulting to fallback metadata; this can degrade performance and cause issues."}}
 {"type":"turn.started"}
 {"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"READY"}}

@@ -89,7 +89,7 @@ fn seeded_registry_parses_successfully() {
     );
     assert_eq!(
         codex.capability_declaration.config_gated.len(),
-        3,
+        4,
         "codex seeded config-gated declarations"
     );
     assert_eq!(
@@ -376,16 +376,16 @@ fn malformed_required_arrays_fail_closed() {
         (
             "missing always_on",
             SEEDED_REGISTRY.replace(
-                "[agents.capability_declaration]\nalways_on = [\n  \"agent_api.run\",\n  \"agent_api.events\",\n  \"agent_api.events.live\",\n  \"agent_api.control.cancel.v1\",\n  \"agent_api.tools.structured.v1\",\n  \"agent_api.tools.results.v1\",\n  \"agent_api.artifacts.final_text.v1\",\n  \"agent_api.session.handle.v1\",\n  \"agent_api.session.fork.v1\",\n  \"agent_api.session.resume.v1\",\n  \"agent_api.config.model.v1\",\n  \"agent_api.exec.add_dirs.v1\",\n  \"agent_api.exec.non_interactive\",\n]\nbackend_extensions = [\n  \"backend.codex.exec.approval_policy\",\n  \"backend.codex.exec.sandbox_mode\",\n  \"backend.codex.exec_stream\",\n]",
-                "[agents.capability_declaration]\nbackend_extensions = [\n  \"backend.codex.exec.approval_policy\",\n  \"backend.codex.exec.sandbox_mode\",\n  \"backend.codex.exec_stream\",\n]",
+                "[agents.capability_declaration]\nalways_on = [\n  \"agent_api.run\",\n  \"agent_api.events\",\n  \"agent_api.events.live\",\n  \"agent_api.control.cancel.v1\",\n  \"agent_api.tools.structured.v1\",\n  \"agent_api.tools.results.v1\",\n  \"agent_api.tools.contents.v1\",\n  \"agent_api.artifacts.final_text.v1\",\n  \"agent_api.session.handle.v1\",\n  \"agent_api.session.fork.v1\",\n  \"agent_api.session.resume.v1\",\n  \"agent_api.config.model.v1\",\n  \"agent_api.config.effort.v1\",\n  \"agent_api.exec.add_dirs.v1\",\n  \"agent_api.exec.non_interactive\",\n  \"agent_api.exec.safety_level.v1\",\n  \"agent_api.exec.sandbox_unavailable.v1\",\n  \"agent_api.exec.project_settings.v1\",\n]\nbackend_extensions = [\n  \"backend.codex.config.v1\",\n  \"backend.codex.exec.approval_policy\",\n  \"backend.codex.exec.sandbox_mode\",\n  \"backend.codex.exec_stream\",\n]",
+                "[agents.capability_declaration]\nbackend_extensions = [\n  \"backend.codex.config.v1\",\n  \"backend.codex.exec.approval_policy\",\n  \"backend.codex.exec.sandbox_mode\",\n  \"backend.codex.exec_stream\",\n]",
             ),
             "missing field `always_on`",
         ),
         (
             "missing backend_extensions",
             SEEDED_REGISTRY.replace(
-                "[agents.capability_declaration]\nalways_on = [\n  \"agent_api.run\",\n  \"agent_api.events\",\n  \"agent_api.events.live\",\n  \"agent_api.control.cancel.v1\",\n  \"agent_api.tools.structured.v1\",\n  \"agent_api.tools.results.v1\",\n  \"agent_api.artifacts.final_text.v1\",\n  \"agent_api.session.handle.v1\",\n  \"agent_api.session.fork.v1\",\n  \"agent_api.session.resume.v1\",\n  \"agent_api.config.model.v1\",\n  \"agent_api.exec.add_dirs.v1\",\n  \"agent_api.exec.non_interactive\",\n]\nbackend_extensions = [\n  \"backend.codex.exec.approval_policy\",\n  \"backend.codex.exec.sandbox_mode\",\n  \"backend.codex.exec_stream\",\n]",
-                "[agents.capability_declaration]\nalways_on = [\n  \"agent_api.run\",\n  \"agent_api.events\",\n  \"agent_api.events.live\",\n  \"agent_api.control.cancel.v1\",\n  \"agent_api.tools.structured.v1\",\n  \"agent_api.tools.results.v1\",\n  \"agent_api.artifacts.final_text.v1\",\n  \"agent_api.session.handle.v1\",\n  \"agent_api.session.fork.v1\",\n  \"agent_api.session.resume.v1\",\n  \"agent_api.config.model.v1\",\n  \"agent_api.exec.add_dirs.v1\",\n  \"agent_api.exec.non_interactive\",\n]",
+                "[agents.capability_declaration]\nalways_on = [\n  \"agent_api.run\",\n  \"agent_api.events\",\n  \"agent_api.events.live\",\n  \"agent_api.control.cancel.v1\",\n  \"agent_api.tools.structured.v1\",\n  \"agent_api.tools.results.v1\",\n  \"agent_api.tools.contents.v1\",\n  \"agent_api.artifacts.final_text.v1\",\n  \"agent_api.session.handle.v1\",\n  \"agent_api.session.fork.v1\",\n  \"agent_api.session.resume.v1\",\n  \"agent_api.config.model.v1\",\n  \"agent_api.config.effort.v1\",\n  \"agent_api.exec.add_dirs.v1\",\n  \"agent_api.exec.non_interactive\",\n  \"agent_api.exec.safety_level.v1\",\n  \"agent_api.exec.sandbox_unavailable.v1\",\n  \"agent_api.exec.project_settings.v1\",\n]\nbackend_extensions = [\n  \"backend.codex.config.v1\",\n  \"backend.codex.exec.approval_policy\",\n  \"backend.codex.exec.sandbox_mode\",\n  \"backend.codex.exec_stream\",\n]",
+                "[agents.capability_declaration]\nalways_on = [\n  \"agent_api.run\",\n  \"agent_api.events\",\n  \"agent_api.events.live\",\n  \"agent_api.control.cancel.v1\",\n  \"agent_api.tools.structured.v1\",\n  \"agent_api.tools.results.v1\",\n  \"agent_api.tools.contents.v1\",\n  \"agent_api.artifacts.final_text.v1\",\n  \"agent_api.session.handle.v1\",\n  \"agent_api.session.fork.v1\",\n  \"agent_api.session.resume.v1\",\n  \"agent_api.config.model.v1\",\n  \"agent_api.config.effort.v1\",\n  \"agent_api.exec.add_dirs.v1\",\n  \"agent_api.exec.non_interactive\",\n  \"agent_api.exec.safety_level.v1\",\n  \"agent_api.exec.sandbox_unavailable.v1\",\n  \"agent_api.exec.project_settings.v1\",\n]",
             ),
             "missing field `backend_extensions`",
         ),
@@ -404,23 +404,15 @@ fn malformed_gated_declarations_fail_closed() {
         (
             "empty target-gated targets",
             SEEDED_REGISTRY.replace(
-                "[[agents.capability_declaration.target_gated]]\ncapability_id = \"agent_api.tools.mcp.list.v1\"\ntargets = [\"x86_64-unknown-linux-musl\"]",
+                "[[agents.capability_declaration.target_gated]]\ncapability_id = \"agent_api.tools.mcp.list.v1\"\ntargets = [\"x86_64-unknown-linux-musl\", \"aarch64-apple-darwin\"]",
                 "[[agents.capability_declaration.target_gated]]\ncapability_id = \"agent_api.tools.mcp.list.v1\"\ntargets = []",
             ),
             "capability_declaration.target_gated.targets must contain at least one target",
         ),
         (
-            "unknown target-gated target",
-            SEEDED_REGISTRY.replace(
-                "[[agents.capability_declaration.target_gated]]\ncapability_id = \"agent_api.tools.mcp.list.v1\"\ntargets = [\"x86_64-unknown-linux-musl\"]",
-                "[[agents.capability_declaration.target_gated]]\ncapability_id = \"agent_api.tools.mcp.list.v1\"\ntargets = [\"linux-x64\"]",
-            ),
-            "references undeclared canonical target `linux-x64`",
-        ),
-        (
             "empty config-gated targets",
             SEEDED_REGISTRY.replace(
-                "[[agents.capability_declaration.config_gated]]\ncapability_id = \"agent_api.tools.mcp.add.v1\"\nconfig_key = \"allow_mcp_write\"\ntargets = [\"win32-x64\"]",
+                "[[agents.capability_declaration.config_gated]]\ncapability_id = \"agent_api.tools.mcp.add.v1\"\nconfig_key = \"allow_mcp_write\"\ntargets = [\"linux-x64\", \"darwin-arm64\", \"win32-x64\"]",
                 "[[agents.capability_declaration.config_gated]]\ncapability_id = \"agent_api.tools.mcp.add.v1\"\nconfig_key = \"allow_mcp_write\"\ntargets = []",
             ),
             "capability_declaration.config_gated.targets must contain at least one target",

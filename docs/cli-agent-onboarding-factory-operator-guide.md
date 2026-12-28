@@ -993,98 +993,11 @@ stay as they are, with these additions:
 | --- | --- | --- |
 | Before preparing | The version needs its acquired snapshots and reports, and an ordinary packet that leaves no required uplift. Then land the declaration and prepare the packet again | Maintainer approves the declaration |
 | After preparing | Classify every surface that the record lists under `obligations.classification_required`, in the registry. `prepare-agent-maintenance` prints the `classification_basis` that each operation's rows must carry. Prepare once more with a new `--request-recorded-at` | Maintainer approves the rows |
-| Before the live run | Generate the native profile with `depth-native-profile` and land it through a reviewed pull request. The reviewer of the test links may be an independent AI review lane, but never the executor | Maintainer approves the summary |
-| Before the relay | Run `depth-native-collect` once, commit its evidence, then post the comment that `depth-native-prepare-finish` prints, after correcting its attestations | Maintainer, signed in |
 | At closeout and promotion | No extra command. Both read the evidence and the comments on the packet pull request again, and refuse while any due obligation is not `verified` | As in steps 5 and 6 |
 
-Prepare the live run like this:
-
-- Use the pinned native binary for the declared version and a Linux host with `/usr/bin/bwrap`.
-  Put the same release's code-mode host beside it, named `codex-code-mode-host` (from
-  `codex-code-mode-host-x86_64-unknown-linux-musl.tar.gz`). Every model a ChatGPT sign-in offers
-  runs its tools in that host, and the run refuses without the reviewed one.
-- Make a new native home whose `config.toml` is exactly the reviewed one (`HOME_CONFIG` in
-  `crates/xtask/src/depth_evidence/native/context/expected.rs`), sign in there, and pass it with
-  `--codex-home`. The sign-in is stored in a file. Never use your everyday Codex home. The account
-  must be able to use the reviewed model. The reviewed configuration turns account plugins and apps
-  off, so a ChatGPT sign-in loads nothing into the turn that the review did not see.
-- Make a new, empty project for `--working-dir`, outside this checkout. No folder above the home or
-  the project may hold `.codex`, `.agents` or `AGENTS.md`, and `/etc/codex` must be absent or empty.
-- Work from a clean checkout of the packet branch, whose code must already be on `staging`. From the
-  start of the live run until the promotion has merged, merge nothing into `staging` that changes the
-  wrapper, adapter or `xtask` sources: it makes the evidence stale.
-- The run posts one start comment, uses real model turns and is never repeated to get a pass. An
-  attempt that fails or stops is kept. Correct its cause and start a new attempt under a new name.
-  An attempt whose context the run refused cannot be finished, and while it is open no later attempt
-  of its generation counts. Prepare the packet again after correcting the cause: the new request
-  starts a new generation, and the refused attempt stays on the pull request.
-
-#### Correct a failed attempt
-
-Only a live attempt shows how the real program and model behave. A failed live case stops the
-attempt, so the live cases after it never run, and what they would show waits for the next attempt.
-The evidence is bound to the exact code that judged it, so every correction costs a whole cycle:
-
-1. Keep the failed attempt. Commit its files to the packet pull request under its own name, where it
-   stays as history.
-2. Correct the cause in a pull request to `staging`. When the correction changes the collector, the
-   checks or another bound source, no earlier attempt can be signed off any more. Prepare the packet
-   again in the same pull request, as the table above says, and generate the profile again.
-3. Before that pull request merges, have an independent review lane compare it with every assertion
-   that the mappings in `crates/xtask/data/depth-native-mappings-v1.json` approve, and confirm that
-   it weakens none of them. A gap found only at sign-off costs the passing attempt and another
-   cycle: two of the passing Codex attempts went stale this way. After adding a check, break every
-   older condition on purpose once more: a new check can hide the fixtures that tested the older
-   ones.
-4. [Rehearse](#rehearse-before-each-attempt) on the corrected code.
-5. After the merge, merge `staging` into the packet branch and start a new attempt under a new name,
-   with a new native home and a new project.
-
-One cycle takes at least one merge-queue run of about 40 minutes, plus the attempt itself. When one
-investigation finds several causes, correct them in one pull request.
-
-#### Rehearse before each attempt
-
-The ignored test `rehearsal::a_whole_attempt_completes_against_a_stand_in_service` runs a whole
-attempt with the pinned program against a scripted local service, with no network and no sign-in.
-See the [native evidence spec](specs/support-depth-native-evidence-v2.md#rehearsal). The repository
-does not ship that service yet, so whoever rehearses provides one, with replies shaped like the
-real model's replies in the last attempt.
-
-A rehearsal shows that the machinery works. It cannot show how a real account and model behave.
-Both Codex attempts that failed live stopped on something no scripted reply had shown. In the first,
-a ChatGPT sign-in could not use the reviewed model and installed the account's remote plugins into
-the dedicated home, so the run refused its context. In the second, the model wrote commentary before
-its answer.
-Before the first attempt for a new agent or model, run a short session by hand in a throwaway home,
-read its native log and its stream, and make the stand-in reply the same way. That session is not
-an attempt and never counts as evidence.
-
-#### Bring support depth to another agent or version
-
-Support depth is a pilot today. The registry accepts only Codex `0.156.1`, and the native commands
-are fixed to it: they name the agent `codex`, the packet branch
-`automation/codex-maintenance-<version>`, the version `0.156.1`, the pilot's reports under
-`cli_manifests/codex/reports/0.156.1/` and the collector in
-`crates/xtask/examples/codex_native_results/`. Two things come before another version or agent:
-
-1. The pilot finishes. Its chain completes only when Codex `0.156.1` is promoted. Until then the
-   [support-depth contract](specs/support-depth-contract.md#proving-scope) forbids enabling the
-   maintenance path for another agent and moving the pilot to another version.
-2. Those fixed values are made general.
-
-After that:
-
-- A new Codex version needs no new collector while its native log and stream stay the same:
-  classify, prepare, generate the profile, rehearse, run one attempt and sign off. When they change,
-  correct the collector first, as described above.
-- Another agent also needs its own collector and its own reader of its native log with
-  its reviewed home (Codex's are in `crates/xtask/src/depth_evidence/native/context/`), written
-  against that agent's log and stream and reviewed like Codex's. Expect its first attempts to find
-  causes the way Codex's did, and rehearse against a hand-run session first.
-
-What carries over unchanged is the procedure in this step: the record and its packet,
-classification, the reviewed profile, registration, sign-off, and the closeout and promotion checks.
+**A depth packet cannot be closed out any more.** The commands that ran live Codex cases for it were removed on
+2026-12-24, so every obligation reads `unverified`. To check Codex against its real CLI, use
+`cargo run -p xtask -- agent check codex`.
 
 Support depth belongs to one agent and its versions. Turning it on for one agent changes nothing for
 the others: their onboarding and maintenance commands run as before. Every command that writes first

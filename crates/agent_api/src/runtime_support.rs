@@ -16,10 +16,10 @@ struct EmbeddedRuntimeSupportRecord {
 include!("runtime_support_data.rs");
 
 fn runtime_family_records(runtime_family: &str) -> Option<&'static [EmbeddedRuntimeSupportRecord]> {
-    match runtime_family {
-        "codex" => Some(CODEX_RUNTIME_SUPPORT),
-        _ => None,
-    }
+    RUNTIME_SUPPORT
+        .iter()
+        .find(|(family, _)| *family == runtime_family)
+        .map(|(_, records)| *records)
 }
 
 pub fn resolve_runtime_support(

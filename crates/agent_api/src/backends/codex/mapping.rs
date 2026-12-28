@@ -1,9 +1,18 @@
 use codex::ThreadEvent;
 use serde_json::Value;
 
-use crate::{AgentWrapperEvent, AgentWrapperEventKind, AgentWrapperKind};
+use crate::{AgentWrapperEvent, AgentWrapperEventKind};
 
-use super::{PINNED_STREAM_ERROR, TOOLS_FACET_SCHEMA};
+use super::super::{
+    events,
+    tool_events::{json_bytes, ToolBytes, ToolEvent, ToolPhase, ToolStatus},
+};
+use super::{
+    tool_names::{fixed_name, mcp_name},
+    PINNED_STREAM_ERROR,
+};
+
+const AGENT: &str = "codex";
 
 pub(super) fn map_thread_event(event: &ThreadEvent) -> AgentWrapperEvent {
     match event {
@@ -21,29 +30,20 @@ pub(super) fn map_thread_event(event: &ThreadEvent) -> AgentWrapperEvent {
         }
         ThreadEvent::ItemDelta(delta) => map_item_delta_event(delta),
         ThreadEvent::ItemFailed(envelope) => map_item_failed_event(envelope),
+        ThreadEvent::Unknown { event_type, .. } => {
+            unknown_event(event_type, ThreadEvent::is_known_type(event_type))
+        }
+        // The Codex crate can grow a type before this file knows it.
+        _ => unknown_event("event", false),
     }
 }
 
 pub(super) fn status_event(message: Option<String>) -> AgentWrapperEvent {
-    AgentWrapperEvent {
-        agent_kind: AgentWrapperKind("codex".to_string()),
-        kind: AgentWrapperEventKind::Status,
-        channel: Some("status".to_string()),
-        text: None,
-        message,
-        data: None,
-    }
+    events::status(AGENT, message)
 }
 
 pub(super) fn error_event(message: String) -> AgentWrapperEvent {
-    AgentWrapperEvent {
-        agent_kind: AgentWrapperKind("codex".to_string()),
-        kind: AgentWrapperEventKind::Error,
-        channel: Some("error".to_string()),
-        text: None,
-        message: Some(message),
-        data: None,
-    }
+    events::error(AGENT, message)
 }
 
 /// Codex's own words can hold anything, a credential too, so none of them are passed on. What the run
@@ -52,74 +52,24 @@ fn stream_error() -> AgentWrapperEvent {
     error_event(PINNED_STREAM_ERROR.to_string())
 }
 
-#[derive(Copy, Clone, Debug)]
-enum ToolPhase {
-    Start,
-    Delta,
-    Complete,
-    Fail,
-}
-
-#[derive(Copy, Clone, Debug, Default)]
-struct ToolBytes {
-    stdout: usize,
-    stderr: usize,
-    diff: usize,
-    result: usize,
-}
-
 fn is_toolish_item_type(item_type: &str) -> bool {
     matches!(
         item_type,
-        "command_execution" | "file_change" | "mcp_tool_call" | "web_search"
+        "command_execution"
+            | "file_change"
+            | "mcp_tool_call"
+            | "collab_tool_call"
+            | "web_search"
+            | "todo_list"
     )
 }
 
-#[allow(clippy::too_many_arguments)]
-fn tools_facet_data(
-    backend_item_id: Option<&str>,
-    thread_id: Option<&str>,
-    turn_id: Option<&str>,
-    kind: &str,
-    phase: ToolPhase,
-    status: &str,
-    exit_code: Option<i32>,
-    bytes: ToolBytes,
-) -> Value {
-    let phase = match phase {
-        ToolPhase::Start => "start",
-        ToolPhase::Delta => "delta",
-        ToolPhase::Complete => "complete",
-        ToolPhase::Fail => "fail",
-    };
-
-    serde_json::json!({
-        "schema": TOOLS_FACET_SCHEMA,
-        "tool": {
-            "backend_item_id": backend_item_id,
-            "thread_id": thread_id,
-            "turn_id": turn_id,
-            "kind": kind,
-            "phase": phase,
-            "status": status,
-            "exit_code": exit_code,
-            "bytes": {
-                "stdout": bytes.stdout,
-                "stderr": bytes.stderr,
-                "diff": bytes.diff,
-                "result": bytes.result
-            },
-            "tool_name": null,
-            "tool_use_id": null
-        }
-    })
+pub(super) fn unknown_event(type_name: &str, known: bool) -> AgentWrapperEvent {
+    events::unknown(AGENT, type_name, known)
 }
 
-fn tool_result_bytes(value: &Option<Value>) -> usize {
-    let Some(value) = value else {
-        return 0;
-    };
-    serde_json::to_vec(value).map(|v| v.len()).unwrap_or(0)
+fn text_event(kind: AgentWrapperEventKind, text: &str, data: Option<Value>) -> AgentWrapperEvent {
+    events::text(AGENT, kind, text, data)
 }
 
 // Display metadata is not an authority assertion. These IDs are the exact
@@ -158,305 +108,166 @@ fn map_item_snapshot_event(
     envelope: &codex::ItemEnvelope<codex::ItemSnapshot>,
     phase: ToolPhase,
 ) -> AgentWrapperEvent {
-    match &envelope.item.payload {
-        codex::ItemPayload::AgentMessage(content) | codex::ItemPayload::Reasoning(content) => {
-            AgentWrapperEvent {
-                agent_kind: AgentWrapperKind("codex".to_string()),
-                kind: AgentWrapperEventKind::TextOutput,
-                channel: Some("assistant".to_string()),
-                text: Some(content.text.clone()),
-                message: None,
-                data: if matches!(phase, ToolPhase::Complete)
-                    && matches!(&envelope.item.payload, codex::ItemPayload::AgentMessage(_))
-                {
-                    Some(world_lane_completed_message_facet_v1(
-                        envelope,
-                        &content.text,
-                    ))
-                } else {
-                    None
-                },
-            }
+    use codex::ItemPayload;
+    let (kind, name, exit_code, bytes) = match &envelope.item.payload {
+        ItemPayload::AgentMessage(content) => {
+            let data = matches!(phase, ToolPhase::Complete)
+                .then(|| world_lane_completed_message_facet_v1(envelope, &content.text));
+            return text_event(AgentWrapperEventKind::TextOutput, &content.text, data);
         }
-        codex::ItemPayload::CommandExecution(state) => {
-            let (status, event_kind) = match phase {
-                ToolPhase::Complete => ("completed", AgentWrapperEventKind::ToolResult),
-                ToolPhase::Start | ToolPhase::Delta | ToolPhase::Fail => {
-                    ("running", AgentWrapperEventKind::ToolCall)
-                }
-            };
-            let bytes = ToolBytes {
+        ItemPayload::Reasoning(content) => {
+            return text_event(AgentWrapperEventKind::Reasoning, &content.text, None);
+        }
+        ItemPayload::Error(_) => return stream_error(),
+        ItemPayload::Unknown { item_type, .. } => {
+            return unknown_event(item_type, ItemPayload::is_known_type(item_type));
+        }
+        ItemPayload::CommandExecution(state) => (
+            "command_execution",
+            None,
+            state.exit_code,
+            ToolBytes {
                 stdout: state.stdout.len(),
                 stderr: state.stderr.len(),
-                diff: 0,
-                result: 0,
-            };
-            AgentWrapperEvent {
-                agent_kind: AgentWrapperKind("codex".to_string()),
-                kind: event_kind,
-                channel: Some("tool".to_string()),
-                text: None,
-                message: None,
-                data: Some(tools_facet_data(
-                    Some(envelope.item.item_id.as_str()),
-                    Some(envelope.thread_id.as_str()),
-                    Some(envelope.turn_id.as_str()),
-                    "command_execution",
-                    phase,
-                    status,
-                    state.exit_code,
-                    bytes,
-                )),
-            }
-        }
-        codex::ItemPayload::FileChange(state) => {
-            let (status, event_kind) = match phase {
-                ToolPhase::Complete => ("completed", AgentWrapperEventKind::ToolResult),
-                ToolPhase::Start | ToolPhase::Delta | ToolPhase::Fail => {
-                    ("running", AgentWrapperEventKind::ToolCall)
-                }
-            };
-            let bytes = ToolBytes {
+                ..ToolBytes::default()
+            },
+        ),
+        ItemPayload::FileChange(state) => (
+            "file_change",
+            None,
+            state.exit_code,
+            ToolBytes {
                 stdout: state.stdout.len(),
                 stderr: state.stderr.len(),
-                diff: state.diff.as_ref().map(|s| s.len()).unwrap_or(0),
+                diff: state.diff.as_ref().map_or(0, String::len),
                 result: 0,
-            };
-            AgentWrapperEvent {
-                agent_kind: AgentWrapperKind("codex".to_string()),
-                kind: event_kind,
-                channel: Some("tool".to_string()),
-                text: None,
-                message: None,
-                data: Some(tools_facet_data(
-                    Some(envelope.item.item_id.as_str()),
-                    Some(envelope.thread_id.as_str()),
-                    Some(envelope.turn_id.as_str()),
-                    "file_change",
-                    phase,
-                    status,
-                    state.exit_code,
-                    bytes,
-                )),
-            }
-        }
-        codex::ItemPayload::McpToolCall(state) => {
-            let (status, event_kind) = match phase {
-                ToolPhase::Complete => ("completed", AgentWrapperEventKind::ToolResult),
-                ToolPhase::Start | ToolPhase::Delta | ToolPhase::Fail => {
-                    ("running", AgentWrapperEventKind::ToolCall)
-                }
-            };
-            let bytes = ToolBytes {
-                stdout: 0,
-                stderr: 0,
-                diff: 0,
-                // Count only MCP tool output (`result`), never `arguments`.
-                result: tool_result_bytes(&state.result),
-            };
-            AgentWrapperEvent {
-                agent_kind: AgentWrapperKind("codex".to_string()),
-                kind: event_kind,
-                channel: Some("tool".to_string()),
-                text: None,
-                message: None,
-                data: Some(tools_facet_data(
-                    Some(envelope.item.item_id.as_str()),
-                    Some(envelope.thread_id.as_str()),
-                    Some(envelope.turn_id.as_str()),
-                    "mcp_tool_call",
-                    phase,
-                    status,
-                    None,
-                    bytes,
-                )),
-            }
-        }
-        codex::ItemPayload::WebSearch(state) => {
-            let (status, event_kind) = match phase {
-                ToolPhase::Complete => ("completed", AgentWrapperEventKind::ToolResult),
-                ToolPhase::Start | ToolPhase::Delta | ToolPhase::Fail => {
-                    ("running", AgentWrapperEventKind::ToolCall)
-                }
-            };
-            let bytes = ToolBytes {
-                stdout: 0,
-                stderr: 0,
-                diff: 0,
-                // Count only web search output (`results`), never `query`.
-                result: tool_result_bytes(&state.results),
-            };
-            AgentWrapperEvent {
-                agent_kind: AgentWrapperKind("codex".to_string()),
-                kind: event_kind,
-                channel: Some("tool".to_string()),
-                text: None,
-                message: None,
-                data: Some(tools_facet_data(
-                    Some(envelope.item.item_id.as_str()),
-                    Some(envelope.thread_id.as_str()),
-                    Some(envelope.turn_id.as_str()),
-                    "web_search",
-                    phase,
-                    status,
-                    None,
-                    bytes,
-                )),
-            }
-        }
-        codex::ItemPayload::TodoList(_) => status_event(None),
-        codex::ItemPayload::Error(_) => stream_error(),
+            },
+        ),
+        // Count only what a tool gave back, never what it was asked.
+        ItemPayload::McpToolCall(state) => (
+            "mcp_tool_call",
+            Some(mcp_name(&state.server_name, &state.tool_name)),
+            None,
+            result_only(&state.result),
+        ),
+        ItemPayload::WebSearch(state) => ("web_search", None, None, result_only(&state.results)),
+        ItemPayload::CollabToolCall(state) => (
+            "collab_tool_call",
+            Some(state.tool.clone()),
+            None,
+            ToolBytes::default(),
+        ),
+        ItemPayload::TodoList(_) => ("todo_list", None, None, ToolBytes::default()),
+        // The Codex crate can grow a type before this file knows it.
+        _ => return unknown_event("item", false),
+    };
+    ToolEvent {
+        agent: AGENT,
+        item_id: Some(&envelope.item.item_id),
+        thread_id: Some(&envelope.thread_id),
+        turn_id: Some(&envelope.turn_id),
+        kind,
+        name: name.or_else(|| fixed_name(kind)),
+        phase,
+        status: ToolStatus::from(&envelope.item.status),
+        exit_code: exit_code.map(i64::from),
+        bytes,
+    }
+    .into_event()
+}
+
+fn result_only(value: &Option<Value>) -> ToolBytes {
+    ToolBytes {
+        result: json_bytes(value.as_ref()),
+        ..ToolBytes::default()
     }
 }
 
 fn map_item_delta_event(delta: &codex::ItemDelta) -> AgentWrapperEvent {
-    match &delta.delta {
-        codex::ItemDeltaPayload::AgentMessage(content)
-        | codex::ItemDeltaPayload::Reasoning(content) => AgentWrapperEvent {
-            agent_kind: AgentWrapperKind("codex".to_string()),
-            kind: AgentWrapperEventKind::TextOutput,
-            channel: Some("assistant".to_string()),
-            text: Some(content.text_delta.clone()),
-            message: None,
-            data: None,
-        },
-        codex::ItemDeltaPayload::CommandExecution(state) => {
-            let bytes = ToolBytes {
+    use codex::ItemDeltaPayload;
+    let (kind, name, exit_code, bytes) = match &delta.delta {
+        ItemDeltaPayload::AgentMessage(content) => {
+            return text_event(AgentWrapperEventKind::TextOutput, &content.text_delta, None);
+        }
+        ItemDeltaPayload::Reasoning(content) => {
+            return text_event(AgentWrapperEventKind::Reasoning, &content.text_delta, None);
+        }
+        ItemDeltaPayload::Error(_) => return stream_error(),
+        ItemDeltaPayload::Unknown { item_type, .. } => {
+            return unknown_event(item_type, codex::ItemPayload::is_known_type(item_type));
+        }
+        ItemDeltaPayload::CommandExecution(state) => (
+            "command_execution",
+            None,
+            state.exit_code,
+            ToolBytes {
                 stdout: state.stdout.len(),
                 stderr: state.stderr.len(),
-                diff: 0,
-                result: 0,
-            };
-            AgentWrapperEvent {
-                agent_kind: AgentWrapperKind("codex".to_string()),
-                kind: AgentWrapperEventKind::ToolCall,
-                channel: Some("tool".to_string()),
-                text: None,
-                message: None,
-                data: Some(tools_facet_data(
-                    Some(delta.item_id.as_str()),
-                    Some(delta.thread_id.as_str()),
-                    Some(delta.turn_id.as_str()),
-                    "command_execution",
-                    ToolPhase::Delta,
-                    "running",
-                    state.exit_code,
-                    bytes,
-                )),
-            }
-        }
-        codex::ItemDeltaPayload::FileChange(state) => {
-            let bytes = ToolBytes {
+                ..ToolBytes::default()
+            },
+        ),
+        ItemDeltaPayload::FileChange(state) => (
+            "file_change",
+            None,
+            state.exit_code,
+            ToolBytes {
                 stdout: state.stdout.len(),
                 stderr: state.stderr.len(),
-                diff: state.diff.as_ref().map(|s| s.len()).unwrap_or(0),
+                diff: state.diff.as_ref().map_or(0, String::len),
                 result: 0,
-            };
-            AgentWrapperEvent {
-                agent_kind: AgentWrapperKind("codex".to_string()),
-                kind: AgentWrapperEventKind::ToolCall,
-                channel: Some("tool".to_string()),
-                text: None,
-                message: None,
-                data: Some(tools_facet_data(
-                    Some(delta.item_id.as_str()),
-                    Some(delta.thread_id.as_str()),
-                    Some(delta.turn_id.as_str()),
-                    "file_change",
-                    ToolPhase::Delta,
-                    "running",
-                    state.exit_code,
-                    bytes,
-                )),
-            }
+            },
+        ),
+        ItemDeltaPayload::McpToolCall(state) => {
+            ("mcp_tool_call", None, None, result_only(&state.result))
         }
-        codex::ItemDeltaPayload::McpToolCall(state) => {
-            let bytes = ToolBytes {
-                stdout: 0,
-                stderr: 0,
-                diff: 0,
-                // Count only MCP tool output (`result`), never `arguments`.
-                result: tool_result_bytes(&state.result),
-            };
-            AgentWrapperEvent {
-                agent_kind: AgentWrapperKind("codex".to_string()),
-                kind: AgentWrapperEventKind::ToolCall,
-                channel: Some("tool".to_string()),
-                text: None,
-                message: None,
-                data: Some(tools_facet_data(
-                    Some(delta.item_id.as_str()),
-                    Some(delta.thread_id.as_str()),
-                    Some(delta.turn_id.as_str()),
-                    "mcp_tool_call",
-                    ToolPhase::Delta,
-                    "running",
-                    None,
-                    bytes,
-                )),
-            }
+        ItemDeltaPayload::WebSearch(state) => {
+            ("web_search", None, None, result_only(&state.results))
         }
-        codex::ItemDeltaPayload::WebSearch(state) => {
-            let bytes = ToolBytes {
-                stdout: 0,
-                stderr: 0,
-                diff: 0,
-                // Count only web search output (`results`), never `query`.
-                result: tool_result_bytes(&state.results),
-            };
-            AgentWrapperEvent {
-                agent_kind: AgentWrapperKind("codex".to_string()),
-                kind: AgentWrapperEventKind::ToolCall,
-                channel: Some("tool".to_string()),
-                text: None,
-                message: None,
-                data: Some(tools_facet_data(
-                    Some(delta.item_id.as_str()),
-                    Some(delta.thread_id.as_str()),
-                    Some(delta.turn_id.as_str()),
-                    "web_search",
-                    ToolPhase::Delta,
-                    "running",
-                    None,
-                    bytes,
-                )),
-            }
-        }
-        codex::ItemDeltaPayload::TodoList(_) => status_event(None),
-        codex::ItemDeltaPayload::Error(_) => stream_error(),
+        ItemDeltaPayload::CollabToolCall(state) => (
+            "collab_tool_call",
+            Some(state.tool.clone()),
+            None,
+            ToolBytes::default(),
+        ),
+        ItemDeltaPayload::TodoList(_) => ("todo_list", None, None, ToolBytes::default()),
+        _ => return unknown_event("item", false),
+    };
+    ToolEvent {
+        agent: AGENT,
+        item_id: Some(&delta.item_id),
+        thread_id: Some(&delta.thread_id),
+        turn_id: Some(&delta.turn_id),
+        kind,
+        name: name.or_else(|| fixed_name(kind)),
+        phase: ToolPhase::Delta,
+        status: ToolStatus::Running,
+        exit_code: exit_code.map(i64::from),
+        bytes,
     }
+    .into_event()
 }
 
 fn map_item_failed_event(envelope: &codex::ItemEnvelope<codex::ItemFailure>) -> AgentWrapperEvent {
     // IMPORTANT: `ItemFailure.extra["item_type"]` is populated from a *top-level* `item_type` field
     // on the `item.failed` JSON object, not from a nested `{ "extra": { ... } }` object.
     let item_type = envelope.item.extra.get("item_type").and_then(Value::as_str);
-    let Some(item_type) = item_type else {
+    let Some(item_type) = item_type.filter(|item_type| is_toolish_item_type(item_type)) else {
         return stream_error();
     };
-    if !is_toolish_item_type(item_type) {
-        return stream_error();
+    // Metadata only: no exit code, and all byte counts are zero.
+    ToolEvent {
+        agent: AGENT,
+        item_id: Some(&envelope.item.item_id),
+        thread_id: Some(&envelope.thread_id),
+        turn_id: Some(&envelope.turn_id),
+        kind: item_type,
+        name: fixed_name(item_type),
+        phase: ToolPhase::Fail,
+        status: ToolStatus::Failed,
+        exit_code: None,
+        bytes: ToolBytes::default(),
     }
-
-    AgentWrapperEvent {
-        agent_kind: AgentWrapperKind("codex".to_string()),
-        kind: AgentWrapperEventKind::ToolResult,
-        channel: Some("tool".to_string()),
-        text: None,
-        message: None,
-        data: Some(tools_facet_data(
-            Some(envelope.item.item_id.as_str()),
-            Some(envelope.thread_id.as_str()),
-            Some(envelope.turn_id.as_str()),
-            // Failed ToolResult kind is derived from the deterministically-attributable item_type.
-            item_type,
-            ToolPhase::Fail,
-            "failed",
-            // Failure attribution is metadata-only: no exit_code, and all byte counts are zero.
-            None,
-            ToolBytes::default(),
-        )),
-    }
+    .into_event()
 }
 
 #[cfg(test)]
@@ -492,19 +303,24 @@ mod world_lane_completed_message_tests_v1 {
             assert!(mapped.text.is_none() && mapped.message.is_none());
             assert_eq!(
                 mapped.data,
-                Some(tools_facet_data(
-                    Some("item-1"),
-                    Some("thread-1"),
-                    Some("turn-1"),
-                    "mcp_tool_call",
-                    ToolPhase::Complete,
-                    "completed",
-                    None,
-                    ToolBytes {
-                        result: serde_json::to_vec(&result).unwrap().len(),
-                        ..Default::default()
-                    },
-                ))
+                Some(
+                    ToolEvent {
+                        agent: AGENT,
+                        item_id: Some("item-1"),
+                        thread_id: Some("thread-1"),
+                        turn_id: Some("turn-1"),
+                        kind: "mcp_tool_call",
+                        name: Some(format!("mcp__job_service__{tool}")),
+                        phase: ToolPhase::Complete,
+                        status: ToolStatus::Completed,
+                        exit_code: None,
+                        bytes: ToolBytes {
+                            result: serde_json::to_vec(&result).unwrap().len(),
+                            ..Default::default()
+                        },
+                    }
+                    .facet()
+                )
             );
         }
     }

@@ -4,6 +4,8 @@ use futures_util::StreamExt;
 
 use super::support::*;
 
+const REJECTED: &str = "claude_code backend error: model rejected by runtime (details redacted)";
+
 #[tokio::test]
 async fn claude_runtime_model_rejection_is_safely_redacted_and_parity_is_preserved() {
     let _env_lock = test_env_lock();
@@ -13,6 +15,10 @@ async fn claude_runtime_model_rejection_is_safely_redacted_and_parity_is_preserv
     let secret = "MODEL_RUNTIME_REJECTION_SECRET_DO_NOT_LEAK";
 
     let env = BTreeMap::from([
+        (
+            "PATH".to_string(),
+            crate::backends::test_support::fake_sandbox::path(),
+        ),
         (
             "FAKE_CLAUDE_SCENARIO".to_string(),
             "model_runtime_rejection_after_init".to_string(),
@@ -46,12 +52,13 @@ async fn claude_runtime_model_rejection_is_safely_redacted_and_parity_is_preserv
             effective_timeout: None,
             env,
             policy: super::super::harness::ClaudeExecPolicy {
-                non_interactive: true,
+                protection: Default::default(),
                 external_sandbox: false,
                 resume: None,
                 fork: None,
                 resolved_working_dir: None,
                 add_dirs: Vec::new(),
+                launch: Default::default(),
             },
         })
         .await
@@ -88,10 +95,7 @@ async fn claude_runtime_model_rejection_is_safely_redacted_and_parity_is_preserv
         .collect();
 
     assert_eq!(error_messages.len(), 1, "events: {mapped_events:?}");
-    assert_eq!(
-        error_messages[0],
-        super::super::util::PINNED_MODEL_RUNTIME_REJECTION
-    );
+    assert_eq!(error_messages[0], REJECTED);
     assert!(!error_messages[0].contains(secret));
     assert!(!error_messages[0].contains(requested_model));
 
@@ -113,8 +117,9 @@ async fn claude_runtime_model_rejection_is_safely_redacted_and_parity_is_preserv
         .map_completion(completion)
         .expect_err("runtime rejection must map to Backend error");
     match err {
-        crate::AgentWrapperError::Backend { message } => {
-            assert_eq!(message, super::super::util::PINNED_MODEL_RUNTIME_REJECTION);
+        crate::AgentWrapperError::Backend { message, reason } => {
+            assert_eq!(reason, crate::AgentWrapperErrorReason::RejectedModel);
+            assert_eq!(message, REJECTED);
             assert!(!message.contains(secret));
             assert!(!message.contains(requested_model));
         }

@@ -19,17 +19,15 @@ use std::task::{Context, Poll};
 use futures_core::Stream;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::{
-    AgentWrapperCompletion, AgentWrapperError, AgentWrapperEvent, AgentWrapperRunHandle,
-    DynAgentWrapperCompletion,
-};
+use crate::{AgentWrapperCompletion, AgentWrapperError, DynAgentWrapperCompletion};
 
+#[cfg(test)]
 pub(crate) fn build_gated_run_handle(
-    rx: mpsc::Receiver<AgentWrapperEvent>,
+    rx: mpsc::Receiver<crate::AgentWrapperEvent>,
     completion_rx: oneshot::Receiver<Result<AgentWrapperCompletion, AgentWrapperError>>,
-) -> AgentWrapperRunHandle {
+) -> crate::AgentWrapperRunHandle {
     let (events, completion) = gated_run_parts(rx, completion_rx);
-    AgentWrapperRunHandle { events, completion }
+    crate::AgentWrapperRunHandle { events, completion }
 }
 
 pub(crate) type EventStream<E> = Pin<Box<dyn Stream<Item = E> + Send>>;
@@ -49,6 +47,7 @@ pub(crate) fn gated_run_parts<E: Send + 'static>(
         let result = completion_rx.await.unwrap_or_else(|_| {
             Err(AgentWrapperError::Backend {
                 message: "completion channel dropped".to_string(),
+                reason: crate::AgentWrapperErrorReason::Other,
             })
         });
 
@@ -168,6 +167,8 @@ mod tests {
                 status: success_exit_status(),
                 final_text: None,
                 data: None,
+                usage: None,
+                lost_events: 0,
             }))
             .unwrap();
 
@@ -208,6 +209,8 @@ mod tests {
                 status: success_exit_status(),
                 final_text: None,
                 data: None,
+                usage: None,
+                lost_events: 0,
             }))
             .unwrap();
 

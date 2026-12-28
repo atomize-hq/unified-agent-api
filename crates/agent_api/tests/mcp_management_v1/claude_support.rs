@@ -28,32 +28,10 @@ pub(crate) fn claude_gateway(
     AgentWrapperGateway,
     AgentWrapperKind,
 ) {
-    claude_gateway_with_home(
-        sandbox,
-        sandbox.claude_home().to_path_buf(),
-        allow_mcp_write,
-        env,
-        default_working_dir,
-        default_timeout,
-    )
-}
-
-pub(crate) fn claude_gateway_with_home(
-    sandbox: &McpTestSandbox,
-    claude_home: PathBuf,
-    allow_mcp_write: bool,
-    env: BTreeMap<String, String>,
-    default_working_dir: Option<PathBuf>,
-    default_timeout: Option<Duration>,
-) -> (
-    Arc<ClaudeCodeBackend>,
-    AgentWrapperGateway,
-    AgentWrapperKind,
-) {
     let binary = sandbox.install_fake_claude().expect("install fake claude");
     let backend = Arc::new(ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
         binary: Some(binary),
-        claude_home: Some(claude_home),
+        claude_home: Some(sandbox.claude_home().to_path_buf()),
         default_timeout,
         default_working_dir,
         env,
@@ -87,16 +65,12 @@ pub(crate) fn claude_config_env(
     env
 }
 
-pub(crate) fn claude_list_supported() -> bool {
+pub(crate) fn claude_mcp_supported() -> bool {
     cfg!(any(
         all(target_os = "linux", target_arch = "x86_64"),
         all(target_os = "macos", target_arch = "aarch64"),
         all(target_os = "windows", target_arch = "x86_64")
     ))
-}
-
-pub(crate) fn claude_get_supported() -> bool {
-    cfg!(all(target_os = "windows", target_arch = "x86_64"))
 }
 
 pub(crate) fn assert_unsupported_capability(err: AgentWrapperError, expected_capability: &str) {
@@ -114,7 +88,7 @@ pub(crate) fn assert_unsupported_capability(err: AgentWrapperError, expected_cap
 
 pub(crate) fn backend_error_message(err: AgentWrapperError) -> String {
     match err {
-        AgentWrapperError::Backend { message } => message,
+        AgentWrapperError::Backend { message, .. } => message,
         other => panic!("expected Backend error, got {other:?}"),
     }
 }

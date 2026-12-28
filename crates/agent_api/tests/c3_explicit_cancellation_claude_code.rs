@@ -1,11 +1,13 @@
 #![cfg(feature = "claude_code")]
 
+#[path = "support/fake_sandbox_claude.rs"]
+mod fake_sandbox;
+
 use std::{path::PathBuf, pin::Pin, sync::Arc, time::Duration};
 
 use agent_api::{
-    backends::claude_code::{ClaudeCodeBackend, ClaudeCodeBackendConfig},
-    AgentWrapperError, AgentWrapperEvent, AgentWrapperGateway, AgentWrapperKind,
-    AgentWrapperRunRequest,
+    backends::claude_code::ClaudeCodeBackendConfig, AgentWrapperError, AgentWrapperEvent,
+    AgentWrapperGateway, AgentWrapperKind, AgentWrapperRunRequest,
 };
 use futures_core::Stream;
 
@@ -27,7 +29,7 @@ async fn drain_to_none(
 }
 
 fn claude_gateway_block_until_killed() -> (AgentWrapperGateway, AgentWrapperKind) {
-    let backend = Arc::new(ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = Arc::new(fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         claude_home: None,
         default_timeout: None,
@@ -40,6 +42,7 @@ fn claude_gateway_block_until_killed() -> (AgentWrapperGateway, AgentWrapperKind
         .collect(),
         allow_mcp_write: false,
         allow_external_sandbox_exec: false,
+        allow_approval_hooks: false,
     }));
 
     let mut gateway = AgentWrapperGateway::new();
@@ -99,7 +102,7 @@ async fn explicit_cancel_terminates_blocking_backend_and_completion_is_cancelled
     .expect("cancellation should terminate the backend and close the event stream");
 
     match completion_outcome {
-        Err(AgentWrapperError::Backend { ref message }) if message == "cancelled" => {}
+        Err(AgentWrapperError::Backend { ref message, .. }) if message == "cancelled" => {}
         other => panic!("expected cancelled completion error, got {other:?}"),
     }
 }
@@ -131,7 +134,7 @@ async fn dropping_events_does_not_prevent_explicit_cancel() {
         .await
         .expect("completion resolves after cancel");
     match completion_outcome {
-        Err(AgentWrapperError::Backend { ref message }) if message == "cancelled" => {}
+        Err(AgentWrapperError::Backend { ref message, .. }) if message == "cancelled" => {}
         other => panic!("expected cancelled completion error, got {other:?}"),
     }
 }

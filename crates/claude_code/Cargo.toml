@@ -24,6 +24,9 @@ serde_json = { workspace = true }
 serde = { workspace = true }
 portable-pty = { workspace = true }
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs", "process"] }
+
 [dev-dependencies]
 tempfile = { workspace = true }
 futures-util = "0.3"

@@ -38,7 +38,7 @@ candidate must cover the exact three operations, five typed selector/path/mode t
 target and complete `agent_api.run` mapping. These fixed modes use empty `predicates`: the private
 decoder supplies their meaning, while acquisition checks actual parent exec JSON presence and
 resume-last flag arity. Generic mode interpretation and all public writers retain their refusals.
-`decode_route` is a finite diagnostic of selector/safety context, not a second full run validator.
+The diagnostic `decode_route` was removed on 2026-12-24, together with the live Codex proof.
 
 The existing acquisition validator and P/O derivation are reused. Resume owns its exact child,
 exec ancestor and app-server populations plus effective globals. Initial owns exec and app-server

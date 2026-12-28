@@ -933,8 +933,8 @@ evaluated evidence. Permitted `not_applicable` results keep their existing polic
 Unresolved classification, due name-level semantic work, or debt corroboration refuses explicitly.
 
 The existing acquisition intake conservatively leaves owned units classification-required, and
-no semantic debt/work producer is installed. Production-origin evidence comes only from the
-[native profile](support-depth-native-evidence-v2.md). Positive isolated
+no semantic debt/work producer is installed. Production-origin evidence came only from the
+[native profile](support-depth-native-evidence-v2.md), which was removed on 2026-12-24. Positive isolated
 writer tests use a private fixed producer for current bindings and opaque evidence verdicts; they
 prove guard/batch composition, not production adequacy or the complete maintenance chain. Normal
 registry/request loading refuses a production depth declaration whose path is not enabled.

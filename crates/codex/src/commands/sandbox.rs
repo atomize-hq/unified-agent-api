@@ -39,7 +39,7 @@ impl CodexClient {
         spawn_with_retry(&mut command, self.command_env.binary_path())
     }
 
-    /// Runs `codex sandbox <platform> [--full-auto|--log-denials] [--config/--enable/--disable] -- <COMMAND...>`.
+    /// Runs `codex sandbox [--log-denials] [--config/--enable/--disable] -- <COMMAND...>`.
     ///
     /// Captures stdout/stderr and mirrors them according to the builder (`mirror_stdout` / `quiet`). Unlike
     /// `apply`/`diff`, non-zero exit codes are returned in [`SandboxRun::status`] without being wrapped in
@@ -58,9 +58,8 @@ impl CodexClient {
         let SandboxCommandRequest {
             platform,
             command,
-            full_auto,
             log_denials,
-            allow_unix_socket,
+            allow_unix_sockets,
             include_managed_config,
             permissions_profile,
             config_overrides,
@@ -73,22 +72,18 @@ impl CodexClient {
         let mut process = Command::new(self.command_env.binary_path());
         process
             .arg("sandbox")
-            .arg(platform.subcommand())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .kill_on_drop(true)
             .current_dir(&working_dir);
 
-        if full_auto {
-            process.arg("--full-auto");
-        }
-
-        if log_denials && matches!(platform, SandboxPlatform::Macos) {
-            process.arg("--log-denials");
-        }
-
-        if allow_unix_socket && matches!(platform, SandboxPlatform::Macos) {
-            process.arg("--allow-unix-socket");
+        if matches!(platform, SandboxPlatform::Macos) {
+            if log_denials {
+                process.arg("--log-denials");
+            }
+            for socket in allow_unix_sockets {
+                process.arg("--allow-unix-socket").arg(socket);
+            }
         }
 
         if include_managed_config {
@@ -96,9 +91,7 @@ impl CodexClient {
         }
 
         if let Some(permissions_profile) = permissions_profile {
-            process
-                .arg("--permissions-profile")
-                .arg(permissions_profile);
+            process.arg("--permission-profile").arg(permissions_profile);
         }
 
         for override_ in config_overrides {

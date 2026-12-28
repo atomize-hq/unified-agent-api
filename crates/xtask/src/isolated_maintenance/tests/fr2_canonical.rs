@@ -131,6 +131,30 @@ fn sorted_json(value: &Value) -> String {
     }
 }
 
+/// The publication as this repo holds it, without its own depth facts, which the fixture does not have, and
+/// with the lane's literal rows. So a new version of a real agent does not change what is expected here.
+fn published(lane: &str, path: &str) -> String {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut text = std::fs::read_to_string(repo.join(path)).unwrap();
+    let rows =
+        |name: &str| std::fs::read_to_string(Path::new(FIXTURES).join(lane).join(name)).unwrap();
+    if path == crate::support_matrix::JSON_OUTPUT_PATH {
+        const START: &str = ",\n      \"depth\": {\n";
+        const END: &str = "\n      }";
+        while let Some(start) = text.find(START) {
+            let length = text[start..].find(END).unwrap() + END.len();
+            text.replace_range(start..start + length, "");
+        }
+        let all = text.strip_suffix("\n  ]\n}\n").unwrap();
+        text = format!("{all},\n{}  ]\n}}\n", rows("support.json.rows"));
+    } else if path == crate::support_matrix::MARKDOWN_OUTPUT_PATH {
+        let end = text.find("<!-- support-matrix-published:end -->").unwrap();
+        let start = text.find("#### Depth facts:").unwrap_or(end);
+        text.replace_range(start..end, &rows("support-matrix.md.rows"));
+    }
+    text
+}
+
 pub(super) fn check(
     lane: &str,
     tree: &Tree,
@@ -157,15 +181,11 @@ pub(super) fn check(
         "{lane} canonical inventory"
     );
     for (path, fixture) in expected {
-        let mut literal = std::fs::read_to_string(Path::new(FIXTURES).join(fixture)).unwrap();
-        if fixture == "common/support.json" || fixture == "common/support-matrix.md" {
-            let name = fixture.strip_prefix("common/").unwrap();
-            let rows = std::fs::read_to_string(
-                Path::new(FIXTURES).join(lane).join(format!("{name}.rows")),
-            )
-            .unwrap();
-            literal = literal.replace("{{DEPTH_FIXTURE_ROWS}}", &rows);
-        }
+        let mut literal = if fixture == "published" {
+            published(lane, path)
+        } else {
+            std::fs::read_to_string(Path::new(FIXTURES).join(fixture)).unwrap()
+        };
         for (token, value) in bindings {
             literal = literal.replace(token, value);
         }

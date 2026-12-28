@@ -1,15 +1,19 @@
 # Codex App-Server JSON-RPC Contract (v1)
 
 Status: **Normative**  
-Scope: `codex app-server` stdio JSON-RPC (fork flow primitives + streaming notifications)
+Scope: what the wrapper asks `codex app-server` over stdio JSON-RPC
 
-This document pins a **testable, zero-ambiguity** contract for the subset of the Codex app-server
-protocol, verified against Codex `0.156.1` (upstream commit
-`b412ff32c417f855c2b2d1581b77058eed87c84b`), that is required to implement Unified Agent API session fork semantics for the Codex
-backend (`agent_api.session.fork.v1`).
+Every Codex run of the shared API is `codex exec`, whether it starts, resumes or forks a session. See
+`codex-streaming-exec-contract.md`. The app server never runs the model for it. A short-lived one is asked
+before a run in two cases:
 
-This is a wrapper-facing contract (what `crates/codex` + `crates/agent_api` must implement and
-test). It does not attempt to document every app-server method.
+- **The last session of a folder**, before a resume or a fork of `last` (`thread/list`).
+- **The settings and limits that would apply**, before a run with the safety level `read_only` or
+  `workspace_write` (`config/read` and `configRequirements/read`). `codex-streaming-exec-contract.md`, "Safety
+  levels and saved rules", owns that question and what follows from its answer.
+
+This document pins the subset of the protocol that this repository uses, verified against Codex `0.156.1`
+(upstream commit `b412ff32c417f855c2b2d1581b77058eed87c84b`). It does not document every app-server method.
 
 Normative language: RFC 2119 keywords (`MUST`, `MUST NOT`, `SHOULD`).
 
@@ -36,7 +40,7 @@ needed by this repo’s tests.
 
 ## Handshake (initialize) (pinned)
 
-Before issuing any thread/turn method, clients MUST send `initialize` and await its response.
+Before the lookup the client MUST send `initialize` and await its response.
 For pinned `0.156.1`, that response establishes readiness; a subsequent client `initialized`
 notification is not required. This differs from assuming that MCP handshake rules apply unchanged.
 
@@ -55,20 +59,12 @@ Request (minimum required fields):
 ```
 
 Notes:
-- `capabilities.experimentalApi=true` SHOULD be set for deterministic availability of fork/list
+- `capabilities.experimentalApi=true` SHOULD be set for deterministic availability of the list
   fields/methods across Codex CLI versions.
-- The wrapper currently sends `protocolVersion="2024-11-05"` (see `crates/codex/src/mcp/client.rs`);
+- The client of the codex crate sends `protocolVersion="2024-11-05"` (see `crates/codex/src/mcp/client.rs`);
   app-server MUST tolerate unknown/extra fields in `initialize` params.
 
-## Methods used by `agent_api.session.fork.v1` (pinned)
-
-This repo’s Codex fork mapping MUST use the following app-server methods:
-
-1) `thread/list` (only when `selector == "last"`)
-2) `thread/fork`
-3) `turn/start`
-
-### `thread/list` (v2) — select fork source for `selector == "last"`
+## The last session: `thread/list` (v2)
 
 Method name (wire): `thread/list`
 
@@ -93,7 +89,7 @@ Response shape (see generated `ThreadListResponse`):
 Selection algorithm (pinned, deterministic):
 
 - The effective working directory is defined by `docs/specs/unified-agent-api/contract.md`.
-- For `selector == "last"`, the client MUST:
+- The client MUST:
   1) call `thread/list` with:
      - `cwd = <effective working directory>`,
      - `sortKey = "updated_at"`,
@@ -104,354 +100,60 @@ Selection algorithm (pinned, deterministic):
        "subAgentCompact", "subAgentThreadSpawn", "subAgentOther", "unknown"]`.
        Omitting this filter defaults upstream to interactive sources and excludes exec-created
        sessions. An empty source list has the same upstream default; it does not mean all sources.
-  2) follow pagination by repeating the call with `cursor = nextCursor` until `nextCursor == null`.
+  2) follow pagination by repeating the call with `cursor = nextCursor` until `nextCursor == null`. A cursor that
+     was already used ends the lookup with an error.
   3) keep only the threads whose `cwd` is an absolute path to the effective working directory, under
      the same name or after resolving symbolic links. A thread without a `cwd` is never selected.
-  4) choose the fork source thread among those as the thread with the maximum tuple:
+  4) choose the thread with the maximum tuple among those:
      - `(updatedAt, createdAt, id)` using lexicographic ordering (largest wins).
 - If no thread is left after step 3, selection fails and the Unified Agent API selection
   failure error model applies (see `docs/specs/unified-agent-api/extensions-spec.md`).
+- The lookup starts no session, runs no model and changes no setting. It gets no approval or sandbox option.
+- It MUST get the run's binary, home, environment, working folder, `projects` entries and custom settings, so
+  that both read the same Codex.
+- An id that is blank or starts with `-` MUST fail the lookup, because `codex exec` could read it as an option.
 
-### `thread/fork` (v2)
+### Failure
 
-Method name (wire): `thread/fork`
+- A lookup that fails fails the run. That includes a JSON-RPC error, output nobody can read, a lost connection
+  and a server that exits badly after it answered. The run MUST NOT fall back to `--last`.
+- A failed handshake is `codex app-server handshake failed`, and anything later `codex app-server rpc error`.
+  Raw output MUST NOT appear in either. When ending the process fails as well,
+  `; codex app-server cleanup failed (transport)` or `(protocol)` follows.
+- `Crashed` means that Codex closed the connection, or exited badly after it answered. `NotStarted` covers
+  everything up to the end of the handshake. After an unreadable line the client closes the connection itself,
+  and the reason is `Other`.
 
-Request params (see generated `ThreadForkParams`):
-- Required:
-  - `threadId: string` — id of the source thread to fork from
-- Optional (subset used/pinned here):
-  - `cwd: string|null` — when set, the forked thread’s cwd (and subsequent turns) is set to this path
-  - `approvalPolicy: "untrusted"|"on-request"|"never"|null`
-  - `sandbox: "read-only"|"workspace-write"|"danger-full-access"|null`
-  - `persistExtendedHistory: boolean` (native default false). The agent API requests
-    extended history for the forked child.
+### Time and cleanup
 
-Response shape (see generated `ThreadForkResponse`):
-- The forked thread id MUST be read from `result.thread.id`. Before sending
-  `turn/start`, the agent API requires a nonblank id different from the source
-  and within the 1024-byte session-handle bound. Reject an invalid child without
-  sending the prompt. An oversized id produces only a safe length warning and
-  the terminal error, with no session handle.
-- The wrapper's historical typed `on-failure` value is absent from the pinned protocol schema.
-  Passing it to the server fails safely as an RPC error; it MUST NOT be replaced with another policy.
+- The server has up to 60 seconds to get ready, and then up to 60 seconds in all to list the sessions, however
+  many pages that takes. The run's own time limit covers both and still rules. It counts from the caller's
+  request, and does not depend on the caller polling anything.
+- The pinned app server has neither a `shutdown` request nor an `exit` notification. The client MUST drain queued
+  writes, close stdin and await the real exit. After two seconds it MUST kill and reap the process.
+- Cancellation and the time limit stop the server too. Before the run reports its end, the process is gone, and
+  the process observations report it before the run's own.
 
-Session identity (pinned):
-- A resume MUST end in the session it asked for, by id or as the one `last` resolved to. Codex names
-  a session by a UUID, takes it in any case, without hyphens, in braces or as `urn:uuid:`, and
-  reports one spelling; those are the same session. Any other id fails the run with
-  `"codex resumed a different session"` before it is remembered, reported or used for interactions,
-  and before `turn/start`. No other selection is tried. A fork compares its child to its source the
-  same way.
-- The agent API reports the session as soon as the server names it in its answer to `thread/start`,
-  `thread/resume` or `thread/fork`: one handle event, before `turn/start` is sent and before any
-  other event of the run except the external sandbox warning. It waits for no notification.
-- The acceptance of the turn, its end and the end of the process are separate facts. None of them
-  follows from the handle, and none of them changes it.
+### Requests from Codex
 
-Failure behavior (pinned):
-- Method failures MUST be surfaced as a JSON-RPC error response (`{"error":{code,message,data?}}`).
-- Clients MUST treat JSON-RPC errors as terminal for the fork attempt and MUST translate them into
-  safe `AgentWrapperError::Backend` messages (MUST NOT embed raw backend output).
+Codex can send requests of its own, with a number or a text as `id`. They MUST NOT be read as answers to the
+client's requests, also when the ids are equal. The client MUST answer with JSON-RPC error `-32601` and MUST NOT
+authorize anything.
 
-### `turn/start` (v2) — send follow-up prompt to the forked thread
+## The client API of the codex crate
 
-Method name (wire): `turn/start`
+`agent_api` uses three parts of `CodexAppServer`: `with_overrides_and_custody`, `thread_list` and
+`shutdown_and_wait`. Hosts can use the rest. **None of it is a way to run Codex through the shared API.**
 
-Request params (see generated `TurnStartParams`):
-- Required:
-  - `threadId: string`
-  - `input: UserInput[]`
-- Optional (subset pinned here):
-  - `approvalPolicy: "untrusted"|"on-request"|"never"|null`
-  - `cwd: string|null`
-
-Prompt mapping (pinned):
-
-- The Unified Agent API prompt is always required and non-empty after trimming.
-- The client MUST map `AgentWrapperRunRequest.prompt` into:
-
-```json
-{
-  "threadId": "<forked_thread_id>",
-  "input": [{ "type": "text", "text": "<prompt>", "text_elements": [] }]
-}
-```
-
-### Turn acceptance and completion
-
-`turn/start` returns `{ "turn": { "id": "...", "status": "inProgress", "items": [] } }`.
-This is acceptance, not terminal completion. The adapter MUST validate a nonblank accepted turn id,
-a known status and an items array, and then consume notifications until a matching
-`turn/completed` for **both** the forked `threadId` and accepted `turn.id` is observed.
-Terminal correlation MUST use the nonblank nested `params.turn.id`; an extra top-level
-`turnId` MUST NOT replace it. Absent/blank nested ids or contradictory top-level/nested ids MUST
-fail safely. Unrelated thread/turn messages MUST NOT supply output or complete this run. Unknown
-notifications and malformed nonterminal payloads MAY be ignored. Missing/malformed acceptance, disconnect/EOF
-before completion, malformed terminal payloads, failed or interrupted turns MUST NOT become success.
-The successful terminal turn MUST have `status="completed"`, an items array and no non-null error.
-
-The adapter MUST forward all preceding selected output before stream finality and MUST wait for
-actual owned-process exit before resolving completion. A successful RPC response or synthetic exit
-status cannot substitute for either requirement. Acceptance is bounded by three seconds. One configured nonzero run deadline is captured
-before the public run handle returns and covers process launch, initialize, every list page,
-fork, acceptance and the subsequent turn, independently of polling completion. Zero or absent run
-timeout adds no whole-run deadline. Timeout starts termination; completion still awaits bounded
-owned-process cleanup. Process failure during shutdown MUST fail the run. A forked thread may already have
-been persisted when turn start or completion fails; this operation promises no rollback or retry.
-
-## Interaction with `agent_api.exec.add_dirs.v1` (pinned current truth)
-
-The add-dir extension key is owned by:
-
-- `docs/specs/unified-agent-api/extensions-spec.md`
-
-Current wire truth for the pinned fork subset:
-
-- `ThreadForkParams` has no field that can carry accepted add-dir inputs.
-- `TurnStartParamsV2` has no field that can carry accepted add-dir inputs.
-- Therefore this v1 app-server contract cannot honor an accepted add-dir list on Codex fork flows.
-
-Required backend behavior (pinned):
-
-- If a run selects `agent_api.session.fork.v1` and also includes an accepted
-  `agent_api.exec.add_dirs.v1` payload, the Codex backend MUST fail the run before sending
-  `thread/list`, `thread/fork`, or `turn/start`.
-- The failure MUST be returned directly as:
-  - `AgentWrapperError::Backend { message: "add_dirs unsupported for codex fork" }`
-- If the add-dir payload is malformed, out of bounds, missing, or resolves to a missing or
-  non-directory path, the run MUST fail earlier as the exact AD-C03 `InvalidRequest` template
-  (`invalid agent_api.exec.add_dirs.v1`, `invalid agent_api.exec.add_dirs.v1.dirs`, or
-  `invalid agent_api.exec.add_dirs.v1.dirs[<i>]`) instead of the fork-specific backend rejection.
-- Neither the earlier invalid-input path nor the accepted-input fork rejection path may send
-  `thread/list`, `thread/fork`, or `turn/start`.
-- Because no run handle is returned on this path, the backend MUST NOT emit any user-visible event
-  stream item for this rejection.
-- Future support for add-dir-on-fork requires a new pinned contract revision that names the exact
-  wire field(s) carrying the normalized directory list.
-
-## Interaction with `agent_api.config.model.v1` (pinned current truth)
-
-The model-selection extension key is owned by:
-
-- `docs/specs/unified-agent-api/extensions-spec.md`
-
-Current wire truth for the pinned fork subset:
-
-- `ThreadForkParams` has no field that can carry an accepted model-selection input.
-- `TurnStartParamsV2` has no field that can carry an accepted model-selection input.
-- Therefore this v1 app-server contract cannot honor an accepted model id on Codex fork flows.
-
-Required backend behavior (pinned):
-
-- If a run selects `agent_api.session.fork.v1` and also includes an accepted
-  `agent_api.config.model.v1` payload, the Codex backend MUST fail the run before sending
-  `thread/list`, `thread/fork`, or `turn/start`.
-- The failure MUST be returned directly as:
-  - `AgentWrapperError::Backend { message: "model override unsupported for codex fork" }`
-- Because no run handle is returned on this path, the backend MUST NOT emit any user-visible event
-  stream item for this rejection.
-- Future support for model-selection-on-fork requires a new pinned contract revision that names
-  the exact wire field(s) carrying the effective trimmed model id.
-
-## Notifications → Unified Agent API events (pinned minimum)
-
-During the `turn/start` lifecycle the server emits JSON-RPC notifications. For `agent_api` fork
-integration tests to be deterministic, the Codex backend MUST map (at minimum) the following
-notifications into `AgentWrapperEvent` values **without** embedding raw backend output in `data`.
-
-Notification methods (wire) that MUST be handled:
-
-- `item/agentMessage/delta` with object `params.delta: string` → `AgentWrapperEventKind::TextOutput`
-  - `event.channel = Some("assistant")`
-  - `event.text = Some(delta)` (bounded per `event-envelope-schema-spec.md`; split if needed)
-- `item/reasoning/textDelta` with object `params.delta: string` → `AgentWrapperEventKind::TextOutput` (same bounds as above)
-- `item/started` → `AgentWrapperEventKind::ToolCall` (metadata-only; do not include raw params)
-- `item/completed` → `AgentWrapperEventKind::ToolResult` (metadata-only; do not include raw params)
-  - Read item identity/type from `params.item.id` / `params.item.type`, and scope from
-    `params.threadId` / `params.turnId`. Do not copy command, patch, result or other item payloads.
-- `turn/started` → `AgentWrapperEventKind::Status` (safe `message`, optional)
-- `turn/completed` → `AgentWrapperEventKind::Status` (safe `message`, optional)
-- `error` with `willRetry=true` → `AgentWrapperEventKind::Status`, using the fixed message
-  `"codex app-server retrying after error (details redacted)"`; the turn remains active.
-- Non-retrying `error` → terminal `AgentWrapperEventKind::Error` with safe backend failure text.
-  The standalone mapper uses `"codex app-server error (details redacted)"` for non-retrying forms.
-  - Neither form may copy `params.error.message`, `additionalDetails` or other raw diagnostics into
-    public message, text or data. Retry messages can contain credentials too.
-
-All other notification methods:
-- MAY be ignored or mapped to `AgentWrapperEventKind::Unknown` / `Status`,
-- but MUST NOT include raw backend payloads in `AgentWrapperEvent.data`.
-
-## Non-interactive safety (`agent_api.exec.non_interactive`) (pinned)
-
-Default policy is owned by `docs/specs/unified-agent-api/extensions-spec.md`:
-`agent_api.exec.non_interactive` defaults to `true`.
-
-For app-server fork flows:
-
-- When non-interactive is `true`, the client MUST set:
-  - `thread/fork` params `approvalPolicy = "never"` (or an equivalent server-supported value), and
-  - `turn/start` params `approvalPolicy = "never"`.
-- The goal is to prevent server-initiated approval requests (which would otherwise hang an
-  unattended client).
-
-### Server requests and approval-required failure
-
-The pinned server requests approvals using JSON-RPC **requests** (with a numeric or string `id`),
-including `item/commandExecution/requestApproval`, `item/fileChange/requestApproval` and
-`item/permissions/requestApproval`. They MUST NOT be parsed as responses to client requests, even
-when their ids coincide. The client MUST respond to unsupported server requests with JSON-RPC
-error `-32601`, preserve the server's id and MUST NOT authorize the action. It MUST expose the
-request method to lifecycle handling, including when the request arrives during `thread/fork`.
-Legacy approval methods and `codex/event` approval notifications remain recognized for compatibility;
-they are not claims about the pinned v2 emission shape.
-
-For legacy constructors or a UAA run without an installed interaction handler, an approval request
-MUST fail promptly with safe message `"approval required"`, also while the server still owes the
-answer that would name its thread or turn. Such a request establishes neither; no approval-response
-UI is supplied. The opt-in native client interaction API below and UAA's
-[interaction contract](codex-interaction-contract.md) define application-supplied decisions;
-noninteractive=true does not invoke that handler. When a consumer-visible
-stream exists, emit exactly one terminal Error with that message, close the stream and resolve
-completion with `Err(AgentWrapperError::Backend { message: "approval required" })`. Raw approval
-commands, reasons and details MUST NOT appear in public events or errors.
-
-## Cancellation / termination wiring (pinned)
-
-After acceptance, cancellation and timeout MUST send `turn/interrupt` with
-`{ "threadId": "<forked id>", "turnId": "<accepted id>" }`. This interrupts the actual turn;
-`$/cancelRequest` targets the already-acknowledged RPC and is not the pinned v2 turn cancellation
-mechanism. If cancellation occurs before a turn identity is available, including during initialize,
-list or fork, the client MUST close and reap its owned app-server without inventing a turn id. Fork
-startup MUST return its typed backend stream/completion and install cancellation before awaiting
-any process operation. The owned lifecycle task must retain the process across cancelled RPCs,
-so cancellation cannot enter a generic startup drop path while a fork child exists. Interruption is
-best effort, followed by bounded owned-process cleanup; it MUST NOT require another server response to finish cleanup.
-
-Universal cancellation and completion/event-stream precedence remain owned by
-`docs/specs/unified-agent-api/run-protocol-spec.md`. Ordinary MCP cancellation retains its own
-`$/cancelRequest` behavior.
-
-## Timeout enforcement (pinned)
-
-Codex fork flows (`agent_api.session.fork.v1`) MUST enforce one Unified Agent API timeout budget
-across initialize, thread selection, fork, turn acceptance and the active turn.
-
-Timeout input (pinned):
-- The effective timeout is defined by `docs/specs/unified-agent-api/contract.md`:
-  - if `AgentWrapperRunRequest.timeout` is present, it applies,
-  - otherwise the backend default timeout applies.
-- `Some(Duration::ZERO)` is an explicit “no timeout” request and MUST disable timeout enforcement.
-
-Countdown semantics (pinned):
-- When a non-zero effective timeout is configured, the timeout countdown MUST start no later than
-  the moment the backend returns a consumer-visible run handle.
-- Timeout enforcement MUST NOT depend on the consumer polling/awaiting `completion`.
-
-Timeout handling (pinned):
-- If timeout triggers after acceptance, send `turn/interrupt` for the known thread and turn,
-  then close and reap the owned process. Before acceptance, close and reap without a fabricated id.
-
-Pinned translation into Unified Agent API failure:
-- Safe error message (pinned): `"codex backend error: timeout (details redacted when unsafe)"`
-- Event/completion ordering (pinned):
-  1) If the consumer-visible events stream exists and is still open, emit exactly one terminal
-     `AgentWrapperEventKind::Error` event with `event.message == <pinned message>` (bounded).
-  2) Close the events stream.
-  3) Resolve `completion` with `Err(AgentWrapperError::Backend { message: <pinned message> })`.
-
-## Owned-process shutdown (pinned)
-
-The pinned app-server exposes neither a `shutdown` request nor an `exit` notification as a shutdown
-protocol. The client MUST drain queued writes and close stdin. It MUST await the real child exit;
-after a two-second grace period it MUST kill and reap the child. Completion MUST NOT claim success
-for a failed or forcibly killed process. Initialization and later setup errors also retain owned
-process cleanup. Every app server a universal run starts (initial, resume, fork and the session
-lookup) has up to 60 seconds to initialize, and up to 60 seconds for each reply it owes before the
-turn: configuration, requirements, and the started, resumed or forked thread. Listing the sessions
-that selector `last` chooses from has up to 60 seconds in all, however many pages it takes. The
-configured whole-run deadline covers them all, and turn acceptance keeps its three seconds. Ordinary MCP retains its shutdown and exit messages.
-Checked settlement includes the child wait and all three stdio owners.
-
-## Opt-in native client interactions
-
-The additive wrapper constructor
-`CodexAppServer::spawn_uninitialized_with_interactions(config)` returns an owned server and an
-`AppServerMessageStream` installed before stdout is read. The owner MUST initialize the server,
-poll this ordered stream, handle terminal transport errors, and shut down/reap the owned process.
-`AppServerMessage::Notification { method, params }` retains the complete original native method
-and decoded JSON parameters. `AppServerMessage::Request` retains the corresponding native request.
-Notifications and requests MUST arrive in stdout order. In this opt-in mode the ordered stream
-owns notification delivery; per-call `AppCallHandle.events` is closed to avoid unbounded duplicate
-retention. The complete raw call response remains available through `AppCallHandle.response`.
-
-Supported server requests are:
-
-- `item/commandExecution/requestApproval`
-- `item/fileChange/requestApproval`
-- `item/permissions/requestApproval`
-- `item/tool/requestUserInput`
-- `mcpServer/elicitation/request`
-
-`AppServerRequest` exposes the original method/params and consumes response ownership through
-`reply(native_result)` or `unsupported()`. The originating connection and exact native signed
-integer-or-string RPC ID MUST remain private and separate from client call IDs. Native result
-objects MUST be preserved, including session decisions, command/network policy amendments,
-permission profiles/scopes, structured user answers and opaque MCP content/metadata. Shapes are
-validated against the ten checked-in pinned generated request/response schemas in
-`crates/codex/src/mcp/interaction_schemas/`; native `additionalProperties` behavior is retained.
-This validation MUST NOT evaluate approval policy or synthesize consent.
-
-Unknown/malformed requests and invalid replies MUST fail safely with redacted errors. Dropping
-an unanswered request sends an explicit unsupported RPC error when its ownership is still active.
-`is_active()`, `cancelled()` and `invalidate()` expose ownership observation/invalidation without
-exposing the RPC ID. `reply_ownership()` returns an opaque `AppServerReplyOwnership` with
-`is_pending()` and `invalidate()`, allowing an adapter to retain revocation authority after a
-callback has returned and its result is queued. Ownership becomes inactive at invalidation or the
-first actual response I/O; callback completion alone MUST NOT end item invalidation authority.
-A matching `serverRequest/resolved` (same connection, typed native request ID
-and thread) invalidates the request. Stream drop, cancellation, shutdown, transport failure and EOF
-invalidate pending ownership. The writer MUST recheck ownership at the first actual response I/O
-poll, including after time spent queued or waiting for pipe readiness. No user callback runs inside
-the transport reader/writer or under their locks. Owners remain responsible for thread/turn/item
-association and for invalidating replies when their application scope ends.
-
-App-server stdout frames and complete outgoing native interaction replies (including the JSON-RPC
-envelope and native ID) MUST be limited to 1 MiB; stdout allocation MUST NOT grow beyond that bound;
-exactly 1 MiB of UTF-8 payload (excluding the terminating LF) is permitted. There MUST be at most
-16 outstanding native server requests. Ordered delivery uses bounded backpressure for notification
-bursts; it MUST NOT silently drop/truncate notifications. Retained transport request/notification
-JSON shares a 16 MiB budget with adapter retention through
-`AppServerMessageStream::retain_json(bytes) -> AppServerRetention`. Additional owned JSON retained
-by adapters MUST hold a lease; one shared immutable allocation needs only one lease. Moving an
-allocation requires no second lease. Exhaustion fails explicitly. These serialized-byte bounds do
-not claim to measure Rust allocator overhead. App-server stdout/stderr payloads MUST NOT be mirrored
-into ordinary transport logs. Existing constructors retain prompt refusal when no interaction
-consumer is installed. Ordinary MCP approval methods/semantics remain unchanged.
-
-The additive Rust construction APIs `ThreadStartParamsV2`, `ThreadResumeParamsV2`,
-`ThreadForkParamsV2` and `TurnStartParamsV3` preserve the legacy public structs/methods. Their
-`approval_policy: Option<serde_json::Value>` forwards native strings/granular objects unchanged.
-The corresponding `thread_start_v2`, `thread_resume_v2`, `thread_fork_v2` and `turn_start_v3`
-methods use the existing wire methods and return `AppCallHandle`, preserving effective native
-settings in the full response. Thread types support cwd/model/sandbox/config overrides and extended
-history; turn overrides support cwd/model/effort/summary/sandboxPolicy. All four new types carry native
-`runtimeWorkspaceRoots` without inferring its meaning from other path options. Omitted overrides preserve
-native configuration, including the configured reviewer. Rust suffix versions do not change the
-native v2 wire protocol. These source-bound transport fixtures do not establish successful native
-model execution, approval execution or pilot qualification.
-
-`spawn_uninitialized_with_interactions_and_config(config, overrides)` additionally accepts explicit
-root CLI config overrides as a `BTreeMap<String, serde_json::Value>`. Each value MUST be representable
-as a TOML value and is supplied directly as `--config key=<TOML value>` before the subcommand,
-without a shell. The constructor without overrides remains an empty-map wrapper. The additive
-`config_read(cwd)` and `config_requirements_read()` methods return complete `AppCallHandle` responses
-for `config/read { cwd, includeLayers: false }` and `configRequirements/read {}` respectively.
-These read-only calls permit an adapter to preserve native configuration/requirements when deriving
-its explicit runtime root set; transport itself does not derive or replace native permissions.
-
-`StdioServerConfig::for_codex_command(binary, code_home)` prepares the wrapper's existing exec
-binary/home/environment defaults without changing legacy spawn constructors. Explicit binary wins
-ambient `CODEX_BINARY`; a configured home is materialized through the canonical command environment.
-Per-call environment overrides may be appended afterward. UAA performs this preparation inside its
-owned startup deadline/cancellation scope after returning the public run handle.
+- `start`, `with_capabilities`, `with_capabilities_and_custody` and `with_overrides_and_custody` start the
+  server and wait for its handshake. The last one passes each setting as `--config <name>=<TOML value>` before
+  the subcommand, without a shell. A value that TOML cannot hold is an error.
+- `thread_start`, `thread_resume`, `turn_start` and `turn_interrupt` send the call of that name and return an
+  `AppCallHandle` with the notifications and the whole answer. No client method answers a request from Codex:
+  each one is refused as above, and the calls that wait for an answer fail.
+- A line from the server MUST NOT be longer than 1 MiB without its line end. The client MUST NOT collect more
+  than that. A longer line, or one that is no JSON-RPC message, ends the connection and every call that waits.
+  The error names the kind of problem and never the content.
+- What the server writes MUST NOT be copied into ordinary logs.
+- `StdioServerConfig::for_codex_command(binary, code_home)` prepares the binary, home and environment that the
+  exec route uses. An explicit binary wins over `CODEX_BINARY`. Environment entries added later win.

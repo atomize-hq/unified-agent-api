@@ -276,6 +276,9 @@ fn derives_validated_runtime_support_from_latest_validated_tuples_only() {
             "        target_triple: \"win32-x64\",\n",
             "        latest_validated: None,\n",
             "    },\n",
+            "];\n\n",
+            "const RUNTIME_SUPPORT: &[(&str, &[EmbeddedRuntimeSupportRecord])] = &[\n",
+            "    (\"codex\", CODEX_RUNTIME_SUPPORT),\n",
             "];\n"
         )
     );

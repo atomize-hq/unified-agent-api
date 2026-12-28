@@ -38,7 +38,7 @@
 //! - [`CodexClient::apply`] / [`CodexClient::diff`] to run `codex apply <TASK_ID>` and `codex cloud diff <TASK_ID>`, echo stdout/stderr according to the builder (`mirror_stdout` / `quiet`), and return captured output + exit status.
 //! - [`CodexClient::generate_app_server_bindings`] to refresh app-server protocol bindings via `codex app-server generate-ts` (optional `--prettier`) or `generate-json-schema`, returning captured stdout/stderr plus the exit status.
 //! - [`CodexClient::start_app_server_proxy`] and [`CodexClient::start_exec_server`] to spawn the newer `codex app-server proxy` and `codex exec-server` helpers with piped stdio for host-managed lifecycles.
-//! - [`CodexClient::run_sandbox`] to wrap `codex sandbox <platform>` (macOS/Linux/Windows), pass `--full-auto`/`--log-denials`/`--config`/`--enable`/`--disable`, and return the inner command status + output. macOS is the only platform that emits denial logs; Linux depends on the bundled `codex-linux-sandbox`; Windows sandboxing is experimental and relies on the upstream helper (no capability gating—non-zero exits bubble through).
+//! - [`CodexClient::run_sandbox`] to wrap `codex sandbox` (macOS/Linux/Windows), pass `--log-denials`/`--config`/`--enable`/`--disable`, and return the inner command status + output. macOS is the only platform that emits denial logs; Linux depends on the bundled `codex-linux-sandbox`; Windows sandboxing is experimental and relies on the upstream helper (no capability gating—non-zero exits bubble through).
 //! - [`CodexClient::check_execpolicy`] to evaluate shell commands against Starlark execpolicy files with repeatable `--rules` flags, optional pretty JSON, and parsed decision output (allow/prompt/forbidden or noMatch).
 //! - [`CodexClient::list_features`] to wrap `codex features list` with optional `--json` parsing, shared config/profile overrides, and parsed feature entries (name/stage/enabled).
 //! - [`CodexClient::debug_models`], [`CodexClient::debug_prompt_input`], and the `plugin*` helpers expose the additive 0.125.0 debug/plugin command families without dropping to raw process management.
@@ -76,9 +76,13 @@ mod builder;
 mod bundled_binary;
 mod cli;
 mod client_core;
+mod interrupt;
+mod leftovers;
 mod process_custody;
+mod until_exit;
 pub use process_custody::{ExecProcessCustody, ExecSettlementError, ProcessTerminationObservation};
 mod commands;
+mod config_value;
 mod defaults;
 mod error;
 mod events;
@@ -121,16 +125,19 @@ pub use cli::{
     ResponsesApiProxyRequest, ResumeSessionRequest, ReviewCommandRequest, SandboxCommandRequest,
     SandboxPlatform, SandboxRun, StdioToUdsRequest, UpdateCommandRequest,
 };
+pub use config_value::config_value;
 pub use events::{
-    CommandExecutionDelta, CommandExecutionState, EventError, FileChangeDelta, FileChangeKind,
-    FileChangeState, ItemDelta, ItemDeltaPayload, ItemEnvelope, ItemFailure, ItemPayload,
-    ItemSnapshot, ItemStatus, McpToolCallDelta, McpToolCallState, TextContent, TextDelta,
-    ThreadEvent, ThreadStarted, TodoItem, TodoListDelta, TodoListState, ToolCallStatus,
-    TurnCompleted, TurnFailed, TurnStarted, WebSearchDelta, WebSearchState, WebSearchStatus,
+    CollabAgentState, CollabToolCallState, CommandExecutionDelta, CommandExecutionState,
+    EventError, FileChangeDelta, FileChangeKind, FileChangeState, FileUpdate, FileUpdateKind,
+    ItemDelta, ItemDeltaPayload, ItemEnvelope, ItemFailure, ItemPayload, ItemSnapshot, ItemStatus,
+    McpToolCallDelta, McpToolCallState, TextContent, TextDelta, ThreadEvent, ThreadStarted,
+    TodoItem, TodoListDelta, TodoListState, ToolCallStatus, TurnCompleted, TurnFailed, TurnStarted,
+    WebSearchDelta, WebSearchState, WebSearchStatus,
 };
 pub use exec::{
     DynExecCompletion, DynThreadEventStream, ExecCompletion, ExecStream, ExecStreamControl,
-    ExecStreamError, ExecStreamRequest, ExecTerminationHandle, ResumeRequest, ResumeSelector,
+    ExecStreamError, ExecStreamRequest, ExecTerminationHandle, ForkRequest, ResumeRequest,
+    ResumeSelector,
 };
 pub use execpolicy::{
     ExecPolicyCheckRequest, ExecPolicyCheckResult, ExecPolicyDecision, ExecPolicyEvaluation,

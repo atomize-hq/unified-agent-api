@@ -1,6 +1,12 @@
 # Native support-depth evidence, revision 2
 
-Status: Normative for native admission (NE-P1/NE-P2) and the foreground producer.
+> **Removed on 2026-12-24.** The code this page describes, its three `depth-native-*` commands, its case
+> table and its examples are gone. Codex is now checked with `xtask agent check codex`. The last commit that
+> has them is `7671393b`. A retained
+> receipt of this form can still be read, and its host records may not be dropped, but nothing confirms it:
+> it reads `unverified`. The rest stays as history until the old depth system is removed.
+
+Status: Historical, except for the form of a receipt.
 The [depth contract](support-depth-contract.md) and revision-1
 [evidence predicates](support-depth-evidence-v1.md) govern adequacy, currentness and reuse.
 The [approved design](../agents/lifecycle/support-depth-native-evidence-design.md) explains the

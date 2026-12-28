@@ -7,6 +7,10 @@ use crate::AgentWrapperError;
 pub(crate) const EXT_SESSION_RESUME_V1: &str = "agent_api.session.resume.v1";
 pub(crate) const EXT_SESSION_FORK_V1: &str = "agent_api.session.fork.v1";
 
+/// What every agent says when there is nothing to go on with.
+pub(crate) const PINNED_NO_SESSION_FOUND: &str = "no session found";
+pub(crate) const PINNED_SESSION_NOT_FOUND: &str = "session not found";
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum SessionSelectorV1 {
     Last,

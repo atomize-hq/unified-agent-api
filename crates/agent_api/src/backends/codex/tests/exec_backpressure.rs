@@ -85,12 +85,12 @@ async fn exec_completion_stays_pending_until_buffered_events_are_drained() {
             env,
             policy: CodexExecPolicy {
                 add_dirs: Vec::new(),
-                non_interactive: true,
                 external_sandbox: false,
-                approval_policy: None,
                 sandbox_mode: CodexSandboxMode::WorkspaceWrite,
+                protection: Default::default(),
                 resume: None,
                 fork: None,
+                launch: Default::default(),
             },
         })
         .await
@@ -122,7 +122,7 @@ async fn exec_completion_stays_pending_until_buffered_events_are_drained() {
         .map_completion(completion)
         .expect_err("buffered model rejection must map to Backend error");
     match err {
-        AgentWrapperError::Backend { message } => {
+        AgentWrapperError::Backend { message, .. } => {
             assert_eq!(
                 message,
                 "codex backend error: model rejected by runtime (details redacted)"

@@ -6,6 +6,10 @@ fn main() -> io::Result<()> {
         std::fs::write(marker, b"spawned")?;
     }
     let args: Vec<_> = std::env::args().collect();
+    // The test of the sandbox before a run.
+    if args.get(1).is_some_and(|arg| arg == "sandbox") {
+        return Ok(());
+    }
     assert!(args.iter().any(|a| a == "exec"));
     assert!(args.iter().any(|a| a == "--json"));
     let resumed = args.iter().position(|a| a == "resume");
@@ -39,14 +43,14 @@ fn main() -> io::Result<()> {
     writeln!(
         out,
         "{}",
-        serde_json::json!({"type":"thread.started","thread_id":"depth-core-thread"})
+        serde_json::json!({"type":"thread.started","thread_id":"0199bbbb-0000-7000-8000-000000000001"})
     )?;
     writeln!(
         out,
         "{}",
         serde_json::json!({"type":"depth.future.unknown","value":"fixture"})
     )?;
-    let ids = |item: &str| serde_json::json!({"thread_id":"depth-core-thread","turn_id":"depth-core-turn","item_id":item,"item_type":"command_execution"});
+    let ids = |item: &str| serde_json::json!({"thread_id":"0199bbbb-0000-7000-8000-000000000001","turn_id":"depth-core-turn","item_id":item,"item_type":"command_execution"});
     if std::env::var_os("DEPTH_CORE_EXPECT_CWD").is_some() {
         let mut tool = ids("tool");
         tool["type"] = "item.completed".into();
@@ -92,12 +96,12 @@ fn main() -> io::Result<()> {
     writeln!(
         out,
         "{}",
-        serde_json::json!({"type":"item.completed","thread_id":"depth-core-thread","turn_id":"depth-core-turn","item":{"id":"m1","type":"agent_message","text":text}})
+        serde_json::json!({"type":"item.completed","thread_id":"0199bbbb-0000-7000-8000-000000000001","turn_id":"depth-core-turn","item":{"id":"m1","type":"agent_message","text":text}})
     )?;
     writeln!(
         out,
         "{}",
-        serde_json::json!({"type":"turn.completed","thread_id":"depth-core-thread","turn_id":"depth-core-turn","usage":{"input_tokens":1,"cached_input_tokens":0,"output_tokens":1}})
+        serde_json::json!({"type":"turn.completed","thread_id":"0199bbbb-0000-7000-8000-000000000001","turn_id":"depth-core-turn","usage":{"input_tokens":1,"cached_input_tokens":0,"output_tokens":1}})
     )?;
     out.flush()
 }

@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, path::PathBuf, time::Duration};
 
 use crate::client::ClaudeClient;
-use crate::home::{ClaudeHomeLayout, ClaudeHomeSeedLevel, ClaudeHomeSeedRequest};
+use crate::home::ClaudeHomeLayout;
 
 #[derive(Debug, Clone)]
 pub struct ClaudeClientBuilder {
@@ -10,7 +10,7 @@ pub struct ClaudeClientBuilder {
     pub(crate) env: BTreeMap<String, String>,
     pub(crate) claude_home: Option<PathBuf>,
     pub(crate) create_home_dirs: bool,
-    pub(crate) home_seed: Option<ClaudeHomeSeedRequest>,
+    pub(crate) home_seed: Option<PathBuf>,
     pub(crate) timeout: Option<Duration>,
     pub(crate) mirror_stdout: bool,
     pub(crate) mirror_stderr: bool,
@@ -48,19 +48,15 @@ impl ClaudeClientBuilder {
         self
     }
 
-    /// Sets an application-scoped Claude home directory (wrapper-managed).
+    /// Keeps the CLI's settings, sign-in and sessions in this folder instead of the user's own.
     ///
-    /// When set, the wrapper injects environment variables (`HOME`, `XDG_*`, and Windows
-    /// equivalents) so the real `claude` CLI writes state beneath this directory.
-    ///
-    /// If you do not call this, the wrapper will also honor `CLAUDE_HOME` when present.
+    /// The CLI gets it as `CLAUDE_CONFIG_DIR`. A value that the caller puts in the environment wins.
     pub fn claude_home(mut self, home: impl Into<PathBuf>) -> Self {
         self.claude_home = Some(home.into());
         self
     }
 
-    /// Controls whether the wrapper should create the Claude home directory tree when
-    /// [`Self::claude_home`] (or `CLAUDE_HOME`) is set.
+    /// Whether the wrapper creates the folder of [`Self::claude_home`].
     pub fn create_home_dirs(mut self, enable: bool) -> Self {
         self.create_home_dirs = enable;
         self
@@ -70,30 +66,19 @@ impl ClaudeClientBuilder {
     ///
     /// This is best-effort for missing sources; copy failures are surfaced when running
     /// commands (the wrapper will return an error before spawning the real binary).
-    pub fn seed_profile_from(
-        mut self,
-        seed_user_home: impl Into<PathBuf>,
-        level: ClaudeHomeSeedLevel,
-    ) -> Self {
-        self.home_seed = Some(ClaudeHomeSeedRequest {
-            seed_user_home: seed_user_home.into(),
-            level,
-        });
+    pub fn seed_profile_from(mut self, seed_user_home: impl Into<PathBuf>) -> Self {
+        self.home_seed = Some(seed_user_home.into());
         self
     }
 
     /// Convenience helper that seeds from the current user's home directory (best-effort).
     ///
     /// If the home directory cannot be inferred from environment variables, this is a no-op.
-    pub fn seed_profile_from_current_user_home(mut self, level: ClaudeHomeSeedLevel) -> Self {
-        let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
-        if let Some(home) = home {
-            self.home_seed = Some(ClaudeHomeSeedRequest {
-                seed_user_home: PathBuf::from(home),
-                level,
-            });
+    pub fn seed_profile_from_current_user_home(self) -> Self {
+        match std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+            Some(home) => self.seed_profile_from(home),
+            None => self,
         }
-        self
     }
 
     pub fn timeout(mut self, timeout: Option<Duration>) -> Self {
@@ -117,40 +102,11 @@ impl ClaudeClientBuilder {
             .entry("DISABLE_AUTOUPDATER".to_string())
             .or_insert_with(|| "1".to_string());
 
-        let claude_home_path = self
-            .claude_home
-            .take()
-            .or_else(|| std::env::var_os("CLAUDE_HOME").map(PathBuf::from));
-        let claude_home = claude_home_path.map(ClaudeHomeLayout::new);
-
+        let claude_home = self.claude_home.take().map(ClaudeHomeLayout::new);
         if let Some(layout) = claude_home.as_ref() {
-            let root = layout.root().to_string_lossy().to_string();
             self.env
-                .entry("CLAUDE_HOME".to_string())
-                .or_insert(root.clone());
-            self.env.entry("HOME".to_string()).or_insert(root.clone());
-            self.env
-                .entry("XDG_CONFIG_HOME".to_string())
-                .or_insert(layout.xdg_config_home().to_string_lossy().to_string());
-            self.env
-                .entry("XDG_DATA_HOME".to_string())
-                .or_insert(layout.xdg_data_home().to_string_lossy().to_string());
-            self.env
-                .entry("XDG_CACHE_HOME".to_string())
-                .or_insert(layout.xdg_cache_home().to_string_lossy().to_string());
-
-            #[cfg(windows)]
-            {
-                self.env
-                    .entry("USERPROFILE".to_string())
-                    .or_insert(root.clone());
-                self.env
-                    .entry("APPDATA".to_string())
-                    .or_insert(layout.appdata_dir().to_string_lossy().to_string());
-                self.env
-                    .entry("LOCALAPPDATA".to_string())
-                    .or_insert(layout.localappdata_dir().to_string_lossy().to_string());
-            }
+                .entry(crate::home::CONFIG_DIR_ENV.to_string())
+                .or_insert_with(|| layout.root().to_string_lossy().into_owned());
         }
 
         let home_materialize_status = std::sync::Arc::new(std::sync::OnceLock::new());
@@ -162,9 +118,9 @@ impl ClaudeClientBuilder {
                 .map_err(|e| e.to_string());
             let _ = home_materialize_status.set(res);
 
-            if let Some(seed_req) = self.home_seed.as_ref() {
+            if let Some(seed_home) = self.home_seed.as_ref() {
                 let res = layout
-                    .seed_from_user_home(&seed_req.seed_user_home, seed_req.level)
+                    .seed_from_user_home(seed_home)
                     .map(|_| ())
                     .map_err(|e| e.to_string());
                 let _ = home_seed_status.set(res);

@@ -77,7 +77,9 @@ async fn every_program_of_a_run_is_given_the_same_context() {
             .map(|p| p["asked"].as_str().unwrap())
             .collect();
         let lists = vec!["features"; 1 + usize::from(text)];
-        let probes = [vec!["--version"], lists, vec!["--help"]].concat();
+        // Windows has no test of the sandbox.
+        let sandbox = vec!["sandbox"; usize::from(!cfg!(windows))];
+        let probes = [sandbox, vec!["--version"], lists, vec!["--help"]].concat();
         assert_eq!(asked[..asked.len() - 1], probes, "{asked:?}");
         for program in &programs {
             assert_eq!(program["program"], path(&binary));
@@ -176,18 +178,27 @@ async fn a_result_follows_the_exit_of_its_program_and_not_the_end_of_its_output(
                 }
             };
             let (_, completion) = tokio::join!(reads, run.handle.completion);
-            let completion = completion.unwrap();
             assert!(ended, "{session:?}: the end of the turn was reported late");
             assert!(
                 marker.exists(),
                 "{session:?}: the program was still running"
             );
-            assert_eq!(completion.status.code(), Some(status));
+            match completion {
+                Ok(completion) => assert_eq!((completion.status.code(), status), (Some(0), 0)),
+                Err(error) => {
+                    assert_ne!(status, 0, "{error}");
+                    assert!(
+                        error.to_string().contains("codex exited non-zero"),
+                        "{error}"
+                    );
+                }
+            }
             let observed = futures_util::FutureExt::now_or_never(settlement)
                 .expect("the exit was read before the result arrived");
             let exits = observed.observations.unwrap();
-            assert_eq!(exits.len(), 1);
-            assert_eq!(exits[0].status.unwrap().code(), Some(status));
+            assert_eq!(exits.len(), if cfg!(windows) { 1 } else { 2 });
+            let run = exits.last().unwrap();
+            assert_eq!(run.status.unwrap().code(), Some(status));
         }
     }
 }

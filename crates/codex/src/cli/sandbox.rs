@@ -1,7 +1,8 @@
 use crate::{ConfigOverride, FeatureToggles};
 use std::{ffi::OsString, path::PathBuf, process::ExitStatus};
 
-/// Sandbox platform variant; maps to platform subcommands of `codex sandbox`.
+/// The platform a sandbox request is for. Codex always uses the sandbox of the computer it runs on, so
+/// this is never sent. It only decides whether the options that exist on macOS alone are.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SandboxPlatform {
     Macos,
@@ -9,32 +10,21 @@ pub enum SandboxPlatform {
     Windows,
 }
 
-impl SandboxPlatform {
-    pub(crate) fn subcommand(self) -> &'static str {
-        match self {
-            SandboxPlatform::Macos => "macos",
-            SandboxPlatform::Linux => "linux",
-            SandboxPlatform::Windows => "windows",
-        }
-    }
-}
-
 /// Request to run an arbitrary command inside a Codex-provided sandbox.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SandboxCommandRequest {
-    /// Target platform subcommand; maps to `macos` (alias `seatbelt`), `linux` (alias `landlock`), or `windows`.
+    /// The platform the options are meant for. Not sent to the CLI.
     pub platform: SandboxPlatform,
     /// Trailing command arguments to execute. Must be non-empty to avoid the upstream CLI panic.
     pub command: Vec<OsString>,
-    /// Request the workspace-write sandbox preset (`--full-auto`).
-    pub full_auto: bool,
     /// Stream macOS sandbox denials after the child process exits (no-op on other platforms).
     pub log_denials: bool,
-    /// Allow Unix sockets on macOS (`--allow-unix-socket`).
-    pub allow_unix_socket: bool,
+    /// Unix sockets the command may use on macOS, each sent as `--allow-unix-socket <PATH>` (no-op on
+    /// other platforms).
+    pub allow_unix_sockets: Vec<PathBuf>,
     /// Include Codex-managed config in the sandbox environment.
     pub include_managed_config: bool,
-    /// Optional named permissions profile passed via `--permissions-profile`.
+    /// Optional named permissions profile passed via `--permission-profile`.
     pub permissions_profile: Option<String>,
     /// Additional `--config key=value` overrides to pass through.
     pub config_overrides: Vec<ConfigOverride>,
@@ -53,9 +43,8 @@ impl SandboxCommandRequest {
         Self {
             platform,
             command: command.into_iter().map(Into::into).collect(),
-            full_auto: false,
             log_denials: false,
-            allow_unix_socket: false,
+            allow_unix_sockets: Vec::new(),
             include_managed_config: false,
             permissions_profile: None,
             config_overrides: Vec::new(),
@@ -64,18 +53,13 @@ impl SandboxCommandRequest {
         }
     }
 
-    pub fn full_auto(mut self, enable: bool) -> Self {
-        self.full_auto = enable;
-        self
-    }
-
     pub fn log_denials(mut self, enable: bool) -> Self {
         self.log_denials = enable;
         self
     }
 
-    pub fn allow_unix_socket(mut self, enable: bool) -> Self {
-        self.allow_unix_socket = enable;
+    pub fn allow_unix_socket(mut self, path: impl Into<PathBuf>) -> Self {
+        self.allow_unix_sockets.push(path.into());
         self
     }
 
@@ -116,7 +100,7 @@ impl SandboxCommandRequest {
     }
 }
 
-/// Captured output from `codex sandbox <platform>`.
+/// Captured output from `codex sandbox`.
 #[derive(Clone, Debug)]
 pub struct SandboxRun {
     /// Exit status returned by the inner command (mirrors the sandbox helper).

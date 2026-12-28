@@ -1,5 +1,9 @@
 # Native producer: context guards and real adapter child observations
 
+> **Removed on 2026-12-24.** The code this page describes, its three `depth-native-*` commands, its case
+> table and its examples are gone. Codex is now checked with `xtask agent check codex`. The last commit that
+> has them is `7671393b`. This page stays as history until the old depth system is removed.
+
 Baseline: staging `80c3555ebdf70e0218fe5c33008d98a294e013e9` (PR #302).
 This is the first native-producer increment: a fixed offline context and observations
 of actual production adapter spawns. The session-fixture extension is described below. It creates no packet P/O/E, classification

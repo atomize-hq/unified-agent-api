@@ -190,6 +190,7 @@ async fn test_unacknowledged_owner_never_reports_success() {
         process_id: None,
         status: None,
         recovery_status: None,
+        mark: Mark::put_on(&mut Command::new("/bin/sh")),
     });
     assert!(
         custody.ensure_open().is_err(),

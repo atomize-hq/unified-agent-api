@@ -11,7 +11,9 @@ use std::time::Duration;
 use futures_core::Stream;
 
 mod agent_kind;
+mod backend_options;
 mod cancel_settlement;
+mod outcome;
 #[allow(dead_code)]
 mod runtime_advertising;
 use cancel_settlement::AgentWrapperCancelInner;
@@ -40,6 +42,8 @@ mod backend_harness;
 
 pub mod backends;
 pub mod mcp;
+pub use backend_options::AgentWrapperBackendOptions;
+pub use outcome::{AgentWrapperErrorReason, AgentWrapperUsage, AgentWrapperUsageScope};
 pub use runtime_support::{list_runtime_support, resolve_runtime_support, RuntimeSupportRecord};
 
 const CAPABILITY_CONTROL_CANCEL_V1: &str = "agent_api.control.cancel.v1";
@@ -79,12 +83,17 @@ impl AgentWrapperCapabilities {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum AgentWrapperEventKind {
+    /// Text of the answer.
     TextOutput,
+    /// What the agent thought on its way to the answer. Never part of the answer.
+    Reasoning,
     ToolCall,
     ToolResult,
     Status,
     Error,
+    /// An event nobody here knows, kept. It says nothing about success or completion.
     Unknown,
 }
 
@@ -93,17 +102,21 @@ pub struct AgentWrapperEvent {
     pub agent_kind: AgentWrapperKind,
     pub kind: AgentWrapperEventKind,
     pub channel: Option<String>,
-    /// Stable payload for `TextOutput` events.
+    /// Stable payload for `TextOutput` and `Reasoning` events.
     pub text: Option<String>,
     /// Stable payload for `Status` and `Error` events.
     pub message: Option<String>,
     pub data: Option<serde_json::Value>,
 }
 
+/// How long a run may take when neither the request nor the backend says so.
+pub const DEFAULT_RUN_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+
 #[derive(Clone, Debug, Default)]
 pub struct AgentWrapperRunRequest {
     pub prompt: String,
     pub working_dir: Option<PathBuf>,
+    /// Zero is no limit. Without one the backend's own applies, or [`DEFAULT_RUN_TIMEOUT`].
     pub timeout: Option<Duration>,
     pub env: BTreeMap<String, String>,
     /// Extension options are namespaced keys with JSON values.
@@ -114,6 +127,8 @@ pub type DynAgentWrapperEventStream = Pin<Box<dyn Stream<Item = AgentWrapperEven
 pub type DynAgentWrapperCompletion =
     Pin<Box<dyn Future<Output = Result<AgentWrapperCompletion, AgentWrapperError>> + Send>>;
 
+/// The run goes on as long as the caller holds the events, the completion or a clone of its cancel handle.
+/// When the last of them is dropped, the run is stopped.
 pub struct AgentWrapperRunHandle {
     pub events: DynAgentWrapperEventStream,
     pub completion: DynAgentWrapperCompletion,
@@ -128,6 +143,7 @@ impl std::fmt::Debug for AgentWrapperRunHandle {
     }
 }
 
+/// Every clone keeps the run alive, see [`AgentWrapperRunHandle`]. The futures it gives out only watch.
 #[derive(Clone)]
 pub struct AgentWrapperCancelHandle {
     inner: Arc<AgentWrapperCancelInner>,
@@ -144,6 +160,11 @@ pub struct AgentWrapperCompletion {
     pub status: ExitStatus,
     /// A backend may populate `final_text` when it can deterministically extract it.
     pub final_text: Option<String>,
+    /// `None` when the agent did not say, which is not the same as zero.
+    pub usage: Option<AgentWrapperUsage>,
+    /// How many pieces of the agent's output nobody could read. Above zero, this is not a complete run,
+    /// though the agent ended well.
+    pub lost_events: u64,
     /// Optional backend-specific completion payload.
     ///
     /// This payload MUST obey the bounds and enforcement behavior defined in
@@ -182,7 +203,11 @@ pub enum AgentWrapperError {
     #[error("invalid request: {message}")]
     InvalidRequest { message: String },
     #[error("backend error: {message}")]
-    Backend { message: String },
+    Backend {
+        /// Safe to show. Two different failures can have the same text, so look at `reason`.
+        message: String,
+        reason: AgentWrapperErrorReason,
+    },
 }
 
 pub trait AgentWrapperBackend: Send + Sync {
@@ -799,6 +824,7 @@ mod tests {
             Box::pin(async {
                 Err(AgentWrapperError::Backend {
                     message: "run not used in tests".to_string(),
+                    reason: crate::AgentWrapperErrorReason::Other,
                 })
             })
         }

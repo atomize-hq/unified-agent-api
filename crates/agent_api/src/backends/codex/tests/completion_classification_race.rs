@@ -118,12 +118,12 @@ async fn assert_buffered_add_dirs_runtime_rejection(
             env,
             policy: CodexExecPolicy {
                 add_dirs,
-                non_interactive: true,
                 external_sandbox: false,
-                approval_policy: None,
                 sandbox_mode: CodexSandboxMode::WorkspaceWrite,
+                protection: Default::default(),
                 resume: Some(selector),
                 fork: None,
+                launch: Default::default(),
             },
         })
         .await
@@ -151,7 +151,7 @@ async fn assert_buffered_add_dirs_runtime_rejection(
         .map_completion(completion)
         .expect_err("add-dir runtime rejection must map to Backend error");
     match err {
-        AgentWrapperError::Backend { message } => assert_eq!(message, expected_message),
+        AgentWrapperError::Backend { message, .. } => assert_eq!(message, expected_message),
         other => panic!("expected Backend error, got: {other:?}"),
     }
 
@@ -219,12 +219,12 @@ async fn assert_buffered_selection_failure(
             env,
             policy: CodexExecPolicy {
                 add_dirs: Vec::new(),
-                non_interactive: true,
                 external_sandbox: false,
-                approval_policy: None,
                 sandbox_mode: CodexSandboxMode::WorkspaceWrite,
+                protection: Default::default(),
                 resume: Some(selector),
                 fork: None,
+                launch: Default::default(),
             },
         })
         .await
@@ -244,7 +244,7 @@ async fn assert_buffered_selection_failure(
         .map_completion(completion)
         .expect_err("selection failure must map to Backend error");
     match err {
-        AgentWrapperError::Backend { message } => assert_eq!(message, expected_message),
+        AgentWrapperError::Backend { message, .. } => assert_eq!(message, expected_message),
         other => panic!("expected Backend error, got: {other:?}"),
     }
 
@@ -304,12 +304,12 @@ async fn assert_dropping_events_waits_for_add_dirs_classification(
             env,
             policy: CodexExecPolicy {
                 add_dirs,
-                non_interactive: true,
                 external_sandbox: false,
-                approval_policy: None,
                 sandbox_mode: CodexSandboxMode::WorkspaceWrite,
+                protection: Default::default(),
                 resume: Some(selector),
                 fork: None,
+                launch: Default::default(),
             },
         })
         .await
@@ -352,7 +352,7 @@ async fn assert_dropping_events_waits_for_add_dirs_classification(
         .map_completion(completion)
         .expect_err("selection failure must map to Backend error");
     match err {
-        AgentWrapperError::Backend { message } => assert_eq!(message, expected_message),
+        AgentWrapperError::Backend { message, .. } => assert_eq!(message, expected_message),
         other => panic!("expected Backend error, got: {other:?}"),
     }
 }
@@ -370,7 +370,7 @@ async fn buffered_resume_last_add_dirs_runtime_rejection_stays_pinned_before_eve
 
 #[tokio::test]
 async fn buffered_resume_id_add_dirs_runtime_rejection_stays_pinned_before_events_are_drained() {
-    let resume_id = "thread-123";
+    let resume_id = "0199bbbb-0000-7000-8000-000000000123";
     assert_buffered_add_dirs_runtime_rejection(
         "add_dirs_runtime_rejection_resume_id_buffered_tail",
         SessionSelectorV1::Id {
@@ -398,7 +398,7 @@ async fn buffered_resume_last_selection_failure_stays_pinned_before_events_are_d
 
 #[tokio::test]
 async fn buffered_resume_id_selection_failure_stays_pinned_before_events_are_drained() {
-    let resume_id = "thread-123";
+    let resume_id = "0199bbbb-0000-7000-8000-000000000123";
     assert_buffered_selection_failure(
         "resume_id_not_found_buffered_transport_errors",
         SessionSelectorV1::Id {

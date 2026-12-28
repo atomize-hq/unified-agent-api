@@ -68,7 +68,8 @@ pub mod jsonl {
         ///
         /// - Returns `Ok(None)` for empty / whitespace-only lines.
         /// - Otherwise returns `Ok(Some(ThreadEvent))` on success.
-        /// - Returns `Err(ExecStreamError)` on JSON parse / normalization / typed parse failures.
+        /// - Returns `Err(ExecStreamError)` when the line is not JSON or names no `type`. Any other
+        ///   event it cannot read is kept as unknown.
         pub fn parse_line(&mut self, line: &str) -> Result<Option<ThreadEvent>, ExecStreamError>;
     }
 
@@ -176,6 +177,7 @@ blank lines are skipped) so tooling can surface precise locations for parse fail
 To keep the parsing surface safe-by-default and lightweight:
 
 - `ThreadEventJsonlRecord` MUST NOT include the raw JSONL line on success (no `raw_line` field).
+  Only an unknown event keeps its JSON, because nothing else says what it was.
 - On failure, the error value SHOULD retain the original line content when possible (existing
   `ExecStreamError` variants already carry `line` for parse/normalize failures).
 

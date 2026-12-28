@@ -58,7 +58,9 @@ Notes:
 - Buckets are a naming convention only; they do not imply hierarchy or inheritance.
 - New universal buckets SHOULD be introduced in this spec before shipping new `agent_api.*` ids.
 - Backend-specific capabilities MUST stay under `backend.<agent_kind>.*` until the capability’s
-  semantics are proven cross-agent.
+  semantics are proven cross-agent. A key whose meaning the shared contract defines MAY ship with one
+  agent first if it is on the exception list of `capability-matrix-audit`; every agent that does not
+  support it MUST refuse it before launch.
 - `agent_api.exec.add_dirs.v1` is the exec-bucket capability id that gates the universal add-dirs
   extension key (see Standard capability ids).
 
@@ -197,6 +199,9 @@ This section defines stable universal capability ids and their minimum semantics
 - `agent_api.tools.results.v1`:
   - The backend can emit `ToolResult` events for tool completions and tool failures only when
     deterministically attributable (not “every failure becomes ToolResult”).
+- `agent_api.tools.contents.v1`:
+  - The stable capability id and R0 gate for the request of the same name, with which a caller asks for
+    the inputs and results of tool calls. `docs/specs/unified-agent-api/extensions-spec.md` owns it.
 - `agent_api.tools.mcp.list.v1`:
   - The backend supports listing configured MCP servers via the non-run MCP management API (see
     `docs/specs/unified-agent-api/mcp-management-spec.md`).
@@ -255,12 +260,18 @@ This section defines stable universal capability ids and their minimum semantics
     run flows MUST either stop advertising this capability entirely or narrow its exposed flow set;
     it MUST NOT keep advertising while leaving that flow ambiguous.
   - Built-in backend posture for v1:
-    - `codex` MAY advertise globally once exec/resume apply `--model <trimmed-id>` and fork keeps
-      the pinned pre-handle safe rejection path from
-      `docs/specs/codex-app-server-jsonrpc-contract.md`.
+    - `codex` MAY advertise globally once new, resumed and forked runs all apply
+      `--model <trimmed-id>`.
     - `claude_code` MAY advertise globally once its print exec/resume/fork flows all emit exactly
       one `--model <trimmed-id>` pair per
       `docs/specs/claude-code-session-mapping-contract.md`.
+- `agent_api.config.effort.v1`, `agent_api.exec.safety_level.v1`, `agent_api.exec.sandbox_unavailable.v1`,
+  `agent_api.exec.approval_hooks.v1` and `agent_api.exec.project_settings.v1`:
+  - The stable capability ids and R0 gates for the options of the same names.
+    `docs/specs/unified-agent-api/extensions-spec.md` owns them.
+  - A backend MUST advertise one only when it does what that document says on every way to start a run.
+  - `agent_api.exec.approval_hooks.v1` MUST be advertised only when the host allows it: with `allow_approval_hooks` or
+    `allow_external_sandbox_exec`. The capability matrix shows the default configuration, so it has no row there.
 - `agent_api.exec.add_dirs.v1`:
   - Bucket: `agent_api.exec.*`.
   - This is the stable capability id and R0 gate for the universal add-dirs extension key.

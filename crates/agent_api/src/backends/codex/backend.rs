@@ -2,7 +2,9 @@ use std::{future::Future, pin::Pin, sync::Arc};
 
 use super::{
     harness::{new_harness_adapter, CodexTerminationHandle},
-    mcp_management, CodexBackend,
+    mcp_management,
+    tool_contents::ToolContents,
+    CodexBackend,
 };
 use crate::{
     backend_harness::BackendDefaults,
@@ -28,6 +30,16 @@ fn unsupported_capability<T>(
     })
 }
 
+/// A bad value asks for nothing here. The harness refuses it before anything starts.
+fn contents(request: &AgentWrapperRunRequest, private: Option<String>) -> ToolContents {
+    ToolContents {
+        limit: super::super::tool_contents::requested(request)
+            .ok()
+            .flatten(),
+        private_mcp_server: private,
+    }
+}
+
 impl AgentWrapperBackend for CodexBackend {
     fn kind(&self) -> AgentWrapperKind {
         AgentWrapperKind("codex".to_string())
@@ -41,6 +53,7 @@ impl AgentWrapperBackend for CodexBackend {
                 crate::runtime_advertising::evaluator::ConfigValues {
                     allow_mcp_write: self.config.allow_mcp_write,
                     allow_external_sandbox_exec: self.config.allow_external_sandbox_exec,
+                    allow_approval_hooks: self.config.allow_approval_hooks,
                 },
             ),
         }
@@ -153,10 +166,9 @@ impl AgentWrapperBackend for CodexBackend {
     {
         let config = self.config.clone();
         let run_start_cwd = std::env::current_dir().ok();
-        let interaction_handler = self.interaction_handler.clone();
         Box::pin(async move {
             let mut adapter = new_harness_adapter(config.clone(), run_start_cwd, None);
-            adapter.interaction_handler = interaction_handler;
+            adapter.tool_contents = contents(&request, None);
             let adapter = Arc::new(adapter);
 
             let defaults = BackendDefaults {
@@ -196,7 +208,6 @@ pub(super) fn control<
 
     let config = backend.config.clone();
     let run_start_cwd = std::env::current_dir().ok();
-    let interaction_handler = backend.interaction_handler.clone();
     Box::pin(async move {
         let termination_state: Arc<
             super::super::termination::TerminationState<CodexTerminationHandle>,
@@ -208,8 +219,8 @@ pub(super) fn control<
 
         let mut adapter =
             new_harness_adapter(config.clone(), run_start_cwd, Some(termination_state));
+        adapter.tool_contents = contents(&request, observed_mcp_server.clone());
         adapter.observed_mcp_server = observed_mcp_server;
-        adapter.interaction_handler = interaction_handler;
         let adapter = Arc::new(adapter);
 
         let defaults = BackendDefaults {

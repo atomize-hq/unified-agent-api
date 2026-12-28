@@ -38,7 +38,7 @@ const UNIX_TEST_PATH: &str = "/usr/bin:/bin";
 
 fn assert_timeout_error(err: AgentWrapperError) {
     match err {
-        AgentWrapperError::Backend { message } => {
+        AgentWrapperError::Backend { message, .. } => {
             assert_eq!(message, super::super::super::PINNED_TIMEOUT);
         }
         other => panic!("expected Backend error, got {other:?}"),
@@ -400,7 +400,7 @@ fn classify_manifest_runtime_conflict_ignores_normal_domain_failures() {
 
 fn assert_runtime_conflict(err: AgentWrapperError) {
     match err {
-        AgentWrapperError::Backend { message } => {
+        AgentWrapperError::Backend { message, .. } => {
             assert_eq!(message, PINNED_MCP_RUNTIME_CONFLICT);
         }
         other => panic!("expected Backend error, got {other:?}"),

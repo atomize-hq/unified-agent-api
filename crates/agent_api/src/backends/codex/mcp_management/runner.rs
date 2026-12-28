@@ -38,13 +38,21 @@ pub(super) async fn capture_codex_mcp_output(
     argv: &[OsString],
 ) -> Result<CapturedCodexMcpCommandOutput, AgentWrapperError> {
     if resolved.timeout == Some(Duration::ZERO) {
-        return Err(backend_error(super::super::PINNED_TIMEOUT));
+        return Err(backend_error(
+            super::super::PINNED_TIMEOUT,
+            crate::AgentWrapperErrorReason::TimedOut,
+        ));
     }
 
     if let Some(codex_home) = resolved.materialize_codex_home.as_ref() {
         CodexHomeLayout::new(codex_home.clone())
             .materialize(true)
-            .map_err(|_| backend_error(PINNED_PREPARE_CODEX_HOME_FAILURE))?;
+            .map_err(|_| {
+                backend_error(
+                    PINNED_PREPARE_CODEX_HOME_FAILURE,
+                    crate::AgentWrapperErrorReason::NotStarted,
+                )
+            })?;
     }
 
     let mut command = Command::new(&resolved.binary_path);
@@ -58,17 +66,26 @@ pub(super) async fn capture_codex_mcp_output(
         .envs(&resolved.env)
         .current_dir(spawn_current_dir(resolved.working_dir.as_deref()));
 
-    let mut child = command
-        .spawn()
-        .map_err(|_| backend_error(PINNED_SPAWN_FAILURE))?;
+    let mut child = command.spawn().map_err(|_| {
+        backend_error(
+            PINNED_SPAWN_FAILURE,
+            crate::AgentWrapperErrorReason::NotStarted,
+        )
+    })?;
 
     let Some(stdout) = child.stdout.take() else {
         cleanup_child(&mut child).await;
-        return Err(backend_error(PINNED_CAPTURE_FAILURE));
+        return Err(backend_error(
+            PINNED_CAPTURE_FAILURE,
+            crate::AgentWrapperErrorReason::Other,
+        ));
     };
     let Some(stderr) = child.stderr.take() else {
         cleanup_child(&mut child).await;
-        return Err(backend_error(PINNED_CAPTURE_FAILURE));
+        return Err(backend_error(
+            PINNED_CAPTURE_FAILURE,
+            crate::AgentWrapperErrorReason::Other,
+        ));
     };
 
     let stdout_task = tokio::spawn(capture_bounded(stdout, MCP_STDOUT_BOUND_BYTES));
@@ -109,7 +126,10 @@ pub(super) fn finalize_codex_mcp_output(
     if !captured.status.success()
         && is_manifest_runtime_conflict(argv, &captured.stdout_bytes, &captured.stderr_bytes)
     {
-        return Err(backend_error(PINNED_MCP_RUNTIME_CONFLICT));
+        return Err(backend_error(
+            PINNED_MCP_RUNTIME_CONFLICT,
+            crate::AgentWrapperErrorReason::Other,
+        ));
     }
 
     let (stdout, stdout_truncated) = enforce_mcp_output_bound(
@@ -204,17 +224,23 @@ async fn wait_for_exit(
             debug_assert_ne!(timeout, Duration::ZERO);
             match tokio::time::timeout(timeout, child.wait()).await {
                 Ok(Ok(status)) => Ok(status),
-                Ok(Err(_)) => Err(backend_error(PINNED_WAIT_FAILURE)),
+                Ok(Err(_)) => Err(backend_error(
+                    PINNED_WAIT_FAILURE,
+                    crate::AgentWrapperErrorReason::Other,
+                )),
                 Err(_) => {
                     cleanup_child(child).await;
-                    Err(backend_error(super::super::PINNED_TIMEOUT))
+                    Err(backend_error(
+                        super::super::PINNED_TIMEOUT,
+                        crate::AgentWrapperErrorReason::TimedOut,
+                    ))
                 }
             }
         }
         None => child
             .wait()
             .await
-            .map_err(|_| backend_error(PINNED_WAIT_FAILURE)),
+            .map_err(|_| backend_error(PINNED_WAIT_FAILURE, crate::AgentWrapperErrorReason::Other)),
     }
 }
 
@@ -227,8 +253,18 @@ async fn join_capture_task(
     task: JoinHandle<io::Result<(Vec<u8>, bool)>>,
 ) -> Result<(Vec<u8>, bool), AgentWrapperError> {
     task.await
-        .map_err(|_| backend_error(PINNED_CAPTURE_FAILURE))?
-        .map_err(|_| backend_error(PINNED_CAPTURE_FAILURE))
+        .map_err(|_| {
+            backend_error(
+                PINNED_CAPTURE_FAILURE,
+                crate::AgentWrapperErrorReason::Other,
+            )
+        })?
+        .map_err(|_| {
+            backend_error(
+                PINNED_CAPTURE_FAILURE,
+                crate::AgentWrapperErrorReason::Other,
+            )
+        })
 }
 
 pub(super) async fn capture_bounded<R>(

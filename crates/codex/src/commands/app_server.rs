@@ -28,6 +28,7 @@ impl CodexClient {
             overrides,
         } = request;
 
+        self.refuse_enforced_sandbox()?;
         let resolved_overrides =
             resolve_cli_overrides(&self.cli_overrides, &overrides, self.model.as_deref());
 
@@ -94,6 +95,7 @@ impl CodexClient {
             return Err(CodexError::EmptySocketPath);
         }
 
+        self.refuse_enforced_sandbox()?;
         let resolved_overrides =
             resolve_cli_overrides(&self.cli_overrides, &overrides, self.model.as_deref());
 
@@ -141,6 +143,7 @@ impl CodexClient {
         })?;
 
         let dir_ctx = self.directory_context()?;
+        self.refuse_enforced_sandbox()?;
         let resolved_overrides =
             resolve_cli_overrides(&self.cli_overrides, &overrides, self.model.as_deref());
 

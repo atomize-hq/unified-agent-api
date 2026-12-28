@@ -81,11 +81,11 @@ fn claude_backend_mcp_write_capabilities_are_disabled_by_default() {
     let capabilities = backend.capabilities();
     assert_eq!(
         capabilities.contains(CAPABILITY_MCP_LIST_V1),
-        claude_mcp_list_supported_on_target()
+        claude_mcp_supported_on_target()
     );
     assert_eq!(
         capabilities.contains(CAPABILITY_MCP_GET_V1),
-        claude_mcp_get_supported_on_target()
+        claude_mcp_supported_on_target()
     );
     assert!(!capabilities.contains(CAPABILITY_MCP_ADD_V1));
     assert!(!capabilities.contains(CAPABILITY_MCP_REMOVE_V1));
@@ -100,25 +100,25 @@ fn claude_backend_mcp_write_capabilities_require_opt_in_and_target_support() {
     let capabilities = backend.capabilities();
     assert_eq!(
         capabilities.contains(CAPABILITY_MCP_LIST_V1),
-        claude_mcp_list_supported_on_target()
+        claude_mcp_supported_on_target()
     );
     assert_eq!(
         capabilities.contains(CAPABILITY_MCP_GET_V1),
-        claude_mcp_get_supported_on_target()
+        claude_mcp_supported_on_target()
     );
     assert_eq!(
         capabilities.contains(CAPABILITY_MCP_ADD_V1),
-        claude_mcp_get_supported_on_target()
+        claude_mcp_supported_on_target()
     );
     assert_eq!(
         capabilities.contains(CAPABILITY_MCP_REMOVE_V1),
-        claude_mcp_get_supported_on_target()
+        claude_mcp_supported_on_target()
     );
 }
 
 #[tokio::test]
 async fn claude_backend_mcp_list_fails_closed_when_read_capability_is_unavailable() {
-    if claude_mcp_list_supported_on_target() {
+    if claude_mcp_supported_on_target() {
         return;
     }
 
@@ -142,7 +142,7 @@ async fn claude_backend_mcp_list_fails_closed_when_read_capability_is_unavailabl
 
 #[tokio::test]
 async fn claude_backend_mcp_get_fails_closed_when_read_capability_is_unavailable() {
-    if claude_mcp_get_supported_on_target() {
+    if claude_mcp_supported_on_target() {
         return;
     }
 

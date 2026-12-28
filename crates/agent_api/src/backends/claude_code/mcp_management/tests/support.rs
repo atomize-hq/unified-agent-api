@@ -140,7 +140,7 @@ impl Drop for CurrentDirGuard {
 
 pub(super) fn assert_backend_spawn_failure(err: AgentWrapperError) {
     match err {
-        AgentWrapperError::Backend { message } => {
+        AgentWrapperError::Backend { message, .. } => {
             assert_eq!(message, PINNED_SPAWN_FAILURE);
         }
         other => panic!("expected Backend error, got: {other:?}"),

@@ -1,120 +1,53 @@
 use std::{collections::BTreeMap, ffi::OsString};
 
-use crate::{mcp::AgentWrapperMcpAddTransport, AgentWrapperError};
+use crate::mcp::AgentWrapperMcpAddTransport;
 
 use super::super::{
     claude_mcp_add_argv, claude_mcp_get_argv, claude_mcp_list_argv, claude_mcp_remove_argv,
-    PINNED_URL_BEARER_TOKEN_ENV_VAR_UNSUPPORTED,
 };
 
-#[test]
-fn claude_mcp_list_argv_is_pinned() {
-    assert_eq!(
-        claude_mcp_list_argv(),
-        vec![OsString::from("mcp"), OsString::from("list")]
-    );
+fn words(argv: Vec<OsString>) -> Vec<String> {
+    let word = |item: OsString| item.into_string().expect("UTF-8");
+    argv.into_iter().map(word).collect()
 }
 
 #[test]
-fn claude_mcp_get_argv_is_pinned() {
-    assert_eq!(
-        claude_mcp_get_argv("demo"),
-        vec![
-            OsString::from("mcp"),
-            OsString::from("get"),
-            OsString::from("demo"),
-        ]
-    );
+fn list_get_and_remove_are_pinned() {
+    assert_eq!(words(claude_mcp_list_argv()), ["mcp", "list"]);
+    assert_eq!(words(claude_mcp_get_argv("a b")), ["mcp", "get", "a b"]);
+    let remove = ["mcp", "remove", "--scope", "user", "a b"];
+    assert_eq!(words(claude_mcp_remove_argv("a b")), remove);
 }
 
 #[test]
-fn claude_mcp_remove_argv_is_pinned() {
-    assert_eq!(
-        claude_mcp_remove_argv("demo"),
-        vec![
-            OsString::from("mcp"),
-            OsString::from("remove"),
-            OsString::from("demo"),
-        ]
-    );
-}
-
-#[test]
-fn claude_mcp_remove_argv_preserves_name_as_single_item() {
-    assert_eq!(
-        claude_mcp_remove_argv("demo server"),
-        vec![
-            OsString::from("mcp"),
-            OsString::from("remove"),
-            OsString::from("demo server"),
-        ]
-    );
-}
-
-#[test]
-fn claude_mcp_add_argv_maps_stdio_transport_with_sorted_env_and_no_separator() {
+fn a_program_is_added_after_a_separator_with_its_variables_in_order() {
     let transport = AgentWrapperMcpAddTransport::Stdio {
         command: vec!["node".to_string()],
-        args: vec!["server.js".to_string(), "--flag".to_string()],
+        args: vec!["server.js".to_string(), "--env".to_string()],
         env: BTreeMap::from([
             ("BETA".to_string(), "two".to_string()),
             ("ALPHA".to_string(), "one".to_string()),
         ]),
     };
-
-    assert_eq!(
-        claude_mcp_add_argv("demo", &transport).expect("stdio transport should map"),
-        vec![
-            OsString::from("mcp"),
-            OsString::from("add"),
-            OsString::from("--transport"),
-            OsString::from("stdio"),
-            OsString::from("--env"),
-            OsString::from("ALPHA=one"),
-            OsString::from("--env"),
-            OsString::from("BETA=two"),
-            OsString::from("demo"),
-            OsString::from("node"),
-            OsString::from("server.js"),
-            OsString::from("--flag"),
-        ]
-    );
+    let expected = "mcp add --scope user --transport stdio --env ALPHA=one --env BETA=two -- demo \
+                    node server.js --env";
+    let added = words(claude_mcp_add_argv("demo", &transport));
+    assert_eq!(added.join(" "), expected);
 }
 
 #[test]
-fn claude_mcp_add_argv_maps_url_transport_without_bearer_env() {
-    let transport = AgentWrapperMcpAddTransport::Url {
-        url: "https://example.test/mcp".to_string(),
-        bearer_token_env_var: None,
+fn a_url_is_added_with_the_name_of_its_token_variable_and_never_the_value() {
+    let add = |bearer_token_env_var| {
+        let transport = AgentWrapperMcpAddTransport::Url {
+            url: "https://example.test/mcp".to_string(),
+            bearer_token_env_var,
+        };
+        words(claude_mcp_add_argv("demo", &transport))
     };
-
-    assert_eq!(
-        claude_mcp_add_argv("demo", &transport).expect("url transport should map"),
-        vec![
-            OsString::from("mcp"),
-            OsString::from("add"),
-            OsString::from("--transport"),
-            OsString::from("http"),
-            OsString::from("demo"),
-            OsString::from("https://example.test/mcp"),
-        ]
-    );
-}
-
-#[test]
-fn claude_mcp_add_argv_rejects_url_transport_with_bearer_env_var() {
-    let transport = AgentWrapperMcpAddTransport::Url {
-        url: "https://example.test/mcp".to_string(),
-        bearer_token_env_var: Some("TOKEN_ENV".to_string()),
-    };
-
-    let err = claude_mcp_add_argv("demo", &transport)
-        .expect_err("url bearer token env var should be rejected");
-
-    match err {
-        AgentWrapperError::InvalidRequest { message } => {
-            assert_eq!(message, PINNED_URL_BEARER_TOKEN_ENV_VAR_UNSUPPORTED);
-        }
-        other => panic!("expected InvalidRequest, got: {other:?}"),
-    }
+    let start = ["mcp", "add", "--scope", "user", "--transport", "http"];
+    let end = ["--", "demo", "https://example.test/mcp"];
+    assert_eq!(add(None), [&start[..], &end].concat());
+    let header = ["--header", "Authorization: Bearer ${TOKEN_ENV}"];
+    let expected = [&start[..], &header, &end].concat();
+    assert_eq!(add(Some("TOKEN_ENV".to_string())), expected);
 }

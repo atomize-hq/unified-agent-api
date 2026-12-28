@@ -22,8 +22,13 @@ mod client;
 mod commands;
 mod error;
 mod home;
+mod interrupt;
+mod leftovers;
+mod mount_points;
 mod process;
 mod process_custody;
+mod stderr_mode;
+mod until_exit;
 pub use process_custody::{
     ClaudeProcessCustody, ClaudeSettlementError, ProcessTerminationObservation,
 };
@@ -31,8 +36,7 @@ mod stream_json;
 pub mod wrapper_coverage_manifest;
 
 pub use builder::ClaudeClientBuilder;
-pub use client::ClaudeClient;
-pub use client::ClaudeSetupTokenSession;
+pub use client::{ClaudeClient, ClaudeSetupTokenSession, InstalledPlugin};
 pub use commands::command::ClaudeCommandRequest;
 pub use commands::doctor::ClaudeDoctorRequest;
 pub use commands::mcp::{
@@ -53,9 +57,8 @@ pub use commands::print::{
 pub use commands::setup_token::ClaudeSetupTokenRequest;
 pub use commands::update::ClaudeUpdateRequest;
 pub use error::{ClaudeCodeError, StreamJsonLineError};
-pub use home::{
-    ClaudeHomeLayout, ClaudeHomeSeedLevel, ClaudeHomeSeedOutcome, ClaudeHomeSeedRequest,
-};
+pub use home::{ClaudeHomeLayout, ClaudeHomeSeedOutcome};
+pub use mount_points::ClaudeMountPoints;
 pub use stream_json::{parse_stream_json_lines, StreamJsonLine, StreamJsonLineOutcome};
 pub use stream_json::{
     ClaudeStreamEvent, ClaudeStreamJsonErrorCode, ClaudeStreamJsonEvent,

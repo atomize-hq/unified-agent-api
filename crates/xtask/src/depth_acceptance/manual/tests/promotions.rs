@@ -12,10 +12,6 @@ pub(super) fn closed() -> Fixture {
     assert!(paths.status.success());
     for path in paths.stdout.split(|b| *b == 0).filter(|p| !p.is_empty()) {
         let path = std::str::from_utf8(path).unwrap();
-        // The generated profile belongs to the enrolled Codex version. This registry enrolls none.
-        if path.starts_with("crates/xtask/data/depth-native-") && path.ends_with(".json") {
-            continue;
-        }
         if !f.root.path().join(path).exists() || path == "cli_manifests/codex/RULES.json" {
             write(f.root.path(), path, fs::read(repo.join(path)).unwrap());
         }

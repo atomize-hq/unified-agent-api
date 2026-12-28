@@ -192,7 +192,8 @@ async fn test_claude_observed_child_wait_retains_actual_signal() {
         .partition(|o| o.process_id.is_some());
     assert!(refused.iter().all(|o| o.status.is_none()));
     assert_eq!(observations.len(), 1);
-    assert_eq!(observations[0].status.unwrap().signal(), Some(9));
+    // The agent is interrupted first, and this program ends then.
+    assert_eq!(observations[0].status.unwrap().signal(), Some(2));
     assert!(observations[0].recovery_status.is_none());
 }
 

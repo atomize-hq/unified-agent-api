@@ -672,8 +672,6 @@ fn unchanged_adequacy_mapping_survives_an_unrelated_source_commit() {
     );
 }
 
-mod native_admission;
-
 #[test]
 fn reporting_checkpoint_substantive_pass_and_failure_remain_conflicts_and_counterexamples() {
     let mut f = Fixture::new();
@@ -696,4 +694,25 @@ fn reporting_checkpoint_substantive_pass_and_failure_remain_conflicts_and_counte
     let verdict = f.evaluate(population).unwrap();
     assert_eq!(verdict.result, DepthResult::Failed);
     assert_eq!(verdict.reason, "qualifying counterexample");
+}
+
+/// The same host confirms the revision-1 receipt, so only the receipt's own form decides here.
+#[test]
+fn a_native_receipt_never_verifies_even_when_the_record_binds_it() {
+    let mut f = Fixture::new();
+    assert_eq!(f.result(), DepthResult::Verified);
+    let population = f.population();
+    let mut native = serde_json::to_value(&f.receipt).unwrap();
+    let body = |id: u64| json!({"id":id, "body_sha256":"b".repeat(64)});
+    native["schema_version"] = json!(2);
+    native["producer"] = json!({"kind":"maintainer_native",
+        "repository":{"id":1, "owner_id":2, "name":"atomize-hq/unified-agent-api"}, "pull_request":3,
+        "registration":body(4), "completion":body(5), "collector":native["producer"]["collector"]});
+    f.selected = save(f.root.path(), "reports/receipt.json", &native);
+    f.current.record.execution.as_mut().unwrap().results[0].evidence = vec![f.selected.clone()];
+    reseal(&mut f.current.record);
+    git(f.root.path(), &["add", "."]);
+    let verdict = f.evaluate(population).unwrap();
+    assert_eq!(verdict.result, DepthResult::Unverified);
+    assert_eq!(verdict.reason, "nothing confirms native evidence any more");
 }

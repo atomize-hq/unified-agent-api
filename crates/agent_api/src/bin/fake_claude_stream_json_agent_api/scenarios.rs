@@ -6,16 +6,19 @@ use std::{
 };
 
 use crate::fixtures::{
-    first_nonempty_line, ASSISTANT_MESSAGE_TEXT, STREAM_EVENT_INPUT_JSON_DELTA,
-    STREAM_EVENT_TOOL_RESULT_START, STREAM_EVENT_TOOL_USE_START, SYSTEM_INIT, USER_MESSAGE,
+    first_nonempty_line, ASSISTANT_MESSAGE_TEXT, ASSISTANT_MESSAGE_TOOL_USE,
+    STREAM_EVENT_INPUT_JSON_DELTA, SYSTEM_INIT, USER_MESSAGE, USER_MESSAGE_TOOL_RESULT,
 };
 use crate::support::{
-    assert_add_dirs, contains_ordered_subsequence, env_is_true, exit_add_dirs_runtime_rejection,
-    fail, has_flag, has_flag_value, maybe_assert_cwd, maybe_assert_flag_presence,
-    maybe_assert_model_mapping, maybe_log_invocation, maybe_write_env_snapshot, require,
-    selector_assertion_subsequence, write_line, write_result_error_with_message,
-    write_result_error_with_stderr_detail,
+    answer_question, assert_add_dirs, contains_ordered_subsequence, env_is_true,
+    exit_add_dirs_runtime_rejection, fail, has_flag, has_flag_value, maybe_assert_cwd,
+    maybe_assert_flag_presence, maybe_assert_model_mapping, maybe_log_invocation,
+    maybe_write_env_snapshot, permission_mode, require, selector_assertion_subsequence, write_line,
+    write_refused_request, write_result_error, write_result_success,
 };
+
+/// The program puts the id behind it.
+const NO_CONVERSATION: &str = "No conversation found with session ID: ";
 
 enum ScenarioKind {
     Assert {
@@ -29,12 +32,6 @@ enum ScenarioKind {
     RuntimeRejection {
         tail: Vec<String>,
         missing_subsequence_message: &'static str,
-    },
-    DetailedResultError {
-        tail: Vec<String>,
-        missing_subsequence_message: &'static str,
-        result_message: &'static str,
-        detail_stderr: &'static str,
     },
     TerminalError {
         required_subsequence: Vec<String>,
@@ -51,6 +48,15 @@ pub(crate) fn run(args: Vec<String>) -> io::Result<()> {
     }
 
     let mut out = io::stdout().lock();
+    if args.get(1).map(String::as_str) == Some("plugin") {
+        maybe_log_invocation("plugins");
+        let plugins = env::var("FAKE_CLAUDE_PLUGINS").unwrap_or_else(|_| "[]".into());
+        return write_line(&mut out, &plugins);
+    }
+    if has_flag_value(&args, "--input-format", "stream-json") {
+        maybe_log_invocation("question");
+        return answer_question(&args, &mut out);
+    }
     if has_flag(&args, "--print") {
         prepare_print_invocation(&args, &mut out);
     }
@@ -91,10 +97,11 @@ fn prepare_print_invocation(args: &[String], out: &mut dyn Write) {
         fail(out, "assertion failed: --print should not be spawned");
     }
 
-    if !has_flag_value(args, "--permission-mode", "bypassPermissions") {
+    let mode = permission_mode(args);
+    if !has_flag_value(args, "--permission-mode", mode) {
         fail(
             out,
-            "assertion failed: missing --permission-mode bypassPermissions",
+            &format!("assertion failed: missing --permission-mode {mode}"),
         );
     }
 
@@ -124,7 +131,10 @@ fn dispatch_scenario(scenario: &str, args: &[String], out: &mut dyn Write) -> io
         ScenarioKind::Assert {
             tail,
             missing_subsequence_message,
-        } => handle_assert(out, args, init, &tail, missing_subsequence_message),
+        } => {
+            handle_assert(out, args, init, &tail, missing_subsequence_message)?;
+            write_result_success(out, "")
+        }
         ScenarioKind::ModelRuntimeRejectionAfterInit {
             tail,
             missing_subsequence_message,
@@ -133,20 +143,6 @@ fn dispatch_scenario(scenario: &str, args: &[String], out: &mut dyn Write) -> io
             tail,
             missing_subsequence_message,
         } => handle_runtime_rejection(out, args, init, &tail, missing_subsequence_message),
-        ScenarioKind::DetailedResultError {
-            tail,
-            missing_subsequence_message,
-            result_message,
-            detail_stderr,
-        } => handle_detailed_result_error(
-            out,
-            args,
-            init,
-            &tail,
-            missing_subsequence_message,
-            result_message,
-            detail_stderr,
-        ),
         ScenarioKind::TerminalError {
             required_subsequence,
             missing_subsequence_message,
@@ -164,7 +160,7 @@ fn dispatch_scenario(scenario: &str, args: &[String], out: &mut dyn Write) -> io
             write_line(out, &format!("{init}\n"))?;
             thread::sleep(Duration::from_millis(250));
             write_line(out, &format!("{user}\n"))?;
-            Ok(())
+            write_result_success(out, "")
         }
     }
 }
@@ -264,34 +260,6 @@ fn scenario_kind(scenario: &str) -> ScenarioKind {
             ],
             missing_subsequence_message: "assertion failed: missing resume(id) argv subsequence",
         },
-        "add_dirs_runtime_rejection_nested_detail_trap" => ScenarioKind::DetailedResultError {
-            tail: vec![
-                "--verbose".to_string(),
-                require("FAKE_CLAUDE_EXPECT_PROMPT"),
-            ],
-            missing_subsequence_message: "assertion failed: missing fresh argv subsequence",
-            result_message: "other failure",
-            detail_stderr: "add_dirs rejected by runtime",
-        },
-        "add_dirs_runtime_rejection_resume_id_not_found_detail_trap" => {
-            ScenarioKind::DetailedResultError {
-                tail: vec![
-                    "--resume".to_string(),
-                    require("FAKE_CLAUDE_EXPECT_RESUME_ID"),
-                    "--verbose".to_string(),
-                    require("FAKE_CLAUDE_EXPECT_PROMPT"),
-                ],
-                missing_subsequence_message:
-                    "assertion failed: missing resume(id) argv subsequence",
-                result_message: "add_dirs rejected by runtime",
-                detail_stderr: "session not found",
-            }
-        }
-        "fork_last_not_found" => ScenarioKind::TerminalError {
-            required_subsequence: vec!["--continue".to_string(), "--fork-session".to_string()],
-            missing_subsequence_message: "assertion failed: missing --continue --fork-session",
-            result_message: "no session found",
-        },
         "fork_id_not_found" => ScenarioKind::TerminalError {
             required_subsequence: vec![
                 "--fork-session".to_string(),
@@ -299,7 +267,7 @@ fn scenario_kind(scenario: &str) -> ScenarioKind {
                 require("FAKE_CLAUDE_EXPECT_RESUME_ID"),
             ],
             missing_subsequence_message: "assertion failed: missing --fork-session --resume <ID>",
-            result_message: "session not found",
+            result_message: NO_CONVERSATION,
         },
         "fork_last_generic_error" => ScenarioKind::TerminalError {
             required_subsequence: vec!["--continue".to_string(), "--fork-session".to_string()],
@@ -315,18 +283,13 @@ fn scenario_kind(scenario: &str) -> ScenarioKind {
             missing_subsequence_message: "assertion failed: missing --fork-session --resume <ID>",
             result_message: "permission denied",
         },
-        "resume_last_not_found" => ScenarioKind::TerminalError {
-            required_subsequence: vec!["--continue".to_string()],
-            missing_subsequence_message: "assertion failed: missing --continue",
-            result_message: "no session found",
-        },
         "resume_id_not_found" => ScenarioKind::TerminalError {
             required_subsequence: vec![
                 "--resume".to_string(),
                 require("FAKE_CLAUDE_EXPECT_RESUME_ID"),
             ],
             missing_subsequence_message: "assertion failed: missing --resume <ID>",
-            result_message: "session not found",
+            result_message: NO_CONVERSATION,
         },
         "resume_last_generic_error" => ScenarioKind::TerminalError {
             required_subsequence: vec!["--continue".to_string()],
@@ -350,7 +313,7 @@ fn scenario_kind(scenario: &str) -> ScenarioKind {
             result_message: "file not found",
         },
         "block_until_killed" => ScenarioKind::StreamOnly("block_until_killed"),
-        "single_event_then_exit" => ScenarioKind::StreamOnly("single_event_then_exit"),
+        "single_result_then_exit" => ScenarioKind::StreamOnly("single_result_then_exit"),
         "two_events_long_delay" => ScenarioKind::StreamOnly("two_events_long_delay"),
         "final_text_and_tools" => ScenarioKind::StreamOnly("final_text_and_tools"),
         "claude_home_env_snapshot" => ScenarioKind::StreamOnly("claude_home_env_snapshot"),
@@ -369,7 +332,7 @@ fn handle_assert(
     assert_prompt_and_verbose(args, out, &expected_prompt);
 
     let tail_refs: Vec<_> = tail.iter().map(String::as_str).collect();
-    let subseq = selector_assertion_subsequence(&tail_refs);
+    let subseq = selector_assertion_subsequence(permission_mode(args), &tail_refs);
     let subseq_refs: Vec<_> = subseq.iter().map(String::as_str).collect();
     if !contains_ordered_subsequence(args, &subseq_refs) {
         fail(out, missing_subsequence_message);
@@ -407,21 +370,7 @@ fn handle_model_runtime_rejection(
         }
     }
 
-    write_result_error_with_stderr_detail(out, "model rejected by runtime", &detail)?;
-    std::process::exit(1);
-}
-
-fn handle_detailed_result_error(
-    out: &mut dyn Write,
-    args: &[String],
-    init: &str,
-    tail: &[String],
-    missing_subsequence_message: &str,
-    result_message: &str,
-    detail_stderr: &str,
-) -> io::Result<()> {
-    handle_assert(out, args, init, tail, missing_subsequence_message)?;
-    write_result_error_with_stderr_detail(out, result_message, detail_stderr)?;
+    write_refused_request(out, "model_not_found", &detail)?;
     std::process::exit(1);
 }
 
@@ -441,8 +390,14 @@ fn handle_terminal_error(
         fail(out, missing_subsequence_message);
     }
 
-    write_line(out, &format!("{init}\n"))?;
-    write_result_error_with_message(out, result_message)?;
+    // A session that is not there never begins, so there is no init.
+    if result_message == NO_CONVERSATION {
+        let id = require("FAKE_CLAUDE_EXPECT_RESUME_ID");
+        write_result_error(out, &[&format!("{result_message}{id}")])?;
+    } else {
+        write_line(out, &format!("{init}\n"))?;
+        write_result_error(out, &[result_message])?;
+    }
     std::process::exit(1);
 }
 
@@ -454,25 +409,22 @@ fn handle_stream_only(out: &mut dyn Write, init: &str, user: &str, kind: &str) -
                 thread::sleep(Duration::from_secs(1));
             }
         }
-        "single_event_then_exit" => write_line(out, &format!("{init}\n")),
+        "single_result_then_exit" => write_result_success(out, "hello"),
         "two_events_long_delay" => {
             write_line(out, &format!("{init}\n"))?;
             thread::sleep(Duration::from_millis(2000));
             write_line(out, &format!("{user}\n"))?;
-            Ok(())
+            write_result_success(out, "")
         }
         "final_text_and_tools" => {
-            let tool_use_start = first_nonempty_line(STREAM_EVENT_TOOL_USE_START);
-            let input_json_delta = first_nonempty_line(STREAM_EVENT_INPUT_JSON_DELTA);
-            let tool_result_start = first_nonempty_line(STREAM_EVENT_TOOL_RESULT_START);
             let assistant_text = first_nonempty_line(ASSISTANT_MESSAGE_TEXT);
 
             write_line(out, &format!("{init}\n"))?;
-            write_line(out, &format!("{tool_use_start}\n"))?;
-            write_line(out, &format!("{input_json_delta}\n"))?;
-            write_line(out, &format!("{tool_result_start}\n"))?;
+            write_line(out, STREAM_EVENT_INPUT_JSON_DELTA)?;
+            write_line(out, ASSISTANT_MESSAGE_TOOL_USE)?;
+            write_line(out, USER_MESSAGE_TOOL_RESULT)?;
             write_line(out, &format!("{assistant_text}\n"))?;
-            Ok(())
+            write_result_success(out, "hello")
         }
         "claude_home_env_snapshot" => {
             maybe_write_env_snapshot();
@@ -480,7 +432,7 @@ fn handle_stream_only(out: &mut dyn Write, init: &str, user: &str, kind: &str) -
 
             write_line(out, &format!("{init}\n"))?;
             write_line(out, &format!("{assistant_text}\n"))?;
-            Ok(())
+            write_result_success(out, "hello")
         }
         other => panic!("unknown stream-only scenario: {other}"),
     }

@@ -121,7 +121,7 @@ async fn codex_mcp_timeout_returns_backend_error_without_leaking_partial_output(
             &kind,
             AgentWrapperMcpListRequest {
                 context: AgentWrapperMcpCommandContext {
-                    timeout: Some(Duration::from_millis(50)),
+                    timeout: Some(Duration::from_millis(500)),
                     ..Default::default()
                 },
             },
@@ -615,13 +615,16 @@ fn codex_config_env(
 
 fn backend_error_message(err: AgentWrapperError) -> String {
     match err {
-        AgentWrapperError::Backend { message } => message,
+        AgentWrapperError::Backend { message, .. } => message,
         other => panic!("expected Backend error, got {other:?}"),
     }
 }
 
 fn codex_mcp_supported() -> bool {
-    cfg!(all(target_os = "linux", target_arch = "x86_64"))
+    cfg!(any(
+        all(target_os = "linux", target_arch = "x86_64"),
+        all(target_os = "macos", target_arch = "aarch64")
+    ))
 }
 
 fn platform_binary_name(base: &str) -> String {

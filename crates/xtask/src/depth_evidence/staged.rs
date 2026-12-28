@@ -153,18 +153,11 @@ pub(crate) fn stage(
     stage_answer(candidate, assembly.map(Into::into), target)
 }
 
-/// Production's host side: the caller's own packet, source-owned profile and GitHub. Until a live
-/// attempt is signed off the executor is served that reason, and E stays absent.
-pub(crate) fn stage_production(
-    caller: &Path,
-    candidate: &Path,
-    target: &Target,
-) -> Result<Staged, String> {
-    stage_answer(
-        candidate,
-        super::verdict::production_native_assembly(caller),
-        target,
-    )
+/// Production's host side. No production evidence can be collected any more, so the executor is served
+/// that reason and E stays absent.
+pub(crate) fn stage_production(candidate: &Path, target: &Target) -> Result<Staged, String> {
+    let reason = "no production evidence: the live Codex proof was removed";
+    stage_answer(candidate, Err(reason.into()), target)
 }
 
 fn stage_answer(

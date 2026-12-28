@@ -126,16 +126,11 @@ Unknown inner `raw["event"]["type"]` strings are allowed and MUST still yield `S
 For `type == "result"`:
 
 - `raw["subtype"]` MUST be a string; otherwise `TypedParse`.
-- subtype MUST be `"success"` or `"error"`; otherwise `TypedParse`.
-
-Optional cross-check:
-
 - If `raw["is_error"]` is present, it MUST be boolean; otherwise `TypedParse`.
-- If present and inconsistent with subtype, parser MUST return `Normalize`:
-  - subtype `"success"` with `is_error==true` → `Normalize`
-  - subtype `"error"` with `is_error==false` → `Normalize`
-
-`Normalize` MUST NOT be emitted for any other condition in v1.
+- subtype `"success"` without `is_error==true` → `ResultSuccess`.
+- Everything else → `ResultError`. That includes subtype `"success"` with `is_error==true`, which is how
+  Claude Code 2.1.274 reports a refusal of the model provider, and any other subtype, such as
+  `"error_during_execution"` and `"error_max_turns"`: a subtype nobody knows MUST NOT pass as a success.
 
 ## Error taxonomy (normative)
 
@@ -143,7 +138,6 @@ Optional cross-check:
 
 - `JsonParse` (invalid JSON in `parse_line`)
 - `TypedParse` (required path missing/invalid for a known variant)
-- `Normalize` (result subtype cross-check inconsistency only)
 - `Unknown` (reserved; not required in v1)
 
 ### Redaction (normative)
@@ -156,7 +150,7 @@ Let a logical line `L` parse as JSON value `V`. Then:
 
 - If `parse_line(L)` returns `Ok(Some(E))`, `parse_json(&V)` MUST return `Ok(Some(E))` with the same
   variant and extracted fields.
-- If `parse_line(L)` returns `Err` with `code` in `{TypedParse, Normalize}`, then `parse_json(&V)`
+- If `parse_line(L)` returns `Err` with `code` `TypedParse`, then `parse_json(&V)`
   MUST return `Err` with the same `code` and the same invariant decision.
 - `parse_json` MUST NOT emit `JsonParse` (JSON parsing already occurred).
 
@@ -167,7 +161,7 @@ corpus used for `parse_line`, asserting identical outcomes:
 
 - For each fixture line that parses successfully, `parse_json` MUST return the same event variant
   with the same extracted fields as `parse_line`.
-- For each fixture line that yields `TypedParse` or `Normalize` via `parse_line`, `parse_json`
+- For each fixture line that yields `TypedParse` via `parse_line`, `parse_json`
   MUST return the same error `code`.
 
 The intent is to lock down `parse_json` as a peer API, not a best-effort helper.

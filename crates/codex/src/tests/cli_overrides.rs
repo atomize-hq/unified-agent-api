@@ -265,9 +265,7 @@ fn cli_override_args_apply_safety_precedence() {
         .iter()
         .map(|value| value.to_string_lossy().into_owned())
         .collect();
-    assert!(args.contains(&"--full-auto".to_string()));
-    assert!(args.contains(&"--search".to_string()));
-    assert!(!args.contains(&"--ask-for-approval".to_string()));
+    assert_eq!(args, ["--sandbox", "workspace-write", "--search"]);
 
     resolved.approval_policy = Some(ApprovalPolicy::OnRequest);
     let args_with_policy = cli_override_args(&resolved, true);
@@ -275,7 +273,7 @@ fn cli_override_args_apply_safety_precedence() {
         .iter()
         .map(|value| value.to_string_lossy().into_owned())
         .collect();
-    assert!(!args_with_policy.contains(&"--full-auto".to_string()));
+    assert!(!args_with_policy.contains(&"--sandbox".to_string()));
     assert!(args_with_policy.contains(&"--ask-for-approval".to_string()));
 
     let resolved = ResolvedCliOverrides {
@@ -447,12 +445,29 @@ fi
     let _ = stream_all.events.collect::<Vec<_>>().await;
     stream_all.completion.await.unwrap();
 
+    let mut request_fork = ForkRequest::new("source-id").prompt("and then");
+    request_fork.overrides.cd = Some(request_cd.clone());
+    let stream_fork = client.stream_fork(request_fork).await.unwrap();
+    let _ = stream_fork.events.collect::<Vec<_>>().await;
+    stream_fork.completion.await.unwrap();
+
     let logged: Vec<_> = std_fs::read_to_string(&log_path)
         .unwrap()
         .lines()
         .map(str::to_string)
         .collect();
-    assert!(logged.len() >= 2);
+    assert_eq!(logged.len(), 3);
+
+    assert!(logged[2].ends_with(" fork source-id -"), "{}", logged[2]);
+    for option in [
+        "--search",
+        "resume_hint=enabled",
+        "--ask-for-approval",
+        "--sandbox",
+    ] {
+        assert!(logged[2].contains(option), "{option}: {}", logged[2]);
+    }
+    assert!(logged[2].contains(&request_cd.display().to_string()));
 
     assert!(logged[0].contains("--last"));
     assert!(logged[0].contains("--search"));

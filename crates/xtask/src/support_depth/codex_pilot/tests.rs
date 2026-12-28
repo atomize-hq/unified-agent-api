@@ -223,10 +223,8 @@ fn production_declaration_keeps_one_interpretation_from_freeze_to_promotion() {
     // The maintainer's ordered steps, then the executor's rules inside the rendered prompt.
     assert_eq!(handoff.matches("\n## Support depth\n").count(), 2);
     let steps = [
-        "depth-native-profile --executor-login",
-        "depth-native-collect --live --register",
-        "--codex-home DEDICATED_HOME",
-        "depth-native-prepare-finish --attempt",
+        "Decide every row in the record's `obligations.classification_required`",
+        "every obligation\n   reads `unverified` and closeout refuses",
     ];
     let told = steps.map(|step| handoff.find(step).expect(step));
     assert!(told.windows(2).all(|two| two[0] < two[1]), "{told:?}");

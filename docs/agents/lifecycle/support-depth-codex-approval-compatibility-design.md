@@ -1,5 +1,8 @@
 # Native Codex approvals through UAA
 
+> **Removed on 2026-12-25.** Codex runs only through `codex exec`, where nothing can answer an approval
+> question. The interactive app-server client this page describes is gone too. This page stays as history.
+
 Status: implementation approved, 2026-10-26. The maintainer selected native compatibility:
 UAA transports supported Codex configuration and interactions; consuming applications choose
 policy, decisions and presentation. This supersedes the proposed blanket refusal of explicit

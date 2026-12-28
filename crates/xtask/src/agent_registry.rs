@@ -275,10 +275,9 @@ impl AgentRegistryEntry {
         ensure_has_prefix("manifest_root", &self.manifest_root, MANIFEST_ROOT_PREFIX)?;
         self.scaffold_lib_name()?;
 
-        let canonical_targets =
-            validate_non_empty_string_array("canonical_targets", &self.canonical_targets)?;
+        validate_non_empty_string_array("canonical_targets", &self.canonical_targets)?;
         self.wrapper_coverage.validate()?;
-        self.capability_declaration.validate(&canonical_targets)?;
+        self.capability_declaration.validate()?;
         self.publication.validate(self)?;
         self.release.validate()?;
         self.scaffold.validate()?;
@@ -325,7 +324,7 @@ pub struct CapabilityDeclaration {
 }
 
 impl CapabilityDeclaration {
-    fn validate(&self, canonical_targets: &BTreeSet<&str>) -> Result<(), AgentRegistryError> {
+    fn validate(&self) -> Result<(), AgentRegistryError> {
         validate_string_array("capability_declaration.always_on", &self.always_on)?;
         validate_string_array(
             "capability_declaration.backend_extensions",
@@ -333,10 +332,10 @@ impl CapabilityDeclaration {
         )?;
 
         for entry in &self.target_gated {
-            entry.validate(canonical_targets)?;
+            entry.validate()?;
         }
         for entry in &self.config_gated {
-            entry.validate(canonical_targets)?;
+            entry.validate()?;
         }
 
         Ok(())
@@ -351,16 +350,12 @@ pub struct TargetGatedCapability {
 }
 
 impl TargetGatedCapability {
-    fn validate(&self, canonical_targets: &BTreeSet<&str>) -> Result<(), AgentRegistryError> {
+    fn validate(&self) -> Result<(), AgentRegistryError> {
         validate_non_empty_scalar(
             "capability_declaration.target_gated.capability_id",
             &self.capability_id,
         )?;
-        validate_gate_targets(
-            "capability_declaration.target_gated.targets",
-            &self.targets,
-            canonical_targets,
-        )?;
+        validate_gate_targets("capability_declaration.target_gated.targets", &self.targets)?;
         Ok(())
     }
 }
@@ -374,7 +369,7 @@ pub struct ConfigGatedCapability {
 }
 
 impl ConfigGatedCapability {
-    fn validate(&self, canonical_targets: &BTreeSet<&str>) -> Result<(), AgentRegistryError> {
+    fn validate(&self) -> Result<(), AgentRegistryError> {
         validate_non_empty_scalar(
             "capability_declaration.config_gated.capability_id",
             &self.capability_id,
@@ -389,11 +384,7 @@ impl ConfigGatedCapability {
         )
         .map_err(AgentRegistryError::Validation)?;
         if let Some(targets) = &self.targets {
-            validate_gate_targets(
-                "capability_declaration.config_gated.targets",
-                targets,
-                canonical_targets,
-            )?;
+            validate_gate_targets("capability_declaration.config_gated.targets", targets)?;
         }
         Ok(())
     }
@@ -765,11 +756,8 @@ fn validate_string_array(field_name: &str, values: &[String]) -> Result<(), Agen
     Ok(())
 }
 
-fn validate_gate_targets(
-    field_name: &str,
-    targets: &[String],
-    canonical_targets: &BTreeSet<&str>,
-) -> Result<(), AgentRegistryError> {
+/// Which targets exist is for `runtime_advertising::projection::host_for_target` to say.
+fn validate_gate_targets(field_name: &str, targets: &[String]) -> Result<(), AgentRegistryError> {
     if targets.is_empty() {
         return Err(AgentRegistryError::Validation(format!(
             "{field_name} must contain at least one target"
@@ -782,11 +770,6 @@ fn validate_gate_targets(
         if !seen.insert(target.as_str()) {
             return Err(AgentRegistryError::Validation(format!(
                 "{field_name} contains duplicate target `{target}`"
-            )));
-        }
-        if !canonical_targets.contains(target.as_str()) {
-            return Err(AgentRegistryError::Validation(format!(
-                "{field_name} references undeclared canonical target `{target}`"
             )));
         }
     }

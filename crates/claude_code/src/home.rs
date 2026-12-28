@@ -5,11 +5,11 @@ use std::{
 
 use crate::ClaudeCodeError;
 
-/// Wrapper-managed "home" layout for Claude Code CLI state.
+pub(crate) const CONFIG_DIR_ENV: &str = "CLAUDE_CONFIG_DIR";
+
+/// The folder that holds Claude Code's settings, sign-in and sessions.
 ///
-/// This is similar in spirit to Codex's `CODEX_HOME`: callers can point the wrapper at an
-/// application-scoped directory and have the Claude CLI write config/cache/data beneath it
-/// by overriding environment variables (`HOME` + `XDG_*`, and Windows equivalents).
+/// The CLI knows it as `CLAUDE_CONFIG_DIR`. Without one it uses `~/.claude` and `~/.claude.json`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ClaudeHomeLayout {
     root: PathBuf,
@@ -24,98 +24,31 @@ impl ClaudeHomeLayout {
         self.root.as_path()
     }
 
-    pub fn xdg_config_home(&self) -> PathBuf {
-        self.root.join(".config")
-    }
-
-    pub fn xdg_data_home(&self) -> PathBuf {
-        self.root.join(".local").join("share")
-    }
-
-    pub fn xdg_cache_home(&self) -> PathBuf {
-        self.root.join(".cache")
-    }
-
-    #[cfg(windows)]
-    pub fn userprofile_dir(&self) -> PathBuf {
-        self.root.clone()
-    }
-
-    #[cfg(windows)]
-    pub fn appdata_dir(&self) -> PathBuf {
-        self.root.join("AppData").join("Roaming")
-    }
-
-    #[cfg(windows)]
-    pub fn localappdata_dir(&self) -> PathBuf {
-        self.root.join("AppData").join("Local")
-    }
-
     pub fn materialize(&self, create_dirs: bool) -> Result<(), ClaudeCodeError> {
         if !create_dirs {
             return Ok(());
         }
-
-        for path in [
-            self.root.as_path(),
-            self.xdg_config_home().as_path(),
-            self.xdg_data_home().as_path(),
-            self.xdg_cache_home().as_path(),
-        ] {
-            fs::create_dir_all(path).map_err(|source| ClaudeCodeError::PrepareClaudeHome {
-                path: path.to_path_buf(),
-                source,
-            })?;
-        }
-
-        #[cfg(windows)]
-        for path in [self.appdata_dir(), self.localappdata_dir()] {
-            fs::create_dir_all(&path).map_err(|source| ClaudeCodeError::PrepareClaudeHome {
-                path: path.to_path_buf(),
-                source,
-            })?;
-        }
-
-        Ok(())
+        fs::create_dir_all(&self.root).map_err(|source| ClaudeCodeError::PrepareClaudeHome {
+            path: self.root.clone(),
+            source,
+        })
     }
 
+    /// Copies the user's settings and plugins from below their home folder.
     pub fn seed_from_user_home(
         &self,
         seed_home: &Path,
-        level: ClaudeHomeSeedLevel,
     ) -> Result<ClaudeHomeSeedOutcome, ClaudeCodeError> {
         let mut outcome = ClaudeHomeSeedOutcome::default();
-
-        match level {
-            ClaudeHomeSeedLevel::MinimalAuth => {
-                seed_minimal(seed_home, self.root(), &mut outcome)?;
-            }
-            ClaudeHomeSeedLevel::FullProfile => {
-                seed_minimal(seed_home, self.root(), &mut outcome)?;
-                seed_full_profile(seed_home, self.root(), &mut outcome)?;
-            }
-        }
-
+        seed_minimal(seed_home, self.root(), &mut outcome)?;
         Ok(outcome)
     }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ClaudeHomeSeedLevel {
-    MinimalAuth,
-    FullProfile,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ClaudeHomeSeedOutcome {
     pub copied_paths: Vec<PathBuf>,
     pub skipped_paths: Vec<PathBuf>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ClaudeHomeSeedRequest {
-    pub seed_user_home: PathBuf,
-    pub level: ClaudeHomeSeedLevel,
 }
 
 fn seed_minimal(
@@ -130,11 +63,11 @@ fn seed_minimal(
         ),
         (
             seed_home.join(".claude").join("settings.json"),
-            target_home.join(".claude").join("settings.json"),
+            target_home.join("settings.json"),
         ),
         (
             seed_home.join(".claude").join("settings.local.json"),
-            target_home.join(".claude").join("settings.local.json"),
+            target_home.join("settings.local.json"),
         ),
     ];
 
@@ -144,78 +77,10 @@ fn seed_minimal(
 
     copy_dir_if_exists(
         &seed_home.join(".claude").join("plugins"),
-        &target_home.join(".claude").join("plugins"),
+        &target_home.join("plugins"),
         outcome,
     )?;
 
-    Ok(())
-}
-
-#[cfg(target_os = "macos")]
-fn seed_full_profile(
-    seed_home: &Path,
-    target_home: &Path,
-    outcome: &mut ClaudeHomeSeedOutcome,
-) -> Result<(), ClaudeCodeError> {
-    copy_dir_if_exists(
-        &seed_home
-            .join("Library")
-            .join("Application Support")
-            .join("Claude"),
-        &target_home
-            .join("Library")
-            .join("Application Support")
-            .join("Claude"),
-        outcome,
-    )?;
-    Ok(())
-}
-
-#[cfg(windows)]
-fn seed_full_profile(
-    seed_home: &Path,
-    target_home: &Path,
-    outcome: &mut ClaudeHomeSeedOutcome,
-) -> Result<(), ClaudeCodeError> {
-    copy_dir_if_exists(
-        &seed_home.join("AppData").join("Roaming").join("Claude"),
-        &target_home.join("AppData").join("Roaming").join("Claude"),
-        outcome,
-    )?;
-    copy_dir_if_exists(
-        &seed_home.join("AppData").join("Local").join("Claude"),
-        &target_home.join("AppData").join("Local").join("Claude"),
-        outcome,
-    )?;
-    Ok(())
-}
-
-#[cfg(all(unix, not(target_os = "macos")))]
-fn seed_full_profile(
-    seed_home: &Path,
-    target_home: &Path,
-    outcome: &mut ClaudeHomeSeedOutcome,
-) -> Result<(), ClaudeCodeError> {
-    copy_dir_if_exists(
-        &seed_home.join(".config").join("claude"),
-        &target_home.join(".config").join("claude"),
-        outcome,
-    )?;
-    copy_dir_if_exists(
-        &seed_home.join(".local").join("share").join("claude"),
-        &target_home.join(".local").join("share").join("claude"),
-        outcome,
-    )?;
-    Ok(())
-}
-
-#[cfg(not(any(target_os = "macos", windows, all(unix, not(target_os = "macos")))))]
-fn seed_full_profile(
-    seed_home: &Path,
-    target_home: &Path,
-    outcome: &mut ClaudeHomeSeedOutcome,
-) -> Result<(), ClaudeCodeError> {
-    let _ = (seed_home, target_home, outcome);
     Ok(())
 }
 

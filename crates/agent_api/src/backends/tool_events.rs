@@ -1,0 +1,146 @@
+//! The one shape in which every agent reports a tool call.
+use serde_json::Value;
+
+use crate::{AgentWrapperEvent, AgentWrapperEventKind, AgentWrapperKind};
+
+pub(super) const TOOLS_FACET_SCHEMA: &str = "agent_api.tools.structured.v1";
+
+/// In bytes, so that a name never costs an event its data.
+const LONGEST_TOOL_NAME: usize = 256;
+const UNUSUAL_NAME: &str = "(unusual name)";
+
+/// The words of the shared API. Not every agent has a use for all of them.
+#[allow(dead_code)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(super) enum ToolPhase {
+    Start,
+    Delta,
+    Complete,
+    Fail,
+}
+
+/// How a call stands. Not every agent has a use for all of them.
+#[allow(dead_code)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(super) enum ToolStatus {
+    Running,
+    Completed,
+    Failed,
+    Unknown,
+}
+
+#[derive(Copy, Clone, Debug, Default)]
+pub(super) struct ToolBytes {
+    pub(super) stdout: usize,
+    pub(super) stderr: usize,
+    pub(super) diff: usize,
+    pub(super) result: usize,
+}
+
+/// What one event says about one tool call.
+pub(super) struct ToolEvent<'a> {
+    pub(super) agent: &'static str,
+    /// The same in every event of one call.
+    pub(super) item_id: Option<&'a str>,
+    pub(super) thread_id: Option<&'a str>,
+    pub(super) turn_id: Option<&'a str>,
+    pub(super) kind: &'a str,
+    pub(super) name: Option<String>,
+    pub(super) phase: ToolPhase,
+    pub(super) status: ToolStatus,
+    pub(super) exit_code: Option<i64>,
+    pub(super) bytes: ToolBytes,
+}
+
+impl ToolEvent<'_> {
+    pub(super) fn into_event(self) -> AgentWrapperEvent {
+        let kind = match self.phase {
+            ToolPhase::Start | ToolPhase::Delta => AgentWrapperEventKind::ToolCall,
+            ToolPhase::Complete | ToolPhase::Fail => AgentWrapperEventKind::ToolResult,
+        };
+        AgentWrapperEvent {
+            agent_kind: AgentWrapperKind(self.agent.to_string()),
+            kind,
+            channel: Some("tool".to_string()),
+            text: None,
+            message: None,
+            data: Some(self.facet()),
+        }
+    }
+
+    pub(super) fn facet(&self) -> Value {
+        let phase = match self.phase {
+            ToolPhase::Start => "start",
+            ToolPhase::Delta => "delta",
+            ToolPhase::Complete => "complete",
+            ToolPhase::Fail => "fail",
+        };
+        let status = match self.status {
+            ToolStatus::Running => "running",
+            ToolStatus::Completed => "completed",
+            ToolStatus::Failed => "failed",
+            ToolStatus::Unknown => "unknown",
+        };
+        serde_json::json!({
+            "schema": TOOLS_FACET_SCHEMA,
+            "tool": {
+                "backend_item_id": self.item_id,
+                "thread_id": self.thread_id,
+                "turn_id": self.turn_id,
+                "kind": self.kind,
+                "phase": phase,
+                "status": status,
+                "exit_code": self.exit_code,
+                "bytes": {
+                    "stdout": self.bytes.stdout,
+                    "stderr": self.bytes.stderr,
+                    "diff": self.bytes.diff,
+                    "result": self.bytes.result
+                },
+                "tool_name": self.name.as_deref().map(bounded_name),
+                "tool_use_id": self.item_id
+            }
+        })
+    }
+}
+
+/// A name comes from outside, so one that is no name is replaced as a whole. Real ones can hold dots,
+/// hyphens and slashes.
+fn bounded_name(name: &str) -> &str {
+    let fits = !name.is_empty() && name.len() <= LONGEST_TOOL_NAME;
+    if fits && !name.chars().any(char::is_control) {
+        name
+    } else {
+        UNUSUAL_NAME
+    }
+}
+
+pub(super) fn json_bytes(value: Option<&Value>) -> usize {
+    let value = value.filter(|value| !value.is_null());
+    value.map_or(0, |value| {
+        serde_json::to_vec(value).map_or(0, |bytes| bytes.len())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_bounded() {
+        assert_eq!(bounded_name("shell"), "shell");
+        for name in ["mcp__my.server-1__files/read", "mcp__büro__suche"] {
+            assert_eq!(bounded_name(name), name);
+        }
+        let longest = "a".repeat(LONGEST_TOOL_NAME);
+        assert_eq!(bounded_name(&longest), longest);
+        for name in [
+            &format!("mcp__notes__{longest}"),
+            "",
+            "two\nlines",
+            "\u{1b}[31mred",
+        ] {
+            assert_eq!(bounded_name(name), UNUSUAL_NAME, "{name:?}");
+        }
+    }
+}

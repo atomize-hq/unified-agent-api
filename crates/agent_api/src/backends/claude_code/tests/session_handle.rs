@@ -67,7 +67,8 @@ fn claude_completion_attaches_handle_facet_when_id_is_known() {
         .map_completion(super::super::harness::ClaudeBackendCompletion {
             status: success_exit_status(),
             final_text: None,
-            backend_error_message: None,
+            usage: None,
+            failure: None,
         })
         .expect("completion maps");
 
@@ -106,7 +107,8 @@ fn claude_whitespace_session_id_is_treated_as_unknown() {
         .map_completion(super::super::harness::ClaudeBackendCompletion {
             status: success_exit_status(),
             final_text: None,
-            backend_error_message: None,
+            usage: None,
+            failure: None,
         })
         .expect("completion maps");
     assert!(completion.data.is_none());
@@ -145,8 +147,19 @@ fn claude_oversize_session_id_is_omitted_and_warns_once() {
         .map_completion(super::super::harness::ClaudeBackendCompletion {
             status: success_exit_status(),
             final_text: None,
-            backend_error_message: None,
+            usage: None,
+            failure: None,
         })
         .expect("completion maps");
     assert!(completion.data.is_none());
+}
+
+/// A session that is not there never began, so the id in its result is nobody's.
+#[test]
+fn claude_does_not_take_a_session_id_from_a_result() {
+    let adapter = new_adapter();
+    let out = adapter.map_event(ClaudeBackendEvent::Stream(parse_stream_json_fixture(
+        RESULT_ERROR,
+    )));
+    assert!(out.iter().all(|event| handle_facet_schema(event).is_none()));
 }

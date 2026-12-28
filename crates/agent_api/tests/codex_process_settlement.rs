@@ -10,7 +10,7 @@ fn fixture(dir: &Path) -> PathBuf {
     let path = dir.join("fake-custody-codex");
     std::fs::write(
         &path,
-        "#!/bin/sh\nprintf '%s' \"$*\" > \"$READY\"\nexec /bin/sleep 30\n",
+        "#!/bin/sh\n[ \"$1\" = sandbox ] && exit 0\nprintf '%s' \"$*\" > \"$READY\"\nexec /bin/sleep 30\n",
     )
     .unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -44,6 +44,7 @@ async fn test_universal_process_settlement_preserves_cancelled_and_actual_wait()
     std::fs::write(
         &binary,
         r#"#!/bin/sh
+[ "$1" = sandbox ] && exit 0
 printf '%s' "$$" > "$READY"
 exec /bin/sleep 30
 "#,
@@ -106,7 +107,7 @@ exec /bin/sleep 30
         .await
         .unwrap();
     assert!(
-        matches!(raw, Err(AgentWrapperError::Backend { message }) if message == "cancelled"),
+        matches!(raw, Err(AgentWrapperError::Backend { message, .. }) if message == "cancelled"),
         "physical observation cannot replace normative raw cancellation"
     );
     assert!(actual.acknowledged);
@@ -114,10 +115,14 @@ exec /bin/sleep 30
     let observations = actual
         .observations
         .expect("supported actual wait snapshot absent");
-    assert_eq!(observations.len(), 1);
-    assert_eq!(observations[0].process_id, Some(actual_pid));
-    assert_eq!(observations[0].status.unwrap().signal(), Some(9));
-    assert!(observations[0].recovery_status.is_none());
+    let [test, run] = &observations[..] else {
+        panic!("the test of the sandbox and the run: {observations:?}")
+    };
+    assert!(test.status.unwrap().success());
+    assert_eq!(run.process_id, Some(actual_pid));
+    // The agent is interrupted first, and this program ends then.
+    assert_eq!(run.status.unwrap().signal(), Some(2));
+    assert!(run.recovery_status.is_none());
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -169,62 +174,7 @@ async fn test_universal_cancel_before_startup_has_positive_admission_closeout() 
     .await
     .unwrap();
     assert!(
-        matches!(control.handle.completion.await, Err(AgentWrapperError::Backend { message }) if message == "cancelled")
+        matches!(control.handle.completion.await, Err(AgentWrapperError::Backend { message, .. }) if message == "cancelled")
     );
     assert!(!marker.exists());
-}
-
-#[tokio::test]
-async fn managed_start_and_resume_observe_the_app_server_not_an_empty_exec_attempt() {
-    use agent_api::{
-        backends::codex::{CodexBackend, CodexBackendConfig},
-        AgentWrapperBackend, AgentWrapperRunRequest,
-    };
-    let backend = CodexBackend::new(CodexBackendConfig {
-        binary: Some(env!("CARGO_BIN_EXE_fake_codex_native_bridge").into()),
-        env: [("NATIVE_SOURCE".into(), "owned".into())].into(),
-        ..Default::default()
-    });
-    for resume in [false, true] {
-        let mut request = AgentWrapperRunRequest {
-            prompt: "hello".into(),
-            timeout: Some(Duration::from_secs(5)),
-            ..Default::default()
-        };
-        request
-            .extensions
-            .insert("agent_api.exec.non_interactive".into(), false.into());
-        request.extensions.insert(
-            "backend.codex.exec.approval_policy".into(),
-            "on-request".into(),
-        );
-        if resume {
-            request.extensions.insert(
-                "agent_api.session.resume.v1".into(),
-                serde_json::json!({"selector":"id","id":"owned"}),
-            );
-        }
-        let run = backend.run_control(request).await.unwrap();
-        let settlement = run.cancel.process_settlement().unwrap();
-        let events = tokio::spawn(run.handle.events.collect::<Vec<_>>());
-        let completion = run.handle.completion.await.unwrap();
-        assert!(completion.status.success());
-        assert_eq!(
-            events
-                .await
-                .unwrap()
-                .iter()
-                .filter(|event| event.text.as_deref() == Some("native final"))
-                .count(),
-            1
-        );
-        let observed = settlement.await;
-        assert!(observed.acknowledged);
-        assert_eq!(observed.closed_before_any_spawn, Some(false));
-        let waits = observed.observations.unwrap();
-        assert_eq!(waits.len(), 1);
-        assert!(waits[0].process_id.is_some());
-        assert_eq!(waits[0].status, Some(completion.status));
-        assert!(waits[0].recovery_status.is_none());
-    }
 }

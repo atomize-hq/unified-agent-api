@@ -50,7 +50,7 @@ async fn drain_to_none(
 }
 
 /// A new session, and one that is resumed. The stand-in refuses the other kind.
-const SESSIONS: [Option<&str>; 2] = [None, Some("thread-1")];
+const SESSIONS: [Option<&str>; 2] = [None, Some("0199bbbb-0000-7000-8000-000000000001")];
 
 fn backend(scenario: &str, session: Option<&str>) -> CodexBackend {
     CodexBackend::new(CodexBackendConfig {
@@ -81,14 +81,15 @@ fn request(session: Option<&str>) -> AgentWrapperRunRequest {
     request
 }
 
-/// The one program this run started was waited for, not just told to stop.
+/// The program of this run was waited for, not just told to stop. Before it came the test of the sandbox.
 #[cfg(unix)]
 fn assert_reaped(observed: agent_api::AgentWrapperProcessSettlementObservation) {
     assert!(observed.acknowledged);
     assert_eq!(observed.closed_before_any_spawn, Some(false));
     let waits = observed.observations.expect("observed waits");
-    assert_eq!(waits.len(), 1);
-    assert!(waits[0].status.is_some_and(|status| !status.success()));
+    assert_eq!(waits.len(), 2);
+    assert!(waits[0].status.is_some_and(|status| status.success()));
+    assert!(waits[1].status.is_some_and(|status| !status.success()));
 }
 
 fn codex_gateway_block_until_killed(
@@ -156,7 +157,7 @@ async fn explicit_cancel_terminates_blocking_backend_and_completion_is_cancelled
             "expected backend stderr to never leak into message/text/data"
         );
         match completion_outcome {
-            Err(AgentWrapperError::Backend { ref message }) if message == "cancelled" => {}
+            Err(AgentWrapperError::Backend { ref message, .. }) if message == "cancelled" => {}
             other => panic!("expected cancelled completion error, got {other:?}"),
         }
         #[cfg(unix)]
@@ -191,7 +192,7 @@ async fn dropping_events_does_not_prevent_explicit_cancel() {
             .await
             .expect("completion resolves after cancel");
         match completion_outcome {
-            Err(AgentWrapperError::Backend { ref message }) if message == "cancelled" => {}
+            Err(AgentWrapperError::Backend { ref message, .. }) if message == "cancelled" => {}
             other => panic!("expected cancelled completion error, got {other:?}"),
         }
         #[cfg(unix)]

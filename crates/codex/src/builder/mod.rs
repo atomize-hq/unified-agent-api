@@ -298,7 +298,32 @@ impl CodexClientBuilder {
         self
     }
 
-    /// Applies the `--full-auto` safety override unless explicit sandbox/approval options are set.
+    /// Keeps the model's commands in the sandbox of [`Self::sandbox_mode`] also when a saved rule allows
+    /// them. Without it, Codex runs a command that an allow rule matches outside the sandbox.
+    ///
+    /// Works for `stream_exec*`, `stream_resume*` and `stream_fork*` with `ReadOnly` or `WorkspaceWrite`
+    /// and [`ApprovalPolicy::Never`]. Before such a run, one short `codex app-server` is asked which
+    /// settings and administrator limits apply. When the sandbox would not hold, or this cannot be told,
+    /// the run fails with [`crate::CodexError::SandboxNotEnforced`] and is not started. So does every other
+    /// command of this client that could run the model. The question may take 30 seconds, or
+    /// [`Self::timeout`] if that is shorter and not zero.
+    ///
+    /// `docs/specs/codex-streaming-exec-contract.md` says what is covered.
+    pub fn enforce_sandbox(mut self, enable: bool) -> Self {
+        self.cli_overrides.enforce_sandbox = enable;
+        self
+    }
+
+    /// Only next to [`Self::enforce_sandbox`]: lets the user's trusted `PermissionRequest` hooks answer in the
+    /// caller's place. Codex then runs an MCP tool that it would refuse. Off by default: such a hook is turned
+    /// off for the run. Other hooks always keep working.
+    pub fn approval_hooks(mut self, allow: bool) -> Self {
+        self.cli_overrides.approval_hooks = allow;
+        self
+    }
+
+    /// Lets Codex write in the working folder (`--sandbox workspace-write`) unless sandbox or approval
+    /// options are set. It is named after a flag that Codex 0.156.1 no longer has.
     pub fn full_auto(mut self, enable: bool) -> Self {
         self.cli_overrides.safety_override = if enable {
             SafetyOverride::FullAuto

@@ -48,7 +48,7 @@ fn sample_stdio_transport() -> AgentWrapperMcpAddTransport {
 
 fn assert_runtime_conflict(err: AgentWrapperError) {
     match err {
-        AgentWrapperError::Backend { message } => {
+        AgentWrapperError::Backend { message, .. } => {
             assert_eq!(message, PINNED_MCP_RUNTIME_CONFLICT);
         }
         other => panic!("expected Backend error, got {other:?}"),
@@ -57,7 +57,7 @@ fn assert_runtime_conflict(err: AgentWrapperError) {
 
 fn assert_timeout_error(err: AgentWrapperError) {
     match err {
-        AgentWrapperError::Backend { message } => {
+        AgentWrapperError::Backend { message, .. } => {
             assert_eq!(message, super::super::PINNED_TIMEOUT_FAILURE);
         }
         other => panic!("expected Backend error, got {other:?}"),
@@ -107,7 +107,7 @@ touch "$MARKER_PATH"
     );
     assert!(
         !isolated_home.exists(),
-        "zero-timeout runner path must not materialize CLAUDE_HOME"
+        "zero-timeout runner path must not create the settings folder"
     );
 
     fs::remove_dir_all(temp_dir).expect("temp dir should be removed");
@@ -124,13 +124,13 @@ async fn run_claude_mcp_clears_ambient_env_before_spawn() {
         &script_path,
         r#"#!/usr/bin/env bash
 printf "AMBIENT_ONLY=%s\n" "${AMBIENT_ONLY-unset}" 1>&2
-printf "CLAUDE_HOME=%s\n" "${CLAUDE_HOME-unset}" 1>&2
+printf "CLAUDE_CONFIG_DIR=%s\n" "${CLAUDE_CONFIG_DIR-unset}" 1>&2
 printf "HOME=%s\n" "${HOME-unset}" 1>&2
 printf "PATH=%s\n" "${PATH-unset}" 1>&2
 "#,
     );
     let _ambient_only = EnvGuard::set("AMBIENT_ONLY", "ambient-value");
-    let _ambient_home = EnvGuard::set("CLAUDE_HOME", "/tmp/ambient-claude-home");
+    let _ambient_home = EnvGuard::set("CLAUDE_CONFIG_DIR", "/tmp/ambient-claude-home");
 
     let result = run_claude_mcp(
         super::super::super::ClaudeCodeBackendConfig {
@@ -151,8 +151,8 @@ printf "PATH=%s\n" "${PATH-unset}" 1>&2
         result.stderr.lines().collect::<Vec<_>>(),
         vec![
             "AMBIENT_ONLY=unset".to_string(),
-            "CLAUDE_HOME=/tmp/resolved-claude-home".to_string(),
-            "HOME=/tmp/resolved-claude-home".to_string(),
+            "CLAUDE_CONFIG_DIR=/tmp/resolved-claude-home".to_string(),
+            "HOME=unset".to_string(),
             format!("PATH={UNIX_TEST_PATH}"),
         ]
     );
@@ -256,8 +256,7 @@ fn classify_manifest_runtime_conflict_detects_unknown_get_subcommand() {
 
 #[test]
 fn classify_manifest_runtime_conflict_detects_unknown_add_subcommand() {
-    let argv =
-        claude_mcp_add_argv("demo", &sample_stdio_transport()).expect("stdio transport should map");
+    let argv = claude_mcp_add_argv("demo", &sample_stdio_transport());
 
     assert!(classify_manifest_runtime_conflict_text(
         &argv,
@@ -267,8 +266,7 @@ fn classify_manifest_runtime_conflict_detects_unknown_add_subcommand() {
 
 #[test]
 fn classify_manifest_runtime_conflict_detects_add_transport_flag_drift_without_echoed_add() {
-    let argv =
-        claude_mcp_add_argv("demo", &sample_stdio_transport()).expect("stdio transport should map");
+    let argv = claude_mcp_add_argv("demo", &sample_stdio_transport());
 
     assert!(classify_manifest_runtime_conflict_text(
         &argv,
@@ -283,7 +281,7 @@ fn classify_manifest_runtime_conflict_detects_add_env_flag_usage_drift() {
         args: vec!["server.js".to_string()],
         env: BTreeMap::from([("ALPHA_ENV".to_string(), "1".to_string())]),
     };
-    let argv = claude_mcp_add_argv("demo", &transport).expect("stdio transport should map");
+    let argv = claude_mcp_add_argv("demo", &transport);
 
     assert!(classify_manifest_runtime_conflict_text(
         &argv,
@@ -326,8 +324,7 @@ fn classify_manifest_runtime_conflict_ignores_domain_failures() {
         "network error: failed to connect"
     ));
 
-    let argv =
-        claude_mcp_add_argv("demo", &sample_stdio_transport()).expect("stdio transport should map");
+    let argv = claude_mcp_add_argv("demo", &sample_stdio_transport());
     assert!(!classify_manifest_runtime_conflict_text(
         &argv,
         "error: unexpected argument '--foo' found"
@@ -353,8 +350,7 @@ fn finalize_claude_mcp_output_returns_backend_error_for_drift() {
 
 #[test]
 fn finalize_claude_mcp_output_returns_backend_error_for_add_flag_drift() {
-    let argv =
-        claude_mcp_add_argv("demo", &sample_stdio_transport()).expect("stdio transport should map");
+    let argv = claude_mcp_add_argv("demo", &sample_stdio_transport());
 
     let err = finalize_claude_mcp_output(
         &argv,

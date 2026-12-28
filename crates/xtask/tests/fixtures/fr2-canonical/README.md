@@ -10,9 +10,9 @@ all seven ON2 packet files, lifecycle/record fields, reporting rows and Markdown
 changing these files. An appended command or modified support Markdown must fail these tests even
 when the writer and admission planner share the same renderer regression.
 
-The two lanes share literal publication text and runtime projection. The single
-`{{DEPTH_FIXTURE_ROWS}}` slot in each publication template expands only to the lane's literal
-`.rows` file. Every reconstructed output byte, including whitespace, is compared. Git mode and
+The support tables and the runtime projection (`published` in the inventory) are expected as the repo
+itself holds them, which `support-matrix --check` covers, without the depth facts of real agents and with
+the lane's literal `.rows` file added. A new version of a real agent changes nothing here. Every reconstructed output byte, including whitespace, is compared. Git mode and
 object kind are also asserted. The fixed inputs name version `0.2.0`, maintenance event
 `abcdef0` / `2026-11-03T00:00:00Z`, and ON2 run `fr2-freeze` with the two distinct clocks
 `2026-11-14T00:00:00Z` and `2026-11-14T00:00:01Z`.

@@ -54,7 +54,7 @@ async fn resume_last_preserves_add_dir_flags_in_order() {
 
 #[tokio::test]
 async fn resume_id_preserves_add_dir_flags_in_order() {
-    let resume_id = "thread-123";
+    let resume_id = "0199bbbb-0000-7000-8000-000000000123";
     assert_resume_add_dirs_case(
         "resume_id_assert",
         (
@@ -88,7 +88,7 @@ async fn resume_last_with_model_preserves_add_dir_flags_in_order() {
 
 #[tokio::test]
 async fn resume_id_with_model_preserves_add_dir_flags_in_order() {
-    let resume_id = "thread-123";
+    let resume_id = "0199bbbb-0000-7000-8000-000000000123";
     assert_resume_add_dirs_case(
         "resume_id_assert",
         (
@@ -111,7 +111,7 @@ async fn resumed_request_model_wins_over_the_configured_model() {
         ("resume_last_assert", json!({"selector": "last"})),
         (
             "resume_id_assert",
-            json!({"selector": "id", "id": "thread-123"}),
+            json!({"selector": "id", "id": "0199bbbb-0000-7000-8000-000000000123"}),
         ),
     ] {
         for (requested, expected) in [(Some("requested"), "requested"), (None, "configured")] {
@@ -120,7 +120,7 @@ async fn resumed_request_model_wins_over_the_configured_model() {
             env.insert("FAKE_CODEX_EXPECT_PROMPT".to_string(), "hello".to_string());
             env.insert(
                 "FAKE_CODEX_EXPECT_RESUME_ID".to_string(),
-                "thread-123".to_string(),
+                "0199bbbb-0000-7000-8000-000000000123".to_string(),
             );
             env.extend(model_expectations(expected));
             let mut extensions =

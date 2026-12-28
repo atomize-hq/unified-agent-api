@@ -1,4 +1,6 @@
-use agent_api::{AgentWrapperBackend, AgentWrapperError, AgentWrapperEventKind};
+use agent_api::{
+    AgentWrapperBackend, AgentWrapperError, AgentWrapperErrorReason, AgentWrapperEventKind,
+};
 use serde_json::json;
 
 use super::support::{
@@ -44,7 +46,7 @@ async fn assert_runtime_rejection_case(
         .expect("completion resolves")
         .unwrap_err();
     match err {
-        AgentWrapperError::Backend { message } => {
+        AgentWrapperError::Backend { message, .. } => {
             assert_eq!(message, ADD_DIRS_RUNTIME_REJECTION_MESSAGE);
             for sentinel in ADD_DIR_LEAK_SENTINELS {
                 assert!(
@@ -127,7 +129,7 @@ async fn assert_dropped_events_unblock_completion(
         .expect("completion resolves after dropping events")
         .unwrap_err();
     match err {
-        AgentWrapperError::Backend { message } => assert_eq!(message, expected_message),
+        AgentWrapperError::Backend { message, .. } => assert_eq!(message, expected_message),
         other => panic!("expected Backend error, got: {other:?}"),
     }
 }
@@ -204,7 +206,7 @@ async fn assert_preflight_rejection_case(
         .expect("completion resolves")
         .unwrap_err();
     match err {
-        AgentWrapperError::Backend { message } => {
+        AgentWrapperError::Backend { message, .. } => {
             assert_eq!(message, ADD_DIRS_RUNTIME_REJECTION_MESSAGE);
         }
         other => panic!("expected Backend error, got: {other:?}"),
@@ -231,7 +233,7 @@ async fn resume_last_add_dirs_runtime_rejection_emits_handle_before_backend_erro
 
 #[tokio::test]
 async fn resume_id_add_dirs_runtime_rejection_emits_handle_before_backend_error() {
-    let resume_id = "thread-123";
+    let resume_id = "0199bbbb-0000-7000-8000-000000000123";
     assert_runtime_rejection_case(
         "add_dirs_runtime_rejection_resume_id",
         (
@@ -301,7 +303,7 @@ async fn resume_last_add_dirs_preflight_rejects_when_probe_reports_unknown() {
 #[cfg(unix)]
 #[tokio::test]
 async fn resume_id_add_dirs_preflight_rejects_when_probe_reports_unknown() {
-    let resume_id = "thread-123";
+    let resume_id = "0199bbbb-0000-7000-8000-000000000123";
     assert_preflight_rejection_case(
         AddDirProbeMode::Unsupported,
         (
@@ -320,7 +322,7 @@ async fn resume_id_add_dirs_preflight_rejects_when_probe_reports_unknown() {
 #[tokio::test]
 async fn resume_id_add_dirs_env_sensitive_probe_uses_request_env() {
     let fixture = add_dirs_fixture();
-    let resume_id = "thread-123";
+    let resume_id = "0199bbbb-0000-7000-8000-000000000123";
     let fixture_backend = build_probe_only_backend(
         AddDirProbeMode::EnvSensitiveSupported,
         base_env(),
@@ -359,10 +361,11 @@ async fn resume_id_add_dirs_env_sensitive_probe_uses_request_env() {
     let completion = tokio::time::timeout(STREAM_TIMEOUT, handle.completion)
         .await
         .expect("completion resolves")
-        .expect("spawned resume path should still produce a completion");
+        .expect_err("the spawned program exits non-zero");
     assert!(
-        !completion.status.success(),
-        "fake exec path exits non-zero so the regression proves spawn happened"
+        matches!(&completion, AgentWrapperError::Backend { message, reason: AgentWrapperErrorReason::Crashed }
+            if message.starts_with("codex exited non-zero:")),
+        "the program's own non-zero exit proves that it ran: {completion:?}"
     );
 
     let exec_log = std::fs::read_to_string(&fixture_backend.exec_log)

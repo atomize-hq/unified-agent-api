@@ -22,7 +22,7 @@ pub struct ModelGate {
 pub fn host_for_target(target: &str) -> Result<(&'static str, &'static str), String> {
     match target {
         "x86_64-unknown-linux-musl" | "linux-x64" => Ok(("linux", "x86_64")),
-        "darwin-arm64" => Ok(("macos", "aarch64")),
+        "aarch64-apple-darwin" | "darwin-arm64" => Ok(("macos", "aarch64")),
         "win32-x64" => Ok(("windows", "x86_64")),
         _ => Err(format!("unsupported runtime advertising target: {target}")),
     }
@@ -32,6 +32,7 @@ fn config_key(key: &str) -> Result<&'static str, String> {
     match key {
         "allow_mcp_write" => Ok("AllowMcpWrite"),
         "allow_external_sandbox_exec" => Ok("AllowExternalSandboxExec"),
+        "allow_approval_hooks" => Ok("AllowApprovalHooks"),
         _ => Err(format!("unsupported advertising config key: {key}")),
     }
 }
@@ -130,6 +131,7 @@ impl Model {
         arch: &str,
         write: bool,
         sandbox: bool,
+        hooks: bool,
     ) -> BTreeSet<String> {
         let unconditional: Vec<_> = self.unconditional.iter().map(String::as_str).collect();
         let hosts: Vec<Option<Vec<_>>> = self
@@ -154,6 +156,7 @@ impl Model {
                 config: gate.config.map(|key| match key {
                     "AllowMcpWrite" => ConfigKey::AllowMcpWrite,
                     "AllowExternalSandboxExec" => ConfigKey::AllowExternalSandboxExec,
+                    "AllowApprovalHooks" => ConfigKey::AllowApprovalHooks,
                     _ => unreachable!("validated projection"),
                 }),
             })
@@ -168,6 +171,7 @@ impl Model {
             ConfigValues {
                 allow_mcp_write: write,
                 allow_external_sandbox_exec: sandbox,
+                allow_approval_hooks: hooks,
             },
         )
     }

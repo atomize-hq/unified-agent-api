@@ -1541,6 +1541,7 @@ dependencies = [
  "futures-core",
  "futures-util",
  "portable-pty",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",
@@ -1555,6 +1556,7 @@ version = "0.3.7"
 dependencies = [
  "futures-core",
  "futures-util",
+ "rustix",
  "semver",
  "serde",
  "serde_json",

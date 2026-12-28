@@ -34,7 +34,7 @@ async fn spawn_failures_surface_via_run_handle() {
         .expect_err("completion should surface the spawn failure");
     assert!(matches!(
         err,
-        crate::AgentWrapperError::Backend { ref message }
+        crate::AgentWrapperError::Backend { ref message, .. }
             if message == "toy backend error (redacted): phase=spawn"
     ));
 }
@@ -81,7 +81,7 @@ async fn spawn_failures_surface_via_control_handle_after_return() {
         .expect_err("completion should be backend error");
     assert!(matches!(
         err,
-        crate::AgentWrapperError::Backend { ref message }
+        crate::AgentWrapperError::Backend { ref message, .. }
         if message == "toy backend error (redacted): phase=spawn"
     ));
 }

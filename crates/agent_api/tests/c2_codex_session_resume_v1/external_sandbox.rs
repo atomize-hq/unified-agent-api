@@ -65,7 +65,7 @@ async fn codex_resume_last_external_sandbox_maps_to_dangerous_bypass_argv_and_em
 #[tokio::test]
 async fn codex_resume_id_external_sandbox_maps_to_dangerous_bypass_argv_and_emits_warning_before_handle_facet(
 ) {
-    let resume_id = "thread-123";
+    let resume_id = "0199bbbb-0000-7000-8000-000000000123";
     assert_external_sandbox_resume_case(
         "resume_id_assert",
         (

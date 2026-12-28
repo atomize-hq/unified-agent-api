@@ -17,12 +17,32 @@ use tokio::{
 
 use crate::{CodexError, ExecStreamError, ThreadEvent};
 
+mod normalize;
+pub(crate) use normalize::normalize_thread_event;
+use normalize::{extract_str, extract_str_from_keys};
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct StreamContext {
     current_thread_id: Option<String>,
     current_turn_id: Option<String>,
     next_synthetic_turn: u32,
     after_thread_open: bool,
+}
+
+impl StreamContext {
+    /// The event's own thread, else the latest one.
+    fn thread_id_of(&self, value: &serde_json::Value) -> Option<String> {
+        extract_str_from_keys(value, &["thread_id", "conversation_id"])
+            .map(str::to_string)
+            .or_else(|| self.current_thread_id.clone())
+    }
+
+    /// The event's own turn, else the one under way.
+    fn turn_id_of(&self, value: &serde_json::Value) -> Option<String> {
+        extract_str(value, "turn_id")
+            .map(str::to_string)
+            .or_else(|| self.current_turn_id.clone())
+    }
 }
 
 /// Parses Codex `--json` JSONL logs into typed [`ThreadEvent`] values.
@@ -48,7 +68,8 @@ impl JsonlThreadEventParser {
     ///
     /// - Returns `Ok(None)` for empty / whitespace-only lines.
     /// - Otherwise returns `Ok(Some(ThreadEvent))` on success.
-    /// - Returns `Err(ExecStreamError)` on JSON parse / normalization / typed parse failures.
+    /// - Returns `Err(ExecStreamError)` when the line is not JSON or names no `type`. Any other event it
+    ///   cannot read is kept as unknown.
     pub fn parse_line(&mut self, line: &str) -> Result<Option<ThreadEvent>, ExecStreamError> {
         let line = line.strip_suffix('\r').unwrap_or(line);
         if line.chars().all(|ch| ch.is_whitespace()) {
@@ -144,6 +165,10 @@ fn clone_codex_error(err: &CodexError) -> CodexError {
                 source: <serde_json::Error as serde::de::Error>::custom(source.to_string()),
             }
         }
+        CodexError::SandboxNotEnforced { reason } => CodexError::SandboxNotEnforced { reason },
+        CodexError::SandboxUnavailable { reason } => CodexError::SandboxUnavailable {
+            reason: reason.clone(),
+        },
         CodexError::EmptyPrompt => CodexError::EmptyPrompt,
         CodexError::EmptySandboxCommand => CodexError::EmptySandboxCommand,
         CodexError::EmptyExecPolicyCommand => CodexError::EmptyExecPolicyCommand,
@@ -409,16 +434,27 @@ pub(crate) async fn forward_json_events<R>(
 where
     R: AsyncRead + Unpin,
 {
-    let mut lines = BufReader::new(reader).lines();
+    let mut lines = BufReader::new(reader).split(b'\n');
     let mut context = StreamContext::default();
     loop {
-        let line = match lines.next_line().await {
-            Ok(Some(line)) => line,
+        let bytes = match lines.next_segment().await {
+            Ok(Some(bytes)) => bytes,
             Ok(None) => break,
             Err(err) => {
                 return Err(CodexError::CaptureIo(err).into());
             }
         };
+        // Only this line is lost when it is no text.
+        let (mut line, unreadable) = match String::from_utf8(bytes) {
+            Ok(line) => (line, None),
+            Err(err) => {
+                let line = String::from_utf8_lossy(err.as_bytes()).into_owned();
+                (line, Some(err.utf8_error()))
+            }
+        };
+        if line.ends_with('\r') {
+            line.pop();
+        }
 
         if line.trim().is_empty() {
             continue;
@@ -441,293 +477,17 @@ where
             }
         }
 
-        let event = normalize_thread_event(&line, &mut context);
+        let event = match unreadable {
+            None => normalize_thread_event(&line, &mut context),
+            Some(err) => Err(ExecStreamError::Parse {
+                line,
+                source: <serde_json::Error as serde::de::Error>::custom(err),
+            }),
+        };
         if sender.send(event).await.is_err() {
             break;
         }
     }
 
     Ok(())
-}
-
-pub(crate) fn normalize_thread_event(
-    line: &str,
-    context: &mut StreamContext,
-) -> Result<ThreadEvent, ExecStreamError> {
-    // Consume the one-line startup window even if this line is malformed.
-    let after_thread_open = std::mem::take(&mut context.after_thread_open);
-    let mut value: serde_json::Value =
-        serde_json::from_str(line).map_err(|source| ExecStreamError::Parse {
-            line: line.to_string(),
-            source,
-        })?;
-
-    let event_type = value
-        .get("type")
-        .and_then(|t| t.as_str())
-        .map(|s| s.to_string())
-        .ok_or_else(|| ExecStreamError::Normalize {
-            line: line.to_string(),
-            message: "event missing `type`".to_string(),
-        })?;
-
-    match event_type.as_str() {
-        "thread.started" | "thread.resumed" => {
-            let thread_id = extract_str_from_keys(&value, &["thread_id", "conversation_id", "id"])
-                .ok_or_else(|| missing(&event_type, "thread_id", line))?;
-            context.current_thread_id = Some(thread_id.to_string());
-            context.current_turn_id = None;
-        }
-        "turn.started" => {
-            let turn_id = extract_str_from_keys(&value, &["turn_id", "id"])
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| {
-                    let next = context.next_synthetic_turn.max(1);
-                    let id = format!("synthetic-turn-{next}");
-                    context.next_synthetic_turn = next.saturating_add(1);
-                    id
-                });
-            let thread_id = extract_str_from_keys(&value, &["thread_id", "conversation_id"])
-                .map(|s| s.to_string())
-                .or_else(|| context.current_thread_id.clone())
-                .ok_or_else(|| missing("turn.started", "thread_id", line))?;
-            set_str(&mut value, "turn_id", turn_id.clone());
-            set_str(&mut value, "thread_id", thread_id.clone());
-            context.current_thread_id = Some(thread_id);
-            context.current_turn_id = Some(turn_id);
-        }
-        "turn.completed" | "turn.failed" => {
-            let turn_id = extract_str_from_keys(&value, &["turn_id", "id"])
-                .map(|s| s.to_string())
-                .or_else(|| context.current_turn_id.clone())
-                .ok_or_else(|| missing(&event_type, "turn_id", line))?;
-            let thread_id = extract_str_from_keys(&value, &["thread_id", "conversation_id"])
-                .map(|s| s.to_string())
-                .or_else(|| context.current_thread_id.clone())
-                .ok_or_else(|| missing(&event_type, "thread_id", line))?;
-            set_str(&mut value, "turn_id", turn_id.clone());
-            set_str(&mut value, "thread_id", thread_id.clone());
-            context.current_turn_id = None;
-            context.current_thread_id = Some(thread_id);
-        }
-        "item.completed" if after_thread_open && is_model_metadata_fallback(line) => {
-            return Ok(ThreadEvent::ModelMetadataFallback);
-        }
-        t if t.starts_with("item.") => {
-            normalize_item_payload(&mut value);
-            if event_type == "item.delta" || event_type == "item.updated" {
-                normalize_item_delta_payload(&mut value);
-            }
-            let turn_id = extract_str(&value, "turn_id")
-                .map(|s| s.to_string())
-                .or_else(|| context.current_turn_id.clone())
-                .ok_or_else(|| missing(&event_type, "turn_id", line))?;
-            let thread_id = extract_str_from_keys(&value, &["thread_id", "conversation_id"])
-                .map(|s| s.to_string())
-                .or_else(|| context.current_thread_id.clone())
-                .ok_or_else(|| missing(&event_type, "thread_id", line))?;
-            set_str(&mut value, "turn_id", turn_id);
-            set_str(&mut value, "thread_id", thread_id);
-        }
-        _ => {}
-    }
-
-    let event =
-        serde_json::from_value::<ThreadEvent>(value).map_err(|source| ExecStreamError::Parse {
-            line: line.to_string(),
-            source,
-        })?;
-    context.after_thread_open = matches!(event, ThreadEvent::ThreadStarted(_));
-    Ok(event)
-}
-
-// Codex 0.156.1 emits this advisory as its first error item, before a
-// turn exists. Keep every other shape on the normal item/error path.
-fn is_model_metadata_fallback(line: &str) -> bool {
-    // Check the original shape, including duplicate and unknown fields,
-    // before item normalization can flatten or overwrite them.
-    #[derive(serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Envelope<'a> {
-        r#type: &'a str,
-        #[serde(borrow)]
-        item: Item<'a>,
-    }
-    #[derive(serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Item<'a> {
-        id: &'a str,
-        r#type: &'a str,
-        message: &'a str,
-    }
-
-    let Ok(Envelope {
-        r#type: "item.completed",
-        item:
-            Item {
-                id: "item_0",
-                r#type: "error",
-                message,
-            },
-    }) = serde_json::from_str(line)
-    else {
-        return false;
-    };
-    let Some(model) = message.strip_prefix("Model metadata for `")
-        .and_then(|rest| rest.strip_suffix(
-            "` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.",
-        ))
-    else {
-        return false;
-    };
-    !model.is_empty()
-        && model
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_./:".contains(&b))
-}
-
-fn extract_str<'a>(value: &'a serde_json::Value, key: &str) -> Option<&'a str> {
-    value
-        .get(key)
-        .and_then(|v| v.as_str())
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-}
-
-fn extract_str_from_keys<'a>(value: &'a serde_json::Value, keys: &[&str]) -> Option<&'a str> {
-    for key in keys {
-        if let Some(found) = extract_str(value, key) {
-            return Some(found);
-        }
-    }
-    None
-}
-
-fn set_str(value: &mut serde_json::Value, key: &str, new_value: String) {
-    if let Some(map) = value.as_object_mut() {
-        map.insert(key.to_string(), serde_json::Value::String(new_value));
-    }
-}
-
-fn normalize_item_delta_payload(value: &mut serde_json::Value) {
-    let Some(map) = value.as_object_mut() else {
-        return;
-    };
-
-    if !map.contains_key("delta") {
-        if let Some(content) = map.remove("content") {
-            map.insert("delta".to_string(), content);
-        }
-    }
-
-    let Some(item_type) = map.get("item_type").and_then(|value| value.as_str()) else {
-        return;
-    };
-
-    if !matches!(item_type, "agent_message" | "reasoning") {
-        return;
-    }
-
-    let Some(delta) = map.get_mut("delta") else {
-        return;
-    };
-
-    if let Some(text_delta) = delta.as_str() {
-        *delta = serde_json::json!({ "text_delta": text_delta });
-    }
-}
-
-fn normalize_item_payload(value: &mut serde_json::Value) {
-    let mut item_object = match value
-        .get_mut("item")
-        .and_then(|item| item.as_object_mut())
-        .map(|map| map.clone())
-    {
-        Some(map) => map,
-        None => return,
-    };
-
-    if !item_object.contains_key("item_type") {
-        if let Some(item_type) = item_object.remove("type") {
-            item_object.insert("item_type".to_string(), item_type);
-        }
-    }
-
-    if !item_object.contains_key("content") {
-        let mut content: Option<serde_json::Value> = None;
-        if item_object
-            .get("item_type")
-            .and_then(serde_json::Value::as_str)
-            == Some("mcp_tool_call")
-        {
-            let mut call = serde_json::Map::new();
-            for field in ["server", "tool", "arguments", "result", "error"] {
-                if let Some(value) = item_object.remove(field) {
-                    call.insert(field.to_string(), value);
-                }
-            }
-            if let Some(status) = item_object.get("status") {
-                let status = match status.as_str() {
-                    Some("in_progress") => serde_json::Value::String("running".into()),
-                    _ => status.clone(),
-                };
-                call.insert("status".into(), status);
-            }
-            content = Some(serde_json::Value::Object(call));
-        } else if let Some(text) = item_object.remove("text") {
-            if let Some(text_str) = text.as_str() {
-                content = Some(serde_json::json!({ "text": text_str }));
-            } else {
-                content = Some(text);
-            }
-        } else if let Some(command) = item_object.get("command").cloned() {
-            let mut map = serde_json::Map::new();
-            map.insert("command".to_string(), command);
-            if let Some(stdout) = item_object.remove("aggregated_output") {
-                map.insert("stdout".to_string(), stdout);
-            }
-            if let Some(exit_code) = item_object.remove("exit_code") {
-                map.insert("exit_code".to_string(), exit_code);
-            }
-            if let Some(stderr) = item_object.remove("stderr") {
-                map.insert("stderr".to_string(), stderr);
-            }
-            content = Some(serde_json::Value::Object(map));
-        }
-
-        if let Some(content_value) = content {
-            item_object.insert("content".to_string(), content_value);
-        }
-    }
-
-    let item_type = item_object
-        .get("item_type")
-        .and_then(|value| value.as_str())
-        .or_else(|| item_object.get("type").and_then(|value| value.as_str()))
-        .map(|value| value.to_string());
-
-    if matches!(item_type.as_deref(), Some("agent_message" | "reasoning")) {
-        if let Some(content) = item_object.get_mut("content") {
-            if let Some(text) = content.as_str() {
-                *content = serde_json::json!({ "text": text });
-            }
-        }
-    }
-
-    if let Some(root) = value.as_object_mut() {
-        for (mut key, mut v) in item_object {
-            if key == "type" {
-                key = "item_type".to_string();
-            }
-            root.insert(key, v.take());
-        }
-        root.remove("item");
-    }
-}
-
-fn missing(event: &str, field: &str, line: &str) -> ExecStreamError {
-    ExecStreamError::Normalize {
-        line: line.to_string(),
-        message: format!("{event} missing `{field}` and no prior context to infer it"),
-    }
 }

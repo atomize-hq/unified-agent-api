@@ -6,7 +6,6 @@ use crate::StreamJsonLineError;
 pub enum ClaudeStreamJsonErrorCode {
     JsonParse,
     TypedParse,
-    Normalize,
     Unknown,
 }
 
@@ -140,6 +139,20 @@ impl ClaudeStreamJsonParser {
         self.parse_json(&value)
     }
 
+    /// One line as it came out of the pipe. A line that is not text is one that nobody can read.
+    pub(crate) fn parse_bytes(
+        &mut self,
+        line: &[u8],
+    ) -> Result<Option<ClaudeStreamJsonEvent>, ClaudeStreamJsonParseError> {
+        let line = std::str::from_utf8(line).map_err(|_| {
+            ClaudeStreamJsonParseError::new(
+                ClaudeStreamJsonErrorCode::JsonParse,
+                "invalid JSON: not UTF-8".to_string(),
+            )
+        })?;
+        self.parse_line(line.strip_suffix('\n').unwrap_or(line))
+    }
+
     pub fn parse_json(
         &mut self,
         value: &Value,
@@ -211,46 +224,15 @@ impl ClaudeStreamJsonParser {
                     ClaudeStreamJsonParseError::new(ClaudeStreamJsonErrorCode::TypedParse, msg)
                 })?;
 
-                let event = match subtype.as_str() {
-                    "success" => {
-                        if matches!(is_error, Some(true)) {
-                            return Err(ClaudeStreamJsonParseError::new(
-                                ClaudeStreamJsonErrorCode::Normalize,
-                                "result subtype success inconsistent with is_error=true"
-                                    .to_string(),
-                            ));
-                        }
-                        ClaudeStreamJsonEvent::ResultSuccess {
-                            session_id,
-                            raw: value.clone(),
-                        }
-                    }
-                    "error" => {
-                        if matches!(is_error, Some(false)) {
-                            return Err(ClaudeStreamJsonParseError::new(
-                                ClaudeStreamJsonErrorCode::Normalize,
-                                "result subtype error inconsistent with is_error=false".to_string(),
-                            ));
-                        }
-                        ClaudeStreamJsonEvent::ResultError {
-                            session_id,
-                            raw: value.clone(),
-                        }
-                    }
-                    _ => {
-                        return Err(ClaudeStreamJsonParseError::new(
-                            ClaudeStreamJsonErrorCode::TypedParse,
-                            "result subtype must be success or error".to_string(),
-                        ));
-                    }
+                self.last_session_id = Some(session_id.clone());
+                let raw = value.clone();
+                // Claude Code says "success" of a run that ended in order, also when what ended it was
+                // an error of the model provider. `is_error` tells.
+                let event = if subtype == "success" && is_error != Some(true) {
+                    ClaudeStreamJsonEvent::ResultSuccess { session_id, raw }
+                } else {
+                    ClaudeStreamJsonEvent::ResultError { session_id, raw }
                 };
-
-                if let ClaudeStreamJsonEvent::ResultSuccess { session_id, .. }
-                | ClaudeStreamJsonEvent::ResultError { session_id, .. } = &event
-                {
-                    self.last_session_id = Some(session_id.clone());
-                }
-
                 Ok(Some(event))
             }
             "stream_event" => {
@@ -401,16 +383,17 @@ mod tests {
     }
 
     #[test]
-    fn parse_json_matches_parse_line_for_typedparse_and_normalize_codes() {
+    fn parse_json_matches_parse_line_for_typedparse_codes() {
         let mut parser = ClaudeStreamJsonParser::new();
 
         let value = serde_json::json!({"type":"user"});
         let err = parser.parse_json(&value).unwrap_err();
         assert_eq!(err.code, ClaudeStreamJsonErrorCode::TypedParse);
 
-        let value = serde_json::json!({"type":"result","subtype":"success","session_id":"s","is_error":true});
+        let value =
+            serde_json::json!({"type":"result","subtype":"success","session_id":"s","is_error":1});
         let err = parser.parse_json(&value).unwrap_err();
-        assert_eq!(err.code, ClaudeStreamJsonErrorCode::Normalize);
+        assert_eq!(err.code, ClaudeStreamJsonErrorCode::TypedParse);
     }
 
     #[test]

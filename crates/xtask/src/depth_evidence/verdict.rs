@@ -1,5 +1,9 @@
 //! Read-only evidence decisions. Only the private host adapter supplies authenticated facts.
-use super::{payload::*, *};
+use super::{
+    native::{CommentRef, NativeReceipt},
+    payload::*,
+    *,
+};
 use crate::{
     depth_record::{DepthRecord, DepthResult, FileRef},
     git_inputs::GitInputs,
@@ -29,10 +33,6 @@ impl Verdict {
             result: DepthResult::Unverified,
             reason: reason.into(),
         }
-    }
-    /// Whether a qualifying run failed, also when another one passed.
-    fn refuted(&self) -> bool {
-        self.result == DepthResult::Failed || self.reason == CONTRADICTORY
     }
 }
 const CONTRADICTORY: &str = "contradictory qualifying runs require investigation";
@@ -156,9 +156,11 @@ fn evaluate_inputs(
         if view.is_proposed() {
             return Err("isolated view refuses native host self-resolution".into());
         }
-        let verdict = native::evaluate(workspace, view, selected, current, text(&raw)?)?;
+        NativeReceipt::parse(text(&raw)?)?;
         view.verify()?;
-        return Ok(verdict);
+        return Ok(Verdict::unverified(
+            "nothing confirms native evidence any more",
+        ));
     }
     let receipt = EvidenceReceipt::parse(text(&raw)?)?;
     // Malformed referenced payloads are form errors even when no producer is installed.
@@ -550,29 +552,30 @@ pub(crate) use github::{assembly::Assembly, isolated_assembly};
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use github::{synthetic_host, SyntheticHost};
 
-mod native;
-
-pub(super) fn production_native_results(
-    root: &Path,
-    record: &DepthRecord,
-) -> Result<BTreeMap<ObligationRef, DepthResult>, String> {
-    native::production_results(root, record)
-}
-
-/// The same for a reader that owns no depth record, who may have nobody to ask.
-pub(super) fn publication_native_results(
-    root: &Path,
-    record: &DepthRecord,
-) -> Result<BTreeMap<ObligationRef, DepthResult>, String> {
-    native::kept::publication_results(root, record)
-}
-
-/// The same for final integration, which refuses without an answer.
-pub(super) fn integration_native_results(
-    root: &Path,
-    record: &DepthRecord,
-) -> Result<BTreeMap<ObligationRef, DepthResult>, String> {
-    native::kept::integration_results(root, record)
+/// The host records these receipts bind, by id.
+fn commitments<'a>(
+    receipts: impl IntoIterator<Item = &'a Vec<u8>>,
+) -> Result<BTreeMap<u64, CommentRef>, String> {
+    let mut ids = BTreeMap::new();
+    for raw in receipts {
+        if raw.len() > 1_048_576 {
+            return Err("bound receipt exceeds size limit".into());
+        }
+        let value: serde_json::Value =
+            serde_json::from_slice(raw).map_err(|_| "invalid bound receipt")?;
+        if value["schema_version"] == 2 {
+            let r = NativeReceipt::parse(text(raw)?)?;
+            for reference in [r.producer.registration, r.producer.completion] {
+                if ids
+                    .insert(reference.id, reference.clone())
+                    .is_some_and(|prior| prior != reference)
+                {
+                    return Err("conflicting bound native host body commitments".into());
+                }
+            }
+        }
+    }
+    Ok(ids)
 }
 
 /// Native evidence `after` no longer binds although `before`, of the same generation, did. A failed
@@ -592,35 +595,13 @@ pub(crate) fn dropped_native_history(
             let bytes = source.optional_bytes(&reference.path)?;
             let held = |b: &Vec<u8>| crate::depth_ci::reference(&reference.path, b) == *reference;
             // A receipt that is gone, changed or unreadable binds nothing any more.
-            let receipt = bytes.filter(held).map(|raw| native::commitments([&raw]));
+            let receipt = bytes.filter(held).map(|raw| commitments([&raw]));
             let records = receipt.and_then(Result::ok).into_iter().flatten();
             bound.extend(records.map(|(id, record)| (id, record.body_sha256)));
         }
         Ok(bound)
     };
     Ok(!bound(before)?.is_subset(&bound(after)?))
-}
-
-/// Reporting E for production's own packet, for the worker host to stage.
-pub(super) fn production_native_assembly(root: &Path) -> Result<super::staged::Reporting, String> {
-    native::production_assembly(root)
-}
-
-pub(super) fn collect_native(root: &Path, args: super::native::CollectArgs) -> Result<(), String> {
-    native::collect(root, args)
-}
-
-pub(super) fn propose_native_profile(
-    root: &Path,
-    args: super::native::ProfileArgs,
-) -> Result<String, String> {
-    native::propose::write(root, args)
-}
-pub(super) fn prepare_native_finish(
-    root: &Path,
-    args: super::native::PrepareFinishArgs,
-) -> Result<String, String> {
-    native::prepare_finish(root, args)
 }
 
 // B.7a proves this private path; B.7b will wire the owning publication consumers.

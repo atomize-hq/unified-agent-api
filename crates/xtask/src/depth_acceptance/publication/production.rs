@@ -1,9 +1,6 @@
 //! Which evaluated results production publishes, and when.
-use crate::{
-    depth_record::{self, DepthRecord, DepthResult, ObligationRef},
-    support_matrix::SupportMatrixArtifact,
-};
-use std::{collections::BTreeMap, path::Path};
+use crate::depth_record::{self, DepthRecord};
+use std::path::Path;
 
 type Evaluate = fn(&Path, &DepthRecord) -> Result<crate::depth_evidence::EvidenceVerdicts, String>;
 
@@ -90,31 +87,4 @@ impl crate::depth_evidence::EvidenceVerdicts {
         }
         Self::with_publication_results(root, values, Some(evidence), render)
     }
-}
-
-/// What a support matrix states for every obligation of one agent's version.
-pub(crate) fn published_results(
-    raw: &str,
-    agent: &str,
-    version: &str,
-) -> Result<BTreeMap<ObligationRef, DepthResult>, String> {
-    let artifact: SupportMatrixArtifact = serde_json::from_str(raw).map_err(|e| e.to_string())?;
-    let mut results = BTreeMap::new();
-    let rows = artifact.rows.into_iter();
-    for row in rows.filter(|row| row.agent == agent && row.version == version) {
-        for promise in row.depth.into_iter().flat_map(|depth| depth.promises) {
-            for stated in promise.obligations {
-                let obligation = ObligationRef {
-                    operation: promise.operation.clone(),
-                    id: stated.id,
-                    capability: stated.capability,
-                    target: row.target.clone(),
-                };
-                if results.insert(obligation, stated.result).is_some() {
-                    return Err("support publication states an obligation twice".into());
-                }
-            }
-        }
-    }
-    Ok(results)
 }

@@ -1,5 +1,4 @@
 use super::{NotificationHook, PendingRequests, WriteMessage};
-use crate::mcp::interactions::{AppServerMessage, Delivery, MAX_FRAME};
 use crate::mcp::{
     AppNotification, ApprovalKind, ApprovalRequest, CodexEvent, McpError, RequestId,
     METHOD_CODEX_EVENT,
@@ -13,6 +12,9 @@ use tokio::{
     sync::{mpsc, Mutex},
 };
 use tracing::warn;
+
+const MAX_FRAME: usize = 1024 * 1024;
+
 #[derive(Debug, Deserialize)]
 struct RpcResponse {
     id: Value,
@@ -43,6 +45,7 @@ pub(super) async fn reader_task(
 ) -> std::io::Result<()> {
     // Forced disposal can interrupt a backpressured delivery. Wake pending
     // callers even when the transport itself is still retained by the caller.
+    let mut gave_up = None;
     let result = super::run_pipe(
         stop,
         read_frames(
@@ -51,24 +54,19 @@ pub(super) async fn reader_task(
             notification_hook.clone(),
             mirror_stdio,
             writer,
+            &mut gave_up,
         ),
     )
     .await;
     match &notification_hook {
-        NotificationHook::App {
-            sinks,
-            interactions,
-        } => {
-            if let Some(delivery) = interactions {
-                delivery.state.fail("app-server disconnected");
-            }
-            sinks.lock().await.clear();
-        }
+        NotificationHook::App { sinks } => sinks.lock().await.clear(),
         NotificationHook::Codex { sinks } => sinks.lock().await.clear(),
     }
     let mut guard = pending.lock().await;
     for (_, tx) in guard.drain() {
-        let _ = tx.send(Err(McpError::ChannelClosed));
+        let _ = tx.send(Err(gave_up.map_or(McpError::ChannelClosed, |why: &str| {
+            McpError::Transport(why.into())
+        })));
     }
     result
 }
@@ -79,6 +77,8 @@ async fn read_frames(
     notification_hook: NotificationHook,
     mirror_stdio: bool,
     writer: mpsc::UnboundedSender<WriteMessage>,
+    // Why this stopped reading a server that still talks.
+    gave_up: &mut Option<&'static str>,
 ) -> std::io::Result<()> {
     let mut result = Ok(());
     let is_app = matches!(notification_hook, NotificationHook::App { .. });
@@ -88,12 +88,13 @@ async fn read_frames(
             Ok(Some(line)) => line,
             Ok(None) => break,
             Err(error) => {
-                // A rejected app frame is a protocol error delivered on the
-                // interaction stream. Only actual I/O failures fail custody.
+                // A rejected app frame is a protocol error, and the pending calls end
+                // with it. Only actual I/O failures fail custody.
                 if !is_app || error.kind() != std::io::ErrorKind::InvalidData {
                     result = Err(error);
+                } else {
+                    *gave_up = Some("invalid or oversized app-server frame");
                 }
-                fail_interactions(&notification_hook, "invalid or oversized app-server frame");
                 break;
             }
         };
@@ -105,11 +106,11 @@ async fn read_frames(
             continue;
         }
 
-        let mut value: Value = match serde_json::from_str(&line) {
+        let value: Value = match serde_json::from_str(&line) {
             Ok(value) => value,
             Err(err) => {
                 if is_app {
-                    fail_interactions(&notification_hook, "malformed app-server JSON");
+                    *gave_up = Some("malformed app-server JSON");
                     break;
                 }
                 warn!("failed to parse MCP stdout as JSON: {err}");
@@ -117,57 +118,10 @@ async fn read_frames(
             }
         };
 
-        // Charge normalized serialized bytes; decoded number/string spelling may differ.
-        let frame_bytes = if is_app {
-            value.to_string().len()
-        } else {
-            line.len()
-        };
-        drop(line);
-
         // App-server server requests have their own id space (including string ids).
         // Never misclassify one as a response to our request or authorize an action.
         if value.get("method").is_some() && value.get("id").is_some() {
-            if let NotificationHook::App {
-                sinks,
-                interactions,
-            } = &notification_hook
-            {
-                if let Some(delivery) = interactions {
-                    let id = value["id"].take();
-                    let method = value["method"].as_str().unwrap_or_default().to_owned();
-                    let params = value["params"].take();
-                    drop(value);
-                    let request = delivery
-                        .state
-                        .request(id.clone(), method, params, frame_bytes);
-                    match request {
-                        Ok(request) => {
-                            drop(id);
-                            if delivery
-                                .messages
-                                .send(Delivery {
-                                    message: AppServerMessage::Request(request),
-                                    _bytes: None,
-                                })
-                                .await
-                                .is_err()
-                            {
-                                delivery.state.close();
-                                break;
-                            }
-                        }
-                        Err(_) => {
-                            let reply = serde_json::json!({"jsonrpc":"2.0","id":id,"error":{"code":-32601,"message":"client interaction unsupported"}});
-                            let _ = writer.send(WriteMessage::Line(reply.to_string()));
-                            delivery
-                                .state
-                                .fail("unsupported or malformed native interaction");
-                            break;
-                        }
-                    }
-                    continue;
-                }
+            if let NotificationHook::App { sinks } = &notification_hook {
                 let method = value["method"].as_str().unwrap_or_default();
                 let approval = matches!(
                     method,
@@ -216,50 +170,15 @@ async fn read_frames(
                         broadcast_codex_event(event, sinks).await;
                     }
                 }
-                NotificationHook::App {
-                    sinks,
-                    interactions,
-                } => {
+                NotificationHook::App { sinks } => {
                     let params = notification.params.unwrap_or(Value::Null);
-                    if let Some(delivery) = interactions {
-                        if notification.method == "serverRequest/resolved" {
-                            delivery
-                                .state
-                                .resolved(&params["requestId"], params["threadId"].as_str());
-                        }
-                        let bytes = match delivery.state.reserve(frame_bytes) {
-                            Ok(bytes) => bytes,
-                            Err(_) => {
-                                delivery
-                                    .state
-                                    .fail("native interaction retained-byte limit exceeded");
-                                break;
-                            }
-                        };
-                        if delivery
-                            .messages
-                            .send(Delivery {
-                                message: AppServerMessage::Notification {
-                                    method: notification.method,
-                                    params,
-                                },
-                                _bytes: Some(bytes),
-                            })
-                            .await
-                            .is_err()
-                        {
-                            delivery.state.close();
-                            break;
-                        }
-                        continue;
-                    }
                     let event = parse_app_notification(&notification.method, &params);
                     broadcast_app_event(event, sinks).await;
                 }
             },
             None => {
                 if is_app {
-                    fail_interactions(&notification_hook, "malformed app-server message");
+                    *gave_up = Some("malformed app-server message");
                     break;
                 }
                 warn!("received malformed MCP message");
@@ -268,16 +187,6 @@ async fn read_frames(
     }
 
     result
-}
-
-fn fail_interactions(hook: &NotificationHook, message: &str) {
-    if let NotificationHook::App {
-        interactions: Some(delivery),
-        ..
-    } = hook
-    {
-        delivery.state.fail(message);
-    }
 }
 
 // Inspect buffered chunks before growing the frame allocation. MCP retains its legacy framing.

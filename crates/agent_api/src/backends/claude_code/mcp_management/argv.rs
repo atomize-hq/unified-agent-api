@@ -1,61 +1,55 @@
 use std::ffi::OsString;
 
-use crate::{mcp::AgentWrapperMcpAddTransport, AgentWrapperError};
+use crate::mcp::AgentWrapperMcpAddTransport;
 
-use super::{invalid_request, PINNED_URL_BEARER_TOKEN_ENV_VAR_UNSUPPORTED};
+fn argv<'a>(items: impl IntoIterator<Item = &'a str>) -> Vec<OsString> {
+    items.into_iter().map(OsString::from).collect()
+}
 
 pub(super) fn claude_mcp_list_argv() -> Vec<OsString> {
-    vec![OsString::from("mcp"), OsString::from("list")]
+    argv(["mcp", "list"])
 }
 
 pub(super) fn claude_mcp_get_argv(name: &str) -> Vec<OsString> {
-    vec![
-        OsString::from("mcp"),
-        OsString::from("get"),
-        OsString::from(name),
-    ]
+    argv(["mcp", "get", name])
 }
 
+/// Of the user's servers, as `add` puts them there. Without a scope Claude Code refuses a name that a
+/// project has too.
 pub(super) fn claude_mcp_remove_argv(name: &str) -> Vec<OsString> {
-    vec![
-        OsString::from("mcp"),
-        OsString::from("remove"),
-        OsString::from(name),
-    ]
+    argv(["mcp", "remove", "--scope", "user", name])
 }
 
+/// Claude Code's own default scope is the folder it runs in, so a run anywhere else would not have the
+/// server.
+///
+/// `--env` and `--header` take every word that follows, up to the next option or `--`.
 pub(super) fn claude_mcp_add_argv(
     name: &str,
     transport: &AgentWrapperMcpAddTransport,
-) -> Result<Vec<OsString>, AgentWrapperError> {
-    let mut argv = vec![OsString::from("mcp"), OsString::from("add")];
-
+) -> Vec<OsString> {
+    let mut add = argv(["mcp", "add", "--scope", "user", "--transport"]);
     match transport {
         AgentWrapperMcpAddTransport::Stdio { command, args, env } => {
-            argv.push(OsString::from("--transport"));
-            argv.push(OsString::from("stdio"));
+            add.push("stdio".into());
             for (key, value) in env {
-                argv.push(OsString::from("--env"));
-                argv.push(OsString::from(format!("{key}={value}")));
+                add.extend(["--env".into(), format!("{key}={value}").into()]);
             }
-            argv.push(OsString::from(name));
-            argv.extend(command.iter().map(OsString::from));
-            argv.extend(args.iter().map(OsString::from));
-            Ok(argv)
+            add.extend(argv(["--", name]));
+            add.extend(command.iter().chain(args).map(OsString::from));
         }
         AgentWrapperMcpAddTransport::Url {
             url,
             bearer_token_env_var,
         } => {
-            if bearer_token_env_var.is_some() {
-                return Err(invalid_request(PINNED_URL_BEARER_TOKEN_ENV_VAR_UNSUPPORTED));
+            add.push("http".into());
+            if let Some(variable) = bearer_token_env_var {
+                // Saved as it stands here. Claude Code puts the value in when it connects.
+                let header = format!("Authorization: Bearer ${{{variable}}}");
+                add.extend(["--header".into(), header.into()]);
             }
-
-            argv.push(OsString::from("--transport"));
-            argv.push(OsString::from("http"));
-            argv.push(OsString::from(name));
-            argv.push(OsString::from(url));
-            Ok(argv)
+            add.extend(argv(["--", name, url]));
         }
     }
+    add
 }

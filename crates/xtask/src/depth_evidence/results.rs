@@ -39,69 +39,51 @@ impl EvidenceVerdicts {
     }
 }
 
-/// Production-origin proof for exactly `record`, from production's own installed profile. Isolated
-/// evidence never reaches it, and whatever cannot be authenticated reads unverified.
+/// Production-origin proof for exactly `record`. Only the live Codex proof ever gave one, and nothing
+/// collects or confirms that any more, so outside tests every production result reads unverified.
+/// Isolated evidence never reaches it.
 pub(crate) fn production_results(
-    workspace: &std::path::Path,
-    record: &DepthRecord,
+    _workspace: &std::path::Path,
+    _record: &DepthRecord,
 ) -> Result<EvidenceVerdicts, String> {
     #[cfg(test)]
     match STAND_IN.get() {
-        Some(StandIn::Proved) => return Ok(test_results(Some(record))),
+        Some(StandIn::Proved) => return Ok(test_results(Some(_record))),
         Some(StandIn::Refuted | StandIn::Silent) => return Ok(EvidenceVerdicts::default()),
         None => {}
     }
-    sealed(
-        record,
-        super::verdict::production_native_results(workspace, record)?,
-    )
+    Ok(EvidenceVerdicts::default())
 }
-/// The same for final integration, which refuses while the evidence host gives no answer: results
+/// The same for final integration, which must refuse when the evidence host gives no answer: results
 /// that merely could not be looked up must not pass for results that no longer hold.
 pub(crate) fn integration_results(
-    workspace: &std::path::Path,
-    record: &DepthRecord,
+    _workspace: &std::path::Path,
+    _record: &DepthRecord,
 ) -> Result<EvidenceVerdicts, String> {
     #[cfg(test)]
     if let Some(stand_in) = STAND_IN.get() {
         return match stand_in {
             StandIn::Silent => Err("no answer from the evidence host".into()),
-            _ => production_results(workspace, record),
+            _ => production_results(_workspace, _record),
         };
     }
-    sealed(
-        record,
-        super::verdict::integration_native_results(workspace, record)?,
-    )
+    Ok(EvidenceVerdicts::default())
 }
-/// What the shared publications state for `record`, for whoever regenerates or checks them. Without
-/// an answer from the evidence host the last commit's publication stands while nothing it rests on
-/// changed. Only for readers: the owning routes use [`production_results`], and final integration
+/// What the shared publications state for `record`, for whoever regenerates or checks them. Only for
+/// readers: the owning routes use [`production_results`], and final integration
 /// [`integration_results`].
 pub(crate) fn publication_results(
-    workspace: &std::path::Path,
-    record: &DepthRecord,
+    _workspace: &std::path::Path,
+    _record: &DepthRecord,
 ) -> Result<EvidenceVerdicts, String> {
     #[cfg(test)]
     if let Some(stand_in) = STAND_IN.get() {
         return match stand_in {
             StandIn::Refuted => Ok(EvidenceVerdicts::default()),
-            _ => Ok(test_results(Some(record))),
+            _ => Ok(test_results(Some(_record))),
         };
     }
-    sealed(
-        record,
-        super::verdict::publication_native_results(workspace, record)?,
-    )
-}
-fn sealed(
-    record: &DepthRecord,
-    results: BTreeMap<ObligationRef, DepthResult>,
-) -> Result<EvidenceVerdicts, String> {
-    if results.is_empty() {
-        return Ok(EvidenceVerdicts::default());
-    }
-    evaluated_many(record, results)
+    Ok(EvidenceVerdicts::default())
 }
 
 #[cfg(test)]
@@ -176,6 +158,38 @@ pub fn evaluate_isolated_record(
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The live Codex proof was the only production producer. Without it a record may claim what it
+    /// likes: no reader may take that for proof.
+    #[test]
+    fn every_production_obligation_reads_unverified_whatever_the_record_claims() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let path = root.join("cli_manifests/codex/reports/0.156.1/depth-record.json");
+        let raw = std::fs::read_to_string(path).unwrap();
+        let mut record = DepthRecord::parse(&raw, "codex", "0.156.1").unwrap();
+        let due = crate::depth_record::due(&record).unwrap();
+        assert_eq!(due.len(), 53);
+        let stated = serde_json::to_value(&record).unwrap();
+        let evidence = serde_json::json!([{"path": "claimed.json", "sha256": "a".repeat(64)}]);
+        let results = due.iter().map(|obligation| {
+            serde_json::json!({"obligation": obligation, "result": "verified", "evidence": evidence})
+        });
+        let claimed = serde_json::from_value(serde_json::json!({
+            "identity": "a".repeat(64), "policy_identity": stated["policy"]["identity"],
+            "obligations_identity": stated["obligations"]["identity"],
+            "results": results.collect::<Vec<_>>(),
+            "reuse_bindings": [], "debt_grants": [], "debt_retired": []
+        }));
+        for execution in [None, Some(claimed.unwrap())] {
+            record.execution = execution;
+            for read in [production_results, integration_results, publication_results] {
+                let results = read(&root, &record).unwrap();
+                for obligation in &due {
+                    let result = results.result(&record, obligation);
+                    assert_eq!(result, DepthResult::Unverified, "{obligation:?}");
+                }
+            }
+        }
+    }
     #[test]
     fn opaque_results_do_not_survive_a_changed_record() {
         let mut record = crate::depth_ci::profile::Profile::Core

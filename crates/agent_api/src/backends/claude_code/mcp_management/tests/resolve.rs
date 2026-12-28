@@ -6,8 +6,7 @@ use crate::mcp::AgentWrapperMcpCommandContext;
 
 use super::super::{
     resolve::{resolve_claude_binary_path, resolve_claude_mcp_command_with_env},
-    CLAUDE_BINARY_ENV, CLAUDE_HOME_ENV, DISABLE_AUTOUPDATER_ENV, HOME_ENV, PATH_ENV,
-    XDG_CACHE_HOME_ENV, XDG_CONFIG_HOME_ENV, XDG_DATA_HOME_ENV,
+    CLAUDE_BINARY_ENV, CLAUDE_HOME_ENV, DISABLE_AUTOUPDATER_ENV, PATH_ENV,
 };
 use super::support::{
     assert_backend_spawn_failure, sample_config, sample_config_without_home, sample_context,
@@ -303,22 +302,7 @@ fn resolve_claude_mcp_command_applies_precedence_and_home_injection() {
         resolved.env.get(CLAUDE_HOME_ENV).map(String::as_str),
         Some("/tmp/claude-home")
     );
-    assert_eq!(
-        resolved.env.get(HOME_ENV).map(String::as_str),
-        Some("/tmp/claude-home")
-    );
-    assert_eq!(
-        resolved.env.get(XDG_CONFIG_HOME_ENV).map(String::as_str),
-        Some(layout.xdg_config_home().to_string_lossy().as_ref())
-    );
-    assert_eq!(
-        resolved.env.get(XDG_DATA_HOME_ENV).map(String::as_str),
-        Some(layout.xdg_data_home().to_string_lossy().as_ref())
-    );
-    assert_eq!(
-        resolved.env.get(XDG_CACHE_HOME_ENV).map(String::as_str),
-        Some(layout.xdg_cache_home().to_string_lossy().as_ref())
-    );
+    assert_eq!(resolved.env.get("HOME"), None, "the home folder stays");
     assert_eq!(resolved.materialize_claude_home, Some(layout));
 }
 
@@ -555,251 +539,45 @@ fn disable_autoupdater_default_does_not_override_explicit_values() {
     );
 }
 
-#[test]
-fn request_env_overrides_injected_home_keys() {
-    let layout = ClaudeHomeLayout::new("/tmp/claude-home");
+/// The settings folder that the command gets, and whether the wrapper creates one.
+fn settings_folder(
+    config: &crate::backends::claude_code::ClaudeCodeBackendConfig,
+    of_request: Option<&str>,
+    of_process: Option<&str>,
+) -> (Option<String>, bool) {
     let mut context = AgentWrapperMcpCommandContext::default();
-    context
-        .env
-        .insert(HOME_ENV.to_string(), "/tmp/request-home".to_string());
-    context.env.insert(
-        XDG_CONFIG_HOME_ENV.to_string(),
-        "/tmp/request-xdg-config".to_string(),
-    );
-
-    let resolved = resolve_claude_mcp_command_with_env(&sample_config(), &context, None, None)
-        .expect("resolve");
-
-    assert_eq!(
-        resolved.env.get(HOME_ENV).map(String::as_str),
-        Some("/tmp/request-home")
-    );
-    assert_eq!(
-        resolved.env.get(XDG_CONFIG_HOME_ENV).map(String::as_str),
-        Some("/tmp/request-xdg-config")
-    );
-    assert_eq!(
-        resolved.env.get(CLAUDE_HOME_ENV).map(String::as_str),
-        Some("/tmp/claude-home")
-    );
-    assert_eq!(resolved.materialize_claude_home, Some(layout));
-}
-
-#[test]
-fn request_env_override_of_claude_home_disables_materialization() {
-    let mut context = AgentWrapperMcpCommandContext::default();
-    context.env.insert(
-        CLAUDE_HOME_ENV.to_string(),
-        "/tmp/request-claude-home".to_string(),
-    );
-
-    let resolved = resolve_claude_mcp_command_with_env(&sample_config(), &context, None, None)
-        .expect("resolve");
-
-    assert_eq!(
-        resolved.env.get(CLAUDE_HOME_ENV).map(String::as_str),
-        Some("/tmp/request-claude-home")
-    );
-    assert_eq!(resolved.materialize_claude_home, None);
-}
-
-#[test]
-fn request_env_with_same_injected_home_values_keeps_materialization() {
-    let layout = ClaudeHomeLayout::new("/tmp/claude-home");
-    let mut context = AgentWrapperMcpCommandContext::default();
-    context
-        .env
-        .insert(CLAUDE_HOME_ENV.to_string(), "/tmp/claude-home".to_string());
-    context
-        .env
-        .insert(HOME_ENV.to_string(), "/tmp/claude-home".to_string());
-    context.env.insert(
-        XDG_CONFIG_HOME_ENV.to_string(),
-        layout.xdg_config_home().to_string_lossy().into_owned(),
-    );
-    context.env.insert(
-        XDG_DATA_HOME_ENV.to_string(),
-        layout.xdg_data_home().to_string_lossy().into_owned(),
-    );
-    context.env.insert(
-        XDG_CACHE_HOME_ENV.to_string(),
-        layout.xdg_cache_home().to_string_lossy().into_owned(),
-    );
-
-    let resolved = resolve_claude_mcp_command_with_env(&sample_config(), &context, None, None)
-        .expect("resolve");
-
-    assert_eq!(resolved.materialize_claude_home, Some(layout));
-}
-
-#[test]
-fn ambient_claude_home_is_used_when_config_home_is_absent() {
-    let ambient_home = PathBuf::from("/tmp/ambient-claude-home");
-    let layout = ClaudeHomeLayout::new(ambient_home.clone());
-    let resolved = resolve_claude_mcp_command_with_env(
-        &sample_config_without_home(),
-        &AgentWrapperMcpCommandContext::default(),
-        None,
-        Some(ambient_home.clone()),
+    if let Some(folder) = of_request {
+        context.env.insert(CLAUDE_HOME_ENV.into(), folder.into());
+    }
+    let binary = Some(OsString::from("/tmp/claude"));
+    let of_process = of_process.map(PathBuf::from);
+    let resolved = resolve_claude_mcp_command_with_env(config, &context, binary, of_process)
+        .expect("command should resolve");
+    (
+        resolved.env.get(CLAUDE_HOME_ENV).cloned(),
+        resolved.materialize_claude_home.is_some(),
     )
-    .expect("command should resolve");
-
-    assert_eq!(
-        resolved.env.get(CLAUDE_HOME_ENV).map(String::as_str),
-        Some(ambient_home.to_string_lossy().as_ref())
-    );
-    assert_eq!(
-        resolved.env.get(HOME_ENV).map(String::as_str),
-        Some(ambient_home.to_string_lossy().as_ref())
-    );
-    assert_eq!(
-        resolved.env.get(XDG_CONFIG_HOME_ENV).map(String::as_str),
-        Some(layout.xdg_config_home().to_string_lossy().as_ref())
-    );
-    assert_eq!(resolved.materialize_claude_home, Some(layout));
 }
 
 #[test]
-fn blank_ambient_claude_home_is_ignored_when_config_home_is_absent() {
-    let resolved = resolve_claude_mcp_command_with_env(
-        &sample_config_without_home(),
-        &AgentWrapperMcpCommandContext::default(),
-        None,
-        Some(PathBuf::new()),
-    )
-    .expect("command should resolve");
-
-    assert_eq!(resolved.env.get(CLAUDE_HOME_ENV), None);
-    assert_eq!(resolved.env.get(HOME_ENV), None);
-    assert_eq!(resolved.materialize_claude_home, None);
-}
-
-#[test]
-fn configured_claude_home_beats_ambient_claude_home() {
-    let layout = ClaudeHomeLayout::new("/tmp/claude-home");
-    let resolved = resolve_claude_mcp_command_with_env(
-        &sample_config(),
-        &AgentWrapperMcpCommandContext::default(),
-        None,
-        Some(PathBuf::from("/tmp/ambient-claude-home")),
-    )
-    .expect("command should resolve");
-
+fn the_request_then_the_config_then_the_process_choose_the_settings_folder() {
+    let (with, without) = (sample_config(), sample_config_without_home());
+    let ambient = Some("/tmp/ambient");
+    let of_config = || Some("/tmp/claude-home".to_string());
+    assert_eq!(settings_folder(&with, None, ambient), (of_config(), true));
     assert_eq!(
-        resolved.env.get(CLAUDE_HOME_ENV).map(String::as_str),
-        Some("/tmp/claude-home")
-    );
-    assert_eq!(resolved.materialize_claude_home, Some(layout));
-}
-
-#[test]
-fn request_env_overrides_other_home_keys_without_touching_claude_home_keeps_materialization() {
-    let layout = ClaudeHomeLayout::new("/tmp/claude-home");
-    let mut context = AgentWrapperMcpCommandContext::default();
-    context
-        .env
-        .insert(HOME_ENV.to_string(), "/tmp/request-home".to_string());
-    context.env.insert(
-        XDG_DATA_HOME_ENV.to_string(),
-        "/tmp/request-xdg-data".to_string(),
-    );
-    context.env.insert(
-        XDG_CACHE_HOME_ENV.to_string(),
-        "/tmp/request-xdg-cache".to_string(),
-    );
-
-    let resolved = resolve_claude_mcp_command_with_env(&sample_config(), &context, None, None)
-        .expect("resolve");
-
-    assert_eq!(
-        resolved.env.get(CLAUDE_HOME_ENV).map(String::as_str),
-        Some("/tmp/claude-home")
+        settings_folder(&with, Some("/tmp/request"), ambient),
+        (Some("/tmp/request".into()), false),
+        "a folder that only the request names is the caller's to create"
     );
     assert_eq!(
-        resolved.env.get(HOME_ENV).map(String::as_str),
-        Some("/tmp/request-home")
+        settings_folder(&with, Some("/tmp/claude-home"), None),
+        (of_config(), true)
     );
     assert_eq!(
-        resolved.env.get(XDG_DATA_HOME_ENV).map(String::as_str),
-        Some("/tmp/request-xdg-data")
+        settings_folder(&without, None, ambient),
+        (ambient.map(Into::into), true)
     );
-    assert_eq!(
-        resolved.env.get(XDG_CACHE_HOME_ENV).map(String::as_str),
-        Some("/tmp/request-xdg-cache")
-    );
-    assert_eq!(resolved.materialize_claude_home, Some(layout));
-}
-
-#[test]
-fn config_env_override_of_home_keeps_materialization() {
-    let layout = ClaudeHomeLayout::new("/tmp/claude-home");
-    let mut config = sample_config();
-    config
-        .env
-        .insert(HOME_ENV.to_string(), "/tmp/config-home".to_string());
-
-    let resolved = resolve_claude_mcp_command_with_env(
-        &config,
-        &AgentWrapperMcpCommandContext::default(),
-        None,
-        None,
-    )
-    .expect("command should resolve");
-
-    assert_eq!(
-        resolved.env.get(CLAUDE_HOME_ENV).map(String::as_str),
-        Some("/tmp/claude-home")
-    );
-    assert_eq!(
-        resolved.env.get(HOME_ENV).map(String::as_str),
-        Some("/tmp/config-home")
-    );
-    assert_eq!(resolved.materialize_claude_home, Some(layout));
-}
-
-#[test]
-fn request_env_override_of_ambient_claude_home_disables_materialization() {
-    let ambient_home = PathBuf::from("/tmp/ambient-claude-home");
-    let mut context = AgentWrapperMcpCommandContext::default();
-    context.env.insert(
-        CLAUDE_HOME_ENV.to_string(),
-        "/tmp/request-claude-home".to_string(),
-    );
-    context.env.insert(
-        XDG_CONFIG_HOME_ENV.to_string(),
-        "/tmp/request-xdg-config".to_string(),
-    );
-
-    let resolved = resolve_claude_mcp_command_with_env(
-        &sample_config_without_home(),
-        &context,
-        None,
-        Some(ambient_home.clone()),
-    )
-    .expect("command should resolve");
-
-    assert_eq!(
-        resolved.env.get(CLAUDE_HOME_ENV).map(String::as_str),
-        Some("/tmp/request-claude-home")
-    );
-    assert_eq!(
-        resolved.env.get(XDG_CONFIG_HOME_ENV).map(String::as_str),
-        Some("/tmp/request-xdg-config")
-    );
-    assert_eq!(resolved.materialize_claude_home, None);
-}
-
-#[test]
-fn no_claude_home_is_materialized_without_config_or_ambient_home() {
-    let resolved = resolve_claude_mcp_command_with_env(
-        &sample_config_without_home(),
-        &AgentWrapperMcpCommandContext::default(),
-        None,
-        None,
-    )
-    .expect("command should resolve");
-
-    assert_eq!(resolved.env.get(CLAUDE_HOME_ENV), None);
-    assert_eq!(resolved.env.get(HOME_ENV), None);
-    assert_eq!(resolved.materialize_claude_home, None);
+    assert_eq!(settings_folder(&without, None, Some("")), (None, false));
+    assert_eq!(settings_folder(&without, None, None), (None, false));
 }

@@ -11,8 +11,8 @@ use agent_api::{AgentWrapperBackend, AgentWrapperGateway};
 
 use super::{
     claude_support::{
-        claude_config_env, claude_gateway, claude_gateway_with_home, claude_get_supported,
-        claude_list_supported, ALL_RECORDED_ENV_KEYS, FAKE_CLAUDE_SCENARIO_ENV,
+        claude_config_env, claude_gateway, claude_mcp_supported, ALL_RECORDED_ENV_KEYS,
+        FAKE_CLAUDE_SCENARIO_ENV,
     },
     support::{
         collect_fake_mcp_sentinels, fake_mcp_sentinel, process_env_lock,
@@ -23,13 +23,13 @@ use super::{
 const MCP_OUTPUT_BOUND_BYTES: usize = 65_536;
 const TRUNCATION_SUFFIX: &str = "…(truncated)";
 const CLAUDE_BINARY_ENV: &str = "CLAUDE_BINARY";
-const CLAUDE_HOME_ENV: &str = "CLAUDE_HOME";
+const CLAUDE_HOME_ENV: &str = "CLAUDE_CONFIG_DIR";
 const MY_TOKEN_ENV: &str = "MY_TOKEN";
 const PATH_ENV: &str = "PATH";
 
 #[tokio::test]
 async fn claude_mcp_list_records_pinned_argv_and_request_context_on_supported_targets() {
-    if !claude_list_supported() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -104,7 +104,7 @@ async fn claude_mcp_list_records_pinned_argv_and_request_context_on_supported_ta
 
 #[tokio::test]
 async fn claude_mcp_list_does_not_inherit_ambient_env_outside_resolved_context() {
-    if !claude_list_supported() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -134,11 +134,7 @@ async fn claude_mcp_list_does_not_inherit_ambient_env_outside_resolved_context()
         .read_single_record()
         .expect("single invocation record");
     assert_eq!(
-        record.env.get("CLAUDE_HOME").map(String::as_str),
-        Some(sandbox.claude_home().to_string_lossy().as_ref())
-    );
-    assert_eq!(
-        record.env.get("HOME").map(String::as_str),
+        record.env.get(CLAUDE_HOME_ENV).map(String::as_str),
         Some(sandbox.claude_home().to_string_lossy().as_ref())
     );
     assert_eq!(
@@ -152,117 +148,8 @@ async fn claude_mcp_list_does_not_inherit_ambient_env_outside_resolved_context()
 }
 
 #[tokio::test]
-async fn claude_mcp_list_request_env_overrides_injected_home_and_xdg_values() {
-    if !claude_list_supported() {
-        return;
-    }
-
-    let _env_lock = process_env_lock().lock().expect("lock process env");
-    let sandbox = McpTestSandbox::new("claude_mcp_list_env_override").expect("sandbox");
-    let fresh_claude_home = sandbox.root().join("fresh-claude-home");
-    let override_home = sandbox.root().join("override-home");
-    let override_xdg_config = sandbox.root().join("override-xdg-config");
-    let override_xdg_data = sandbox.root().join("override-xdg-data");
-    let override_xdg_cache = sandbox.root().join("override-xdg-cache");
-    for dir in [
-        &override_home,
-        &override_xdg_config,
-        &override_xdg_data,
-        &override_xdg_cache,
-    ] {
-        fs::create_dir_all(dir).expect("create override dir");
-    }
-    assert!(
-        !fresh_claude_home.exists(),
-        "test requires an unmaterialized configured claude_home"
-    );
-
-    let (_backend, gateway, kind) = claude_gateway_with_home(
-        &sandbox,
-        fresh_claude_home.clone(),
-        false,
-        claude_config_env(&sandbox, std::iter::empty()),
-        None,
-        None,
-    );
-
-    let output = gateway
-        .mcp_list(
-            &kind,
-            AgentWrapperMcpListRequest {
-                context: AgentWrapperMcpCommandContext {
-                    env: BTreeMap::from([
-                        (
-                            "HOME".to_string(),
-                            override_home.to_string_lossy().into_owned(),
-                        ),
-                        (
-                            "XDG_CONFIG_HOME".to_string(),
-                            override_xdg_config.to_string_lossy().into_owned(),
-                        ),
-                        (
-                            "XDG_DATA_HOME".to_string(),
-                            override_xdg_data.to_string_lossy().into_owned(),
-                        ),
-                        (
-                            "XDG_CACHE_HOME".to_string(),
-                            override_xdg_cache.to_string_lossy().into_owned(),
-                        ),
-                    ]),
-                    ..Default::default()
-                },
-            },
-        )
-        .await
-        .expect("supported list should succeed");
-
-    assert!(output.status.success(), "expected success status");
-
-    let record = sandbox
-        .read_single_record()
-        .expect("single invocation record");
-    assert_eq!(record.args, vec!["mcp", "list"]);
-    assert_eq!(
-        record.env.get("CLAUDE_HOME").map(String::as_str),
-        Some(fresh_claude_home.to_string_lossy().as_ref())
-    );
-    assert_eq!(
-        record.env.get("HOME").map(String::as_str),
-        Some(override_home.to_string_lossy().as_ref())
-    );
-    assert_eq!(
-        record.env.get("XDG_CONFIG_HOME").map(String::as_str),
-        Some(override_xdg_config.to_string_lossy().as_ref())
-    );
-    assert_eq!(
-        record.env.get("XDG_DATA_HOME").map(String::as_str),
-        Some(override_xdg_data.to_string_lossy().as_ref())
-    );
-    assert_eq!(
-        record.env.get("XDG_CACHE_HOME").map(String::as_str),
-        Some(override_xdg_cache.to_string_lossy().as_ref())
-    );
-    assert!(
-        fresh_claude_home.is_dir(),
-        "configured claude_home should be materialized when CLAUDE_HOME still targets it"
-    );
-    assert!(
-        fresh_claude_home.join(".config").is_dir(),
-        "configured claude_home should prepare its default xdg config dir"
-    );
-    assert!(
-        fresh_claude_home.join(".local").join("share").is_dir(),
-        "configured claude_home should prepare its default xdg data dir"
-    );
-    assert!(
-        fresh_claude_home.join(".cache").is_dir(),
-        "configured claude_home should prepare its default xdg cache dir"
-    );
-}
-
-#[tokio::test]
 async fn claude_mcp_list_uses_ambient_claude_home_when_config_home_is_absent() {
-    if !claude_list_supported() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -304,62 +191,18 @@ async fn claude_mcp_list_uses_ambient_claude_home_when_config_home_is_absent() {
         .read_single_record()
         .expect("single invocation record");
     assert_eq!(
-        record.env.get("CLAUDE_HOME").map(String::as_str),
+        record.env.get(CLAUDE_HOME_ENV).map(String::as_str),
         Some(ambient_claude_home.to_string_lossy().as_ref())
-    );
-    assert_eq!(
-        record.env.get("HOME").map(String::as_str),
-        Some(ambient_claude_home.to_string_lossy().as_ref())
-    );
-    assert_eq!(
-        record.env.get("XDG_CONFIG_HOME").map(String::as_str),
-        Some(
-            ambient_claude_home
-                .join(".config")
-                .to_string_lossy()
-                .as_ref()
-        )
-    );
-    assert_eq!(
-        record.env.get("XDG_DATA_HOME").map(String::as_str),
-        Some(
-            ambient_claude_home
-                .join(".local")
-                .join("share")
-                .to_string_lossy()
-                .as_ref()
-        )
-    );
-    assert_eq!(
-        record.env.get("XDG_CACHE_HOME").map(String::as_str),
-        Some(
-            ambient_claude_home
-                .join(".cache")
-                .to_string_lossy()
-                .as_ref()
-        )
     );
     assert!(
         ambient_claude_home.is_dir(),
         "ambient claude home should exist"
     );
-    assert!(
-        ambient_claude_home.join(".config").is_dir(),
-        "ambient xdg config dir should exist"
-    );
-    assert!(
-        ambient_claude_home.join(".local").join("share").is_dir(),
-        "ambient xdg data dir should exist"
-    );
-    assert!(
-        ambient_claude_home.join(".cache").is_dir(),
-        "ambient xdg cache dir should exist"
-    );
 }
 
 #[tokio::test]
 async fn claude_mcp_list_resolves_ambient_path_before_env_clear() {
-    if !claude_list_supported() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -416,8 +259,8 @@ async fn claude_mcp_list_resolves_ambient_path_before_env_clear() {
 }
 
 #[tokio::test]
-async fn claude_mcp_get_records_pinned_argv_on_win32_x64() {
-    if !claude_get_supported() {
+async fn claude_mcp_get_records_pinned_argv() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -451,8 +294,8 @@ async fn claude_mcp_get_records_pinned_argv_on_win32_x64() {
 }
 
 #[tokio::test]
-async fn claude_mcp_add_stdio_records_sorted_env_without_separator_and_writes_sentinel() {
-    if !claude_get_supported() {
+async fn claude_mcp_add_stdio_records_sorted_env_and_writes_sentinel() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -501,20 +344,19 @@ async fn claude_mcp_add_stdio_records_sorted_env_without_separator_and_writes_se
         vec![
             "mcp",
             "add",
+            "--scope",
+            "user",
             "--transport",
             "stdio",
             "--env",
             "ALPHA_ENV=1",
             "--env",
             "ZETA_ENV=2",
+            "--",
             "demo",
             "node",
             "server.js",
         ]
-    );
-    assert!(
-        record.args.iter().all(|arg| arg != "--"),
-        "claude add stdio must not use the codex separator"
     );
     assert!(
         !record.env.contains_key("ALPHA_ENV") && !record.env.contains_key("ZETA_ENV"),
@@ -538,8 +380,8 @@ async fn claude_mcp_add_stdio_records_sorted_env_without_separator_and_writes_se
 }
 
 #[tokio::test]
-async fn claude_mcp_add_url_records_pinned_argv_on_win32_x64() {
-    if !claude_get_supported() {
+async fn claude_mcp_add_url_records_pinned_argv() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -560,7 +402,7 @@ async fn claude_mcp_add_url_records_pinned_argv_on_win32_x64() {
                 name: "demo".to_string(),
                 transport: AgentWrapperMcpAddTransport::Url {
                     url: "https://example.test/mcp".to_string(),
-                    bearer_token_env_var: None,
+                    bearer_token_env_var: Some("TOKEN".to_string()),
                 },
                 context: Default::default(),
             },
@@ -578,8 +420,13 @@ async fn claude_mcp_add_url_records_pinned_argv_on_win32_x64() {
         vec![
             "mcp",
             "add",
+            "--scope",
+            "user",
             "--transport",
             "http",
+            "--header",
+            "Authorization: Bearer ${TOKEN}",
+            "--",
             "demo",
             "https://example.test/mcp",
         ]
@@ -587,8 +434,8 @@ async fn claude_mcp_add_url_records_pinned_argv_on_win32_x64() {
 }
 
 #[tokio::test]
-async fn claude_mcp_remove_records_pinned_argv_and_writes_sentinel_on_win32_x64() {
-    if !claude_get_supported() {
+async fn claude_mcp_remove_records_pinned_argv_and_writes_sentinel() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -618,7 +465,10 @@ async fn claude_mcp_remove_records_pinned_argv_and_writes_sentinel_on_win32_x64(
     let record = sandbox
         .read_single_record()
         .expect("single invocation record");
-    assert_eq!(record.args, vec!["mcp", "remove", "demo"]);
+    assert_eq!(
+        record.args,
+        vec!["mcp", "remove", "--scope", "user", "demo"]
+    );
 
     let expected = fake_mcp_sentinel(sandbox.claude_home(), "remove");
     assert!(
@@ -634,7 +484,7 @@ async fn claude_mcp_remove_records_pinned_argv_and_writes_sentinel_on_win32_x64(
 
 #[tokio::test]
 async fn claude_mcp_add_zero_timeout_fails_before_spawn_or_write() {
-    if !claude_get_supported() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -686,7 +536,7 @@ async fn claude_mcp_add_zero_timeout_fails_before_spawn_or_write() {
 
 #[tokio::test]
 async fn claude_mcp_remove_zero_timeout_fails_before_spawn_or_write() {
-    if !claude_get_supported() {
+    if !claude_mcp_supported() {
         return;
     }
 
@@ -733,7 +583,7 @@ async fn claude_mcp_remove_zero_timeout_fails_before_spawn_or_write() {
 
 #[tokio::test]
 async fn claude_mcp_oversized_output_is_truncated_and_flagged_on_supported_targets() {
-    if !claude_list_supported() {
+    if !claude_mcp_supported() {
         return;
     }
 

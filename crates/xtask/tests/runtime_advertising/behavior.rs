@@ -13,24 +13,21 @@ fn complete_host_feature_and_config_domain_matches_the_pre_bridge_implementation
             for arch in ["x86_64", "aarch64", "other"] {
                 for requested in 0..1 << AGENTS.len() {
                     for default_features in [false, true] {
-                        for (write, sandbox, default_config) in [
-                            (false, false, false),
-                            (true, false, false),
-                            (false, true, false),
-                            (true, true, false),
-                            (false, false, true),
-                        ] {
+                        for (write, sandbox, hooks, default_config) in
+                            xtask::runtime_advertising::revision::CONFIGS
+                        {
                             let context = Context {
                                 os,
                                 arch,
                                 write,
                                 sandbox,
+                                hooks,
                                 requested,
                                 default_features,
                                 default_config,
                             };
                             let expected = if requested & (1 << i) != 0 {
-                                baseline::expected(agent, os, arch, write, sandbox)
+                                baseline::expected(agent, os, arch, write, sandbox, hooks)
                             } else {
                                 Default::default()
                             };
@@ -88,13 +85,17 @@ fn default_features_and_opt_in_additions_compare_each_views_own_inputs() {
 #[test]
 fn broader_target_guard_is_an_addition_even_when_the_id_already_exists() {
     let temp = fixture();
+    let registry = "crates/xtask/data/agent_registry.toml";
+    let get = |targets: &str| {
+        format!("capability_id = \"agent_api.tools.mcp.get.v1\"\ntargets = [{targets}]")
+    };
+    let narrow = get("\"win32-x64\"");
+    let all = get("\"linux-x64\", \"darwin-arm64\", \"win32-x64\"");
+    edit(temp.path(), registry, &all, &narrow);
+    regenerate(temp.path());
     let before = Revision::workspace(temp.path()).unwrap();
-    edit(
-        temp.path(),
-        "crates/xtask/data/agent_registry.toml",
-        "capability_id = \"agent_api.tools.mcp.get.v1\"\ntargets = [\"win32-x64\"]",
-        "capability_id = \"agent_api.tools.mcp.get.v1\"\ntargets = [\"win32-x64\", \"linux-x64\"]",
-    );
+    let broader = get("\"win32-x64\", \"linux-x64\"");
+    edit(temp.path(), registry, &narrow, &broader);
     regenerate(temp.path());
     let after = Revision::workspace(temp.path()).unwrap();
     assert!(after
@@ -129,6 +130,7 @@ fn alternative_guards_for_one_id_are_unioned_and_unknown_targets_are_not_false()
                     arch: "x86_64",
                     write,
                     sandbox,
+                    hooks: false,
                     requested: 1 << AGENTS.iter().position(|a| *a == "codex").unwrap(),
                     default_features: false,
                     default_config: false

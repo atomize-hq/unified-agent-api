@@ -19,10 +19,24 @@ pub struct Context<'a> {
     pub arch: &'a str,
     pub write: bool,
     pub sandbox: bool,
+    pub hooks: bool,
     pub requested: u8,
     pub default_features: bool,
     pub default_config: bool,
 }
+
+/// Every value of the settings (`write`, `sandbox`, `hooks`), and the defaults.
+pub const CONFIGS: [(bool, bool, bool, bool); 9] = [
+    (false, false, false, false),
+    (true, false, false, false),
+    (false, true, false, false),
+    (true, true, false, false),
+    (false, false, true, false),
+    (true, false, true, false),
+    (false, true, true, false),
+    (true, true, true, false),
+    (false, false, false, true),
+];
 
 impl Revision {
     pub fn workspace(root: &Path) -> Result<Self, String> {
@@ -75,13 +89,13 @@ impl Revision {
         {
             return Ok(BTreeSet::new());
         }
-        // V1 source conformance admits only derived Default on plain bool fields, both false.
-        let (write, sandbox) = if context.default_config {
-            (false, false)
+        // V1 source conformance admits only derived Default on plain bool fields, all false.
+        let (write, sandbox, hooks) = if context.default_config {
+            (false, false, false)
         } else {
-            (context.write, context.sandbox)
+            (context.write, context.sandbox, context.hooks)
         };
-        Ok(model.capabilities(context.os, context.arch, write, sandbox))
+        Ok(model.capabilities(context.os, context.arch, write, sandbox, hooks))
     }
 
     /// Classify a concrete host in the exact partition used by `additions`, including OTHER.
@@ -124,13 +138,7 @@ impl Revision {
                 for arch in &arch_values {
                     for requested in 0..1 << AGENTS.len() {
                         for default_features in [false, true] {
-                            for (write, sandbox, default_config) in [
-                                (false, false, false),
-                                (true, false, false),
-                                (false, true, false),
-                                (true, true, false),
-                                (false, false, true),
-                            ] {
+                            for (write, sandbox, hooks, default_config) in CONFIGS {
                                 let context = Context {
                                     os,
                                     arch,
@@ -138,6 +146,7 @@ impl Revision {
                                     default_features,
                                     write,
                                     sandbox,
+                                    hooks,
                                     default_config,
                                 };
                                 let now = self.capabilities(agent, context)?;
@@ -156,6 +165,7 @@ impl Revision {
                                         default_features,
                                         write,
                                         sandbox,
+                                        hooks,
                                         default_config,
                                     });
                                 }
@@ -179,5 +189,6 @@ pub struct Addition {
     pub default_features: bool,
     pub write: bool,
     pub sandbox: bool,
+    pub hooks: bool,
     pub default_config: bool,
 }

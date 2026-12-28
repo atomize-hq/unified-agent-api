@@ -13,8 +13,8 @@ fn main() -> io::Result<()> {
     // Emulates: `claude --print --output-format stream-json ...`
     // Scenario is selected via env var so tests can validate incrementality + gating.
     //
-    // The universal agent wrapper contract defaults to non-interactive behavior; require that the
-    // wrapper passes `--permission-mode bypassPermissions` so tests fail loudly if we regress.
+    // The wrapper has to pass the permission mode that goes with the sandbox, so tests fail loudly if we
+    // regress.
     let args: Vec<String> = env::args().collect();
     scenarios::run(args)
 }

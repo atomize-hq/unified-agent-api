@@ -41,12 +41,13 @@ fn result_discriminator_success_vs_error() {
     ));
 }
 
+/// So Claude Code reports a refusal of the model provider.
 #[test]
-fn normalize_is_emitted_only_for_result_inconsistency() {
-    let mut parser = ClaudeStreamJsonParser::new();
-    let line = read_fixture("result_inconsistent_is_error.jsonl");
-    let err = parser.parse_line(line.trim()).unwrap_err();
-    assert_eq!(err.code, ClaudeStreamJsonErrorCode::Normalize);
+fn a_success_that_is_an_error_is_an_error() {
+    assert!(matches!(
+        parse_single_line("result_success_with_error.jsonl"),
+        ClaudeStreamJsonEvent::ResultError { .. }
+    ));
 }
 
 #[test]
@@ -98,15 +99,13 @@ fn blank_lines_are_ignored_and_crlf_is_tolerated() {
 }
 
 #[test]
-fn parse_json_matches_parse_line_taxonomy_for_typedparse_and_normalize() {
+fn parse_json_matches_parse_line_taxonomy_for_typedparse() {
     let mut parser = ClaudeStreamJsonParser::new();
-
-    let typedparse_value = serde_json::json!({"type":"user"});
-    let err = parser.parse_json(&typedparse_value).unwrap_err();
-    assert_eq!(err.code, ClaudeStreamJsonErrorCode::TypedParse);
-
-    let normalize_value =
-        serde_json::json!({"type":"result","subtype":"success","session_id":"s","is_error":true});
-    let err = parser.parse_json(&normalize_value).unwrap_err();
-    assert_eq!(err.code, ClaudeStreamJsonErrorCode::Normalize);
+    for value in [
+        serde_json::json!({"type":"user"}),
+        serde_json::json!({"type":"result","subtype":"success","session_id":"s","is_error":"no"}),
+    ] {
+        let err = parser.parse_json(&value).unwrap_err();
+        assert_eq!(err.code, ClaudeStreamJsonErrorCode::TypedParse);
+    }
 }

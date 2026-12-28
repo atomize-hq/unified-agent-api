@@ -15,7 +15,7 @@ const SCENARIO_ENV: &str = "FAKE_CODEX_MCP_SCENARIO";
 const CODEX_HOME_ENV: &str = "CODEX_HOME";
 const SENTINEL_DIR: &str = ".agent_api_fake_mcp";
 const OVERSIZED_OUTPUT_BYTES: usize = 65_536 + 128;
-const SLEEP_FOR_TIMEOUT_MS: u64 = 500;
+const SLEEP_FOR_TIMEOUT_MS: u64 = 5_000;
 const FAST_EXIT_STDOUT_SENTINEL: &str = "fake_codex_mcp fast-exit stdout sentinel\n";
 const FAST_EXIT_STDERR_SENTINEL: &str = "fake_codex_mcp fast-exit stderr sentinel\n";
 

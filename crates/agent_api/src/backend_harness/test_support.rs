@@ -124,6 +124,8 @@ impl BackendHarnessAdapter for ToyAdapter {
             status: success_exit_status(),
             final_text: Some("done".to_string()),
             data: None,
+            usage: None,
+            lost_events: 0,
         })
     }
 

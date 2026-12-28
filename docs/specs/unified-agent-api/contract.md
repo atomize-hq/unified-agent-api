@@ -94,6 +94,7 @@ impl AgentWrapperCapabilities {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum AgentWrapperEventKind {
     TextOutput,
+    Reasoning,
     ToolCall,
     ToolResult,
     Status,
@@ -106,17 +107,21 @@ pub struct AgentWrapperEvent {
     pub agent_kind: AgentWrapperKind,
     pub kind: AgentWrapperEventKind,
     pub channel: Option<String>,
-    /// Stable payload for `TextOutput` events.
+    /// Stable payload for `TextOutput` and `Reasoning` events.
     pub text: Option<String>,
     /// Stable payload for `Status` and `Error` events.
     pub message: Option<String>,
     pub data: Option<serde_json::Value>,
 }
 
+/// How long a run may take when neither the request nor the backend says so.
+pub const DEFAULT_RUN_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+
 #[derive(Clone, Debug, Default)]
 pub struct AgentWrapperRunRequest {
     pub prompt: String,
     pub working_dir: Option<PathBuf>,
+    /// Zero is no limit. Without one the backend's own applies, or `DEFAULT_RUN_TIMEOUT`.
     pub timeout: Option<Duration>,
     pub env: BTreeMap<String, String>,
     /// Extension options are namespaced keys with JSON values.
@@ -127,6 +132,8 @@ pub type DynAgentWrapperEventStream = Pin<Box<dyn Stream<Item = AgentWrapperEven
 pub type DynAgentWrapperCompletion =
     Pin<Box<dyn Future<Output = Result<AgentWrapperCompletion, AgentWrapperError>> + Send>>;
 
+/// The run goes on as long as the caller holds the events, the completion or a clone of its cancel handle.
+/// When the last of them is dropped, the run is stopped. See `run-protocol-spec.md`.
 #[derive(Debug)]
 pub struct AgentWrapperRunHandle {
     pub events: DynAgentWrapperEventStream,
@@ -144,7 +151,7 @@ impl AgentWrapperCancelHandle {
     /// This method MUST be idempotent.
     ///
     /// If cancellation is requested before `AgentWrapperRunHandle.completion` resolves, the completion
-    /// MUST resolve to `Err(AgentWrapperError::Backend { message: "cancelled" })`.
+    /// MUST resolve to `Err(AgentWrapperError::Backend { message: "cancelled", reason: Cancelled })`.
     ///
     /// Canonical semantics: `run-protocol-spec.md` ("Explicit cancellation semantics").
     pub fn cancel(&self);
@@ -161,11 +168,37 @@ pub struct AgentWrapperCompletion {
     pub status: ExitStatus,
     /// A backend may populate `final_text` when it can deterministically extract it.
     pub final_text: Option<String>,
+    /// `None` when the agent did not say, which is not the same as zero.
+    pub usage: Option<AgentWrapperUsage>,
+    /// How many times something the agent printed could not be read. Each one is an `Error` event too.
+    /// Above zero the run finished, but it is not a complete one.
+    pub lost_events: u64,
     /// Optional backend-specific completion payload.
     ///
     /// This payload MUST obey the bounds and enforcement behavior defined in
     /// `event-envelope-schema-spec.md` (see "Completion payload bounds").
     pub data: Option<serde_json::Value>,
+}
+
+/// Tokens the model used, as the agent counted them. The agent's own count, not a price.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AgentWrapperUsage {
+    /// Everything the model was given, the cached part included.
+    pub input_tokens: u64,
+    pub cached_input_tokens: u64,
+    /// Everything the model wrote, its reasoning included.
+    pub output_tokens: u64,
+    pub reasoning_output_tokens: u64,
+    pub covers: AgentWrapperUsageScope,
+}
+
+/// What the counts of an `AgentWrapperUsage` are the sum of.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AgentWrapperUsageScope {
+    /// This run alone. Counts of several runs can be added up.
+    Run,
+    /// The whole session so far, earlier runs included. Adding these up would count runs twice.
+    Session,
 }
 
 #[derive(Clone, Debug)]
@@ -196,7 +229,33 @@ pub enum AgentWrapperError {
     #[error("invalid request: {message}")]
     InvalidRequest { message: String },
     #[error("backend error: {message}")]
-    Backend { message: String },
+    Backend {
+        message: String,
+        reason: AgentWrapperErrorReason,
+    },
+}
+
+/// Why a run failed, as far as the backend knows. Only `NotStarted` says that the prompt was not
+/// submitted. After any other reason it may have reached the model.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[non_exhaustive]
+pub enum AgentWrapperErrorReason {
+    /// The agent never got ready to take a prompt, so nothing was submitted.
+    NotStarted,
+    /// The model provider refused the agent's sign-in or key.
+    SignIn,
+    /// The account has used up what it may use.
+    UsageLimit,
+    /// The model provider does not offer the model to this account.
+    RejectedModel,
+    /// The time limit of the run, or one the backend sets for a single answer, ran out.
+    TimedOut,
+    /// The caller cancelled the run.
+    Cancelled,
+    /// The agent program ended without saying why.
+    Crashed,
+    /// Anything else, and whatever the backend cannot tell.
+    Other,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -240,6 +299,20 @@ pub trait AgentWrapperBackend: Send + Sync {
     }
 }
 
+/// What every agent can be set up with. An agent's own configuration type may know more.
+#[derive(Clone, Debug, Default)]
+pub struct AgentWrapperBackendOptions {
+    pub binary: Option<PathBuf>,
+    /// The folder with the agent's settings, sign-in and sessions: `codex_home`, `claude_home`.
+    pub home: Option<PathBuf>,
+    pub default_working_dir: Option<PathBuf>,
+    pub default_timeout: Option<Duration>,
+    pub env: BTreeMap<String, String>,
+    pub allow_mcp_write: bool,
+    pub allow_external_sandbox_exec: bool,
+    pub allow_approval_hooks: bool,
+}
+
 #[derive(Clone, Default)]
 pub struct AgentWrapperGateway {
     // private
@@ -252,6 +325,12 @@ impl AgentWrapperGateway {
     ///
     /// If a backend with the same `AgentWrapperKind` is already registered, this MUST return an error.
     pub fn register(&mut self, backend: Arc<dyn AgentWrapperBackend>) -> Result<(), AgentWrapperError>;
+
+    /// Registers the agent of this name, set up with `options`. Starts nothing.
+    ///
+    /// This MUST return `AgentWrapperError::UnknownBackend { agent_kind }` when this build has no such agent,
+    /// and the same error as `register` when the name is taken.
+    pub fn register_by_name(&mut self, agent_kind: &AgentWrapperKind, options: AgentWrapperBackendOptions) -> Result<(), AgentWrapperError>;
 
     /// Resolves a backend by `AgentWrapperKind`.
     pub fn backend(&self, agent_kind: &AgentWrapperKind) -> Option<Arc<dyn AgentWrapperBackend>>;
@@ -280,9 +359,11 @@ impl AgentWrapperGateway {
 
 For each emitted `AgentWrapperEvent`:
 
-- `AgentWrapperEventKind::TextOutput`
+- `AgentWrapperEventKind::{TextOutput, Reasoning}`
   - `text` MUST be `Some`.
   - `message` MUST be `None`.
+  - `TextOutput` is text of the answer. `Reasoning` is what the agent thought before it, and MUST NOT
+    arrive as `TextOutput` or in `final_text`.
 - `AgentWrapperEventKind::Status`
   - `message` SHOULD be `Some`.
   - `text` MUST be `None`.
@@ -292,6 +373,9 @@ For each emitted `AgentWrapperEvent`:
 - `AgentWrapperEventKind::{ToolCall, ToolResult, Unknown}`
   - `text` MUST be `None`.
   - `message` MAY be `Some` (safe/redacted) for operator-facing summaries, but SHOULD be `None` by default.
+- `AgentWrapperEventKind::Unknown`
+  - `message` SHOULD name the native type. See "Kind mapping rules" in `event-envelope-schema-spec.md`.
+  - It is a kept event, not a lost one, and never evidence of success or completion.
 
 `data`:
 - MAY be present for any kind.
@@ -340,6 +424,7 @@ pub mod backends {
             pub env: BTreeMap<String, String>,
             pub allow_mcp_write: bool,
             pub allow_external_sandbox_exec: bool,
+            pub allow_approval_hooks: bool,
         }
 
         pub struct CodexBackend { /* private */ }
@@ -374,6 +459,7 @@ pub mod backends {
             pub env: BTreeMap<String, String>,
             pub allow_mcp_write: bool,
             pub allow_external_sandbox_exec: bool,
+            pub allow_approval_hooks: bool,
         }
 
         pub struct ClaudeCodeBackend { /* private */ }
@@ -390,6 +476,14 @@ pub mod backends {
     }
 }
 ```
+
+### Agents by name (v1, normative)
+
+Every built-in agent MUST be available through `register_by_name`, under the name its backend's `kind()`
+returns, when its feature is enabled. Each field of `AgentWrapperBackendOptions` MUST have the effect of the
+field for the same thing in the agent's own configuration type, with the same default. A caller that uses only
+these options needs no agent's own types. As with those types, a backend without `binary` and `home` uses the
+program installed on the computer and the user's own settings and sign-in.
 
 ### Dangerous capability opt-in (external sandbox exec policy) (v1, normative)
 
@@ -408,6 +502,33 @@ When `allow_external_sandbox_exec == true` for a backend instance:
 - `capabilities().ids` MUST include `agent_api.exec.external_sandbox.v1`, and
 - the backend MUST accept the key for further validation/mapping (still validated before spawn; type
   errors and contradiction errors are `AgentWrapperError::InvalidRequest` per `extensions-spec.md`).
+
+The same setting is the host's permission for whatever else can leave a run unprotected. Without it, these
+requests MUST fail before spawn with `AgentWrapperError::InvalidRequest`:
+- `agent_api.exec.safety_level.v1` with `"full_access"`,
+- `agent_api.exec.sandbox_unavailable.v1` with `"run_without_sandbox"`, and
+- a backend key for the same thing, such as `backend.codex.exec.sandbox_mode` with
+  `"danger-full-access"`.
+
+### Approval hooks opt-in (v1, normative)
+
+`allow_approval_hooks` is the host's permission for `agent_api.exec.approval_hooks.v1`, on every built-in agent and in
+`AgentWrapperBackendOptions`. It MUST default to `false`.
+
+| `allow_approval_hooks` | `allow_external_sandbox_exec` | The option is advertised, and `true` is accepted |
+|---|---|---|
+| `false` | `false` | no |
+| `true` | `false` | yes |
+| `false` | `true` | yes, because full access permits more |
+| `true` | `true` | yes |
+
+- With neither, a request with `true` MUST fail before anything starts, with `AgentWrapperError::InvalidRequest`, and
+  the message MUST name both settings. So the backend takes the key although it does not advertise it, see R0 in
+  `extensions-spec.md`.
+- `allow_approval_hooks` MUST permit nothing else: not `"full_access"`, not `agent_api.exec.external_sandbox.v1` and
+  not `"run_without_sandbox"`.
+- It is part of the host's configuration only. A request MUST NOT be able to set it: a caller would then give itself
+  the permission it needs.
 
 ### MCP management write enablement (v1, normative)
 
@@ -441,8 +562,8 @@ any additional permission for what an MCP server can do during a normal run. Rea
 - Backend config provides defaults.
 - `AgentWrapperRunRequest` fields MUST override backend config defaults for that run.
 - The backend MUST apply `AgentWrapperRunRequest.env` on top of backend config env (request keys win).
-- `agent_api::backends::claude_code::ClaudeCodeBackendConfig.claude_home` is wrapper-managed
-  user-home isolation only; it does not imply isolation of project-local `.claude/` content or
+- `agent_api::backends::claude_code::ClaudeCodeBackendConfig.claude_home` is the CLI's
+  `CLAUDE_CONFIG_DIR` and leaves `HOME` alone; it does not imply isolation of project-local `.claude/` content or
   `.mcp.json`.
 
 ## Working directory resolution (effective working directory) (v1, normative)
@@ -501,7 +622,10 @@ All error messages MUST be safe-by-default and MUST NOT include raw backend outp
 
 ## Absence semantics (normative)
 
-- If `AgentWrapperRunRequest.timeout` is absent: backend-specific default applies (the universal API MUST NOT invent a global default).
+- If `AgentWrapperRunRequest.timeout` is absent, the backend's configured default applies. If there is none
+  either, the run MUST end after `agent_api::DEFAULT_RUN_TIMEOUT`, which is one hour. `Duration::ZERO`, in the
+  request or in the backend's configuration, means no limit. This holds for runs only: MCP management commands
+  keep their own rule, and so do the crates of the wrappers when they are used directly.
 - If `AgentWrapperRunRequest.working_dir` is absent: backend-specific default applies (wrappers may use temp dirs). See "Working directory resolution (effective working directory)" for how the effective working directory is derived.
 - The universal API MUST NOT mutate the parent process environment; `AgentWrapperRunRequest.env` applies only to spawned backend processes.
 - If `AgentWrapperRunRequest.extensions` contains any key that the backend does not recognize, the backend MUST fail-closed with `AgentWrapperError::UnsupportedCapability` per the 1:1 mapping rule above.

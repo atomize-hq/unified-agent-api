@@ -8,7 +8,7 @@ async fn external_sandbox_allow_flag_supported_includes_allow_flag_and_emits_war
     let prompt = "hello";
     let log_path = unique_temp_log_path("claude_external_sandbox_allow_supported");
 
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = crate::fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         env: [
             (
@@ -89,7 +89,7 @@ async fn external_sandbox_allow_flag_unsupported_excludes_allow_flag_and_emits_w
     let prompt = "hello";
     let log_path = unique_temp_log_path("claude_external_sandbox_allow_unsupported");
 
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = crate::fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         env: [
             (
@@ -170,7 +170,7 @@ async fn external_sandbox_help_preflight_failure_returns_backend_error_before_pr
     let secret = format!("S3C_SECRET_{}", std::process::id());
     let log_path = unique_temp_log_path("claude_external_sandbox_help_failure");
 
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = crate::fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         env: [
             ("FAKE_CLAUDE_HELP_DELAY_MS".to_string(), "300".to_string()),
@@ -233,7 +233,7 @@ async fn external_sandbox_help_preflight_failure_returns_backend_error_before_pr
         .expect("completion resolves")
         .expect_err("expected completion error on preflight failure");
     match err {
-        AgentWrapperError::Backend { message } => {
+        AgentWrapperError::Backend { message, .. } => {
             assert!(!message.contains(&secret));
         }
         other => panic!("expected AgentWrapperError::Backend, got: {other:?}"),
@@ -249,7 +249,7 @@ async fn external_sandbox_print_spawn_failure_after_cached_preflight_emits_warni
     let prompt = "hello";
     let log_path = unique_temp_log_path("claude_external_sandbox_print_spawn_failure");
 
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = crate::fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         env: [
             (
@@ -348,7 +348,7 @@ async fn external_sandbox_help_preflight_is_cached_per_backend_instance() {
     let prompt = "hello";
     let log_path = unique_temp_log_path("claude_external_sandbox_help_cached");
 
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = crate::fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         env: [
             (

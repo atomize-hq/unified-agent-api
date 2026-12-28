@@ -16,7 +16,7 @@ use crate::root_intake_layout::RootIntakeLayout;
 use super::runtime_support::{
     derive_runtime_support_projection_for_loaded_roots,
     derive_validated_runtime_support_for_loaded_roots,
-    render_agent_api_runtime_support_data_from_projection, EMBEDDED_RUNTIME_SUPPORT_FAMILIES,
+    render_agent_api_runtime_support_data_from_projection,
 };
 use super::{
     depth, BackendSupportState, ManifestSupportState, PointerPromotionState, SupportRow,
@@ -229,10 +229,6 @@ pub fn derive_validated_runtime_support_for_test_roots(
     derive_validated_runtime_support_for_roots(&roots)
 }
 
-pub fn runtime_support_family_is_embedded(runtime_family: &str) -> bool {
-    EMBEDDED_RUNTIME_SUPPORT_FAMILIES.contains(&runtime_family)
-}
-
 fn derive_rows_for_roots(roots: &[AgentRoot]) -> Result<Vec<SupportRow>, String> {
     let loaded_roots = roots
         .iter()
@@ -259,7 +255,6 @@ fn render_agent_api_runtime_support_data_for_roots(roots: &[AgentRoot]) -> Resul
     let projections = derive_runtime_support_projection_for_loaded_roots(&loaded_roots)?;
     Ok(render_agent_api_runtime_support_data_from_projection(
         &projections,
-        EMBEDDED_RUNTIME_SUPPORT_FAMILIES,
     ))
 }
 

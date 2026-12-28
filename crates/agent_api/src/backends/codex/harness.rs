@@ -14,53 +14,26 @@ use super::{
     custody,
     mapping::{error_event, map_thread_event, status_event},
     validate_and_extract_exec_policy, CodexBackendConfig, CAP_SESSION_HANDLE_V1, EXT_ADD_DIRS_V1,
-    PINNED_ADD_DIRS_UNSUPPORTED_FOR_FORK, PINNED_EXTERNAL_SANDBOX_WARNING, PINNED_NO_SESSION_FOUND,
-    PINNED_SESSION_NOT_FOUND, PINNED_TIMEOUT, SESSION_HANDLE_ID_BOUND_BYTES,
-    SESSION_HANDLE_OVERSIZE_WARNING_MARKER, SUPPORTED_EXTENSION_KEYS_DEFAULT,
-    SUPPORTED_EXTENSION_KEYS_EXTERNAL_SANDBOX_OPT_IN,
+    PINNED_NO_SESSION_FOUND, PINNED_SESSION_NOT_FOUND, PINNED_TIMEOUT,
+    SESSION_HANDLE_ID_BOUND_BYTES, SESSION_HANDLE_OVERSIZE_WARNING_MARKER,
+    SUPPORTED_EXTENSION_KEYS_DEFAULT, SUPPORTED_EXTENSION_KEYS_EXTERNAL_SANDBOX_OPT_IN,
 };
 use crate::{
     backend_harness::{
-        accepted_model_override_v1, normalize_add_dirs_v1, BackendHarnessAdapter,
-        BackendHarnessErrorPhase, BackendSpawn, DynBackendEventStream, NormalizedRequest,
+        normalize_add_dirs_v1, BackendHarnessAdapter, BackendHarnessErrorPhase, BackendSpawn,
+        NormalizedRequest,
     },
-    backends::spawn_path::resolve_effective_working_dir,
+    backends::{run_options::Warning, spawn_path::resolve_effective_working_dir},
     AgentWrapperCompletion, AgentWrapperError, AgentWrapperEvent, AgentWrapperEventKind,
-    AgentWrapperKind, AgentWrapperRunRequest,
+    AgentWrapperKind, AgentWrapperRunRequest, AgentWrapperUsage,
 };
 
 use super::super::session_selectors::{
-    parse_session_resume_v1, validate_resume_fork_mutual_exclusion, EXT_SESSION_RESUME_V1,
+    parse_session_fork_v1, parse_session_resume_v1, validate_resume_fork_mutual_exclusion,
+    EXT_SESSION_FORK_V1, EXT_SESSION_RESUME_V1,
 };
 
-pub(super) enum CodexTerminationHandle {
-    Exec(codex::ExecTerminationHandle),
-    AppServerTurn(super::fork::AppServerTurnCancelHandle),
-}
-
-impl std::fmt::Debug for CodexTerminationHandle {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            CodexTerminationHandle::Exec(_) => f.debug_tuple("Exec").field(&"<handle>").finish(),
-            CodexTerminationHandle::AppServerTurn(_) => {
-                f.debug_tuple("AppServerTurn").field(&"<handle>").finish()
-            }
-        }
-    }
-}
-
-impl super::super::termination::TerminationHandle for CodexTerminationHandle {
-    fn request_termination(&self) {
-        match self {
-            CodexTerminationHandle::Exec(handle) => {
-                codex::ExecTerminationHandle::request_termination(handle);
-            }
-            CodexTerminationHandle::AppServerTurn(handle) => {
-                super::super::termination::TerminationHandle::request_termination(handle);
-            }
-        }
-    }
-}
+pub(super) type CodexTerminationHandle = codex::ExecTerminationHandle;
 
 #[derive(Clone, Debug)]
 pub(super) struct CodexHarnessAdapter {
@@ -68,7 +41,7 @@ pub(super) struct CodexHarnessAdapter {
     mcp_custody: codex::mcp::McpProcessCustody,
     config: CodexBackendConfig,
     pub(super) observed_mcp_server: Option<String>,
-    pub(super) interaction_handler: Option<super::interaction::Handler>,
+    pub(super) tool_contents: super::tool_contents::ToolContents,
     run_start_cwd: Option<PathBuf>,
     started_at: tokio::time::Instant,
     termination: Option<Arc<super::super::termination::TerminationState<CodexTerminationHandle>>>,
@@ -80,29 +53,24 @@ pub(super) struct CodexHandleFacetState {
     pub(super) thread_id: Option<String>,
     pub(super) handle_facet_emitted: bool,
     pub(super) oversize_warning_emitted: bool,
+    /// What Codex said of its tokens. Complete once all its output has been read.
+    pub(super) usage: Option<AgentWrapperUsage>,
 }
 
 #[derive(Debug)]
 pub(super) enum CodexBackendEvent {
-    ExternalSandboxWarning,
+    Warning(Warning),
     Thread(Box<ThreadEvent>),
-    /// The app server named the session of this run. Nothing else is known yet.
-    SessionIdentified(String),
-    AppServerNotification(codex::mcp::AppNotification),
-    NonZeroExit {
-        status: ExitStatus,
-    },
-    TerminalError {
-        message: String,
-    },
+    TerminalError { message: String },
 }
 
 #[derive(Clone, Debug)]
 pub(super) struct CodexBackendCompletion {
     pub(super) status: ExitStatus,
     pub(super) final_text: Option<String>,
-    pub(super) backend_error_message: Option<String>,
-    pub(super) selection_failure_message: Option<String>,
+    pub(super) usage: Option<AgentWrapperUsage>,
+    /// Set for every run that did not end well.
+    pub(super) failure: Option<super::failure::Failure>,
 }
 
 #[derive(Debug)]
@@ -123,7 +91,6 @@ pub(super) enum CodexBackendError {
     AddDirsRejectedByRuntime,
     ForkSelectionEmpty,
     ForkSessionNotFound,
-    ResumedOtherSession,
     CompletionTaskDropped,
     WorkingDirectoryUnresolved,
 }
@@ -137,8 +104,8 @@ pub(super) fn new_harness_adapter(
         custody: codex::ExecProcessCustody::new(),
         mcp_custody: codex::mcp::McpProcessCustody::new(),
         config,
-        interaction_handler: None,
         observed_mcp_server: None,
+        tool_contents: Default::default(),
         run_start_cwd,
         started_at: tokio::time::Instant::now(),
         termination,
@@ -219,6 +186,10 @@ pub(super) fn redact_exec_stream_error(err: &ExecStreamError) -> String {
         ExecStreamError::Codex(CodexError::NonZeroExit { status, .. }) => {
             format!("codex exited non-zero: {status:?} (stderr redacted)")
         }
+        // Their reasons hold no setting.
+        ExecStreamError::Codex(
+            err @ (CodexError::SandboxNotEnforced { .. } | CodexError::SandboxUnavailable { .. }),
+        ) => format!("codex backend error: {err}"),
         ExecStreamError::Codex(err) => format!(
             "codex backend error: {} (details redacted when unsafe)",
             codex_error_kind(err)
@@ -232,17 +203,10 @@ pub(super) fn render_backend_error_message(err: &CodexBackendError) -> String {
         CodexBackendError::AppServer(codex::mcp::McpError::Handshake(_)) => {
             "codex app-server handshake failed".to_string()
         }
-        CodexBackendError::AppServer(codex::mcp::McpError::Server(message))
-            if message == super::PINNED_APPROVAL_REQUIRED =>
-        {
-            super::PINNED_APPROVAL_REQUIRED.to_string()
+        CodexBackendError::AppServer(_) => {
+            let known = super::failure::message(super::failure::reason(err));
+            known.unwrap_or("codex app-server rpc error").to_string()
         }
-        CodexBackendError::AppServer(codex::mcp::McpError::Server(message))
-            if message == "native approval policy unsupported" =>
-        {
-            "codex native approval policy unsupported (details redacted)".into()
-        }
-        CodexBackendError::AppServer(_) => "codex app-server rpc error".to_string(),
         CodexBackendError::AppServerCleanup { original, cleanup } => {
             // Both raw outcomes remain retained; expose only safe classification.
             let kind = match cleanup {
@@ -264,7 +228,6 @@ pub(super) fn render_backend_error_message(err: &CodexBackendError) -> String {
         }
         CodexBackendError::ForkSelectionEmpty => PINNED_NO_SESSION_FOUND.to_string(),
         CodexBackendError::ForkSessionNotFound => PINNED_SESSION_NOT_FOUND.to_string(),
-        CodexBackendError::ResumedOtherSession => super::PINNED_OTHER_SESSION.to_string(),
         CodexBackendError::CompletionTaskDropped => "codex completion task dropped".to_string(),
         CodexBackendError::WorkingDirectoryUnresolved => {
             "codex backend failed to resolve working directory".to_string()
@@ -274,20 +237,15 @@ pub(super) fn render_backend_error_message(err: &CodexBackendError) -> String {
 
 pub(super) fn startup_failure_spawn(
     err: CodexBackendError,
-    emit_external_sandbox_warning: bool,
+    warnings: &[Warning],
 ) -> BackendSpawn<CodexBackendEvent, CodexBackendCompletion, CodexBackendError> {
     let message = render_backend_error_message(&err);
-    let events: DynBackendEventStream<CodexBackendEvent, CodexBackendError> =
-        if emit_external_sandbox_warning {
-            Box::pin(stream::iter(vec![
-                Ok(CodexBackendEvent::ExternalSandboxWarning),
-                Ok(CodexBackendEvent::TerminalError { message }),
-            ]))
-        } else {
-            Box::pin(stream::once(async move {
-                Ok(CodexBackendEvent::TerminalError { message })
-            }))
-        };
+    let warnings = warnings.iter().copied().map(CodexBackendEvent::Warning);
+    let events: Vec<_> = warnings
+        .chain([CodexBackendEvent::TerminalError { message }])
+        .map(Ok)
+        .collect();
+    let events = Box::pin(stream::iter(events));
     let completion = Box::pin(async move { Err(err) });
     BackendSpawn {
         events,
@@ -328,6 +286,19 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
         request: &AgentWrapperRunRequest,
     ) -> Result<Self::Policy, AgentWrapperError> {
         let mut exec_policy = validate_and_extract_exec_policy(request)?;
+        super::super::tool_contents::requested(request)?;
+        super::launch_settings::apply_safety_level(
+            request,
+            &mut exec_policy,
+            crate::backends::run_options::HostAllows {
+                full_access: self.config.allow_external_sandbox_exec,
+                approval_hooks: self.config.allow_approval_hooks,
+            },
+        )?;
+        exec_policy.launch = super::launch_settings::LaunchSettings::requested(
+            request,
+            exec_policy.protection.approval_hooks,
+        )?;
 
         let effective_working_dir =
             effective_working_dir_for_add_dirs(&self.config, self.run_start_cwd.as_ref(), request)?;
@@ -342,21 +313,13 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
             .map(parse_session_resume_v1)
             .transpose()?;
 
-        let fork = super::fork::extract_fork_selector_v1(request)?;
+        let fork = request
+            .extensions
+            .get(EXT_SESSION_FORK_V1)
+            .map(parse_session_fork_v1)
+            .transpose()?;
 
         validate_resume_fork_mutual_exclusion(&request.extensions)?;
-
-        if fork.is_some() && accepted_model_override_v1(request)? {
-            return Err(AgentWrapperError::Backend {
-                message: super::PINNED_MODEL_OVERRIDE_UNSUPPORTED_FOR_FORK.to_string(),
-            });
-        }
-
-        if fork.is_some() && !exec_policy.add_dirs.is_empty() {
-            return Err(AgentWrapperError::Backend {
-                message: PINNED_ADD_DIRS_UNSUPPORTED_FOR_FORK.to_string(),
-            });
-        }
 
         Ok(super::CodexExecPolicy {
             resume,
@@ -373,22 +336,11 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
         &self,
         req: &NormalizedRequest<Self::Policy>,
     ) -> Option<crate::backend_harness::BackendAttemptCustody> {
-        if req.policy.uses_app_server() {
-            // The app-server owner sends turn/interrupt before closing stdin.
-            // Killing it here would race that ordered cancellation path.
-            let cancel = self.termination.clone();
-            return Some(custody::app_server(&self.mcp_custody, move || {
-                if let Some(state) = &cancel {
-                    state.request();
-                }
-            }));
-        }
         let run = custody::exec(&self.custody);
-        Some(match req.policy.resume {
+        let selected = req.policy.resume.as_ref().or(req.policy.fork.as_ref());
+        Some(match selected {
             Some(super::SessionSelectorV1::Last) => {
-                let lookup = self.mcp_custody.clone();
-                let stop = move || lookup.request_termination();
-                custody::joined(custody::app_server(&self.mcp_custody, stop), run)
+                custody::joined(custody::app_server(&self.mcp_custody), run)
             }
             _ => run,
         })
@@ -419,16 +371,15 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
         let started_at = self.started_at;
         let termination = self.termination.clone();
         let handle_state = Arc::clone(&self.handle_state);
-        let interaction_handler = self.interaction_handler.clone();
-        let uses_app_server = req.policy.uses_app_server();
+        let tool_contents = self.tool_contents.limit.is_some();
         let super::CodexExecPolicy {
             add_dirs,
-            non_interactive,
             external_sandbox,
-            approval_policy,
             sandbox_mode,
+            protection,
             resume,
             fork,
+            launch,
         } = req.policy;
         let prompt = req.prompt;
         let model_id = req.model_id;
@@ -437,57 +388,43 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
         let env = req.env;
 
         Box::pin(async move {
-            let spawned = match if uses_app_server {
-                super::fork::spawn_fork_v1_flow(super::fork::ForkFlowRequest {
-                    custody: mcp_custody,
-                    selector: fork.clone().or(resume),
-                    is_fork: fork.is_some(),
-                    model_id,
-                    add_dirs,
-                    interaction_handler,
-                    started_at,
-                    prompt,
-                    working_dir,
-                    effective_timeout,
-                    env,
-                    config,
-                    run_start_cwd,
-                    termination,
-                    non_interactive,
-                    external_sandbox,
-                    approval_policy,
-                    sandbox_mode,
-                    handle_state,
-                })
-                .await
-            } else {
-                super::exec::spawn_exec_or_resume_flow(super::exec::ExecFlowRequest {
-                    custody,
-                    lookup_custody: mcp_custody,
-                    started_at,
-                    config,
-                    run_start_cwd,
-                    termination,
-                    add_dirs,
-                    non_interactive,
-                    external_sandbox,
-                    approval_policy,
-                    sandbox_mode,
-                    resume,
-                    prompt,
-                    model_id,
-                    working_dir,
-                    effective_timeout,
-                    env,
-                })
-                .await
-            } {
+            let resume = resume.map(super::exec::Continued::Resume);
+            let fork = fork.map(super::exec::Continued::Fork);
+            let mut warnings = Vec::new();
+            if external_sandbox {
+                warnings.push(Warning::ExternalSandbox);
+            }
+            if protection.approval_hooks {
+                warnings.push(Warning::ApprovalHooks);
+            }
+            let request = super::exec::ExecFlowRequest {
+                custody,
+                lookup_custody: mcp_custody,
+                started_at,
+                config,
+                run_start_cwd,
+                termination,
+                add_dirs,
+                external_sandbox,
+                sandbox_mode,
+                protection,
+                launch,
+                continued: resume.or(fork),
+                prompt,
+                model_id,
+                working_dir,
+                effective_timeout,
+                env,
+                handle_state,
+                tool_contents,
+            };
+            let spawned = match super::exec::spawn_exec_flow(request, &mut warnings).await {
                 Ok(spawned) => spawned,
                 Err(err)
-                    if external_sandbox
+                    if !warnings.is_empty()
                         && !matches!(err, CodexBackendError::AddDirsRejectedByRuntime) =>
                 {
-                    return Ok(startup_failure_spawn(err, true));
+                    return Ok(startup_failure_spawn(err, &warnings));
                 }
                 Err(err) => return Err(err),
             };
@@ -497,14 +434,8 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
                 completion,
                 events_observability,
             } = spawned;
-            let events = if external_sandbox {
-                Box::pin(
-                    stream::once(async move { Ok(CodexBackendEvent::ExternalSandboxWarning) })
-                        .chain(events),
-                )
-            } else {
-                events
-            };
+            let warnings = warnings.into_iter().map(CodexBackendEvent::Warning).map(Ok);
+            let events = Box::pin(stream::iter(warnings.collect::<Vec<_>>()).chain(events));
 
             Ok(BackendSpawn {
                 events,
@@ -515,10 +446,8 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
     }
     fn map_event(&self, event: Self::BackendEvent) -> Vec<AgentWrapperEvent> {
         match event {
-            CodexBackendEvent::ExternalSandboxWarning => {
-                vec![status_event(Some(
-                    PINNED_EXTERNAL_SANDBOX_WARNING.to_string(),
-                ))]
+            CodexBackendEvent::Warning(warning) => {
+                vec![status_event(Some(warning.text().to_string()))]
             }
             CodexBackendEvent::Thread(ev) => {
                 let mut emit_oversize_warning_len: Option<usize> = None;
@@ -540,6 +469,7 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
                 }
 
                 let mut mapped = vec![map_thread_event(&ev)];
+                self.tool_contents.add_from_exec(&mut mapped[0], &ev);
 
                 let emit_handle_facet: Option<String> =
                     self.handle_state.lock().ok().and_then(|mut state| {
@@ -574,29 +504,6 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
 
                 mapped
             }
-            CodexBackendEvent::SessionIdentified(id) => {
-                let mut event = status_event(None);
-                if id.len() <= SESSION_HANDLE_ID_BOUND_BYTES {
-                    event.data = Some(session_handle_facet(&id));
-                } else {
-                    event.message = Some(oversize_warning(id.len()));
-                }
-                vec![event]
-            }
-            CodexBackendEvent::AppServerNotification(notification) => match notification {
-                codex::mcp::AppNotification::Raw { method, params } => {
-                    super::fork::map_app_server_notification(&method, &params)
-                        .into_iter()
-                        .collect()
-                }
-                codex::mcp::AppNotification::Error { .. } => {
-                    vec![error_event(super::PINNED_STREAM_ERROR.to_string())]
-                }
-                _ => Vec::new(),
-            },
-            CodexBackendEvent::NonZeroExit { status } => vec![error_event(format!(
-                "codex exited non-zero: {status:?} (stderr redacted)"
-            ))],
             CodexBackendEvent::TerminalError { message } => vec![error_event(message)],
         }
     }
@@ -608,29 +515,26 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
         let CodexBackendCompletion {
             status,
             final_text,
-            backend_error_message,
-            selection_failure_message,
+            usage,
+            failure,
         } = completion;
 
-        if let Some(message) = backend_error_message {
-            return Err(AgentWrapperError::Backend { message });
+        if let Some(super::failure::Failure { message, reason }) = failure {
+            return Err(AgentWrapperError::Backend { message, reason });
         }
 
-        if let Some(message) = selection_failure_message {
-            return Err(AgentWrapperError::Backend { message });
-        }
-
-        let handle_facet = self
-            .handle_state
-            .lock()
-            .ok()
+        let state = self.handle_state.lock().ok();
+        let usage = usage.or_else(|| state.as_ref().and_then(|state| state.usage));
+        let handle_facet = state
             .and_then(|state| state.thread_id.clone())
             .map(|thread_id| session_handle_facet(&thread_id));
 
         Ok(AgentWrapperCompletion {
             status,
             final_text: crate::bounds::enforce_final_text_bound(final_text),
+            usage,
             data: handle_facet,
+            lost_events: 0,
         })
     }
 
@@ -638,13 +542,10 @@ impl BackendHarnessAdapter for CodexHarnessAdapter {
         matches!(err, CodexBackendError::AppServerCleanup { .. })
     }
 
+    fn error_reason(&self, err: &Self::BackendError) -> crate::AgentWrapperErrorReason {
+        super::failure::reason(err)
+    }
     fn redact_error(&self, _phase: BackendHarnessErrorPhase, err: &Self::BackendError) -> String {
         render_backend_error_message(err)
-    }
-}
-
-impl super::CodexExecPolicy {
-    fn uses_app_server(&self) -> bool {
-        self.fork.is_some() || (!self.non_interactive && !self.external_sandbox)
     }
 }

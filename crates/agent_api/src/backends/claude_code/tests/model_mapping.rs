@@ -14,8 +14,10 @@ async fn spawn_and_drain(
 ) {
     let _env_lock = test_env_lock();
 
+    let home = home_with_session();
     let adapter = new_adapter_with_config(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
+        claude_home: Some(home.path().to_owned()),
         ..Default::default()
     });
 
@@ -60,6 +62,10 @@ async fn spawn_and_drain(
 
 fn base_env(scenario: &str, prompt: &str, expect_model: Option<&str>) -> BTreeMap<String, String> {
     let mut env = BTreeMap::from([
+        (
+            "PATH".to_string(),
+            crate::backends::test_support::fake_sandbox::path(),
+        ),
         ("FAKE_CLAUDE_SCENARIO".to_string(), scenario.to_string()),
         ("FAKE_CLAUDE_EXPECT_PROMPT".to_string(), prompt.to_string()),
         (
@@ -86,12 +92,13 @@ async fn claude_model_id_is_mapped_to_print_request_model_flag() {
     spawn_and_drain(
         Some("request-model".to_string()),
         super::super::harness::ClaudeExecPolicy {
-            non_interactive: true,
+            protection: Default::default(),
             external_sandbox: false,
             resume: None,
             fork: None,
             resolved_working_dir: None,
             add_dirs: Vec::new(),
+            launch: Default::default(),
         },
         env,
         prompt,
@@ -107,12 +114,13 @@ async fn claude_absent_model_id_emits_no_model_flag() {
     spawn_and_drain(
         None,
         super::super::harness::ClaudeExecPolicy {
-            non_interactive: true,
+            protection: Default::default(),
             external_sandbox: false,
             resume: None,
             fork: None,
             resolved_working_dir: None,
             add_dirs: Vec::new(),
+            launch: Default::default(),
         },
         env,
         prompt,
@@ -135,12 +143,13 @@ async fn claude_fresh_run_model_orders_before_add_dir_group() {
     spawn_and_drain(
         Some("request-model".to_string()),
         super::super::harness::ClaudeExecPolicy {
-            non_interactive: true,
+            protection: Default::default(),
             external_sandbox: false,
             resume: None,
             fork: None,
             resolved_working_dir: None,
             add_dirs: vec![add_dir],
+            launch: Default::default(),
         },
         env,
         prompt,
@@ -156,12 +165,13 @@ async fn claude_resume_last_emits_model_before_continue() {
     spawn_and_drain(
         Some("request-model".to_string()),
         super::super::harness::ClaudeExecPolicy {
-            non_interactive: true,
+            protection: Default::default(),
             external_sandbox: false,
             resume: Some(SessionSelectorV1::Last),
             fork: None,
             resolved_working_dir: None,
             add_dirs: Vec::new(),
+            launch: Default::default(),
         },
         env,
         prompt,
@@ -172,7 +182,7 @@ async fn claude_resume_last_emits_model_before_continue() {
 #[tokio::test]
 async fn claude_resume_id_emits_model_before_resume_flag() {
     let prompt = "hello world";
-    let resume_id = "sess-123";
+    let resume_id = "11111111-2222-4333-8444-555555555555";
     let env = base_env("resume_id_assert", prompt, Some("request-model"))
         .into_iter()
         .chain([(
@@ -184,7 +194,7 @@ async fn claude_resume_id_emits_model_before_resume_flag() {
     spawn_and_drain(
         Some("request-model".to_string()),
         super::super::harness::ClaudeExecPolicy {
-            non_interactive: true,
+            protection: Default::default(),
             external_sandbox: false,
             resume: Some(SessionSelectorV1::Id {
                 id: resume_id.to_string(),
@@ -192,6 +202,7 @@ async fn claude_resume_id_emits_model_before_resume_flag() {
             fork: None,
             resolved_working_dir: None,
             add_dirs: Vec::new(),
+            launch: Default::default(),
         },
         env,
         prompt,
@@ -207,12 +218,13 @@ async fn claude_fork_last_emits_model_before_continue_and_fork_session() {
     spawn_and_drain(
         Some("request-model".to_string()),
         super::super::harness::ClaudeExecPolicy {
-            non_interactive: true,
+            protection: Default::default(),
             external_sandbox: false,
             resume: None,
             fork: Some(SessionSelectorV1::Last),
             resolved_working_dir: None,
             add_dirs: Vec::new(),
+            launch: Default::default(),
         },
         env,
         prompt,
@@ -223,7 +235,7 @@ async fn claude_fork_last_emits_model_before_continue_and_fork_session() {
 #[tokio::test]
 async fn claude_fork_id_emits_model_before_fork_session_and_resume_flag() {
     let prompt = "hello world";
-    let fork_id = "sess-123";
+    let fork_id = "11111111-2222-4333-8444-555555555555";
     let env = base_env("fork_id_assert", prompt, Some("request-model"))
         .into_iter()
         .chain([(
@@ -235,7 +247,7 @@ async fn claude_fork_id_emits_model_before_fork_session_and_resume_flag() {
     spawn_and_drain(
         Some("request-model".to_string()),
         super::super::harness::ClaudeExecPolicy {
-            non_interactive: true,
+            protection: Default::default(),
             external_sandbox: false,
             resume: None,
             fork: Some(SessionSelectorV1::Id {
@@ -243,6 +255,7 @@ async fn claude_fork_id_emits_model_before_fork_session_and_resume_flag() {
             }),
             resolved_working_dir: None,
             add_dirs: Vec::new(),
+            launch: Default::default(),
         },
         env,
         prompt,

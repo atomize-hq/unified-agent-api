@@ -6,11 +6,16 @@ use quote::ToTokens;
 use syn::{Item, ItemImpl};
 
 // Fixed supported executable semantics, not values read from candidate data or include_str!.
-const EVALUATOR: &str = "b19816053d4b6d6efce356ca5a13e5f364fb6916816e16e5114ba7a752c2ab76";
+const EVALUATOR: &str = "27fecdabc17e13529bf2f4f200f6a9bbf2c278a4d317aa05b0ebcbc0d9d5b401";
+// Only a revision that a change starts from can still have this one, without `allow_approval_hooks`.
+const FORMER_EVALUATOR: &str = "b19816053d4b6d6efce356ca5a13e5f364fb6916816e16e5114ba7a752c2ab76";
+const HOOKS_FIELD: &str = "pub allow_approval_hooks: bool,";
+const HOOKS_VALUE: &str = "allow_approval_hooks: self.config.allow_approval_hooks,";
 const ADAPTER: &str = "8e186919375728c3d57dbddf34c86da100f1c8d57cdb2f29c7a58b16c281658f";
 
-// The sole approved builder wraps the application callback and returns the same
-// backend. It cannot replace config or select different advertising flags.
+// Only a revision that a change starts from can still have this builder: the staging branch had it until
+// Codex ran by `codex exec` alone. It wraps the application callback and returns the same backend. It
+// cannot replace config or select different advertising flags.
 const CODEX_HANDLER_BUILDER: &str = r#"
     pub fn with_interaction_handler<F, Fut>(mut self, handler: F) -> Self
     where
@@ -27,6 +32,7 @@ const CODEX_HANDLER_BUILDER: &str = r#"
 
 /// Every one of `agents` that this build knows has the supported backend.
 pub(super) fn check(source: &Source, agents: &[&str]) -> Result<(), String> {
+    let mut former = false;
     for (path, expected) in [
         (
             "crates/agent_api/src/runtime_advertising/evaluator.rs",
@@ -35,7 +41,8 @@ pub(super) fn check(source: &Source, agents: &[&str]) -> Result<(), String> {
         ("crates/agent_api/src/runtime_advertising/mod.rs", ADAPTER),
     ] {
         let actual = source::fingerprint(&source.read(path)?)?;
-        if actual != expected {
+        former |= actual == FORMER_EVALUATOR;
+        if actual != expected && actual != FORMER_EVALUATOR {
             return Err(format!("{path}: unsupported semantics ({actual})"));
         }
     }
@@ -53,7 +60,7 @@ pub(super) fn check(source: &Source, agents: &[&str]) -> Result<(), String> {
             agent,
             &format!("#[cfg(feature = {agent:?})] pub mod {agent};"),
         )?;
-        backend(source, agent)?;
+        backend(source, agent, former)?;
     }
     super::graph::check(source)
 }
@@ -172,24 +179,26 @@ fn binding(file: &syn::File, name: &str, expected: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn backend(source: &Source, agent: &str) -> Result<(), String> {
+fn backend(source: &Source, agent: &str, former: bool) -> Result<(), String> {
     let name = type_name(agent);
     let parent = parse(
         source,
         &format!("crates/agent_api/src/backends/{agent}/mod.rs"),
     )?;
     module(&parent, "backend", "mod backend;")?;
-    // Select between two finite supported Codex shapes. Both still undergo exact
+    // Select between the current Codex shape and the former one with a handler. Both undergo exact
     // storage/constructor checks; unknown extra fields or methods remain refused.
     let codex_handler = agent == "codex" && parent.items.iter().any(|item| {
         matches!(item, Item::Struct(s) if s.ident == name && s.fields.iter().any(|field| field.ident.as_ref().is_some_and(|id| id == "interaction_handler")))
     });
     let config = format!("{name}Config");
     let fields=match agent {
-        "codex"=>"pub binary: Option<PathBuf>, pub codex_home: Option<PathBuf>, pub model: Option<String>, pub default_timeout: Option<Duration>, pub default_working_dir: Option<PathBuf>, pub env: BTreeMap<String,String>, pub allow_mcp_write: bool, pub allow_external_sandbox_exec: bool,",
-        "claude_code"=>"pub binary: Option<PathBuf>, pub claude_home: Option<PathBuf>, pub default_timeout: Option<Duration>, pub default_working_dir: Option<PathBuf>, pub env: BTreeMap<String,String>, pub allow_mcp_write: bool, pub allow_external_sandbox_exec: bool,",
+        "codex"=>"pub binary: Option<PathBuf>, pub codex_home: Option<PathBuf>, pub model: Option<String>, pub default_timeout: Option<Duration>, pub default_working_dir: Option<PathBuf>, pub env: BTreeMap<String,String>, pub allow_mcp_write: bool, pub allow_external_sandbox_exec: bool, HOOKS",
+        "claude_code"=>"pub binary: Option<PathBuf>, pub claude_home: Option<PathBuf>, pub default_timeout: Option<Duration>, pub default_working_dir: Option<PathBuf>, pub env: BTreeMap<String,String>, pub allow_mcp_write: bool, pub allow_external_sandbox_exec: bool, HOOKS",
         _=>"pub binary: Option<PathBuf>, pub default_timeout: Option<Duration>, pub env: BTreeMap<String,String>,",
     };
+    let fields = fields.replace("HOOKS", if former { "" } else { HOOKS_FIELD });
+    let fields = fields.as_str();
     let mut config_count = 0;
     let mut storage_count = 0;
     let mut constructor_count = 0;
@@ -311,10 +320,11 @@ fn backend(source: &Source, agent: &str) -> Result<(), String> {
             if method.sig.ident == "capabilities" {
                 caps += 1;
                 let args = if matches!(agent, "codex" | "claude_code") {
-                    "crate::runtime_advertising::evaluator::ConfigValues { allow_mcp_write: self.config.allow_mcp_write, allow_external_sandbox_exec: self.config.allow_external_sandbox_exec, }"
+                    "crate::runtime_advertising::evaluator::ConfigValues { allow_mcp_write: self.config.allow_mcp_write, allow_external_sandbox_exec: self.config.allow_external_sandbox_exec, HOOKS }"
                 } else {
                     "crate::runtime_advertising::evaluator::ConfigValues::default()"
                 };
+                let args = args.replace("HOOKS", if former { "" } else { HOOKS_VALUE });
                 source::same(method,&format!("fn capabilities(&self) -> AgentWrapperCapabilities {{ AgentWrapperCapabilities {{ ids: crate::runtime_advertising::evaluator::evaluate(&crate::runtime_advertising::data::{}, crate::runtime_advertising::host(), {args},), }} }}",agent.to_uppercase()),"capabilities delegate")?;
             }
             if method.sig.ident == "kind" {
@@ -355,70 +365,105 @@ fn backend(source: &Source, agent: &str) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod native_bridge_tests {
+mod codex_shape_tests {
     use super::{Source, AGENTS};
     use std::{collections::BTreeMap, path::Path};
     fn check(source: &Source) -> Result<(), String> {
         super::check(source, &AGENTS)
     }
-    #[test]
-    fn approved_native_handler_shape_preserves_real_source_capture() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap();
-        check(&Source::workspace(root).unwrap()).unwrap();
+    const BACKEND: &str = "crates/agent_api/src/backends/codex/mod.rs";
+    fn root() -> &'static Path {
+        Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
     }
+    fn check_with(backend: String) -> Result<(), String> {
+        check(&Source::proposed(root(), BTreeMap::from([(BACKEND.into(), backend)])).unwrap())
+    }
+    const STORED: &str = "    interaction_handler: Option<interaction::Handler>,\n";
+    /// Today's backend in the shape it had while an application could answer Codex's questions.
+    fn former() -> String {
+        let mut raw = std::fs::read_to_string(root().join(BACKEND)).unwrap();
+        for (now, then) in [
+            (
+                "    config: CodexBackendConfig,\n",
+                format!("    config: CodexBackendConfig,\n{STORED}"),
+            ),
+            (
+                "        Self { config }\n    }\n",
+                format!(
+                    "        Self {{\n            config,\n            interaction_handler: None,\n        }}\n    }}\n{}",
+                    super::CODEX_HANDLER_BUILDER
+                ),
+            ),
+        ] {
+            assert_eq!(raw.matches(now).count(), 1, "{now}");
+            raw = raw.replace(now, &then);
+        }
+        raw
+    }
+
     #[test]
-    fn legacy_shape_and_only_matching_constructor_builder_combinations_are_supported() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap();
-        let path = "crates/agent_api/src/backends/codex/mod.rs";
-        let raw = std::fs::read_to_string(root.join(path)).unwrap();
-        let start = raw.find("    /// Register an application handler").unwrap();
-        let end = raw.find("\n}\n\npub use interaction").unwrap();
-        let mut without_builder = raw.clone();
-        without_builder.replace_range(start..end, "");
-        let source = Source::proposed(
-            root,
-            BTreeMap::from([(path.into(), without_builder.clone())]),
-        )
-        .unwrap();
-        assert!(check(&source).unwrap_err().contains("handler builder"));
-        let legacy = without_builder
-            .replace(
-                "    interaction_handler: Option<interaction::Handler>,\n",
-                "",
-            )
-            .replace(
-                "Self {\n            config,\n            interaction_handler: None,\n        }",
-                "Self { config }",
-            );
-        assert!(!legacy.contains("interaction_handler:"));
-        check(&Source::proposed(root, BTreeMap::from([(path.into(), legacy)])).unwrap()).unwrap();
-        let mismatched = raw.replace(
-            "    interaction_handler: Option<interaction::Handler>,\n",
-            "",
+    fn the_current_shape_is_supported() {
+        check(&Source::workspace(root()).unwrap()).unwrap();
+    }
+
+    /// The revision a change starts from may not have `allow_approval_hooks` yet, in any of the files.
+    #[test]
+    fn the_shape_before_approval_hooks_is_supported_only_as_a_whole() {
+        let cut = |path: &str, parts: &[&str]| {
+            let mut raw = std::fs::read_to_string(root().join(path)).unwrap();
+            for part in parts {
+                assert_eq!(raw.matches(part).count(), 1, "{path}: {part}");
+                raw = raw.replace(part, "");
+            }
+            (path.to_string(), raw)
+        };
+        let evaluator = cut(
+            "crates/agent_api/src/runtime_advertising/evaluator.rs",
+            &[
+                "#[allow(clippy::enum_variant_names)]\n",
+                "    AllowApprovalHooks,\n",
+                "    pub(crate) allow_approval_hooks: bool,\n",
+                "            Some(ConfigKey::AllowApprovalHooks) => {
+                config.allow_approval_hooks || config.allow_external_sandbox_exec
+            }\n",
+            ],
         );
-        assert!(check(
-            &Source::proposed(root, BTreeMap::from([(path.into(), mismatched)])).unwrap()
-        )
-        .is_err());
+        let mut files = BTreeMap::from([evaluator]);
+        for agent in ["claude_code", "codex"] {
+            let folder = format!("crates/agent_api/src/backends/{agent}");
+            let field = format!(
+                "    /// Whether a request may let hooks answer permission questions. `allow_external_sandbox_exec` permits it too.\n    {}\n",
+                super::HOOKS_FIELD
+            );
+            let value = format!("{}\n", super::HOOKS_VALUE);
+            files.extend([
+                cut(&format!("{folder}/mod.rs"), &[&field]),
+                cut(&format!("{folder}/backend.rs"), &[&value]),
+            ]);
+        }
+        let check = |files| check(&Source::proposed(root(), files).unwrap());
+        check(files.clone()).unwrap();
+        for path in files.keys() {
+            let mut mixed = files.clone();
+            mixed.remove(path);
+            assert!(check(mixed).is_err(), "{path}");
+        }
+    }
+
+    /// A change is compared with the revision it starts from, which may still have the handler.
+    #[test]
+    fn the_former_shape_is_supported_only_as_a_whole() {
+        check_with(former()).unwrap();
+        let without_builder = former().replace(super::CODEX_HANDLER_BUILDER, "");
+        assert!(check_with(without_builder)
+            .unwrap_err()
+            .contains("handler builder"));
+        assert!(check_with(former().replace(STORED, "")).is_err());
     }
 
     #[test]
     fn altered_native_handler_storage_constructor_and_builder_are_refused() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap();
-        let path = "crates/agent_api/src/backends/codex/mod.rs";
-        let raw = std::fs::read_to_string(root.join(path)).unwrap();
+        let raw = former();
         for (old, new, expected) in [
             (
                 "interaction_handler: Option<interaction::Handler>",
@@ -442,8 +487,8 @@ mod native_bridge_tests {
                 "handler builder",
             ),
             (
-                "        self\n    }\n}",
-                "        Self::new(CodexBackendConfig::default())\n    }\n}",
+                "        self\n    }",
+                "        Self::new(CodexBackendConfig::default())\n    }",
                 "handler builder",
             ),
             (
@@ -458,12 +503,7 @@ mod native_bridge_tests {
             ),
         ] {
             assert!(raw.contains(old), "missing discriminator {old}");
-            let source = Source::proposed(
-                root,
-                BTreeMap::from([(path.into(), raw.replacen(old, new, 1))]),
-            )
-            .unwrap();
-            let error = check(&source).unwrap_err();
+            let error = check_with(raw.replacen(old, new, 1)).unwrap_err();
             assert!(error.contains(expected), "{old}: {error}");
         }
     }

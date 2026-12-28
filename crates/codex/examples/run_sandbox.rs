@@ -22,16 +22,15 @@ fn parse_platform(raw: &OsString) -> Option<SandboxPlatform> {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Usage: cargo run -p unified-agent-api-codex --example run_sandbox -- [platform] [--full-auto] [--log-denials] -- <command...>
+    // Usage: cargo run -p unified-agent-api-codex --example run_sandbox -- [platform] [--log-denials] -- <command...>
     // Defaults platform from the host OS when omitted. macOS-only `--log-denials` is ignored on other platforms.
-    // Maps to: codex sandbox <platform> [--full-auto] [--log-denials] [--config/--enable/--disable] -- <command...>
+    // Maps to: codex sandbox [--log-denials] [--config/--enable/--disable] -- <command...>
     let args: Vec<OsString> = env::args_os().skip(1).collect();
     let (platform, mut index) = match args.first().and_then(parse_platform) {
         Some(platform) => (platform, 1),
         None => (default_platform(), 0),
     };
 
-    let mut full_auto = false;
     let mut log_denials = false;
     let mut command: Vec<OsString> = Vec::new();
 
@@ -40,8 +39,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         if arg == "--" {
             command.extend_from_slice(&args[index + 1..]);
             break;
-        } else if arg == "--full-auto" {
-            full_auto = true;
         } else if arg == "--log-denials" {
             log_denials = true;
         } else {
@@ -53,8 +50,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     if command.is_empty() {
-        eprintln!("usage: run_sandbox [platform] [--full-auto] [--log-denials] -- <command...>");
-        eprintln!("example: run_sandbox linux --full-auto -- echo \"hello from sandbox\"");
+        eprintln!("usage: run_sandbox [platform] [--log-denials] -- <command...>");
+        eprintln!("example: run_sandbox -- echo \"hello from sandbox\"");
         return Ok(());
     }
 
@@ -64,11 +61,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .build();
 
     let run = client
-        .run_sandbox(
-            SandboxCommandRequest::new(platform, command)
-                .full_auto(full_auto)
-                .log_denials(log_denials),
-        )
+        .run_sandbox(SandboxCommandRequest::new(platform, command).log_denials(log_denials))
         .await?;
 
     println!("exit code: {:?}", run.status.code());

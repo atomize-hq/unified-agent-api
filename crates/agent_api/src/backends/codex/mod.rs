@@ -16,55 +16,27 @@ pub struct CodexBackendConfig {
     pub env: BTreeMap<String, String>,
     pub allow_mcp_write: bool,
     pub allow_external_sandbox_exec: bool,
+    /// Whether a request may let hooks answer permission questions. `allow_external_sandbox_exec` permits it too.
+    pub allow_approval_hooks: bool,
 }
 
 pub struct CodexBackend {
     config: CodexBackendConfig,
-    interaction_handler: Option<interaction::Handler>,
 }
 
 impl CodexBackend {
     pub fn new(config: CodexBackendConfig) -> Self {
-        Self {
-            config,
-            interaction_handler: None,
-        }
-    }
-    /// Register an application handler without changing routing or native policy.
-    /// Dropping its future cancels the application's pending interaction work.
-    /// The shared callback must preserve the backend's unwind safety. This bound
-    /// does not apply to the per-request future.
-    pub fn with_interaction_handler<F, Fut>(mut self, handler: F) -> Self
-    where
-        F: Fn(CodexInteractionRequest) -> Fut + Send + Sync + std::panic::RefUnwindSafe + 'static,
-        Fut: std::future::Future<Output = Result<CodexInteractionReply, CodexInteractionError>>
-            + Send
-            + 'static,
-    {
-        self.interaction_handler =
-            Some(interaction::Handler(std::sync::Arc::new(move |request| {
-                Box::pin(handler(request))
-            })));
-        self
+        Self { config }
     }
 }
 
-pub use interaction::{CodexInteractionError, CodexInteractionReply, CodexInteractionRequest};
-
-const PINNED_APPROVAL_REQUIRED: &str = "approval required";
-const PINNED_ADD_DIRS_UNSUPPORTED_FOR_FORK: &str = "add_dirs unsupported for codex fork";
-const PINNED_MODEL_OVERRIDE_UNSUPPORTED_FOR_FORK: &str =
-    "model override unsupported for codex fork";
 const PINNED_ADD_DIRS_RUNTIME_REJECTION: &str = "add_dirs rejected by runtime";
 const PINNED_MODEL_RUNTIME_REJECTION: &str =
     "codex backend error: model rejected by runtime (details redacted)";
 const PINNED_STREAM_ERROR: &str = "codex stream error (details redacted)";
 const PINNED_TIMEOUT: &str = "codex backend error: timeout (details redacted when unsafe)";
-const PINNED_NO_SESSION_FOUND: &str = "no session found";
-const PINNED_SESSION_NOT_FOUND: &str = "session not found";
 const PINNED_OTHER_SESSION: &str = "codex resumed a different session";
-const PINNED_EXTERNAL_SANDBOX_WARNING: &str =
-    "DANGEROUS: external sandbox exec policy enabled (agent_api.exec.external_sandbox.v1=true)";
+const PINNED_NOT_FORKED: &str = "codex continued the session instead of forking it";
 const PINNED_EXTERNAL_SANDBOX_FLAG_UNSUPPORTED: &str =
     "codex backend error: installed codex does not support --dangerously-bypass-approvals-and-sandbox (details redacted)";
 
@@ -75,8 +47,6 @@ const CAP_TOOLS_RESULTS_V1: &str = "agent_api.tools.results.v1";
 #[cfg(test)]
 const CAP_ARTIFACTS_FINAL_TEXT_V1: &str = "agent_api.artifacts.final_text.v1";
 const CAP_SESSION_HANDLE_V1: &str = "agent_api.session.handle.v1";
-
-const TOOLS_FACET_SCHEMA: &str = "agent_api.tools.structured.v1";
 
 const SESSION_HANDLE_ID_BOUND_BYTES: usize = 1024;
 const SESSION_HANDLE_OVERSIZE_WARNING_MARKER: &str = "session handle id oversize";
@@ -108,36 +78,44 @@ fn is_not_found_signal(text: &str) -> bool {
 
 #[cfg(test)]
 fn codex_mcp_supported_on_target() -> bool {
-    // The pinned Codex MCP artifact is the Linux x86_64 musl binary, but it is intended to run
-    // on standard Linux hosts regardless of whether the wrapper itself is built against musl or
-    // glibc.
-    cfg!(all(target_os = "linux", target_arch = "x86_64"))
+    // The targets of `agent_registry.toml`. The musl binary runs on every Linux, however this crate is built.
+    cfg!(any(
+        all(target_os = "linux", target_arch = "x86_64"),
+        all(target_os = "macos", target_arch = "aarch64")
+    ))
 }
 
 mod backend;
 mod custody;
+mod custom_settings;
 mod mcp_observation;
 pub use mcp_observation::{
     run_control_with_mcp_observations, CodexMcpCompletion, CodexObservedEvent,
     CodexObservedRunControl, CodexObservedRunHandle,
 };
 mod exec;
-mod fork;
+mod failure;
 mod harness;
-mod interaction;
+mod launch_settings;
+pub use launch_settings::projects_setting;
 mod mapping;
 mod mcp_management;
 mod policy;
+mod tool_contents;
+mod tool_names;
+mod usage;
 
-use super::session_selectors::{SessionSelectorV1, EXT_SESSION_FORK_V1, EXT_SESSION_RESUME_V1};
+use super::session_selectors::{
+    SessionSelectorV1, EXT_SESSION_FORK_V1, EXT_SESSION_RESUME_V1, PINNED_NO_SESSION_FOUND,
+    PINNED_SESSION_NOT_FOUND,
+};
 use harness::{
     CodexBackendCompletion, CodexBackendError, CodexBackendEvent, CodexHandleFacetState,
     CodexTerminationHandle,
 };
 use policy::{
-    validate_and_extract_exec_policy, CodexApprovalPolicy, CodexExecPolicy, CodexSandboxMode,
-    EXT_ADD_DIRS_V1, SUPPORTED_EXTENSION_KEYS_DEFAULT,
-    SUPPORTED_EXTENSION_KEYS_EXTERNAL_SANDBOX_OPT_IN,
+    validate_and_extract_exec_policy, CodexExecPolicy, CodexSandboxMode, EXT_ADD_DIRS_V1,
+    SUPPORTED_EXTENSION_KEYS_DEFAULT, SUPPORTED_EXTENSION_KEYS_EXTERNAL_SANDBOX_OPT_IN,
 };
 
 #[cfg(test)]

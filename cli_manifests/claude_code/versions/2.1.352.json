@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "semantic_version": "2.1.352",
+  "status": "validated",
+  "updated_at": "2026-12-17T15:32:57Z",
+  "artifacts": {
+    "snapshots_dir": "snapshots/2.1.352",
+    "reports_dir": "reports/2.1.352",
+    "union_complete": false
+  },
+  "coverage": {
+    "supported_targets": [
+      "linux-x64"
+    ],
+    "supported_required_target": true
+  },
+  "validation": {
+    "passed_targets": [
+      "linux-x64"
+    ],
+    "failed_targets": [],
+    "skipped_targets": []
+  },
+  "promotion": {
+    "eligible_for_latest_validated": true
+  }
+}

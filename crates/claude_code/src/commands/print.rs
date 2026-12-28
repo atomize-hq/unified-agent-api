@@ -80,6 +80,7 @@ pub struct ClaudePrintRequest {
     pub(crate) session_id: Option<String>,
     pub(crate) setting_sources: Option<String>,
     pub(crate) settings: Option<String>,
+    pub(crate) managed_settings: Option<String>,
     pub(crate) system_prompt: Option<String>,
     pub(crate) tools: Vec<String>,
     pub(crate) verbose: bool,
@@ -130,6 +131,7 @@ impl ClaudePrintRequest {
             session_id: None,
             setting_sources: None,
             settings: None,
+            managed_settings: None,
             system_prompt: None,
             tools: Vec::new(),
             verbose: false,
@@ -335,6 +337,15 @@ impl ClaudePrintRequest {
 
     pub fn settings(mut self, file_or_json: impl Into<String>) -> Self {
         self.settings = Some(file_or_json.into());
+        self
+    }
+
+    /// Settings from the program that starts Claude Code, for `--managed-settings`. They can only restrict, and
+    /// beat the user's. Claude Code ignores them where an administrator has settings of their own, and does
+    /// not list this flag in its help. In 2.1.352 it filters out `hooks` and `disableAllHooks`; use a
+    /// plugin for hook commands instead.
+    pub fn managed_settings(mut self, json: impl Into<String>) -> Self {
+        self.managed_settings = Some(json.into());
         self
     }
 
@@ -544,6 +555,11 @@ impl ClaudePrintRequest {
             out.push(settings.clone());
         }
 
+        if let Some(settings) = self.managed_settings.as_ref() {
+            out.push("--managed-settings".to_string());
+            out.push(settings.clone());
+        }
+
         if let Some(prompt) = self.system_prompt.as_ref() {
             out.push("--system-prompt".to_string());
             out.push(prompt.clone());
@@ -567,6 +583,8 @@ impl ClaudePrintRequest {
         out.extend(self.extra_args.iter().cloned());
 
         if let Some(prompt) = self.prompt.as_ref() {
+            // A prompt may start with dashes.
+            out.push("--".to_string());
             out.push(prompt.clone());
         }
 

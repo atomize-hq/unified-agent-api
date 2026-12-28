@@ -1,5 +1,9 @@
 # Native runtime context and case-coverage closure
 
+> **Removed on 2026-12-24.** The code this page describes, its three `depth-native-*` commands, its case
+> table and its examples are gone. Codex is now checked with `xtask agent check codex`. The last commit that
+> has them is `7671393b`. This page stays as history until the old depth system is removed.
+
 > Under approved [MP-P2](support-depth-machinery-proof-rescope.md), NC-P1/NC-P2 and the six
 > context facts are Codex qualification work, not prerequisites of the isolated machinery proof.
 > The first `layer_inputs` slice is preserved unmerged on branch `feat/native-context-layer-inputs` (head `1fdb634d1760076e234e6c82ee9f85078ecb6ddb`); see

@@ -61,16 +61,13 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 #[allow(clippy::enum_variant_names)]
 enum Command {
+    /// Work with one agent.
+    #[command(subcommand)]
+    Agent(xtask::agent_check::AgentCommand),
     /// Read-only fixed-profile isolated maintenance binding probe; grants no admission.
     IsolatedMaintenanceBindingCheck,
     /// Collect an isolated CI witness into target/depth-ci; grants no admission.
     DepthCiCollect,
-    /// Build the native collector and reviewed tests, and write the profile files for review.
-    DepthNativeProfile(xtask::depth_evidence::native::ProfileArgs),
-    /// Foreground packet-bound native attempt; refuses until its reviewed isolated profile is installed.
-    DepthNativeCollect(xtask::depth_evidence::native::CollectArgs),
-    /// Prepare an unposted completion template from immutable proof, with attestations false.
-    DepthNativePrepareFinish(xtask::depth_evidence::native::PrepareFinishArgs),
     /// Collect the fixed isolated Codex CORE profile, without enrollment or writes to reports.
     DepthCoreCollect,
     /// Collect the isolated `synthetic-wrapper-v1` machinery-proof witness (qualifies no agent).
@@ -194,26 +191,11 @@ fn run_write_side_lifecycle<E: std::fmt::Display>(
     }
 }
 
-fn workspace() -> Result<std::path::PathBuf, String> {
-    std::env::current_dir().map_err(|_| "workspace unavailable".to_owned())
-}
-fn print_or_exit(result: Result<String, String>) -> i32 {
-    match result {
-        Ok(body) => {
-            println!("{body}");
-            0
-        }
-        Err(error) => {
-            eprintln!("{error}");
-            std::process::exit(1);
-        }
-    }
-}
-
 fn main() {
     let cli = Cli::parse();
 
     let exit_code = match cli.command {
+        Command::Agent(command) => xtask::agent_check::run(command),
         Command::IsolatedMaintenanceBindingCheck => {
             match std::env::current_dir()
                 .map_err(|e| e.to_string())
@@ -233,23 +215,6 @@ fn main() {
                 1
             }
         },
-        Command::DepthNativeProfile(args) => print_or_exit(
-            workspace()
-                .and_then(|root| xtask::depth_evidence::native::propose_profile(&root, args)),
-        ),
-        Command::DepthNativePrepareFinish(args) => print_or_exit(
-            workspace().and_then(|root| xtask::depth_evidence::native::prepare_finish(&root, args)),
-        ),
-        Command::DepthNativeCollect(args) => {
-            let result = std::env::current_dir()
-                .map_err(|_| "workspace unavailable".to_owned())
-                .and_then(|root| xtask::depth_evidence::native::collect(&root, args));
-            if let Err(error) = result {
-                eprintln!("{error}");
-                std::process::exit(1);
-            }
-            0
-        }
         Command::DepthCoreCollect => {
             let root = std::env::current_dir().expect("workspace");
             if let Err(e) = xtask::depth_ci::collect_core(&root) {

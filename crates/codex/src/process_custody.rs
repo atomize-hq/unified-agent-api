@@ -1,4 +1,6 @@
 //! Attempt-local ownership of real children and their stdio tasks.
+use crate::interrupt::{interrupt, INTERRUPT_LIMIT};
+use crate::leftovers::Mark;
 use std::{
     future::Future,
     io,
@@ -12,10 +14,12 @@ use std::{
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    process::{Child, ChildStdout, Command},
+    process::{Child, ChildStderr, ChildStdout, Command},
     sync::{oneshot, Notify},
     time,
 };
+
+use crate::until_exit::UntilExit;
 
 const WAIT_FAILED: u8 = 1;
 const STDIN_FAILED: u8 = 2;
@@ -279,6 +283,7 @@ impl ExecProcessCustody {
             process_id: None,
             status: None,
             recovery_status: None,
+            mark: Mark::put_on(command),
         };
         let child = command.spawn().map_err(|source| crate::CodexError::Spawn {
             binary: binary.to_path_buf(),
@@ -378,6 +383,7 @@ impl ExecProcessCustody {
             process_id: None,
             status: None,
             recovery_status: None,
+            mark: Mark::put_on(command),
         };
         let child = crate::process::spawn_with_retry(command, binary);
         drop(state);
@@ -417,6 +423,7 @@ pub(crate) struct ChildOwner {
     process_id: Option<u32>,
     status: Option<ExitStatus>,
     recovery_status: Option<ExitStatus>,
+    mark: Mark,
 }
 impl ChildOwner {
     fn finish(mut self, failures: u8) {
@@ -494,7 +501,7 @@ pub(crate) struct ChildOutcome<T> {
     pub(crate) timed_out: bool,
     pub(crate) settlement_failed: bool,
 }
-async fn read_stderr(mut reader: tokio::process::ChildStderr, mirror: bool) -> io::Result<Vec<u8>> {
+async fn read_stderr(mut reader: UntilExit<ChildStderr>, mirror: bool) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     let mut chunk = [0; 4096];
     let mut console = tokio::io::stderr();
@@ -533,7 +540,7 @@ pub(crate) async fn drive_child<T, F, Fut>(
 ) -> ChildOutcome<T>
 where
     T: Send + 'static,
-    F: FnOnce(ChildStdout) -> Fut + Send + 'static,
+    F: FnOnce(UntilExit<ChildStdout>) -> Fut + Send + 'static,
     Fut: Future<Output = io::Result<T>> + Send + 'static,
 {
     let stop = Arc::new(Stop::default());
@@ -552,8 +559,7 @@ where
         0
     });
     let stdin = child.stdin.take();
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
+    let (exited, stdout, stderr) = crate::until_exit::take_output(&mut child);
     let mut stdin_task = Some(tokio::spawn({
         let stop = Arc::clone(&stop);
         async move {
@@ -624,11 +630,14 @@ where
     }
     let mut timed_out = false;
     let deadline = timeout.map(|duration| time::Instant::now() + duration);
+    let mut interrupted = false;
+    let mut kill_at = None;
     while status.is_none() || stdin_task.is_some() || stdout_task.is_some() || stderr_task.is_some()
     {
         tokio::select! {
             biased;
             _ = custody.cancelled(), if !stopping => { stopping = true; stop.stop(); }
+            _ = async { match kill_at { Some(at) => time::sleep_until(at).await, None => std::future::pending().await } }, if kill_at.is_some() => { kill_at = None; }
             _ = async { match deadline { Some(d) => time::sleep_until(d).await, None => std::future::pending().await } }, if !stopping => {
                 // Preserve real process status separately from the run's pipe-disposal deadline.
                 if status.is_none() {
@@ -703,7 +712,11 @@ where
                 status = Some(result);
             }
         }
-        if stopping && status.is_none() {
+        if stopping && status.is_none() && !interrupted {
+            interrupted = true;
+            kill_at = interrupt(&child).then(|| time::Instant::now() + INTERRUPT_LIMIT);
+        }
+        if stopping && status.is_none() && kill_at.is_none() {
             if let Err(error) = child.start_kill() {
                 // A child can exit between the selected branch and the kill request.
                 match child.try_wait() {
@@ -718,6 +731,11 @@ where
                     }
                 }
             }
+        }
+        if let Some(status) = status.as_ref().filter(|_| !*exited.borrow()) {
+            // First, because what is left could hold a pipe and write to it without an end.
+            owner.mark.end_leftovers(status.as_ref().ok(), stopping);
+            exited.send_replace(true);
         }
     }
     let stdin = input_outcome.expect("stdin owner joined");
@@ -765,6 +783,8 @@ impl<T> Future for OwnedCompletion<T> {
     }
 }
 
+#[cfg(all(test, unix))]
+mod ending_tests;
 #[cfg(test)]
 mod tests;
 

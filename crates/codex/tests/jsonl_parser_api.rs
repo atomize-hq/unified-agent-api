@@ -241,7 +241,7 @@ fn scenario_e_crlf_tolerance_trailing_carriage_return() {
 }
 
 #[test]
-fn scenario_f_unknown_type_yields_error_and_continues() {
+fn scenario_f_unknown_type_is_kept_and_parsing_continues() {
     let streaming_path = fixture_path("0.77.0", "streaming.jsonl");
     let lines = read_fixture_lines(&streaming_path).expect("read fixture");
 
@@ -274,10 +274,11 @@ fn scenario_f_unknown_type_yields_error_and_continues() {
         ),
         "expected success for thread.started line"
     );
-    assert!(
-        records[1].outcome.is_err(),
-        "expected error outcome for unknown type line"
-    );
+    let Ok(ThreadEvent::Unknown { event_type, raw }) = records[1].outcome.as_ref() else {
+        panic!("expected the unknown event to be kept");
+    };
+    assert_eq!(event_type, "some.new.event");
+    assert_eq!(raw["turn_id"], "turn-unknown");
     assert!(
         matches!(records[2].outcome.as_ref(), Ok(ThreadEvent::TurnStarted(_))),
         "expected success for turn.started line"

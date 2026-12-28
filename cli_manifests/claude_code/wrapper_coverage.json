@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-09-26T03:50:45.60275Z",
+  "generated_at": "2026-12-17T15:32:57Z",
   "wrapper_version": "0.3.7",
   "coverage": [
     {
@@ -18,6 +18,11 @@
         {
           "key": "--agents",
           "level": "explicit"
+        },
+        {
+          "key": "--allow-account-switch",
+          "level": "passthrough",
+          "note": "Forwarded verbatim by ClaudeCommandRequest and ClaudeClient::run_command."
         },
         {
           "key": "--allow-dangerously-skip-permissions",
@@ -84,6 +89,11 @@
         {
           "key": "--debug-file",
           "level": "explicit"
+        },
+        {
+          "key": "--desktop",
+          "level": "intentionally_unsupported",
+          "note": "Launching the Claude Desktop UI is outside this non-interactive wrapper."
         },
         {
           "key": "--disable-slash-commands",
@@ -298,6 +308,13 @@
     },
     {
       "path": [
+        "accept-program"
+      ],
+      "level": "intentionally_unsupported",
+      "note": "Trusting newly installed or moved executables is a host administration operation outside the wrapper."
+    },
+    {
+      "path": [
         "agents"
       ],
       "level": "passthrough",
@@ -328,7 +345,7 @@
       "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest.",
       "args": [
         {
-          "name": "id",
+          "name": "id|name",
           "level": "passthrough",
           "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
         }
@@ -466,6 +483,11 @@
       "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest.",
       "flags": [
         {
+          "key": "--check",
+          "level": "passthrough",
+          "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
+        },
+        {
           "key": "--config",
           "level": "passthrough",
           "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
@@ -513,7 +535,7 @@
       "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest.",
       "args": [
         {
-          "name": "id",
+          "name": "id|name",
           "level": "passthrough",
           "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
         }
@@ -562,6 +584,11 @@
         {
           "key": "--transport",
           "level": "explicit"
+        },
+        {
+          "key": "--web",
+          "level": "passthrough",
+          "note": "Forwarded verbatim by ClaudeCommandRequest and ClaudeClient::run_command."
         }
       ],
       "args": [
@@ -715,6 +742,33 @@
     {
       "path": [
         "plugin",
+        "configure"
+      ],
+      "level": "passthrough",
+      "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest.",
+      "flags": [
+        {
+          "key": "--json",
+          "level": "passthrough",
+          "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
+        },
+        {
+          "key": "--values-stdin",
+          "level": "passthrough",
+          "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
+        }
+      ],
+      "args": [
+        {
+          "name": "plugin",
+          "level": "passthrough",
+          "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
+        }
+      ]
+    },
+    {
+      "path": [
+        "plugin",
         "details"
       ],
       "level": "passthrough",
@@ -803,6 +857,11 @@
         },
         {
           "key": "--concurrency",
+          "level": "passthrough",
+          "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
+        },
+        {
+          "key": "--disallow-tools",
           "level": "passthrough",
           "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
         },
@@ -967,6 +1026,11 @@
           "note": "Forwarded verbatim by ClaudeCommandRequest and ClaudeClient::run_command."
         },
         {
+          "key": "--marketplace",
+          "level": "passthrough",
+          "note": "Forwarded verbatim by ClaudeCommandRequest and ClaudeClient::run_command."
+        },
+        {
           "key": "--scope",
           "level": "explicit"
         },
@@ -987,6 +1051,11 @@
         {
           "key": "--available",
           "level": "explicit"
+        },
+        {
+          "key": "--data-size",
+          "level": "passthrough",
+          "note": "Forwarded verbatim by ClaudeCommandRequest and ClaudeClient::run_command."
         },
         {
           "key": "--json",
@@ -1011,6 +1080,11 @@
       "flags": [
         {
           "key": "--claudeai",
+          "level": "passthrough",
+          "note": "Forwarded verbatim by ClaudeCommandRequest and ClaudeClient::run_command."
+        },
+        {
+          "key": "--json",
           "level": "passthrough",
           "note": "Forwarded verbatim by ClaudeCommandRequest and ClaudeClient::run_command."
         },
@@ -1055,6 +1129,11 @@
       "level": "explicit",
       "flags": [
         {
+          "key": "--json",
+          "level": "passthrough",
+          "note": "Forwarded verbatim by ClaudeCommandRequest and ClaudeClient::run_command."
+        },
+        {
           "key": "--scope",
           "level": "passthrough",
           "note": "Forwarded verbatim by ClaudeCommandRequest and ClaudeClient::run_command."
@@ -1067,7 +1146,14 @@
         "marketplace",
         "update"
       ],
-      "level": "explicit"
+      "level": "explicit",
+      "flags": [
+        {
+          "key": "--json",
+          "level": "passthrough",
+          "note": "Forwarded verbatim by ClaudeCommandRequest and ClaudeClient::run_command."
+        }
+      ]
     },
     {
       "path": [
@@ -1089,6 +1175,28 @@
         },
         {
           "key": "--yes",
+          "level": "passthrough",
+          "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
+        }
+      ]
+    },
+    {
+      "path": [
+        "plugin",
+        "restore-set-aside"
+      ],
+      "level": "passthrough",
+      "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest.",
+      "flags": [
+        {
+          "key": "--discard",
+          "level": "passthrough",
+          "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
+        }
+      ],
+      "args": [
+        {
+          "name": "plugin",
           "level": "passthrough",
           "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
         }
@@ -1128,6 +1236,14 @@
           "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
         }
       ]
+    },
+    {
+      "path": [
+        "plugin",
+        "test"
+      ],
+      "level": "passthrough",
+      "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
     },
     {
       "path": [
@@ -1209,6 +1325,11 @@
           "note": "Forwarded verbatim by ClaudeCommandRequest and ClaudeClient::run_command."
         },
         {
+          "key": "--profile",
+          "level": "passthrough",
+          "note": "Forwarded verbatim by ClaudeCommandRequest and ClaudeClient::run_command."
+        },
+        {
           "key": "--strict",
           "level": "passthrough",
           "note": "Forwarded verbatim by ClaudeCommandRequest and ClaudeClient::run_command."
@@ -1260,6 +1381,35 @@
     },
     {
       "path": [
+        "purge"
+      ],
+      "level": "passthrough",
+      "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest.",
+      "flags": [
+        {
+          "key": "--all",
+          "level": "passthrough",
+          "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
+        },
+        {
+          "key": "--dry-run",
+          "level": "passthrough",
+          "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
+        },
+        {
+          "key": "--interactive",
+          "level": "passthrough",
+          "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
+        },
+        {
+          "key": "--yes",
+          "level": "passthrough",
+          "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
+        }
+      ]
+    },
+    {
+      "path": [
         "respawn"
       ],
       "level": "passthrough",
@@ -1271,6 +1421,18 @@
       ],
       "level": "passthrough",
       "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest.",
+      "flags": [
+        {
+          "key": "--discard-unpushed",
+          "level": "passthrough",
+          "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
+        },
+        {
+          "key": "--force-remove-worktree",
+          "level": "passthrough",
+          "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
+        }
+      ],
       "args": [
         {
           "name": "id",
@@ -1323,6 +1485,11 @@
         },
         {
           "key": "--timeout",
+          "level": "passthrough",
+          "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
+        },
+        {
+          "key": "--trust-workspace",
           "level": "passthrough",
           "note": "Forwarded verbatim by ClaudeNonTuiCommandRequest."
         }

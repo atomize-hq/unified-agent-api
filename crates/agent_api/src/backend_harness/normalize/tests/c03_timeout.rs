@@ -34,7 +34,7 @@ fn bh_c03_timeout_derivation_matrix_via_normalize_request() {
         Case {
             request: None,
             default: None,
-            expected: None,
+            expected: Some(Duration::from_secs(3600)),
         },
     ];
 

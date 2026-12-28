@@ -10,10 +10,6 @@ pub use projection::{
     REVIEWED_MODEL,
 };
 pub const TRACE_TARGET: &str = projection::TARGET;
-pub(crate) const INPUTS: [&str; 2] = [
-    "cli_manifests/codex/reports/0.156.1/pilot-runtime-context.json",
-    "cli_manifests/codex/reports/0.156.1/pilot-protocol-facts.json",
-];
 pub mod expected;
 pub mod guard;
 pub mod turn;
@@ -239,6 +235,12 @@ impl Observation {
         Ok(())
     }
 }
+/// A live case is named `codex-native/<variant>/<step>`.
+fn interrupted(case: &CaseIdentity) -> bool {
+    let name = case.name.strip_prefix("codex-native/");
+    name.and_then(|name| name.split_once('/'))
+        .is_some_and(|(_, step)| step.starts_with("cancel"))
+}
 const INCOMPLETE: &str = "native context is incomplete or differs from approved facts";
 impl CaseContext {
     /// Whether this case observed exactly what was approved for it. In a stopped attempt the case
@@ -273,8 +275,7 @@ impl CaseContext {
             .ok_or_else(fail)?;
         // Native may be stopped before it accepts or records an interrupted turn. Anything it
         // did record must still be what was approved.
-        let interrupted =
-            super::cases::live(&c.case).is_some_and(|(_, step)| super::cases::interrupted(step));
+        let interrupted = interrupted(&c.case);
         let stopped = |absent: bool| interrupted && absent;
         if c.route != e.route
             || c.authentication != e.authentication
@@ -330,86 +331,4 @@ impl CaseContext {
         }
         Ok(())
     }
-}
-
-#[cfg(test)]
-pub(crate) fn synthetic(cases: &[CaseIdentity], source: &FileRef) -> (Observation, Expectations) {
-    let observations = cases
-        .iter()
-        .map(|case| {
-            let route = if case.name.contains("interactive/") && !case.name.contains("unattended/")
-                || case.name.contains("fork-")
-            {
-                Route::AppServer
-            } else if case.name.contains("resume-") {
-                Route::ResumeExec
-            } else {
-                Route::InitialExec
-            };
-            let launches = expected::programs(case, route)
-                .into_iter()
-                .flat_map(|route| {
-                    [false, true].map(|spawned| Launch {
-                        route,
-                        spawned,
-                        binary_matches: true,
-                        cwd_matches: true,
-                        home_matches: true,
-                        environment_known: true,
-                    })
-                })
-                .collect();
-            CaseContext {
-                case: case.clone(),
-                route,
-                local_before: true,
-                local_after: true,
-                launches,
-                config: None,
-                thread_settings: None,
-                turn_accepted: None,
-                project_unchanged: None,
-                authentication: Some(Authentication::File),
-                self_contained: true,
-                turn: None,
-                bindings: Fact::ALL
-                    .into_iter()
-                    .map(|fact| Binding {
-                        fact,
-                        source: source.clone(),
-                        corroboration: case.clone(),
-                    })
-                    .collect(),
-                missing: vec![],
-                derived_defaults: vec![],
-                diagnostics_valid: true,
-            }
-        })
-        .collect::<Vec<_>>();
-    let expected = Expectations {
-        cases: observations
-            .iter()
-            .map(|c| ExpectedCase {
-                case: c.case.clone(),
-                route: c.route,
-                programs: expected::programs(&c.case, c.route),
-                config: c.config.clone(),
-                thread_settings: c.thread_settings.clone(),
-                turn_accepted: c.turn_accepted,
-                project_unchanged: c.project_unchanged,
-                authentication: c.authentication,
-                turn: c.turn.clone(),
-                bindings: c.bindings.clone(),
-                derived_defaults: vec![],
-            })
-            .collect(),
-    };
-    (
-        Observation {
-            schema_version: 1,
-            complete: true,
-            cases: observations,
-        },
-        expected,
-    )
 }

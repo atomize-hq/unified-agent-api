@@ -19,6 +19,17 @@ use super::super::{contract, DEFAULT_EVENT_CHANNEL_CAPACITY};
 use super::*;
 use crate::AgentWrapperEventKind;
 
+/// The pump of a run that nobody cancels.
+async fn pump_backend_events<A: BackendHarnessAdapter>(
+    adapter: Arc<A>,
+    events: DynBackendEventStream<A::BackendEvent, A::BackendError>,
+    tx: mpsc::Sender<AgentWrapperEvent>,
+    events_observability: Option<super::super::EventObservabilitySignal>,
+) -> u64 {
+    let never = HarnessCancelSignal::new();
+    pump_backend_events_with_cancel(adapter, events, tx, never, events_observability).await
+}
+
 mod cancel_signal;
 mod cancellation_integration;
 mod completion_sender;

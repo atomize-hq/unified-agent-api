@@ -10,10 +10,7 @@ use claude_code::ClaudeHomeLayout;
 
 use crate::{mcp::AgentWrapperMcpCommandContext, AgentWrapperError};
 
-use super::{
-    CLAUDE_BINARY_ENV, CLAUDE_HOME_ENV, DISABLE_AUTOUPDATER_ENV, HOME_ENV, PATH_ENV,
-    XDG_CACHE_HOME_ENV, XDG_CONFIG_HOME_ENV, XDG_DATA_HOME_ENV,
-};
+use super::{CLAUDE_BINARY_ENV, CLAUDE_HOME_ENV, DISABLE_AUTOUPDATER_ENV, PATH_ENV};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct ResolvedClaudeMcpCommand {
@@ -64,7 +61,8 @@ pub(super) fn resolve_claude_mcp_command_with_env(
     let claude_home_layout =
         resolve_claude_home_layout(config.claude_home.as_ref(), claude_home_env);
     if let Some(layout) = claude_home_layout.as_ref() {
-        inject_claude_home_env(&mut env, layout);
+        env.entry(CLAUDE_HOME_ENV.to_string())
+            .or_insert_with(|| layout.root().to_string_lossy().into_owned());
     }
 
     env.extend(context.env.clone());
@@ -126,7 +124,12 @@ pub(super) fn resolve_claude_binary_path(
         invocation_cwd,
         effective_working_dir,
     )
-    .ok_or_else(|| super::backend_error(super::PINNED_SPAWN_FAILURE))
+    .ok_or_else(|| {
+        super::backend_error(
+            super::PINNED_SPAWN_FAILURE,
+            crate::AgentWrapperErrorReason::NotStarted,
+        )
+    })
 }
 
 fn resolve_claude_home_layout(
@@ -137,30 +140,6 @@ fn resolve_claude_home_layout(
         .cloned()
         .or_else(|| claude_home_env.filter(|path| !path.as_os_str().is_empty()))
         .map(ClaudeHomeLayout::new)
-}
-
-fn inject_claude_home_env(env: &mut BTreeMap<String, String>, layout: &ClaudeHomeLayout) {
-    let root = layout.root().to_string_lossy().into_owned();
-    env.entry(CLAUDE_HOME_ENV.to_string())
-        .or_insert_with(|| root.clone());
-    env.entry(HOME_ENV.to_string())
-        .or_insert_with(|| root.clone());
-    env.entry(XDG_CONFIG_HOME_ENV.to_string())
-        .or_insert_with(|| layout.xdg_config_home().to_string_lossy().into_owned());
-    env.entry(XDG_DATA_HOME_ENV.to_string())
-        .or_insert_with(|| layout.xdg_data_home().to_string_lossy().into_owned());
-    env.entry(XDG_CACHE_HOME_ENV.to_string())
-        .or_insert_with(|| layout.xdg_cache_home().to_string_lossy().into_owned());
-
-    #[cfg(windows)]
-    {
-        env.entry(super::USERPROFILE_ENV.to_string())
-            .or_insert_with(|| root.clone());
-        env.entry(super::APPDATA_ENV.to_string())
-            .or_insert_with(|| layout.appdata_dir().to_string_lossy().into_owned());
-        env.entry(super::LOCALAPPDATA_ENV.to_string())
-            .or_insert_with(|| layout.localappdata_dir().to_string_lossy().into_owned());
-    }
 }
 
 fn effective_claude_home_targets_layout_root(

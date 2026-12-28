@@ -2,9 +2,11 @@
 
 extern crate self as xtask;
 
+pub mod agent_check;
 pub mod agent_lifecycle;
 pub mod agent_maintenance;
 pub mod agent_registry;
+mod agent_update;
 pub mod approval_artifact;
 mod candidate_execution;
 pub mod capability_matrix;

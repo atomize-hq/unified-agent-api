@@ -4,7 +4,7 @@ use super::{
     render_publication_artifacts,
     runtime_support::{
         derive_runtime_support_projection_for_loaded_roots,
-        render_agent_api_runtime_support_data_from_projection, EMBEDDED_RUNTIME_SUPPORT_FAMILIES,
+        render_agent_api_runtime_support_data_from_projection,
     },
     PublicationBundle, SupportMatrixArtifact, SupportRow, JSON_OUTPUT_PATH, MARKDOWN_OUTPUT_PATH,
 };
@@ -115,10 +115,7 @@ impl PreparationInputs {
         render_publication_artifacts(
             &self.markdown,
             rows,
-            render_agent_api_runtime_support_data_from_projection(
-                &self.projection,
-                EMBEDDED_RUNTIME_SUPPORT_FAMILIES,
-            ),
+            render_agent_api_runtime_support_data_from_projection(&self.projection),
         )
     }
 }

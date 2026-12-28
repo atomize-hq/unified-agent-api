@@ -19,15 +19,21 @@ always_on = [
   "agent_api.control.cancel.v1",
   "agent_api.tools.structured.v1",
   "agent_api.tools.results.v1",
+  "agent_api.tools.contents.v1",
   "agent_api.artifacts.final_text.v1",
   "agent_api.session.handle.v1",
   "agent_api.session.fork.v1",
   "agent_api.session.resume.v1",
   "agent_api.config.model.v1",
+  "agent_api.config.effort.v1",
   "agent_api.exec.add_dirs.v1",
   "agent_api.exec.non_interactive",
+  "agent_api.exec.safety_level.v1",
+  "agent_api.exec.sandbox_unavailable.v1",
+  "agent_api.exec.project_settings.v1",
 ]
 backend_extensions = [
+  "backend.codex.config.v1",
   "backend.codex.exec.approval_policy",
   "backend.codex.exec.sandbox_mode",
   "backend.codex.exec_stream",
@@ -35,25 +41,29 @@ backend_extensions = [
 
 [[agents.capability_declaration.target_gated]]
 capability_id = "agent_api.tools.mcp.list.v1"
-targets = ["x86_64-unknown-linux-musl"]
+targets = ["x86_64-unknown-linux-musl", "aarch64-apple-darwin"]
 
 [[agents.capability_declaration.target_gated]]
 capability_id = "agent_api.tools.mcp.get.v1"
-targets = ["x86_64-unknown-linux-musl"]
+targets = ["x86_64-unknown-linux-musl", "aarch64-apple-darwin"]
 
 [[agents.capability_declaration.config_gated]]
 capability_id = "agent_api.tools.mcp.add.v1"
 config_key = "allow_mcp_write"
-targets = ["x86_64-unknown-linux-musl"]
+targets = ["x86_64-unknown-linux-musl", "aarch64-apple-darwin"]
 
 [[agents.capability_declaration.config_gated]]
 capability_id = "agent_api.tools.mcp.remove.v1"
 config_key = "allow_mcp_write"
-targets = ["x86_64-unknown-linux-musl"]
+targets = ["x86_64-unknown-linux-musl", "aarch64-apple-darwin"]
 
 [[agents.capability_declaration.config_gated]]
 capability_id = "agent_api.exec.external_sandbox.v1"
 config_key = "allow_external_sandbox_exec"
+
+[[agents.capability_declaration.config_gated]]
+capability_id = "agent_api.exec.approval_hooks.v1"
+config_key = "allow_approval_hooks"
 
 [agents.publication]
 support_matrix_enabled = true
@@ -406,11 +416,17 @@ always_on = [
   "agent_api.control.cancel.v1",
   "agent_api.tools.structured.v1",
   "agent_api.tools.results.v1",
+  "agent_api.tools.contents.v1",
   "agent_api.artifacts.final_text.v1",
   "agent_api.session.handle.v1",
   "agent_api.config.model.v1",
+  "agent_api.config.effort.v1",
+  "agent_api.exec.project_settings.v1",
+  "backend.claude_code.config.v1",
   "agent_api.exec.add_dirs.v1",
   "agent_api.exec.non_interactive",
+  "agent_api.exec.safety_level.v1",
+  "agent_api.exec.sandbox_unavailable.v1",
   "agent_api.session.resume.v1",
   "agent_api.session.fork.v1",
 ]
@@ -424,21 +440,25 @@ targets = ["linux-x64", "darwin-arm64", "win32-x64"]
 
 [[agents.capability_declaration.target_gated]]
 capability_id = "agent_api.tools.mcp.get.v1"
-targets = ["win32-x64"]
+targets = ["linux-x64", "darwin-arm64", "win32-x64"]
 
 [[agents.capability_declaration.config_gated]]
 capability_id = "agent_api.tools.mcp.add.v1"
 config_key = "allow_mcp_write"
-targets = ["win32-x64"]
+targets = ["linux-x64", "darwin-arm64", "win32-x64"]
 
 [[agents.capability_declaration.config_gated]]
 capability_id = "agent_api.tools.mcp.remove.v1"
 config_key = "allow_mcp_write"
-targets = ["win32-x64"]
+targets = ["linux-x64", "darwin-arm64", "win32-x64"]
 
 [[agents.capability_declaration.config_gated]]
 capability_id = "agent_api.exec.external_sandbox.v1"
 config_key = "allow_external_sandbox_exec"
+
+[[agents.capability_declaration.config_gated]]
+capability_id = "agent_api.exec.approval_hooks.v1"
+config_key = "allow_approval_hooks"
 
 [agents.publication]
 support_matrix_enabled = true

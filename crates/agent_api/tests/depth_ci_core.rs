@@ -44,7 +44,7 @@ fn pinned_upstream_grammar_and_applicability() {
 }
 
 /// Exec carries new and resumed sessions. The stand-in refuses the other kind.
-const EXEC_SESSIONS: [Option<&str>; 2] = [None, Some("depth-core-thread")];
+const EXEC_SESSIONS: [Option<&str>; 2] = [None, Some("0199bbbb-0000-7000-8000-000000000001")];
 const RESUME: &str = "agent_api.session.resume.v1";
 const FORK: &str = "agent_api.session.fork.v1";
 
@@ -133,7 +133,22 @@ async fn credential_sentinel_is_not_projected() {
         let own = (Some("error"), Some("codex stream error (details redacted)"));
         let reported = errors.iter().filter(|error| **error == own).count();
         assert_eq!(reported, if session.is_none() { 5 } else { 4 }, "{seen:?}");
-        assert!(errors.len() >= reported + 2, "{seen:?}");
+        // The line that is not JSON is the only other error. JSON nobody can read is kept as unknown:
+        // a type nobody knows, a `thread.started` without its id, and the ordinary unknown event.
+        assert_eq!(errors.len(), reported + 1, "{seen:?}");
+        let unknown = seen
+            .iter()
+            .filter(|e| e.kind == AgentWrapperEventKind::Unknown);
+        let unknown: Vec<_> = unknown.map(|e| e.message.as_deref()).collect();
+        assert_eq!(
+            unknown,
+            [
+                Some("unknown codex event: depth.future.leak"),
+                Some("codex event with an unexpected shape: thread.started"),
+                Some("unknown codex event: depth.future.unknown"),
+            ],
+            "{seen:?}"
+        );
         assert!(seen
             .iter()
             .any(|e| e.kind == AgentWrapperEventKind::ToolResult));
@@ -195,7 +210,7 @@ async fn stdin_prompt_and_unknown_event_are_handled() {
             .any(|e| e.kind == AgentWrapperEventKind::Status));
         assert!(seen
             .iter()
-            .any(|e| format!("{e:?}").contains("depth-core-thread")));
+            .any(|e| format!("{e:?}").contains("0199bbbb-0000-7000-8000-000000000001")));
     }
 }
 #[tokio::test]
@@ -257,8 +272,10 @@ async fn spawn_and_timeout_are_distinct() {
         let observed = settlement.await;
         assert_eq!(observed.closed_before_any_spawn, Some(false));
         let waits = observed.observations.unwrap();
-        assert_eq!(waits.len(), 1);
-        assert!(waits[0].status.is_some_and(|status| !status.success()));
+        // The test of the sandbox comes first, where there is one.
+        assert_eq!(waits.len(), if cfg!(windows) { 1 } else { 2 });
+        let run = waits.last().unwrap();
+        assert!(run.status.is_some_and(|status| !status.success()));
     }
 }
 
@@ -403,7 +420,7 @@ async fn refuses_without_spawning(
     expected: impl Fn(&agent_api::AgentWrapperError) -> bool,
 ) {
     let last = || serde_json::json!({"selector":"last"});
-    let id = || serde_json::json!({"selector":"id","id":"depth-core-thread"});
+    let id = || serde_json::json!({"selector":"id","id":"0199bbbb-0000-7000-8000-000000000001"});
     for session in [
         None,
         Some((RESUME, last())),

@@ -20,6 +20,7 @@ impl CodexClient {
             overrides,
         } = request;
 
+        self.refuse_enforced_sandbox()?;
         let resolved_overrides =
             resolve_cli_overrides(&self.cli_overrides, &overrides, self.model.as_deref());
 

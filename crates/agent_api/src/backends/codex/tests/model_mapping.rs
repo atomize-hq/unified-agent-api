@@ -74,12 +74,12 @@ async fn spawn_and_drain(
             env,
             policy: CodexExecPolicy {
                 add_dirs,
-                non_interactive: true,
                 external_sandbox: false,
-                approval_policy: None,
                 sandbox_mode: CodexSandboxMode::WorkspaceWrite,
+                protection: Default::default(),
                 resume,
                 fork: None,
+                launch: Default::default(),
             },
         })
         .await

@@ -5,16 +5,16 @@ use agent_api::mcp::{
 
 use super::{
     claude_support::{
-        assert_unsupported_capability, claude_config_env, claude_gateway, claude_get_supported,
-        claude_list_supported, CAPABILITY_MCP_ADD_V1, CAPABILITY_MCP_GET_V1,
-        CAPABILITY_MCP_LIST_V1, CAPABILITY_MCP_REMOVE_V1,
+        assert_unsupported_capability, claude_config_env, claude_gateway, claude_mcp_supported,
+        CAPABILITY_MCP_ADD_V1, CAPABILITY_MCP_GET_V1, CAPABILITY_MCP_LIST_V1,
+        CAPABILITY_MCP_REMOVE_V1,
     },
     support::McpTestSandbox,
 };
 
 #[tokio::test]
 async fn claude_gateway_mcp_list_fails_closed_without_spawn_on_unsupported_targets() {
-    if claude_list_supported() {
+    if claude_mcp_supported() {
         return;
     }
 
@@ -40,8 +40,8 @@ async fn claude_gateway_mcp_list_fails_closed_without_spawn_on_unsupported_targe
 }
 
 #[tokio::test]
-async fn claude_gateway_mcp_get_fails_closed_without_spawn_off_win32_x64() {
-    if claude_get_supported() {
+async fn claude_gateway_mcp_get_fails_closed_without_spawn_on_unsupported_targets() {
+    if claude_mcp_supported() {
         return;
     }
 
@@ -136,8 +136,9 @@ async fn claude_gateway_mcp_remove_fails_closed_without_spawn_when_write_disable
 }
 
 #[tokio::test]
-async fn claude_gateway_mcp_add_fails_closed_without_spawn_off_win32_x64_even_with_write_enabled() {
-    if claude_get_supported() {
+async fn claude_gateway_mcp_add_fails_closed_without_spawn_on_unsupported_targets_even_with_write_enabled(
+) {
+    if claude_mcp_supported() {
         return;
     }
 
@@ -174,9 +175,9 @@ async fn claude_gateway_mcp_add_fails_closed_without_spawn_off_win32_x64_even_wi
 }
 
 #[tokio::test]
-async fn claude_gateway_mcp_remove_fails_closed_without_spawn_off_win32_x64_even_with_write_enabled(
+async fn claude_gateway_mcp_remove_fails_closed_without_spawn_on_unsupported_targets_even_with_write_enabled(
 ) {
-    if claude_get_supported() {
+    if claude_mcp_supported() {
         return;
     }
 

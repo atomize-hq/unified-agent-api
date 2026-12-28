@@ -131,8 +131,7 @@ The first four are the core ids for running, events and non-interactive executio
 management ids are standard ids that `docs/specs/unified-agent-api/capabilities-schema-spec.md`
 defines, and a backend advertises each only where its target supports it and, for `add` and
 `remove`, where `allow_mcp_write` is set. Under default settings they can therefore be advertised
-by fewer than two backends, or by none. The list above is the one `capability-matrix-audit`
-enforces.
+by fewer than two backends, or by none. The list above is the one `capability-matrix-audit` enforces.
 
 ### Extension keys
 

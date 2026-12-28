@@ -7,6 +7,9 @@ use std::{
     time::Duration,
 };
 
+#[path = "../../tests/support/fake_sandbox.rs"]
+pub(crate) mod fake_sandbox;
+
 pub(crate) struct TestEnvLockGuard {
     path: PathBuf,
     _file: File,

@@ -232,7 +232,6 @@ pub(crate) async fn run_command_with_custody(
         child,
         owner,
         input,
-        false,
         timeout,
         crate::process_custody::StderrMode::Capture {
             mirror: mirror_stderr,

@@ -1,5 +1,5 @@
 use super::support::*;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 #[test]
 fn thread_started_maps_to_status() {
@@ -69,7 +69,10 @@ fn item_failed_with_tool_item_type_maps_to_tool_result_failed() {
         r#"{"type":"item.failed","thread_id":"thread-1","turn_id":"turn-1","item_id":"item-1","item_type":"command_execution","error":{"message":"tool failed"}}"#,
     );
     assert_eq!(mapped.kind, AgentWrapperEventKind::ToolResult);
-    assert_eq!(tool_schema(&mapped), Some(TOOLS_FACET_SCHEMA));
+    assert_eq!(
+        tool_schema(&mapped),
+        Some(super::super::super::tool_events::TOOLS_FACET_SCHEMA)
+    );
     assert_eq!(
         tool_field(&mapped, "phase").and_then(Value::as_str),
         Some("fail")
@@ -113,11 +116,11 @@ fn agent_message_delta_maps_to_text_output_and_uses_text_field() {
 }
 
 #[test]
-fn reasoning_item_maps_to_text_output_and_uses_text_field() {
+fn reasoning_item_maps_to_reasoning_and_uses_text_field() {
     let mapped = map(
         r#"{"type":"item.completed","thread_id":"thread-1","turn_id":"turn-1","item_id":"item-2","item_type":"reasoning","content":{"text":"thinking"}}"#,
     );
-    assert_eq!(mapped.kind, AgentWrapperEventKind::TextOutput);
+    assert_eq!(mapped.kind, AgentWrapperEventKind::Reasoning);
     assert_eq!(mapped.text.as_deref(), Some("thinking"));
     assert_eq!(mapped.message, None);
 }
@@ -128,7 +131,10 @@ fn command_execution_item_maps_to_tool_call() {
         r#"{"type":"item.started","thread_id":"thread-1","turn_id":"turn-1","item_id":"item-3","item_type":"command_execution","content":{"command":"echo hi"}}"#,
     );
     assert_eq!(mapped.kind, AgentWrapperEventKind::ToolCall);
-    assert_eq!(tool_schema(&mapped), Some(TOOLS_FACET_SCHEMA));
+    assert_eq!(
+        tool_schema(&mapped),
+        Some(super::super::super::tool_events::TOOLS_FACET_SCHEMA)
+    );
     assert_eq!(
         tool_field(&mapped, "phase").and_then(Value::as_str),
         Some("start")
@@ -141,7 +147,10 @@ fn command_execution_item_completed_maps_to_tool_result() {
         r#"{"type":"item.completed","thread_id":"thread-1","turn_id":"turn-1","item_id":"item-3","item_type":"command_execution","content":{"command":"echo hi","stdout":"ok","stderr":"warn","exit_code":0}}"#,
     );
     assert_eq!(mapped.kind, AgentWrapperEventKind::ToolResult);
-    assert_eq!(tool_schema(&mapped), Some(TOOLS_FACET_SCHEMA));
+    assert_eq!(
+        tool_schema(&mapped),
+        Some(super::super::super::tool_events::TOOLS_FACET_SCHEMA)
+    );
     assert_eq!(
         tool_field(&mapped, "phase").and_then(Value::as_str),
         Some("complete")
@@ -153,9 +162,72 @@ fn command_execution_item_completed_maps_to_tool_result() {
 }
 
 #[test]
-fn todo_list_item_maps_to_status() {
+fn todo_list_item_maps_to_tool_call() {
     let mapped = map(
         r#"{"type":"item.started","thread_id":"thread-1","turn_id":"turn-1","item_id":"item-4","item_type":"todo_list","content":{"items":[{"title":"one","completed":false}]}}"#,
     );
-    assert_eq!(mapped.kind, AgentWrapperEventKind::Status);
+    assert_eq!(mapped.kind, AgentWrapperEventKind::ToolCall);
+    assert_eq!(
+        tool_field(&mapped, "kind").and_then(Value::as_str),
+        Some("todo_list")
+    );
+}
+
+/// The caller learns the type's name, in a form that cannot carry anything else.
+#[test]
+fn unknown_events_map_to_unknown_with_only_their_type_name() {
+    let mut parser = codex::JsonlThreadEventParser::new();
+    for line in [
+        r#"{"type":"thread.started","thread_id":"thread-1"}"#,
+        r#"{"type":"turn.started"}"#,
+    ] {
+        parser.parse_line(line).unwrap();
+    }
+    for (line, message) in [
+        (
+            r#"{"type":"some.new_event","text":"SECRET"}"#,
+            "unknown codex event: some.new_event",
+        ),
+        (
+            r#"{"type":"error","text":"SECRET"}"#,
+            "codex event with an unexpected shape: error",
+        ),
+        (
+            r#"{"type":"item.completed","item":{"id":"item_0","type":"hologram","text":"SECRET"}}"#,
+            "unknown codex event: hologram",
+        ),
+        (
+            r#"{"type":"item.started","item":{"id":"item_0","type":"file_change","text":"SECRET"}}"#,
+            "codex event with an unexpected shape: file_change",
+        ),
+    ] {
+        let mapped = map_thread_event(&parser.parse_line(line).unwrap().unwrap());
+        assert_eq!(mapped.kind, AgentWrapperEventKind::Unknown, "{line}");
+        assert_eq!(mapped.message.as_deref(), Some(message));
+        assert_eq!((mapped.text, mapped.data), (None, None), "{line}");
+    }
+    let long = "very_long_name_".repeat(5);
+    for name in [
+        "a SECRET in words",
+        "SECRET",
+        "SYNTHETIC_DEPTH_CREDENTIAL",
+        "leak.SECRET",
+        "sk-proj-abcdef",
+        "token_a1b2c3",
+        &long,
+    ] {
+        for line in [
+            json!({"type": name}),
+            json!({"type": "item.completed", "item": {"id": "item_0", "type": name}}),
+        ] {
+            let event = parser.parse_line(&line.to_string()).unwrap().unwrap();
+            let mapped = map_thread_event(&event);
+            assert_eq!(mapped.kind, AgentWrapperEventKind::Unknown, "{line}");
+            assert_eq!(
+                mapped.message.as_deref(),
+                Some("unknown codex event: (unusual name)"),
+                "{line}"
+            );
+        }
+    }
 }

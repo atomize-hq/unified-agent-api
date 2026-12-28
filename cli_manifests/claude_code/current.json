@@ -2,57 +2,31 @@
   "snapshot_schema_version": 2,
   "tool": "claude-code-cli",
   "mode": "union",
-  "collected_at": "2026-09-16T22:36:09Z",
+  "collected_at": "2026-12-17T15:32:57Z",
   "expected_targets": [
     "linux-x64",
     "darwin-arm64",
     "win32-x64"
   ],
-  "complete": true,
+  "complete": false,
+  "missing_targets": [
+    "darwin-arm64",
+    "win32-x64"
+  ],
   "inputs": [
     {
       "target_triple": "linux-x64",
-      "collected_at": "2026-09-16T22:36:09Z",
+      "collected_at": "2026-12-17T15:32:57Z",
       "binary": {
-        "sha256": "15e2d05148f801b5774032faad87e624ecd172e9903288bda448b892eb58fa07",
-        "size_bytes": 230580536,
+        "sha256": "8bc94a846d365351c589c3e249b3c15de0f4fa7b17e32b903ad137d9cfdfa2fa",
+        "size_bytes": 319918768,
         "platform": {
           "os": "linux",
           "arch": "x86_64"
         },
         "target_triple": "linux-x64",
-        "version_output": "2.1.274 (Claude Code)",
-        "semantic_version": "2.1.274"
-      }
-    },
-    {
-      "target_triple": "darwin-arm64",
-      "collected_at": "2026-09-16T22:36:09Z",
-      "binary": {
-        "sha256": "3509913f9d1576316c8845b88837f8fd3bbbcf26625833ac82cfb6b8985da94a",
-        "size_bytes": 214149552,
-        "platform": {
-          "os": "macos",
-          "arch": "aarch64"
-        },
-        "target_triple": "darwin-arm64",
-        "version_output": "2.1.274 (Claude Code)",
-        "semantic_version": "2.1.274"
-      }
-    },
-    {
-      "target_triple": "win32-x64",
-      "collected_at": "2026-09-16T22:36:09Z",
-      "binary": {
-        "sha256": "4e4c1746aff835bb05e5ed14cda72d21ee6fbda4147aa99b3135718614da117e",
-        "size_bytes": 233691808,
-        "platform": {
-          "os": "windows",
-          "arch": "x86_64"
-        },
-        "target_triple": "win32-x64",
-        "version_output": "2.1.274 (Claude Code)",
-        "semantic_version": "2.1.274"
+        "version_output": "2.1.352 (Claude Code)",
+        "semantic_version": "2.1.352"
       }
     }
   ],
@@ -60,20 +34,17 @@
     {
       "path": [],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude [options] [command] [prompt]",
       "flags": [
         {
           "key": "--add-dir",
           "long": "--add-dir",
-          "takes_value": false,
+          "takes_value": true,
+          "value_name": "directories...",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -82,20 +53,24 @@
           "takes_value": true,
           "value_name": "agent",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
           "key": "--agents",
           "long": "--agents",
           "takes_value": true,
-          "value_name": "json",
+          "value_name": "json-or-file",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
+          ]
+        },
+        {
+          "key": "--allow-account-switch",
+          "long": "--allow-account-switch",
+          "takes_value": false,
+          "available_on": [
+            "linux-x64"
           ]
         },
         {
@@ -103,9 +78,7 @@
           "long": "--allow-dangerously-skip-permissions",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -114,19 +87,16 @@
           "takes_value": true,
           "value_name": "tools...",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
           "key": "--append-system-prompt",
           "long": "--append-system-prompt",
-          "takes_value": false,
+          "takes_value": true,
+          "value_name": "prompt",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -135,9 +105,7 @@
           "takes_value": true,
           "value_name": "auto|tokens",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -145,9 +113,7 @@
           "long": "--ax-screen-reader",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -155,9 +121,7 @@
           "long": "--bare",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -166,9 +130,7 @@
           "takes_value": true,
           "value_name": "betas...",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -176,9 +138,7 @@
           "long": "--bg",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -186,9 +146,7 @@
           "long": "--brief",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -196,9 +154,7 @@
           "long": "--chrome",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -206,9 +162,7 @@
           "long": "--cloud",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -217,9 +171,7 @@
           "short": "-c",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -227,9 +179,7 @@
           "long": "--dangerously-skip-permissions",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -238,9 +188,7 @@
           "short": "-d",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -249,9 +197,15 @@
           "takes_value": true,
           "value_name": "path",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
+          ]
+        },
+        {
+          "key": "--desktop",
+          "long": "--desktop",
+          "takes_value": false,
+          "available_on": [
+            "linux-x64"
           ]
         },
         {
@@ -259,9 +213,7 @@
           "long": "--disable-slash-commands",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -270,9 +222,7 @@
           "takes_value": true,
           "value_name": "tools...",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -281,9 +231,7 @@
           "takes_value": true,
           "value_name": "level",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -292,9 +240,7 @@
           "takes_value": true,
           "value_name": "environment_id",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -302,9 +248,7 @@
           "long": "--exclude-dynamic-system-prompt-sections",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -313,19 +257,16 @@
           "takes_value": true,
           "value_name": "model",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
           "key": "--file",
           "long": "--file",
-          "takes_value": false,
+          "takes_value": true,
+          "value_name": "specs...",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -333,9 +274,7 @@
           "long": "--fork-session",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -343,9 +282,7 @@
           "long": "--forward-subagent-text",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -353,9 +290,7 @@
           "long": "--from-pr",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -364,9 +299,7 @@
           "short": "-h",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -374,9 +307,7 @@
           "long": "--ide",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -384,9 +315,7 @@
           "long": "--include-hook-events",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -394,9 +323,7 @@
           "long": "--include-partial-messages",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -405,9 +332,7 @@
           "takes_value": true,
           "value_name": "format",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -416,9 +341,7 @@
           "takes_value": true,
           "value_name": "schema",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -427,9 +350,7 @@
           "takes_value": true,
           "value_name": "amount",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -438,9 +359,7 @@
           "takes_value": true,
           "value_name": "configs...",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -449,9 +368,7 @@
           "takes_value": true,
           "value_name": "model",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -461,9 +378,7 @@
           "takes_value": true,
           "value_name": "name",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -471,9 +386,7 @@
           "long": "--no-chrome",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -481,9 +394,7 @@
           "long": "--no-session-persistence",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -492,9 +403,7 @@
           "takes_value": true,
           "value_name": "format",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -503,9 +412,7 @@
           "takes_value": true,
           "value_name": "mode",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -514,40 +421,34 @@
           "takes_value": true,
           "value_name": "target",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
           "key": "--plugin-dir",
           "long": "--plugin-dir",
           "takes_value": true,
-          "value_name": "A",
+          "value_name": "path",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
           "key": "--plugin-url",
           "long": "--plugin-url",
-          "takes_value": false,
+          "takes_value": true,
+          "value_name": "url",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
           "key": "--print",
           "long": "--print",
+          "short": "-p",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -555,9 +456,7 @@
           "long": "--prompt-suggestions",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -565,9 +464,7 @@
           "long": "--remote-control",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -576,9 +473,7 @@
           "takes_value": true,
           "value_name": "prefix",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -586,9 +481,7 @@
           "long": "--replay-user-messages",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -596,20 +489,16 @@
           "long": "--restricted",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
           "key": "--resume",
           "long": "--resume",
-          "takes_value": true,
-          "value_name": "session-id",
+          "short": "-r",
+          "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -617,9 +506,7 @@
           "long": "--safe-mode",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -628,9 +515,7 @@
           "takes_value": true,
           "value_name": "uuid",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -639,9 +524,7 @@
           "takes_value": true,
           "value_name": "sources",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -650,9 +533,7 @@
           "takes_value": true,
           "value_name": "file-or-json",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -660,19 +541,16 @@
           "long": "--strict-mcp-config",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
           "key": "--system-prompt",
           "long": "--system-prompt",
-          "takes_value": false,
+          "takes_value": true,
+          "value_name": "prompt",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -681,9 +559,7 @@
           "takes_value": true,
           "value_name": "on|off",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -691,9 +567,7 @@
           "long": "--teleport",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -701,9 +575,7 @@
           "long": "--tmux",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -712,9 +584,7 @@
           "takes_value": true,
           "value_name": "tools...",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -722,9 +592,7 @@
           "long": "--verbose",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -733,9 +601,7 @@
           "short": "-v",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -744,21 +610,26 @@
           "short": "-w",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
     },
     {
       "path": [
+        "accept-program"
+      ],
+      "available_on": [
+        "linux-x64"
+      ],
+      "usage": "claude accept-program [options] [path]"
+    },
+    {
+      "path": [
         "agents"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude agents [options]",
       "flags": [
@@ -767,9 +638,7 @@
           "long": "--all",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -778,9 +647,7 @@
           "takes_value": true,
           "value_name": "path",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -788,9 +655,7 @@
           "long": "--json",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -800,20 +665,16 @@
         "attach"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
-      "usage": "claude attach <id>",
+      "usage": "claude attach <id|name>",
       "args": [
         {
-          "name": "id",
+          "name": "id|name",
           "required": true,
           "variadic": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -823,9 +684,7 @@
         "auth"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude auth [options] [command]"
     },
@@ -835,9 +694,7 @@
         "login"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude auth login [options]",
       "flags": [
@@ -846,9 +703,7 @@
           "long": "--claudeai",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -856,9 +711,7 @@
           "long": "--console",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -867,9 +720,7 @@
           "takes_value": true,
           "value_name": "email",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -877,9 +728,7 @@
           "long": "--sso",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -890,9 +739,7 @@
         "logout"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude auth logout [options]"
     },
@@ -902,9 +749,7 @@
         "status"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude auth status [options]",
       "flags": [
@@ -913,9 +758,7 @@
           "long": "--json",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -923,9 +766,7 @@
           "long": "--text",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -935,9 +776,7 @@
         "auto-mode"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude auto-mode [options] [command]"
     },
@@ -947,9 +786,7 @@
         "config"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude auto-mode config [options]"
     },
@@ -959,9 +796,7 @@
         "critique"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude auto-mode critique [options]"
     },
@@ -971,9 +806,7 @@
         "defaults"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude auto-mode defaults [options]",
       "flags": [
@@ -983,9 +816,7 @@
           "takes_value": true,
           "value_name": "prefix",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -996,9 +827,7 @@
         "reset"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude auto-mode reset [options]",
       "flags": [
@@ -1008,9 +837,7 @@
           "short": "-y",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -1020,9 +847,7 @@
         "doctor"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude doctor [options]"
     },
@@ -1031,21 +856,26 @@
         "gateway"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude gateway [options]",
       "flags": [
+        {
+          "key": "--check",
+          "long": "--check",
+          "takes_value": true,
+          "value_name": "checks...",
+          "available_on": [
+            "linux-x64"
+          ]
+        },
         {
           "key": "--config",
           "long": "--config",
           "takes_value": true,
           "value_name": "path",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -1055,9 +885,7 @@
         "import"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude import [options] [source]",
       "flags": [
@@ -1066,9 +894,7 @@
           "long": "--dry-run",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1076,9 +902,7 @@
           "long": "--yes",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -1088,9 +912,7 @@
         "install"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude install [options] [target]",
       "flags": [
@@ -1099,9 +921,7 @@
           "long": "--force",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -1111,20 +931,16 @@
         "logs"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
-      "usage": "claude logs <id>",
+      "usage": "claude logs <id|name>",
       "args": [
         {
-          "name": "id",
+          "name": "id|name",
           "required": true,
           "variadic": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -1134,9 +950,7 @@
         "mcp"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude mcp [options] [command]"
     },
@@ -1146,9 +960,7 @@
         "add"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude mcp add [options] <name> <commandOrUrl> [args...]",
       "args": [
@@ -1157,9 +969,7 @@
           "required": true,
           "variadic": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1167,9 +977,7 @@
           "required": true,
           "variadic": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ],
@@ -1180,9 +988,7 @@
           "takes_value": true,
           "value_name": "port",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1191,9 +997,7 @@
           "takes_value": true,
           "value_name": "clientId",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1201,9 +1005,7 @@
           "long": "--client-secret",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1213,9 +1015,7 @@
           "takes_value": true,
           "value_name": "env...",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1225,9 +1025,7 @@
           "takes_value": true,
           "value_name": "header...",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1237,9 +1035,7 @@
           "takes_value": true,
           "value_name": "scope",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1249,9 +1045,15 @@
           "takes_value": true,
           "value_name": "transport",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
+          ]
+        },
+        {
+          "key": "--web",
+          "long": "--web",
+          "takes_value": false,
+          "available_on": [
+            "linux-x64"
           ]
         }
       ]
@@ -1262,9 +1064,7 @@
         "add-from-claude-desktop"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude mcp add-from-claude-desktop [options]",
       "flags": [
@@ -1275,9 +1075,7 @@
           "takes_value": true,
           "value_name": "scope",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -1288,9 +1086,7 @@
         "add-json"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude mcp add-json [options] <name> <json>",
       "args": [
@@ -1299,9 +1095,7 @@
           "required": true,
           "variadic": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1309,9 +1103,7 @@
           "required": true,
           "variadic": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ],
@@ -1321,9 +1113,7 @@
           "long": "--client-secret",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1333,9 +1123,7 @@
           "takes_value": true,
           "value_name": "scope",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -1346,9 +1134,7 @@
         "get"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude mcp get [options] <name>",
       "args": [
@@ -1357,9 +1143,7 @@
           "required": true,
           "variadic": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -1370,9 +1154,7 @@
         "list"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude mcp list [options]"
     },
@@ -1382,9 +1164,7 @@
         "login"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude mcp login [options] <name>",
       "args": [
@@ -1393,9 +1173,7 @@
           "required": true,
           "variadic": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ],
@@ -1405,9 +1183,7 @@
           "long": "--no-browser",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -1418,9 +1194,7 @@
         "logout"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude mcp logout [options] <name>",
       "args": [
@@ -1429,9 +1203,7 @@
           "required": true,
           "variadic": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -1442,9 +1214,7 @@
         "remove"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude mcp remove [options] <name>",
       "args": [
@@ -1453,9 +1223,7 @@
           "required": true,
           "variadic": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ],
@@ -1467,9 +1235,7 @@
           "takes_value": true,
           "value_name": "scope",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -1480,9 +1246,7 @@
         "reset-project-choices"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude mcp reset-project-choices [options]"
     },
@@ -1492,9 +1256,7 @@
         "serve"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude mcp serve [options]"
     },
@@ -1503,11 +1265,47 @@
         "plugin"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude plugin|plugins [options] [command]"
+    },
+    {
+      "path": [
+        "plugin",
+        "configure"
+      ],
+      "available_on": [
+        "linux-x64"
+      ],
+      "usage": "claude plugin configure [options] <plugin>",
+      "args": [
+        {
+          "name": "plugin",
+          "required": true,
+          "variadic": false,
+          "available_on": [
+            "linux-x64"
+          ]
+        }
+      ],
+      "flags": [
+        {
+          "key": "--json",
+          "long": "--json",
+          "takes_value": false,
+          "available_on": [
+            "linux-x64"
+          ]
+        },
+        {
+          "key": "--values-stdin",
+          "long": "--values-stdin",
+          "takes_value": false,
+          "available_on": [
+            "linux-x64"
+          ]
+        }
+      ]
     },
     {
       "path": [
@@ -1515,9 +1313,7 @@
         "details"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude plugin details [options] <name>",
       "args": [
@@ -1526,9 +1322,7 @@
           "required": true,
           "variadic": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -1539,9 +1333,7 @@
         "disable"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude plugin disable [options] [plugin]",
       "flags": [
@@ -1551,9 +1343,7 @@
           "short": "-a",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1561,9 +1351,7 @@
           "long": "--json",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1573,9 +1361,7 @@
           "takes_value": true,
           "value_name": "scope",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -1586,9 +1372,7 @@
         "enable"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude plugin enable [options] <plugin>",
       "args": [
@@ -1597,9 +1381,7 @@
           "required": true,
           "variadic": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ],
@@ -1609,9 +1391,7 @@
           "long": "--json",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1621,9 +1401,7 @@
           "takes_value": true,
           "value_name": "scope",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -1634,9 +1412,7 @@
         "eval"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude plugin eval [options] [command] [target]",
       "flags": [
@@ -1646,9 +1422,7 @@
           "takes_value": true,
           "value_name": "mode",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1656,9 +1430,7 @@
           "long": "--allow-real-servers",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1667,9 +1439,7 @@
           "takes_value": true,
           "value_name": "tools...",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1678,9 +1448,7 @@
           "takes_value": true,
           "value_name": "glob",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1690,9 +1458,16 @@
           "takes_value": true,
           "value_name": "n",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
+          ]
+        },
+        {
+          "key": "--disallow-tools",
+          "long": "--disallow-tools",
+          "takes_value": true,
+          "value_name": "tools...",
+          "available_on": [
+            "linux-x64"
           ]
         },
         {
@@ -1701,9 +1476,7 @@
           "takes_value": true,
           "value_name": "dir",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1711,9 +1484,7 @@
           "long": "--json",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1722,9 +1493,7 @@
           "takes_value": true,
           "value_name": "model",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1732,9 +1501,7 @@
           "long": "--keep-temp",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1743,9 +1510,7 @@
           "takes_value": true,
           "value_name": "usd",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1754,9 +1519,7 @@
           "takes_value": true,
           "value_name": "mode",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1764,9 +1527,7 @@
           "long": "--no-publish",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1774,9 +1535,7 @@
           "long": "--no-scaffold",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1785,9 +1544,7 @@
           "takes_value": true,
           "value_name": "dir",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1795,9 +1552,7 @@
           "long": "--publish-report",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1806,9 +1561,7 @@
           "takes_value": true,
           "value_name": "path",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1817,9 +1570,7 @@
           "takes_value": true,
           "value_name": "n",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1827,9 +1578,7 @@
           "long": "--scaffold",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1838,9 +1587,7 @@
           "takes_value": true,
           "value_name": "tag...",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1849,9 +1596,7 @@
           "takes_value": true,
           "value_name": "0..1",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1859,9 +1604,7 @@
           "long": "--trust-plugin",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -1873,9 +1616,7 @@
         "init"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude plugin eval init [options] [name]",
       "flags": [
@@ -1885,9 +1626,7 @@
           "takes_value": true,
           "value_name": "dir",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1896,9 +1635,7 @@
           "short": "-i",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -1909,9 +1646,7 @@
         "init"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude plugin init|new [options] <name>",
       "flags": [
@@ -1921,9 +1656,7 @@
           "takes_value": true,
           "value_name": "name",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1932,9 +1665,7 @@
           "takes_value": true,
           "value_name": "email",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1943,9 +1674,7 @@
           "takes_value": true,
           "value_name": "text",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1954,9 +1683,7 @@
           "short": "-f",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -1965,9 +1692,7 @@
           "takes_value": true,
           "value_name": "components...",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -1978,9 +1703,7 @@
         "install"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude plugin install|i [options] <plugin>",
       "flags": [
@@ -1990,9 +1713,7 @@
           "takes_value": true,
           "value_name": "sha256",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -2001,9 +1722,7 @@
           "takes_value": true,
           "value_name": "key=value",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -2011,9 +1730,16 @@
           "long": "--json",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
+          ]
+        },
+        {
+          "key": "--marketplace",
+          "long": "--marketplace",
+          "takes_value": true,
+          "value_name": "source",
+          "available_on": [
+            "linux-x64"
           ]
         },
         {
@@ -2023,9 +1749,7 @@
           "takes_value": true,
           "value_name": "scope",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -2034,9 +1758,7 @@
           "short": "-y",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -2047,9 +1769,7 @@
         "list"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude plugin list [options]",
       "flags": [
@@ -2058,9 +1778,15 @@
           "long": "--available",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
+          ]
+        },
+        {
+          "key": "--data-size",
+          "long": "--data-size",
+          "takes_value": false,
+          "available_on": [
+            "linux-x64"
           ]
         },
         {
@@ -2068,9 +1794,7 @@
           "long": "--json",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -2081,9 +1805,7 @@
         "marketplace"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude plugin marketplace [options] [command]"
     },
@@ -2094,9 +1816,7 @@
         "add"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude plugin marketplace add [options] <source>",
       "args": [
@@ -2105,9 +1825,7 @@
           "required": true,
           "variadic": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ],
@@ -2117,9 +1835,15 @@
           "long": "--claudeai",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
+          ]
+        },
+        {
+          "key": "--json",
+          "long": "--json",
+          "takes_value": false,
+          "available_on": [
+            "linux-x64"
           ]
         },
         {
@@ -2128,9 +1852,7 @@
           "takes_value": true,
           "value_name": "scope",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -2139,9 +1861,7 @@
           "takes_value": true,
           "value_name": "paths...",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -2153,9 +1873,7 @@
         "list"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude plugin marketplace list [options]",
       "flags": [
@@ -2164,9 +1882,7 @@
           "long": "--json",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -2178,21 +1894,25 @@
         "remove"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude plugin marketplace remove|rm [options] <name>",
       "flags": [
+        {
+          "key": "--json",
+          "long": "--json",
+          "takes_value": false,
+          "available_on": [
+            "linux-x64"
+          ]
+        },
         {
           "key": "--scope",
           "long": "--scope",
           "takes_value": true,
           "value_name": "scope",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -2204,11 +1924,19 @@
         "update"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
-      "usage": "claude plugin marketplace update [options] [name]"
+      "usage": "claude plugin marketplace update [options] [name]",
+      "flags": [
+        {
+          "key": "--json",
+          "long": "--json",
+          "takes_value": false,
+          "available_on": [
+            "linux-x64"
+          ]
+        }
+      ]
     },
     {
       "path": [
@@ -2216,9 +1944,7 @@
         "prune"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude plugin prune|autoremove [options]",
       "flags": [
@@ -2227,9 +1953,7 @@
           "long": "--dry-run",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -2239,9 +1963,7 @@
           "takes_value": true,
           "value_name": "scope",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -2250,9 +1972,37 @@
           "short": "-y",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
+          ]
+        }
+      ]
+    },
+    {
+      "path": [
+        "plugin",
+        "restore-set-aside"
+      ],
+      "available_on": [
+        "linux-x64"
+      ],
+      "usage": "claude plugin restore-set-aside [options] <plugin>",
+      "args": [
+        {
+          "name": "plugin",
+          "required": true,
+          "variadic": false,
+          "available_on": [
+            "linux-x64"
+          ]
+        }
+      ],
+      "flags": [
+        {
+          "key": "--discard",
+          "long": "--discard",
+          "takes_value": false,
+          "available_on": [
+            "linux-x64"
           ]
         }
       ]
@@ -2263,9 +2013,7 @@
         "tag"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude plugin tag [options] [path]",
       "flags": [
@@ -2274,9 +2022,7 @@
           "long": "--dry-run",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -2285,9 +2031,7 @@
           "short": "-f",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -2297,9 +2041,7 @@
           "takes_value": true,
           "value_name": "msg",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -2307,9 +2049,7 @@
           "long": "--push",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -2318,9 +2058,7 @@
           "takes_value": true,
           "value_name": "name",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -2328,12 +2066,20 @@
     {
       "path": [
         "plugin",
+        "test"
+      ],
+      "available_on": [
+        "linux-x64"
+      ],
+      "usage": "claude plugin test [dir]"
+    },
+    {
+      "path": [
+        "plugin",
         "uninstall"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude plugin uninstall|remove [options] <plugin>",
       "flags": [
@@ -2342,9 +2088,7 @@
           "long": "--json",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -2352,9 +2096,7 @@
           "long": "--keep-data",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -2362,9 +2104,7 @@
           "long": "--prune",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -2374,9 +2114,7 @@
           "takes_value": true,
           "value_name": "scope",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -2385,9 +2123,7 @@
           "short": "-y",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -2398,9 +2134,7 @@
         "update"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude plugin update [options] <plugin>",
       "args": [
@@ -2409,9 +2143,7 @@
           "required": true,
           "variadic": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ],
@@ -2422,9 +2154,7 @@
           "takes_value": true,
           "value_name": "sha256",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -2432,9 +2162,7 @@
           "long": "--json",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -2444,9 +2172,7 @@
           "takes_value": true,
           "value_name": "scope",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -2455,9 +2181,7 @@
           "short": "-y",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -2468,9 +2192,7 @@
         "validate"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude plugin validate [options] <path>",
       "args": [
@@ -2479,9 +2201,7 @@
           "required": true,
           "variadic": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ],
@@ -2491,9 +2211,16 @@
           "long": "--json",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
+          ]
+        },
+        {
+          "key": "--profile",
+          "long": "--profile",
+          "takes_value": true,
+          "value_name": "name",
+          "available_on": [
+            "linux-x64"
           ]
         },
         {
@@ -2501,44 +2228,26 @@
           "long": "--strict",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
     },
     {
       "path": [
-        "project"
-      ],
-      "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
-      ],
-      "usage": "claude project [options] [command]"
-    },
-    {
-      "path": [
-        "project",
         "purge"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
-      "usage": "claude project purge [options] [path]",
+      "usage": "claude purge [options] [path]",
       "flags": [
         {
           "key": "--all",
           "long": "--all",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -2546,9 +2255,7 @@
           "long": "--dry-run",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -2557,9 +2264,7 @@
           "short": "-i",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -2568,9 +2273,7 @@
           "short": "-y",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -2580,9 +2283,7 @@
         "respawn"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude respawn <id>|--all"
     },
@@ -2591,9 +2292,7 @@
         "rm"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude rm <id> [--discard-unpushed <commit>@<worktree-id>] [--force-remove-worktree <worktree-id>]",
       "args": [
@@ -2602,9 +2301,27 @@
           "required": true,
           "variadic": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
+          ]
+        }
+      ],
+      "flags": [
+        {
+          "key": "--discard-unpushed",
+          "long": "--discard-unpushed",
+          "takes_value": true,
+          "value_name": "commit",
+          "available_on": [
+            "linux-x64"
+          ]
+        },
+        {
+          "key": "--force-remove-worktree",
+          "long": "--force-remove-worktree",
+          "takes_value": true,
+          "value_name": "worktree-id",
+          "available_on": [
+            "linux-x64"
           ]
         }
       ]
@@ -2614,9 +2331,7 @@
         "setup-token"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude setup-token [options]"
     },
@@ -2625,9 +2340,7 @@
         "stop"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude stop <id>",
       "args": [
@@ -2636,9 +2349,7 @@
           "required": true,
           "variadic": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         }
       ]
@@ -2648,20 +2359,16 @@
         "ultrareview"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
-      "usage": "claude ultrareview [options] [target]",
+      "usage": "claude ultrareview [target] [options]",
       "flags": [
         {
           "key": "--json",
           "long": "--json",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -2669,9 +2376,7 @@
           "long": "--no-post",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -2679,9 +2384,7 @@
           "long": "--post",
           "takes_value": false,
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
           ]
         },
         {
@@ -2690,9 +2393,15 @@
           "takes_value": true,
           "value_name": "minutes",
           "available_on": [
-            "linux-x64",
-            "darwin-arm64",
-            "win32-x64"
+            "linux-x64"
+          ]
+        },
+        {
+          "key": "--trust-workspace",
+          "long": "--trust-workspace",
+          "takes_value": false,
+          "available_on": [
+            "linux-x64"
           ]
         }
       ]
@@ -2702,9 +2411,7 @@
         "update"
       ],
       "available_on": [
-        "linux-x64",
-        "darwin-arm64",
-        "win32-x64"
+        "linux-x64"
       ],
       "usage": "claude update|upgrade [options]"
     }

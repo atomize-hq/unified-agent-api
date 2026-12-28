@@ -36,7 +36,7 @@ not define Substrate’s envelope. Substrate attaches correlation and routing co
 
 ### 1) Live run (primary UX)
 
-- Use `CodexClient::stream_exec` / `stream_resume`.
+- Use `CodexClient::stream_exec` / `stream_resume` / `stream_fork`.
 - Configure:
   - `.json(true)` + `.mirror_stdout(false)` so Substrate owns rendering.
   - `.quiet(true)` unless debugging.
@@ -63,7 +63,12 @@ These behaviors are shared by streaming normalization and offline parsing:
 
 - Blank / whitespace-only lines are ignored.
 - A single trailing `\r` is trimmed (CRLF tolerance); the parser MUST NOT apply full `.trim()`.
-- Unknown or unrecognized `type` values surface as per-line parse errors and do not stop parsing.
+- Unknown `type` values are kept as `ThreadEvent::Unknown` and unknown item types as
+  `ItemPayload::Unknown` (changed in 0.4.0; they were per-line parse errors). A known type in an
+  unexpected shape is kept the same way. Only a line that is not JSON, or has no `type`, is a per-line
+  error. Neither stops parsing. An unknown event is never evidence that a run succeeded or ended.
+- When the CLI sends no item status, it follows the event: completed for `item.completed`, in progress
+  for `item.started`. A status the CLI sent is never overridden.
 - Synthetic `turn_id` generation uses a monotonic counter scoped to the parser instance and does
   not reset on new threads within a concatenated log.
 

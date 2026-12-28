@@ -31,9 +31,9 @@ revisions may have already encountered some of them.
   `#[non_exhaustive]`. Git consumers matching every known command must now
   include a fallback too. Deny unfamiliar commands in policy checks. The
   supported set returned by `NonTuiCommand::all()` can grow.
-- `ThreadEvent` stays exhaustive and gains `ModelMetadataFallback`. Existing
-  exhaustive matches fail with `E0004`. Handle the notice as an advisory
-  status. It never settles a turn.
+- `ThreadEvent` is now `#[non_exhaustive]` and gains `ModelMetadataFallback` and
+  `Unknown`. Existing exhaustive matches fail with `E0004` until they have a
+  fallback arm. Handle the notice as an advisory status. It never settles a turn.
 - Codex's model-metadata fallback notice, when it is the first nonblank record
   after a successfully parsed thread-open event, now parses as
   `ThreadEvent::ModelMetadataFallback`. It used to fail with a missing-turn
@@ -58,6 +58,17 @@ revisions may have already encountered some of them.
   that destructure them need `..`.
 - App-server transport: the JSON-RPC reader stops at malformed JSON and rejects
   app-server frames over 1 MiB, and raw app-server stdio is no longer mirrored.
+- `CodexAppServer` loses `start_experimental`, `thread_fork`, `turn_start_v2` and
+  `select_last_thread_id`, with `ThreadForkParams`, `ThreadForkResponse`,
+  `ForkedThread`, `TurnStartParamsV2`, `UserInputV2` and `METHOD_THREAD_FORK`.
+  Nothing used them any more. `with_capabilities` with
+  `{"experimentalApi": true}` replaces the first, and `codex exec fork` forks a
+  session.
+- Users of intermediate Git revisions: the interactive app-server connection is
+  gone, with `AppServerMessage`, `AppServerMessageStream`, `AppServerRequest`
+  and what belongs to them, and so are the `spawn_*` constructors, the
+  `config_read*` calls and the `*_v2` and `*_v3` thread and turn calls.
+  `initialize` is private, because every constructor calls it.
 - `CodexAppServer` shutdown closes stdin and waits for the process to exit,
   forcing cleanup after a two-second grace period.
 - Ordinary MCP server shutdown still sends the shutdown request and queues the
@@ -77,63 +88,89 @@ revisions may have already encountered some of them.
   `#[non_exhaustive]`. Git consumers matching every known command must add
   a fallback arm to avoid `E0004`. In command policies, deny unfamiliar
   commands because `ClaudeNonTuiCommand::all()` can grow.
+- `ClaudeClientBuilder::claude_home` sets `CLAUDE_CONFIG_DIR` only, no longer `HOME` and the `XDG_*` folders, and
+  `seed_profile_from` and `seed_profile_from_current_user_home` are gone. Nothing copies a user's sign-in.
+- Streaming runs read Claude Code's output as fast as it writes, whatever the consumer does, and keep it in
+  memory until it is read. Claude Code does not wait for its reader, and used to lose the end of a long run.
 
 #### `unified-agent-api`
 
-- Codex app-server errors in universal runs: retrying errors are reported as
-  redacted status events, and other errors as redacted error events. A
-  non-retrying error for the active turn now ends the run with a failed
-  completion; 0.3.7 forwarded it and kept waiting for the turn. Direct
-  `CodexAppServer` users still receive the original messages and parameters.
-- Codex runs with `agent_api.exec.non_interactive=false` now use one owned
-  native app-server process for initial and resumed runs (outside the external
-  sandbox route); fork already used the app-server. An omitted approval policy
-  inherits app-server defaults instead of exec's implicit `Never`, and a failed
-  native operation does not fall back to exec. To keep the old exec route, set
-  `non_interactive=true`; it accepts no explicit policy other than `never`. To
-  stay interactive with a specific approval policy, set a supported one
-  explicitly (`never`, `on-request`, `untrusted` or the granular object;
-  historical `on-failure` returns an unsupported-policy error on Codex
-  0.156.1), and register an interaction handler if client interaction is
-  expected. See the
+- **Every Codex run is `codex exec` now**, forks included. 0.3.7 forked through
+  `codex app-server`. A fork gives text and thinking once per finished message,
+  no longer in pieces, and says nothing while a command runs. It takes over
+  what was said in the session and nothing else: not its extra folders, model
+  or effort. See the
   [streaming exec contract](docs/specs/codex-streaming-exec-contract.md).
-- Codex runs that resume the `last` session on the exec route now fail with
+- A Codex run with `agent_api.tools.contents.v1` gives the text or the diff of
+  every finished file edit. `codex exec` does not print them, so they are read
+  from the log Codex keeps of the session. An edit that the log does not have
+  shows its paths and kinds only.
+- Codex refuses `agent_api.exec.non_interactive=false`, and any
+  `backend.codex.exec.approval_policy` other than `never`, before anything
+  starts. No run can ask for approval. Absent still means `true`.
+- Users of intermediate Git revisions: `CodexBackend::with_interaction_handler`
+  and the `CodexInteraction*` types are gone, and so are Codex runs through the
+  app-server.
+- Codex runs that resume or fork the `last` session now fail with
   `no session found` when the working directory has none. Codex itself starts a
-  new session in that case, and 0.3.7 reported it as a successful resume. The
-  adapter now lists the sessions through a short-lived `codex app-server` and
-  resumes the one it finds by id. This adds one process to such a run and to
+  new session on a resume, and 0.3.7 reported it as a success. The adapter now
+  lists the sessions through a short-lived `codex app-server` and resumes or
+  forks the one it finds by id. This adds one process to such a run and to
   its process observations, and it needs a Codex whose app-server supports
   `thread/list`; the run fails if the list cannot be read.
 - Resuming or forking a session id that Codex 0.156.1 does not know now fails
   with `session not found`. Its new wording was reported as a generic error.
-- Interactive and forked Codex runs give each step before the turn up to 60
-  seconds, within the run's own timeout. The limit was 3 seconds for most of
-  them, so a busy machine could fail a healthy run.
-
 - Resuming a Codex session by id, or the `last` one, fails with
-  `codex resumed a different session` when Codex opens another. On the
-  app-server route this happens before the turn starts. A session id counts as
-  the same in any case, without hyphens, in braces or as `urn:uuid:`.
-- On the app-server route the session handle event comes as soon as Codex names
-  the session, before the turn is accepted. It used to wait for a later
-  notification. Do not read it, or the first event, as a started turn.
-- A lost app-server connection, or output that is not valid protocol, is now
-  `codex app-server rpc error` (or `codex app-server handshake failed` before
-  the server is ready). Both were `approval required`, which is now only a
-  refused request or an exceeded interaction limit.
-- Without an interaction handler, and in unattended runs, a native request is
-  refused at once, also while Codex still owes the answer that names the session
-  or turn. Such a run used to end at its timeout.
-- When ending the app server fails as well, the result of `run_control` keeps the
-  reason and adds `; codex app-server cleanup failed (transport)` or
-  `(protocol)`, like the error event. It used to say only
-  `codex MCP process settlement failed`.
+  `codex resumed a different session` when Codex opens another. A session id
+  counts as the same in any case, without hyphens, in braces or as `urn:uuid:`.
+- A fork reports its new session as its first event, before the model answers.
+  0.3.7 waited for a later notification. Do not read it as a started turn.
 - Codex's own error text no longer reaches events. Stream errors, error items and
   failed items of no known tool kind say
   `codex stream error (details redacted)`, so notices such as a usage limit are
   no longer readable there.
-- The refusal of an unknown Codex approval policy or sandbox mode lists what is
-  allowed and no longer repeats the value.
+- **A Claude Code run no longer takes the project's settings, `CLAUDE.md`, skills, agents, hooks and MCP servers**
+  unless `agent_api.exec.project_settings.v1` is `true`. The user's own still apply.
+- **A Claude Code run is protected now.** Its commands run in Claude Code's sandbox, and it may write in the working
+  folder, the extra folders and the temporary folder only. Until now every run had
+  `--permission-mode bypassPermissions`. On Linux this needs `bwrap` and `socat`, and a `TMPDIR` of at most 74 bytes.
+  On Windows Claude Code has no sandbox, so a run needs one of the options below. See the
+  [run contract](docs/specs/claude-code-session-mapping-contract.md).
+- Claude Code takes `agent_api.exec.safety_level.v1` with the meaning it has for Codex.
+- **A tool of an MCP server works in a sandboxed run only when its server says that it just reads**, on both agents,
+  or, without a safety level, when the user allowed it. To learn that, Claude Code is asked before the run, which
+  starts the servers twice. A tool that the user approved in Codex's settings no longer runs at `read_only` or
+  `workspace_write`, and a Codex plugin that approves its own tools is turned off there.
+- A time limit covers everything a run starts, the questions before it included, on both agents.
+- **A run whose sandbox cannot start is refused**, on both agents, with the reason. Until now a Codex run went on, and
+  each of its commands failed. The new `agent_api.exec.sandbox_unavailable.v1` = `run_without_sandbox` lets it run
+  without one, with a warning event.
+- Hooks that answer permission questions do not count next to the safety levels `read_only` and `workspace_write`, on
+  both agents. The new `agent_api.exec.approval_hooks.v1` = `true` lets them, with a warning event.
+- Running without a sandbox needs the host's `allow_external_sandbox_exec`, like `full_access`. Approval hooks need that
+  or the new host setting `allow_approval_hooks`, off by default, which permits nothing else. The capability
+  `agent_api.exec.approval_hooks.v1` is advertised only when one of the two is on.
+- Claude Code writes logs of its MCP servers to `~/.cache/claude-cli-nodejs`, which other users of the computer can
+  read. The [run contract](docs/specs/claude-code-session-mapping-contract.md) says what they hold.
+- **A sandboxed Claude Code run also adds one line, `**/.claude/.cc-writes/`, to the user's global git ignore file**, when
+  its first command starts in a git repository. It writes npm's logs to `~/.npm/_logs` and makes the empty folders
+  `~/.config/anthropic` and `~/.claude/bridge-spawn` too. Claude Code has no switch for any of these. See the same
+  contract.
+- Claude Code's MCP commands `get`, `add` and `remove` work on Linux and macOS too. A server is added for every
+  folder, no longer for the working folder only, and can take its token from a variable. An `add` with environment
+  values used to fail.
+- Claude Code takes `agent_api.config.effort.v1`, `agent_api.exec.project_settings.v1`,
+  `agent_api.tools.contents.v1`, and settings of its own in `backend.claude_code.config.v1`. See the
+  [custom settings contract](docs/specs/claude-code-custom-settings-contract.md).
+- Claude Code runs report usage, the reason of a failure, thinking, and the status of tools like Codex runs do.
+  A failure that Claude Code reports with exit code 0 is a failure. A line that cannot be read is a lost event
+  and does not end the run.
+- `claude_home` is Claude Code's settings folder (`CLAUDE_CONFIG_DIR`) now, and `HOME` stays as it is. It was the
+  home folder before, so move the sessions and settings that are in its `.claude` folder.
+- Claude Code runs that resume or fork the `last` session fail when the working directory has none. Claude Code
+  itself would start a new one.
+- The refusal of an unknown Codex sandbox mode lists what is allowed and no longer
+  repeats the value.
 
 #### `unified-agent-api-wrapper-events`
 
@@ -144,6 +181,9 @@ revisions may have already encountered some of them.
 
 #### All crates
 
+- A run that is cancelled, dropped or out of time asks the agent to end (`SIGINT`) and kills it after five
+  seconds, on Linux and macOS. It used to be killed at once, and Claude Code's commands went on without it. On
+  Linux, what an agent leaves behind when it crashes is ended too.
 - The `tokio` requirement rose from `1.38` to `1.51.6` wherever `tokio` is
   enabled. Re-resolve older lockfiles and check exact pins.
 - Codex support metadata moved from `0.125.0` to `0.156.1` for all four
@@ -151,8 +191,7 @@ revisions may have already encountered some of them.
 
 ### Compatibility with 0.3.7
 
-- `CodexBackend` retains `UnwindSafe` and `RefUnwindSafe`. The new interaction
-  callback must be `RefUnwindSafe`. Its returned future has no such bound.
+- `CodexBackend` retains `UnwindSafe` and `RefUnwindSafe`.
 - `AgentWrapperRunHandle`, `AgentWrapperRunControl` and
   `DynAgentWrapperEventStream` keep their original event type. Users of the
   intermediate Git API for private Codex observations should switch to

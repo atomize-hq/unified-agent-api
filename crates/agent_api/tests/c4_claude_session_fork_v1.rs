@@ -1,14 +1,20 @@
 #![cfg(feature = "claude_code")]
 
+#[path = "support/fake_sandbox_claude.rs"]
+mod fake_sandbox;
+
+#[path = "c1_claude_exec_policy/sessions.rs"]
+mod sessions;
+
 use std::{collections::BTreeMap, fs, path::PathBuf, pin::Pin, time::Duration};
 
 use agent_api::{
-    backends::claude_code::{ClaudeCodeBackend, ClaudeCodeBackendConfig},
-    AgentWrapperBackend, AgentWrapperError, AgentWrapperEvent, AgentWrapperEventKind,
-    AgentWrapperRunRequest,
+    backends::claude_code::ClaudeCodeBackendConfig, AgentWrapperBackend, AgentWrapperError,
+    AgentWrapperErrorReason, AgentWrapperEvent, AgentWrapperEventKind, AgentWrapperRunRequest,
 };
 use futures_core::Stream;
 use serde_json::json;
+use sessions::home_with_session;
 use tempfile::tempdir;
 
 fn fake_claude_binary() -> PathBuf {
@@ -55,8 +61,10 @@ async fn drain_to_none(
 #[tokio::test]
 async fn fork_last_maps_to_continue_and_fork_session_and_prompt_is_final_token() {
     let prompt = "hello world";
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let home = home_with_session();
+    let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
+        claude_home: Some(home.path().to_owned()),
         env: [
             (
                 "FAKE_CLAUDE_SCENARIO".to_string(),
@@ -98,9 +106,9 @@ async fn fork_last_maps_to_continue_and_fork_session_and_prompt_is_final_token()
 #[tokio::test]
 async fn fork_id_maps_to_fork_session_and_resume_flag_and_prompt_is_final_token() {
     let prompt = "hello world";
-    let fork_id = "sess-123";
+    let fork_id = "11111111-2222-4333-8444-555555555555";
 
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         env: [
             (
@@ -163,8 +171,10 @@ async fn fork_last_preserves_add_dir_flags_in_order() {
     ]);
     env.extend(add_dir_expectations(&add_dirs));
 
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let home = home_with_session();
+    let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
+        claude_home: Some(home.path().to_owned()),
         env,
         ..Default::default()
     });
@@ -203,7 +213,7 @@ async fn fork_last_preserves_add_dir_flags_in_order() {
 #[tokio::test]
 async fn fork_id_preserves_add_dir_flags_in_order() {
     let prompt = "hello world";
-    let fork_id = "sess-123";
+    let fork_id = "11111111-2222-4333-8444-555555555555";
     let temp = tempdir().expect("tempdir");
     let dir_a = temp.path().join("alpha");
     let dir_b = temp.path().join("beta");
@@ -224,7 +234,7 @@ async fn fork_id_preserves_add_dir_flags_in_order() {
     ]);
     env.extend(add_dir_expectations(&add_dirs));
 
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         env,
         ..Default::default()
@@ -263,7 +273,7 @@ async fn fork_id_preserves_add_dir_flags_in_order() {
 
 #[tokio::test]
 async fn invalid_fork_schema_is_rejected_pre_spawn() {
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(PathBuf::from("definitely-not-a-real-claude-binary")),
         ..Default::default()
     });
@@ -288,12 +298,16 @@ async fn invalid_fork_schema_is_rejected_pre_spawn() {
 #[tokio::test]
 async fn fork_last_selection_failure_is_translated_and_emits_one_terminal_error_event() {
     let prompt = "hello world";
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    // Claude Code itself would start a new session, so it is not even started.
+    let home = tempdir().unwrap();
+    let log = home.path().join("started");
+    let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
+        claude_home: Some(home.path().to_owned()),
         env: [
             (
-                "FAKE_CLAUDE_SCENARIO".to_string(),
-                "fork_last_not_found".to_string(),
+                "FAKE_CLAUDE_INVOCATION_LOG".to_string(),
+                log.display().to_string(),
             ),
             ("FAKE_CLAUDE_EXPECT_PROMPT".to_string(), prompt.to_string()),
         ]
@@ -340,17 +354,18 @@ async fn fork_last_selection_failure_is_translated_and_emits_one_terminal_error_
         .expect("completion resolves")
         .unwrap_err();
     match err {
-        AgentWrapperError::Backend { message } => assert_eq!(message, "no session found"),
+        AgentWrapperError::Backend { message, .. } => assert_eq!(message, "no session found"),
         other => panic!("expected Backend error, got: {other:?}"),
     }
+    assert!(!log.exists());
 }
 
 #[tokio::test]
 async fn fork_id_selection_failure_is_translated_and_emits_one_terminal_error_event() {
     let prompt = "hello world";
-    let fork_id = "sess-123";
+    let fork_id = "11111111-2222-4333-8444-555555555555";
 
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         env: [
             (
@@ -406,16 +421,18 @@ async fn fork_id_selection_failure_is_translated_and_emits_one_terminal_error_ev
         .expect("completion resolves")
         .unwrap_err();
     match err {
-        AgentWrapperError::Backend { message } => assert_eq!(message, "session not found"),
+        AgentWrapperError::Backend { message, .. } => assert_eq!(message, "session not found"),
         other => panic!("expected Backend error, got: {other:?}"),
     }
 }
 
 #[tokio::test]
-async fn fork_last_generic_failure_emits_tail_terminal_error_and_completion_is_ok_non_success() {
+async fn fork_last_generic_failure_emits_tail_terminal_error_and_completion_is_an_error() {
     let prompt = "hello world";
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let home = home_with_session();
+    let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
+        claude_home: Some(home.path().to_owned()),
         env: [
             (
                 "FAKE_CLAUDE_SCENARIO".to_string(),
@@ -458,7 +475,7 @@ async fn fork_last_generic_failure_emits_tail_terminal_error_and_completion_is_o
     );
     assert_eq!(
         seen.last().and_then(|ev| ev.message.as_deref()),
-        Some("claude_code exited non-zero: code=1 (output redacted)")
+        Some("claude_code backend error: the run failed (details redacted)")
     );
     assert_ne!(
         seen.last().and_then(|ev| ev.message.as_deref()),
@@ -468,16 +485,20 @@ async fn fork_last_generic_failure_emits_tail_terminal_error_and_completion_is_o
     let completion = tokio::time::timeout(Duration::from_secs(2), completion)
         .await
         .expect("completion resolves")
-        .unwrap();
-    assert!(!completion.status.success());
+        .expect_err("a run that exits non-zero has failed");
+    assert!(
+        matches!(&completion, AgentWrapperError::Backend { message, reason: AgentWrapperErrorReason::Other }
+            if message == "claude_code backend error: the run failed (details redacted)"),
+        "{completion:?}"
+    );
 }
 
 #[tokio::test]
-async fn fork_id_generic_failure_emits_tail_terminal_error_and_completion_is_ok_non_success() {
+async fn fork_id_generic_failure_emits_tail_terminal_error_and_completion_is_an_error() {
     let prompt = "hello world";
-    let fork_id = "sess-123";
+    let fork_id = "11111111-2222-4333-8444-555555555555";
 
-    let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
+    let backend = fake_sandbox::claude(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
         env: [
             (
@@ -525,7 +546,7 @@ async fn fork_id_generic_failure_emits_tail_terminal_error_and_completion_is_ok_
     );
     assert_eq!(
         seen.last().and_then(|ev| ev.message.as_deref()),
-        Some("claude_code exited non-zero: code=1 (output redacted)")
+        Some("claude_code backend error: the run failed (details redacted)")
     );
     assert_ne!(
         seen.last().and_then(|ev| ev.message.as_deref()),
@@ -535,6 +556,10 @@ async fn fork_id_generic_failure_emits_tail_terminal_error_and_completion_is_ok_
     let completion = tokio::time::timeout(Duration::from_secs(2), completion)
         .await
         .expect("completion resolves")
-        .unwrap();
-    assert!(!completion.status.success());
+        .expect_err("a run that exits non-zero has failed");
+    assert!(
+        matches!(&completion, AgentWrapperError::Backend { message, reason: AgentWrapperErrorReason::Other }
+            if message == "claude_code backend error: the run failed (details redacted)"),
+        "{completion:?}"
+    );
 }

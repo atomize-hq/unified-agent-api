@@ -22,9 +22,15 @@ async fn run_claude_assertion(
     let _env_lock = test_env_lock();
     env.insert("FAKE_CLAUDE_SCENARIO".to_string(), scenario.to_string());
     env.insert("FAKE_CLAUDE_EXPECT_PROMPT".to_string(), prompt.to_string());
+    env.extend([(
+        "PATH".to_string(),
+        crate::backends::test_support::fake_sandbox::path(),
+    )]);
 
+    let home = home_with_session();
     let backend = ClaudeCodeBackend::new(ClaudeCodeBackendConfig {
         binary: Some(fake_claude_binary()),
+        claude_home: Some(home.path().to_owned()),
         env,
         ..Default::default()
     });
@@ -67,6 +73,8 @@ async fn run_claude_assertion_with_adapter(
     config
         .env
         .insert("FAKE_CLAUDE_EXPECT_PROMPT".to_string(), prompt.to_string());
+    let path = crate::backends::test_support::fake_sandbox::path();
+    config.env.insert("PATH".to_string(), path);
     let adapter = Arc::new(new_adapter_with_config_and_run_start_cwd(
         config.clone(),
         run_start_cwd,
@@ -187,7 +195,7 @@ async fn resume_last_keeps_add_dir_group_before_continue() {
 #[tokio::test]
 async fn resume_id_keeps_add_dir_group_before_resume_flag() {
     let prompt = "hello world";
-    let resume_id = "sess-123";
+    let resume_id = "11111111-2222-4333-8444-555555555555";
     let temp = tempdir().expect("tempdir");
     let dir_a = temp.path().join("alpha");
     let dir_b = temp.path().join("beta");
@@ -246,7 +254,7 @@ async fn fork_last_keeps_add_dir_group_before_continue_and_fork_session() {
 #[tokio::test]
 async fn fork_id_keeps_add_dir_group_before_fork_session_and_resume() {
     let prompt = "hello world";
-    let fork_id = "sess-123";
+    let fork_id = "11111111-2222-4333-8444-555555555555";
     let temp = tempdir().expect("tempdir");
     let dir_a = temp.path().join("alpha");
     let dir_b = temp.path().join("beta");

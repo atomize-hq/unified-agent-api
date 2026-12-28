@@ -28,7 +28,10 @@ pub(crate) struct McpTestSandbox {
 impl McpTestSandbox {
     pub(crate) fn new(test_name: &str) -> io::Result<Self> {
         let prefix = format!("agent-api-mcp-{}-", sanitize_test_name(test_name));
-        let root = Builder::new().prefix(&prefix).tempdir()?;
+        // On macOS the temporary folder is behind a link, and a program sees the real path.
+        let root = Builder::new()
+            .prefix(&prefix)
+            .tempdir_in(std::env::temp_dir().canonicalize()?)?;
 
         let record_path = root.path().join("record.jsonl");
         let bin_dir = root.path().join("bin");

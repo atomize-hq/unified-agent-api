@@ -1,4 +1,8 @@
 //! Attempt-local ownership of real children and their stdio tasks.
+use crate::interrupt::{interrupt, INTERRUPT_LIMIT};
+use crate::leftovers::Mark;
+use crate::stderr_mode::read_stderr;
+pub(crate) use crate::stderr_mode::StderrMode;
 use std::{
     future::Future,
     io,
@@ -11,11 +15,13 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
+    io::AsyncWriteExt,
     process::{Child, ChildStdout, Command},
     sync::{oneshot, Notify},
     time,
 };
+
+use crate::until_exit::UntilExit;
 
 const WAIT_FAILED: u8 = 1;
 const STDIN_FAILED: u8 = 2;
@@ -276,6 +282,7 @@ impl ClaudeProcessCustody {
             process_id: None,
             status: None,
             recovery_status: None,
+            mark: Mark::put_on(command),
         };
         let child = command
             .spawn()
@@ -377,6 +384,7 @@ impl ClaudeProcessCustody {
             process_id: None,
             status: None,
             recovery_status: None,
+            mark: Mark::put_on(command),
         };
         let child = crate::process::spawn_with_retry(command, binary);
         drop(state);
@@ -416,8 +424,14 @@ pub(crate) struct ChildOwner {
     process_id: Option<u32>,
     status: Option<ExitStatus>,
     recovery_status: Option<ExitStatus>,
+    mark: Mark,
 }
 impl ChildOwner {
+    /// Also what the child leaves behind when it ends by itself. It has to be the first of a process group.
+    pub(crate) fn nothing_stays(&mut self) {
+        self.mark.nothing_stays(self.process_id);
+    }
+
     fn finish(mut self, failures: u8) {
         self.complete(failures);
     }
@@ -493,47 +507,6 @@ pub(crate) struct ChildOutcome<T> {
     pub(crate) timed_out: bool,
     pub(crate) settlement_failed: bool,
 }
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum StderrMode {
-    Absent,
-    Mirror,
-    Capture { mirror: bool },
-}
-impl StderrMode {
-    fn requires_pipe(self) -> bool {
-        !matches!(self, Self::Absent)
-    }
-    fn mirrors(self) -> bool {
-        matches!(self, Self::Mirror | Self::Capture { mirror: true })
-    }
-    fn captures(self) -> bool {
-        matches!(self, Self::Capture { .. })
-    }
-}
-async fn read_stderr(reader: tokio::process::ChildStderr, mode: StderrMode) -> io::Result<Vec<u8>> {
-    read_stderr_to(reader, tokio::io::stderr(), mode).await
-}
-async fn read_stderr_to<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
-    mut reader: R,
-    mut console: W,
-    mode: StderrMode,
-) -> io::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    let mut chunk = [0; 4096];
-    loop {
-        let count = reader.read(&mut chunk).await?;
-        if count == 0 {
-            return Ok(bytes);
-        }
-        if mode.mirrors() {
-            console.write_all(&chunk[..count]).await?;
-            console.flush().await?;
-        }
-        if mode.captures() {
-            bytes.extend_from_slice(&chunk[..count]);
-        }
-    }
-}
 fn join_error(error: tokio::task::JoinError) -> io::Error {
     io::Error::other(error)
 }
@@ -548,7 +521,6 @@ pub(crate) async fn drive_child<T, F, Fut>(
     mut child: Child,
     owner: ChildOwner,
     input: Option<Vec<u8>>,
-    ignore_broken_pipe: bool,
     timeout: Option<Duration>,
     stderr_mode: StderrMode,
     ready: oneshot::Sender<io::Result<()>>,
@@ -556,7 +528,7 @@ pub(crate) async fn drive_child<T, F, Fut>(
 ) -> ChildOutcome<T>
 where
     T: Send + 'static,
-    F: FnOnce(ChildStdout) -> Fut + Send + 'static,
+    F: FnOnce(UntilExit<ChildStdout>) -> Fut + Send + 'static,
     Fut: Future<Output = io::Result<T>> + Send + 'static,
 {
     let requires_stderr = stderr_mode.requires_pipe();
@@ -576,8 +548,7 @@ where
         0
     });
     let stdin = child.stdin.take();
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
+    let (exited, stdout, stderr) = crate::until_exit::take_output(&mut child);
     let mut stdin_task = Some(tokio::spawn({
         let stop = Arc::clone(&stop);
         async move {
@@ -590,9 +561,8 @@ where
                     }
                     .await;
                     match result {
-                        Err(e) if ignore_broken_pipe && e.kind() == io::ErrorKind::BrokenPipe => {
-                            Ok(())
-                        }
+                        // The child ended or closed its input first. How it ended and what it said tell the rest.
+                        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
                         other => other,
                     }
                 } else {
@@ -647,12 +617,15 @@ where
         stop.stop();
     }
     let mut timed_out = false;
+    let mut interrupted = false;
+    let mut kill_at = None;
     let deadline = timeout.map(|duration| time::Instant::now() + duration);
     while status.is_none() || stdin_task.is_some() || stdout_task.is_some() || stderr_task.is_some()
     {
         tokio::select! {
             biased;
             _ = custody.cancelled(), if !stopping => { stopping = true; stop.stop(); }
+            _ = async { match kill_at { Some(at) => time::sleep_until(at).await, None => std::future::pending().await } }, if kill_at.is_some() => { kill_at = None; }
             _ = async { match deadline { Some(d) => time::sleep_until(d).await, None => std::future::pending().await } }, if !stopping => {
                 // Preserve real process status separately from the run's pipe-disposal deadline.
                 if status.is_none() {
@@ -727,7 +700,11 @@ where
                 status = Some(result);
             }
         }
-        if stopping && status.is_none() {
+        if stopping && status.is_none() && !interrupted {
+            interrupted = true;
+            kill_at = interrupt(&child).then(|| time::Instant::now() + INTERRUPT_LIMIT);
+        }
+        if stopping && status.is_none() && kill_at.is_none() {
             if let Err(error) = child.start_kill() {
                 // A child can exit between the selected branch and the kill request.
                 match child.try_wait() {
@@ -742,6 +719,11 @@ where
                     }
                 }
             }
+        }
+        if let Some(status) = status.as_ref().filter(|_| !*exited.borrow()) {
+            // First, because what is left could hold a pipe and write to it without an end.
+            owner.mark.end_leftovers(status.as_ref().ok(), stopping);
+            exited.send_replace(true);
         }
     }
     let stdin = input_outcome.expect("stdin owner joined");
@@ -789,6 +771,8 @@ impl<T> Future for OwnedCompletion<T> {
     }
 }
 
+#[cfg(all(test, unix))]
+mod ending_tests;
 #[cfg(test)]
 mod tests;
 

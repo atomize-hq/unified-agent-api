@@ -115,12 +115,12 @@ async fn external_sandbox_spawn_failure_emits_warning_before_terminal_error() {
             env: std::collections::BTreeMap::new(),
             policy: CodexExecPolicy {
                 add_dirs: Vec::new(),
-                non_interactive: true,
                 external_sandbox: true,
-                approval_policy: None,
                 sandbox_mode: CodexSandboxMode::WorkspaceWrite,
+                protection: Default::default(),
                 resume: None,
                 fork: None,
+                launch: Default::default(),
             },
         })
         .await
@@ -134,7 +134,7 @@ async fn external_sandbox_spawn_failure_emits_warning_before_terminal_error() {
     assert_eq!(backend_events.len(), 2);
     assert!(matches!(
         backend_events[0],
-        CodexBackendEvent::ExternalSandboxWarning
+        CodexBackendEvent::Warning(crate::backends::run_options::Warning::ExternalSandbox)
     ));
     assert!(matches!(
         &backend_events[1],
@@ -150,7 +150,7 @@ async fn external_sandbox_spawn_failure_emits_warning_before_terminal_error() {
     assert_eq!(mapped[0].kind, AgentWrapperEventKind::Status);
     assert_eq!(
         mapped[0].message.as_deref(),
-        Some(PINNED_EXTERNAL_SANDBOX_WARNING)
+        Some("DANGEROUS: external sandbox exec policy enabled (agent_api.exec.external_sandbox.v1=true)")
     );
     assert_eq!(mapped[1].kind, AgentWrapperEventKind::Error);
     assert_eq!(
@@ -184,12 +184,12 @@ async fn exec_cross_drive_drive_relative_working_dir_fails_before_spawn() {
             env: std::collections::BTreeMap::new(),
             policy: CodexExecPolicy {
                 add_dirs: Vec::new(),
-                non_interactive: true,
                 external_sandbox: false,
-                approval_policy: None,
                 sandbox_mode: CodexSandboxMode::WorkspaceWrite,
+                protection: Default::default(),
                 resume: None,
                 fork: None,
+                launch: Default::default(),
             },
         })
         .await
@@ -233,10 +233,9 @@ async fn fork_cross_drive_drive_relative_working_dir_fails_before_app_server_sta
             env: std::collections::BTreeMap::new(),
             policy: CodexExecPolicy {
                 add_dirs: Vec::new(),
-                non_interactive: true,
                 external_sandbox: false,
-                approval_policy: None,
                 sandbox_mode: CodexSandboxMode::WorkspaceWrite,
+                protection: Default::default(),
                 resume: None,
                 fork: Some(crate::backends::session_selectors::SessionSelectorV1::Last),
             },

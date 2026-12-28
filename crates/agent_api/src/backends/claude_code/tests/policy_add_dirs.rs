@@ -276,7 +276,7 @@ fn claude_policy_relative_working_dir_without_run_start_cwd_fails_safely() {
 
     let err = adapter_error(new_adapter().validate_and_extract_policy(&request));
     match &err {
-        AgentWrapperError::Backend { message } => {
+        AgentWrapperError::Backend { message, .. } => {
             assert_eq!(
                 message,
                 super::super::util::PINNED_WORKING_DIR_RESOLUTION_FAILURE

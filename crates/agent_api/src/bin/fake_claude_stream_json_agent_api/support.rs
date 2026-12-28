@@ -6,7 +6,6 @@ use std::{
 
 use serde_json::json;
 
-pub(crate) const ADD_DIRS_RUNTIME_REJECTION_MESSAGE: &str = "add_dirs rejected by runtime";
 pub(crate) const ADD_DIR_RAW_PATH_SECRET: &str = "ADD_DIR_RAW_PATH_SECRET";
 pub(crate) const ADD_DIR_STDOUT_SECRET: &str = "ADD_DIR_STDOUT_SECRET";
 pub(crate) const ADD_DIR_STDERR_SECRET: &str = "ADD_DIR_STDERR_SECRET";
@@ -33,57 +32,69 @@ pub(crate) fn write_assistant_text(out: &mut (impl Write + ?Sized), text: &str) 
     Ok(())
 }
 
-pub(crate) fn write_result_error_with_message(
-    out: &mut (impl Write + ?Sized),
-    message: &str,
-) -> io::Result<()> {
-    let payload = json!({
-        "type": "result",
-        "subtype": "error",
-        "session_id": "sess-1",
-        "is_error": true,
-        "message": message,
-    });
-    write_line(out, &payload.to_string())?;
-    write_line(out, "\n")?;
-    Ok(())
+fn write_json(out: &mut (impl Write + ?Sized), line: serde_json::Value) -> io::Result<()> {
+    write_line(out, &format!("{line}\n"))
 }
 
-pub(crate) fn write_result_error_with_stderr_detail(
+pub(crate) fn write_result_success(
     out: &mut (impl Write + ?Sized),
-    message: &str,
-    stderr: &str,
+    answer: &str,
 ) -> io::Result<()> {
     let payload = json!({
         "type": "result",
-        "subtype": "error",
+        "subtype": "success",
+        "session_id": "sess-1",
+        "is_error": false,
+        "result": answer,
+    });
+    write_json(out, payload)
+}
+
+/// How Claude Code reports what went wrong with the run itself.
+pub(crate) fn write_result_error(
+    out: &mut (impl Write + ?Sized),
+    errors: &[&str],
+) -> io::Result<()> {
+    let payload = json!({
+        "type": "result",
+        "subtype": "error_during_execution",
         "session_id": "sess-1",
         "is_error": true,
-        "message": message,
-        "details": {
-            "stderr": stderr,
+        "errors": errors,
+    });
+    write_json(out, payload)
+}
+
+/// How Claude Code reports a refusal of the model provider: as a message of its own, then as a result
+/// that says "success".
+pub(crate) fn write_refused_request(
+    out: &mut (impl Write + ?Sized),
+    error: &str,
+    text: &str,
+) -> io::Result<()> {
+    let message = json!({
+        "type": "assistant",
+        "session_id": "sess-1",
+        "parent_tool_use_id": null,
+        "error": error,
+        "message": {
+            "model": "<synthetic>",
+            "content": [{"type": "text", "text": text}],
         },
     });
-    write_line(out, &payload.to_string())?;
-    write_line(out, "\n")?;
-    Ok(())
+    write_json(out, message)?;
+    let result = json!({
+        "type": "result",
+        "subtype": "success",
+        "session_id": "sess-1",
+        "is_error": true,
+        "result": text,
+    });
+    write_json(out, result)
 }
 
 pub(crate) fn write_add_dirs_runtime_rejection(out: &mut (impl Write + ?Sized)) -> io::Result<()> {
-    let payload = json!({
-        "type": "result",
-        "subtype": "error",
-        "session_id": "sess-1",
-        "is_error": true,
-        "message": ADD_DIRS_RUNTIME_REJECTION_MESSAGE,
-        "details": {
-            "raw_path": ADD_DIR_RAW_PATH_SECRET,
-            "stdout": ADD_DIR_STDOUT_SECRET,
-        },
-    });
-    write_line(out, &payload.to_string())?;
-    write_line(out, "\n")?;
-    Ok(())
+    write_result_error(out, &[ADD_DIR_RAW_PATH_SECRET, ADD_DIR_STDOUT_SECRET])
 }
 
 pub(crate) fn exit_add_dirs_runtime_rejection(out: &mut (impl Write + ?Sized)) -> ! {
@@ -306,13 +317,108 @@ pub(crate) fn maybe_assert_model_mapping(args: &[String], out: &mut dyn Write) {
     }
 }
 
-pub(crate) fn selector_assertion_subsequence(tail: &[&str]) -> Vec<String> {
+fn json_after(args: &[String], flag: &str) -> Option<serde_json::Value> {
+    let at = args.iter().position(|arg| arg == flag)?;
+    serde_json::from_str(args.get(at + 1)?).ok()
+}
+
+/// The mode that has to go with the sandbox and the level in the other arguments.
+pub(crate) fn permission_mode(args: &[String]) -> &'static str {
+    let settings = json_after(args, "--settings").unwrap_or_default();
+    let managed = json_after(args, "--managed-settings").unwrap_or_default();
+    if settings["sandbox"]["enabled"] == false {
+        "bypassPermissions"
+    } else if !managed["sandbox"]["filesystem"]["denyWrite"].is_null() {
+        "dontAsk"
+    } else {
+        "acceptEdits"
+    }
+}
+
+/// Answers as Claude Code does, from the arguments and `FAKE_CLAUDE_USER_SETTINGS`. A setting with the name
+/// `wrong` has a value that Claude Code does not accept, and `FAKE_CLAUDE_ADMINISTRATOR` replaces the managed
+/// settings, while `FAKE_CLAUDE_ADMINISTRATOR_ADDS` is merged into them. `FAKE_CLAUDE_MCP_SERVERS` is the answer to the question for the MCP servers.
+pub(crate) fn answer_question(args: &[String], out: &mut dyn Write) -> io::Result<()> {
+    let mut question = String::new();
+    io::stdin().read_line(&mut question)?;
+    let question: serde_json::Value = serde_json::from_str(&question)?;
+    let given = |key: &str| {
+        let text = env::var(key).ok()?;
+        Some(serde_json::from_str(&text).expect("settings are JSON"))
+    };
+    let answer = match question["request"]["subtype"].as_str() {
+        Some("get_settings") => settings_answer(args, given),
+        Some("mcp_status") => {
+            json!({"mcpServers": given("FAKE_CLAUDE_MCP_SERVERS").unwrap_or_else(|| json!([]))})
+        }
+        _ => fail(out, "assertion failed: expected a question that is known"),
+    };
+    let response =
+        json!({"subtype": "success", "request_id": question["request_id"], "response": answer});
+    write_json(
+        out,
+        json!({"type": "control_response", "response": response}),
+    )
+}
+
+fn settings_answer(
+    args: &[String],
+    given: impl Fn(&str) -> Option<serde_json::Value>,
+) -> serde_json::Value {
+    let mut managed = json_after(args, "--managed-settings");
+    // Recorded in tests/fixtures/claude-managed-hooks-2.1.352.jsonl:
+    // launcher-managed settings cannot supply hook commands or disableAllHooks.
+    if let Some(managed) = managed.as_mut().and_then(serde_json::Value::as_object_mut) {
+        managed.remove("hooks");
+        managed.remove("disableAllHooks");
+    }
+    let mut managed = given("FAKE_CLAUDE_ADMINISTRATOR").or(managed);
+    if let (Some(managed), Some(theirs)) = (&mut managed, given("FAKE_CLAUDE_ADMINISTRATOR_ADDS")) {
+        merge(managed, &theirs);
+    }
+    // The real program takes this one out.
+    if let Some(sandbox) = managed
+        .as_mut()
+        .and_then(|managed| managed.get_mut("sandbox")?.as_object_mut())
+    {
+        sandbox.remove("autoAllowBashIfSandboxed");
+    }
+    let user = given("FAKE_CLAUDE_USER_SETTINGS").unwrap_or_else(|| json!({}));
+    let own = json_after(args, "--settings").filter(|own| own.get("wrong").is_none());
+    let mut effective = user.clone();
+    for stronger in [&own, &managed].into_iter().flatten() {
+        merge(&mut effective, stronger);
+    }
+    let sources = [
+        ("userSettings", Some(user)),
+        ("flagSettings", own),
+        ("policySettings", managed),
+    ];
+    let sources = sources
+        .into_iter()
+        .filter_map(|(source, settings)| Some(json!({"source": source, "settings": settings?})));
+    let sources: Vec<_> = sources.collect();
+    json!({"effective": effective, "sources": sources})
+}
+
+fn merge(weaker: &mut serde_json::Value, stronger: &serde_json::Value) {
+    match (weaker, stronger) {
+        (serde_json::Value::Object(weaker), serde_json::Value::Object(stronger)) => {
+            for (name, value) in stronger {
+                merge(weaker.entry(name).or_insert(serde_json::Value::Null), value);
+            }
+        }
+        (weaker, stronger) => *weaker = stronger.clone(),
+    }
+}
+
+pub(crate) fn selector_assertion_subsequence(mode: &str, tail: &[&str]) -> Vec<String> {
     let mut subseq = vec![
         "--print".to_string(),
         "--output-format".to_string(),
         "stream-json".to_string(),
         "--permission-mode".to_string(),
-        "bypassPermissions".to_string(),
+        mode.to_string(),
     ];
     if let Some(add_dirs) = expected_add_dirs() {
         subseq.push("--add-dir".to_string());
@@ -380,11 +486,11 @@ pub(crate) fn maybe_write_env_snapshot() {
 
     let mut snapshot = String::new();
     for key in [
-        "CLAUDE_HOME",
+        "CLAUDE_CONFIG_DIR",
         "HOME",
-        "XDG_CONFIG_HOME",
-        "XDG_DATA_HOME",
-        "XDG_CACHE_HOME",
+        "CLAUDE_CODE_EFFORT_LEVEL",
+        "CLAUDE_CODE_TMPDIR",
+        "CLAUDE_CODE_SHELL",
     ] {
         let value = env::var(key).unwrap_or_default();
         snapshot.push_str(key);
@@ -393,5 +499,15 @@ pub(crate) fn maybe_write_env_snapshot() {
         snapshot.push('\n');
     }
 
+    // One line per snapshot entry, so the arguments are one JSON list.
+    let args: Vec<String> = env::args().skip(1).collect();
+    snapshot.push_str(&format!("ARGS={}\n", serde_json::json!(args)));
+    // The plugin of a run is gone after it.
+    let plugin = args.iter().position(|arg| arg == "--plugin-dir");
+    if let Some(plugin) = plugin.and_then(|at| args.get(at + 1)) {
+        let hooks = std::path::Path::new(plugin).join("hooks/hooks.json");
+        let hooks = fs::read_to_string(hooks).expect("the plugin has hooks");
+        snapshot.push_str(&format!("HOOKS={hooks}\n"));
+    }
     fs::write(path, snapshot).expect("write FAKE_CLAUDE_ENV_SNAPSHOT_PATH");
 }

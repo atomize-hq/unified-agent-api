@@ -217,7 +217,7 @@ pub(super) fn stage_evidence(
         None if request.support_depth.is_some()
             && entry.is_some_and(|entry| entry.depth_maintenance_enabled()) =>
         {
-            crate::depth_evidence::stage_production_evidence(caller, candidate, &target)
+            crate::depth_evidence::stage_production_evidence(candidate, &target)
                 .map(Some)
                 .map_err(|e| Error::Validation(format!("evidence staging: {e}")))
         }

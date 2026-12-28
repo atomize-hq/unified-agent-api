@@ -1,4 +1,6 @@
 //! Passive finite launch diagnostics; no SDK dispatch/validation changes.
+// The depth checks include this file too, and know facts this crate no longer reports.
+#[allow(dead_code)]
 mod projection;
 mod replies;
 pub(crate) use projection::*;
@@ -67,43 +69,3 @@ fn emit(kind: &'static str, value: &impl Serialize, owner: u64) {
 }
 #[cfg(test)]
 mod tests;
-
-pub(crate) fn config_reply(value: &serde_json::Value, owner: u64) {
-    if !tracing::enabled!(target: TARGET, tracing::Level::TRACE) {
-        return;
-    }
-    let c = &value["config"];
-    let projection = Config {
-        model_reviewed: c["model"] == REVIEWED_MODEL,
-        provider_openai: c["model_provider"] == "openai",
-        approval: match c["approval_policy"].as_str() {
-            Some("never") => Some(Approval::Never),
-            Some("on-request") => Some(Approval::OnRequest),
-            Some("untrusted") => Some(Approval::Untrusted),
-            Some("on-failure") => Some(Approval::OnFailure),
-            _ => None,
-        },
-        sandbox: match c["sandbox_mode"].as_str() {
-            Some("read-only") => Some(Sandbox::ReadOnly),
-            Some("workspace-write") => Some(Sandbox::WorkspaceWrite),
-            Some("danger-full-access") => Some(Sandbox::DangerFullAccess),
-            _ => None,
-        },
-        origins_present: value["origins"].is_object(),
-        layers_complete: false,
-        requirements_empty: false,
-    };
-    emit("config", &projection, owner);
-}
-pub(crate) fn requirements_reply(value: &serde_json::Value, owner: u64) {
-    if !tracing::enabled!(target: TARGET, tracing::Level::TRACE) {
-        return;
-    }
-    emit(
-        "requirements",
-        &value.as_object().is_some_and(|o| {
-            o.len() == 1 && o.get("requirements") == Some(&serde_json::Value::Null)
-        }),
-        owner,
-    );
-}

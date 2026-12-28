@@ -99,6 +99,8 @@ async fn control_entrypoint_exposes_cancel_handle_wired_to_driver() {
                 status: success_exit_status(),
                 final_text: None,
                 data: None,
+                usage: None,
+                lost_events: 0,
             })
         }
 
@@ -162,7 +164,7 @@ async fn control_entrypoint_exposes_cancel_handle_wired_to_driver() {
     assert!(
         matches!(
             outcome,
-            Err(AgentWrapperError::Backend { ref message }) if message == "cancelled"
+            Err(AgentWrapperError::Backend { ref message, .. }) if message == "cancelled"
         ),
         "completion must resolve to the pinned cancelled error after backend exit"
     );
@@ -254,6 +256,8 @@ async fn control_entrypoint_returns_before_spawn_finishes() {
                 status: success_exit_status(),
                 final_text: None,
                 data: None,
+                usage: None,
+                lost_events: 0,
             })
         }
 
@@ -403,6 +407,8 @@ async fn run_entrypoint_returns_before_spawn_finishes() {
                 status: success_exit_status(),
                 final_text: None,
                 data: None,
+                usage: None,
+                lost_events: 0,
             })
         }
 
@@ -550,6 +556,8 @@ async fn control_entrypoint_cancels_while_startup_is_in_flight() {
                 status: success_exit_status(),
                 final_text: None,
                 data: None,
+                usage: None,
+                lost_events: 0,
             })
         }
 
@@ -604,7 +612,7 @@ async fn control_entrypoint_cancels_while_startup_is_in_flight() {
     assert!(
         matches!(
             outcome,
-            Err(AgentWrapperError::Backend { ref message }) if message == "cancelled"
+            Err(AgentWrapperError::Backend { ref message, .. }) if message == "cancelled"
         ),
         "startup cancellation must resolve to the pinned cancelled error"
     );

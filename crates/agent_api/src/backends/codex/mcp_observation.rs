@@ -120,8 +120,8 @@ impl ControlEvent<super::harness::CodexHarnessAdapter> for CodexObservedEvent {
 
 /// Run with private, in-band MCP observations for a trusted host and one exact server name. Uses the
 /// same policy checks, launch, event bounds, cancellation and settlement as
-/// normal controlled runs. Only exec and resume JSONL supply observations.
-/// App-server traffic and unsuccessful or incomplete calls carry none.
+/// normal controlled runs. New, resumed and forked `codex exec` runs supply observations.
+/// Unsuccessful or incomplete calls carry none.
 /// Validate server, tool, application result and execution scope before use.
 ///
 /// ```no_run
@@ -145,6 +145,7 @@ pub async fn run_control_with_mcp_observations(
     if server.trim().is_empty() {
         return Err(AgentWrapperError::Backend {
             message: "MCP observation requires a server name".into(),
+            reason: crate::AgentWrapperErrorReason::NotStarted,
         });
     }
     backend::control::<CodexObservedEvent>(backend, request, Some(server.to_owned())).await

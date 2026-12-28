@@ -1,6 +1,6 @@
 use super::*;
 use crate::mcp::test_support::{test_client, test_config, write_fake_app_server_fork_v1};
-use crate::mcp::{CodexAppServer, McpError};
+use crate::mcp::{CodexAppServer, McpError, ThreadResumeParams};
 use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, time::Duration};
 use tokio::sync::oneshot;
 
@@ -267,11 +267,8 @@ async fn test_response_receiver_loss_cannot_supply_stdio_ack() {
     let release = held_gate(&custody.inner.pipe_gate);
     let (_dir, server) = start(&custody).await;
     let call = server
-        .turn_start_v2(crate::mcp::TurnStartParamsV2 {
-            thread_id: "component-fixture-thread".into(),
-            input: vec![crate::mcp::UserInputV2::text("component fixture")],
-            approval_policy: None,
-            cwd: None,
+        .thread_resume(ThreadResumeParams {
+            thread_id: "t".into(),
         })
         .await
         .unwrap();
@@ -308,19 +305,24 @@ async fn test_natural_exit_drains_buffered_initialize_response() {
 #[tokio::test]
 async fn test_forced_settlement_releases_pending_call_on_retained_server() {
     let custody = McpProcessCustody::new();
-    let (_dir, binary, marker) = silent_fixture();
-    let mut config = test_config(binary);
-    config
-        .env
-        .push(("MCP_START_MARKER".into(), marker.into_os_string()));
-    let (server, _messages) = CodexAppServer::spawn_with_interactions_and_custody(
-        config,
-        Default::default(),
+    let dir = tempfile::tempdir().unwrap();
+    let binary = dir.path().join("initialize-then-silent");
+    fs::write(&binary, "#!/usr/bin/env python3\nimport json,sys,time\nm=json.loads(sys.stdin.readline())\nprint(json.dumps({'jsonrpc':'2.0','id':m['id'],'result':{}}),flush=True)\nfor line in sys.stdin:\n time.sleep(30)\n").unwrap();
+    fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
+    let server = CodexAppServer::with_capabilities_and_custody(
+        test_config(binary),
+        test_client(),
+        serde_json::json!({}),
         custody.clone(),
     )
     .await
     .unwrap();
-    let call = server.config_read(_dir.path().to_owned()).await.unwrap();
+    let call = server
+        .thread_resume(ThreadResumeParams {
+            thread_id: "t".into(),
+        })
+        .await
+        .unwrap();
     custody.request_termination();
     settled(&custody).await.unwrap();
     let response = tokio::time::timeout(Duration::from_secs(1), call.response)

@@ -55,7 +55,9 @@ fn derive_effective_timeout(
     request_timeout: Option<Duration>,
     default_timeout: Option<Duration>,
 ) -> Option<Duration> {
-    request_timeout.or(default_timeout)
+    request_timeout
+        .or(default_timeout)
+        .or(Some(crate::DEFAULT_RUN_TIMEOUT))
 }
 
 fn normalize_model_id_v1(raw: Option<&Value>) -> Result<Option<String>, AgentWrapperError> {
@@ -70,12 +72,6 @@ fn normalize_model_id_v1(raw: Option<&Value>) -> Result<Option<String>, AgentWra
     }
 
     Ok(Some(trimmed.to_string()))
-}
-
-pub(crate) fn accepted_model_override_v1(
-    request: &AgentWrapperRunRequest,
-) -> Result<bool, AgentWrapperError> {
-    Ok(normalize_model_id_v1(request.extensions.get(EXT_AGENT_API_CONFIG_MODEL_V1))?.is_some())
 }
 
 pub(crate) fn normalize_add_dirs_v1(

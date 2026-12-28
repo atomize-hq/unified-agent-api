@@ -1,16 +1,20 @@
 //! Revision 1's complete, private runtime advertising semantics. Also compiled by xtask.
 use std::collections::BTreeSet;
 
+/// Each has the name of its setting.
+#[allow(clippy::enum_variant_names)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ConfigKey {
     AllowMcpWrite,
     AllowExternalSandboxExec,
+    AllowApprovalHooks,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct ConfigValues {
     pub(crate) allow_mcp_write: bool,
     pub(crate) allow_external_sandbox_exec: bool,
+    pub(crate) allow_approval_hooks: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -51,6 +55,10 @@ pub(crate) fn evaluate(
             None => true,
             Some(ConfigKey::AllowMcpWrite) => config.allow_mcp_write,
             Some(ConfigKey::AllowExternalSandboxExec) => config.allow_external_sandbox_exec,
+            // Full access permits more than such a hook can.
+            Some(ConfigKey::AllowApprovalHooks) => {
+                config.allow_approval_hooks || config.allow_external_sandbox_exec
+            }
         };
         if host_matches && config_matches {
             ids.insert(gate.id.to_owned());

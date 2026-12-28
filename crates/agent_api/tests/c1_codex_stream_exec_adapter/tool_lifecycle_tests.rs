@@ -15,7 +15,7 @@ fn tool_events(seen: &[AgentWrapperEvent]) -> Vec<&AgentWrapperEvent> {
         assert_eq!(tool_schema(ev), Some("agent_api.tools.structured.v1"));
         for (field, expected) in [
             ("backend_item_id", "item-tool-1"),
-            ("thread_id", "thread-1"),
+            ("thread_id", "0199bbbb-0000-7000-8000-000000000001"),
             ("turn_id", "turn-1"),
             ("kind", "command_execution"),
         ] {

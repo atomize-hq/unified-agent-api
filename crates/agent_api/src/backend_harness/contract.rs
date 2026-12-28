@@ -35,10 +35,6 @@ struct EventObservabilitySignalInner {
 }
 
 impl EventObservabilitySignal {
-    pub(crate) fn new() -> Self {
-        Self::default()
-    }
-
     pub(crate) fn signal(&self) {
         if self.inner.done.swap(true, Ordering::SeqCst) {
             return;
@@ -166,6 +162,11 @@ pub(crate) trait BackendHarnessAdapter: Send + Sync + 'static {
     /// instead of reporting only the failed cleanup.
     fn reports_cleanup(&self, _err: &Self::BackendError) -> bool {
         false
+    }
+
+    /// Why the run failed. Without an answer of its own a backend claims nothing.
+    fn error_reason(&self, _err: &Self::BackendError) -> crate::AgentWrapperErrorReason {
+        crate::AgentWrapperErrorReason::Other
     }
 
     /// Produces a safe/redacted message for a backend error at a given phase.
