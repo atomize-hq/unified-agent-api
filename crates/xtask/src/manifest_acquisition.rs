@@ -70,7 +70,7 @@ pub enum AcquisitionError {
 ///
 /// Callers use the planner as a gate. Collapsing an expected gate miss and a genuine regression
 /// (a malformed descriptor, a broken registry) into one non-zero code would let a real defect
-/// hide that an agent can no longer be downloaded.
+/// look like an agent that has no downloads.
 pub const EXIT_NOT_ELIGIBLE: i32 = 3;
 
 impl AcquisitionError {
