@@ -41,6 +41,8 @@ code that was never published.
 
 Code that no longer compiles:
 
+- `AgentWrapperError` is `#[non_exhaustive]`. A `match` without a fallback arm fails with `E0004`. Add one, and treat an
+  error that you do not know as a failure, with a fixed text. Building its variants works as before.
 - `AgentWrapperError::Backend` has a new field, `reason: AgentWrapperErrorReason`. Add `..` to patterns, and a reason
   to errors you build, for example `AgentWrapperErrorReason::Other`.
 - `AgentWrapperEventKind` is `#[non_exhaustive]` and has a new kind, `Reasoning`. Add a fallback arm to a `match`.
@@ -240,8 +242,9 @@ Claude Code:
 
 #### `unified-agent-api-claude-code`
 
-- `ClaudeCodeError` has three new variants: `SettingsRejected`, `SandboxUnavailable` and `SandboxNotEnforced`. A
-  `match` without a fallback arm fails with `E0004`.
+- `ClaudeCodeError` is `#[non_exhaustive]` and has three new variants: `SettingsRejected`, `SandboxUnavailable` and
+  `SandboxNotEnforced`. A `match` without a fallback arm fails with `E0004`, even if it names all of them. Add one, and
+  treat an error that you do not know as a failure, with a fixed text, because its details can hold private data.
 - `ClaudeClientBuilder::claude_home` sets `CLAUDE_CONFIG_DIR` only, no longer `HOME`, `CLAUDE_HOME` and the `XDG_*`
   folders. Without it, `CLAUDE_HOME` in the environment used to count and is now ignored.
   `ClaudeHomeLayout` loses the methods for those folders.

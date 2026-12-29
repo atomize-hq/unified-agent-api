@@ -57,6 +57,10 @@ and the [streaming](../crates/claude_code/tests/stream_json_streaming.rs) and
 - Mark `CodexError` non-exhaustive in this incompatible release. This change
   itself breaks exhaustive matches, even those updated for the new
   variants. Keep unknown errors on the failure path with a redacted diagnostic.
+- Mark `ClaudeCodeError` and `AgentWrapperError` non-exhaustive too, for the
+  same reason and with the same rule for unknown errors. Only the enums are
+  marked, not their variants, so a backend outside this repository can still
+  build `AgentWrapperError::Backend`.
 - Mark `ThreadEvent`, `ItemPayload`, `ItemDeltaPayload` and `ItemStatus`
   non-exhaustive. This replaces the decision of 2026-12-18 to keep
   `ThreadEvent` exhaustive: the parser now keeps events it does not know, and

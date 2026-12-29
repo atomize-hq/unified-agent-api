@@ -206,7 +206,10 @@ pub struct AgentWrapperRunResult {
     pub completion: AgentWrapperCompletion,
 }
 
+/// New variants can be added. A caller MUST keep a fallback arm, and MUST treat an error that it does
+/// not know as a failure.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum AgentWrapperError {
     #[error("unknown backend: {agent_kind}")]
     UnknownBackend { agent_kind: String },
