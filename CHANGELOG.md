@@ -23,6 +23,11 @@ code that was never published.
 5. A project's own settings and instructions, such as `AGENTS.md` and `CLAUDE.md`, are not read unless you ask.
 6. Claude Code runs in its sandbox, and needs `bwrap` and `socat` for that on Linux.
 7. No run can ask for approval any more, on either agent.
+8. **Update the agents together with these crates.** 0.4.0 is made for Codex 0.156.1, and for Claude Code 2.1.352 on
+   Linux and 2.1.274 on macOS and Windows. Codex 0.125.0, which 0.3.7 was made for, does not work: on Linux and
+   macOS every sandboxed run is refused because the test of the sandbox fails, and forks fail. An older Codex is the
+   first thing to rule out when you see `the sandbox cannot start`. Do not answer it with `run_without_sandbox`: the command would
+   then run unprotected.
 
 #### Removed backends
 
@@ -49,7 +54,8 @@ How a run ends, on both agents:
 - **Every failed run is an `Err`**, with the reason as far as it is known: not started, sign-in, usage limit, rejected
   model, time limit, cancelled, crashed or other. That includes an exit code other than 0, and a failure that Claude
   Code reports with exit code 0. The exit status of a failed run is in `process_settlement()` of the handle that
-  `run_control` gives.
+  `run_control` gives. That is a list, because a run can start other programs first, such as the test of the sandbox.
+  The run's own program is the last entry, if it was started at all.
 - **A run without a time limit ends after one hour** (`DEFAULT_RUN_TIMEOUT`). There was no limit before. Set
   `timeout` in the request or `default_timeout` in the backend; zero means no limit. A limit covers everything a run
   starts, the questions before it included.
@@ -67,7 +73,8 @@ What a run may do, on both agents:
   `never`, before anything starts. No run can ask for approval. Absent still means `true`.
 - **A run whose sandbox cannot start is refused**, with the reason. Until now a Codex run went on, and
   each of its commands failed. The new `agent_api.exec.sandbox_unavailable.v1` = `run_without_sandbox` lets it run
-  without one, with a warning event. To find out, each sandboxed run starts the sandbox once first.
+  without one, with a warning event. To find out, each sandboxed run starts the sandbox once first. Codex on Windows is
+  not tested this way, and its runs go on as before.
 - **Running without a sandbox needs the host's permission**, `allow_external_sandbox_exec`. That holds for the new
   safety level `full_access`, for `run_without_sandbox`, and now also for
   `backend.codex.exec.sandbox_mode` = `danger-full-access`.
@@ -89,6 +96,9 @@ Events, on both agents:
 - An agent's own error text no longer reaches events or errors, because it can hold private data. For Codex, stream
   errors, error items and failed items of no known tool kind say `codex stream error (details redacted)`. Read
   the `reason` of the error to tell a usage limit from a refused sign-in.
+- The event of a finished Codex message now has the answer in `data` as well, under `completed_agent_message`, with the
+  ids of its thread, turn and item. `data` was empty before. If you log `data` but leave out `text`, leave out both. See
+  the [event envelope](docs/specs/unified-agent-api/event-envelope-schema-spec.md).
 
 Codex:
 
@@ -103,11 +113,11 @@ Codex:
   `agent_api.config.effort.v1` for an effort of your own. `CodexClient` still picks them, as before.
 - Every run gets the project's folders as `--config projects={...}`. A launcher that allows only exact commands can
   take that text from the new `backends::codex::projects_setting`, and must allow the sandbox start too.
-- Runs that resume or fork the `last` session now fail with
-  `no session found` when the working directory has none. Codex itself starts a
-  new session on a resume, and 0.3.7 reported it as a success. The adapter now
-  lists the sessions through a short-lived `codex app-server` and resumes or
-  forks the one it finds by id. This adds one process to such a run and to
+- Runs that resume the `last` session now fail with
+  `no session found` when the working directory has none, as forks did already. Codex itself starts a
+  new session on a resume, and 0.3.7 reported it as a success. A resume now
+  lists the sessions through a short-lived `codex app-server`, as a fork did before, and resumes
+  the one it finds by id. This adds one process to such a run and to
   its process observations, and it needs a Codex whose app-server supports
   `thread/list`; the run fails if the list cannot be read.
 - Resuming and forking take session ids only. An id that Codex does not know, or a session's name, fails with
@@ -127,11 +137,14 @@ Claude Code:
 
 - **A run is protected now.** Its commands run in Claude Code's sandbox, and it may write in the working
   folder, the extra folders and the temporary folder only. Until now every run had
-  `--permission-mode bypassPermissions`. On Linux this needs `bwrap` and `socat`, and a `TMPDIR` of at most 74 bytes.
+  `--permission-mode bypassPermissions`, unless `non_interactive` was `false`.
+  On Linux this needs `bwrap` and `socat`, and a `TMPDIR` of at most 74 bytes.
   On Windows Claude Code has no sandbox, so a run needs one of the options above. See the
   [run contract](docs/specs/claude-code-session-mapping-contract.md).
 - **`claude_home` is Claude Code's settings folder (`CLAUDE_CONFIG_DIR`) now**, and `HOME` and the `XDG_*` folders stay
   as they are. It was the home folder before, so move the sessions and settings that are in its `.claude` folder.
+- **The variable `CLAUDE_HOME` is no longer read.** A program that relied on it now silently uses the account's own
+  `~/.claude`. Set `claude_home`, or `CLAUDE_CONFIG_DIR` in the environment, to the settings folder itself.
 - Text comes once. 0.3.7 gave it in pieces and then again as a whole.
 - Tool events have the kinds they have for Codex, such as `command_execution` for `Bash`, in place of `tool_use` and
   `tool_result`. A call comes once, when it is complete. The words of a sub-agent are `Status` events without text.
@@ -160,7 +173,8 @@ Claude Code:
   with `E0063`. Both types implement `Default`, as they did in 0.3.7, so use
   `..Default::default()`. Patterns that destructure them need `..`.
 - **The parser keeps what it does not know.** An event with an unknown type, or a known one in an unexpected shape or
-  without a turn to belong to, is now `ThreadEvent::Unknown`, and an item of an unknown type is `ItemPayload::Unknown`.
+  without a turn to belong to, is now `ThreadEvent::Unknown`. An item of an unknown type or in an unexpected shape is
+  `ItemPayload::Unknown` or `ItemDeltaPayload::Unknown`, as long as its type, its id and its turn are known.
   These used to be errors. Only a line that is not JSON or has no `type` is one now. The raw value in
   `Unknown` can hold private data.
 - An item without a status follows its event. A completed one used to be in progress. `declined` is a status of its own.
@@ -182,7 +196,8 @@ Claude Code:
   private data, and `RolloutJsonlError` still includes the raw line in its
   `Display` text.
 - `SandboxCommandRequest` follows Codex 0.156.1. `full_auto` is gone; pass a `sandbox_mode` config override instead.
-  `allow_unix_socket` takes the path of a socket, and may be given more than once. The platform is no longer
+  The method `allow_unix_socket` takes the path of a socket, and may be given more than once; the field is the list
+  `allow_unix_sockets`. The platform is no longer
   sent, and a permission profile goes out as `--permission-profile`.
 - `CodexClientBuilder::full_auto` sends `--sandbox workspace-write`, because Codex 0.156.1 has no `--full-auto`.
 - `check_execpolicy()` passes `--rules` instead of `--policy`, following Codex
@@ -217,7 +232,8 @@ Claude Code:
 - `ClaudeCodeError` has three new variants: `SettingsRejected`, `SandboxUnavailable` and `SandboxNotEnforced`. A
   `match` without a fallback arm fails with `E0004`.
 - `ClaudeClientBuilder::claude_home` sets `CLAUDE_CONFIG_DIR` only, no longer `HOME`, `CLAUDE_HOME` and the `XDG_*`
-  folders. `ClaudeHomeLayout` loses the methods for those folders.
+  folders. Without it, `CLAUDE_HOME` in the environment used to count and is now ignored.
+  `ClaudeHomeLayout` loses the methods for those folders.
 - `seed_profile_from`, `seed_profile_from_current_user_home` and `ClaudeHomeLayout::seed_from_user_home` lose their
   second argument, and `ClaudeHomeSeedLevel` and `ClaudeHomeSeedRequest` are gone. They copy the user's settings and
   plugins, as the level `MinimalAuth` did, now directly into the folder. They do not copy `.credentials.json`,
