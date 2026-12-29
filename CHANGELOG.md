@@ -24,10 +24,10 @@ code that was never published.
 6. Claude Code runs in its sandbox, and needs `bwrap` and `socat` for that on Linux.
 7. No run can ask for approval any more, on either agent.
 8. **Update the agents together with these crates.** 0.4.0 is made for Codex 0.156.1, and for Claude Code 2.1.352 on
-   Linux and 2.1.274 on macOS and Windows. Codex 0.125.0, which 0.3.7 was made for, does not work: on Linux and
-   macOS every sandboxed run is refused because the test of the sandbox fails, and forks fail. An older Codex is the
-   first thing to rule out when you see `the sandbox cannot start`. Do not answer it with `run_without_sandbox`: the command would
-   then run unprotected.
+   Linux and 2.1.274 on macOS and Windows. Codex 0.125.0, which 0.3.7 was made for, does not work: on Linux and macOS
+   every sandboxed run is refused because the test of the sandbox fails, and forks fail. An older Codex is the first
+   thing to rule out when you see `the sandbox cannot start`. Do not answer it with `run_without_sandbox`: the command
+   would then run unprotected.
 
 #### Removed backends
 
@@ -53,16 +53,18 @@ How a run ends, on both agents:
 
 - **Every failed run is an `Err`**, with the reason as far as it is known: not started, sign-in, usage limit, rejected
   model, time limit, cancelled, crashed or other. That includes an exit code other than 0, and a failure that Claude
-  Code reports with exit code 0. The exit status of a failed run is in `process_settlement()` of the handle that
-  `run_control` gives. That is a list, because a run can start other programs first, such as the test of the sandbox.
-  The run's own program is the last entry, if it was started at all.
+  Code reports with exit code 0. For Codex the exit code decides, so a launcher must pass it on. The exit status of a
+  failed run is in `process_settlement()` of the handle that `run_control` gives. That is a list, because a run can
+  start other programs first, such as the test of the sandbox. The run's own program is the last entry, if it was
+  started at all.
 - **A run without a time limit ends after one hour** (`DEFAULT_RUN_TIMEOUT`). There was no limit before. Set
   `timeout` in the request or `default_timeout` in the backend; zero means no limit. A limit covers everything a run
   starts, the questions before it included.
 - **A run is stopped once its events, its completion and every clone of its cancel handle are dropped.** It used to go
   on in the background. Keep one of them for as long as the run shall last.
-- A line of output that nobody can read is still an `Error` event, and is now counted in `lost_events` too. Above zero, a
-  successful run is not a complete one.
+- A line of output that nobody can read is still an `Error` event, and is now counted in `lost_events` too. Above
+  zero, a successful run is not a complete one. A line that is not valid UTF-8 is treated the same; it used to end the
+  reading of the output.
 
 What a run may do, on both agents:
 
@@ -89,8 +91,9 @@ What a run may do, on both agents:
 Events, on both agents:
 
 - **The model's thinking has the kind `Reasoning`.** Codex's came as `TextOutput`, and Claude Code's as `Unknown`.
-- Tool events carry the tool's name and id, and their `status` is the real outcome. A command that failed used to be
-  `completed`. Plans and sub-agent calls are tool events of the kinds `todo_list` and `collab_tool_call`.
+- Tool events carry the tool's name and id, and their `status` is the outcome that the agent reports. A command that
+  failed used to be `completed`. It still is when Codex leaves the status out, so look at `exit_code` too when it is
+  there. Plans and sub-agent calls are tool events of the kinds `todo_list` and `collab_tool_call`.
 - An event that this version does not know has the kind `Unknown`, with its type in `message`. Codex's used to be
   `Error` events. It never means that a run succeeded or ended.
 - An agent's own error text no longer reaches events or errors, because it can hold private data. For Codex, stream
@@ -111,8 +114,11 @@ Codex:
 - **The shared API no longer picks reasoning settings for `gpt-5` models.** 0.3.7 sent an effort of `medium`, a summary
   setting and a low verbosity. Now the user's settings and the model's defaults apply. Set
   `agent_api.config.effort.v1` for an effort of your own. `CodexClient` still picks them, as before.
-- Every run gets the project's folders as `--config projects={...}`. A launcher that allows only exact commands can
-  take that text from the new `backends::codex::projects_setting`, and must allow the sandbox start too.
+- Every run gets the project's folders as `--config projects={...}`. A launcher that allows only exact commands can take
+  that text from the new `backends::codex::projects_setting`. It must also allow `--config approval_policy="never"`, the
+  start of the sandbox (`codex sandbox --config sandbox_mode="workspace-write" -- <program>`) and, for the safety levels
+  `read_only` and `workspace_write`, a short `codex app-server` that reads the settings and hooks. At those levels the
+  run names a permission profile in place of a sandbox mode.
 - Runs that resume the `last` session now fail with
   `no session found` when the working directory has none, as forks did already. Codex itself starts a
   new session on a resume, and 0.3.7 reported it as a success. A resume now
@@ -123,7 +129,8 @@ Codex:
 - Resuming and forking take session ids only. An id that Codex does not know, or a session's name, fails with
   `session not found`. A resumed run fails with `codex resumed a different session` when Codex opens another. An id
   counts as the same in any case, without hyphens, in braces or as `urn:uuid:`.
-- A fork reports its new session as its first event, before the model answers.
+- A fork reports its new session before the model answers, as its first event after any warnings. Look for the event
+  whose `data` has the schema `agent_api.session.handle.v1`.
   0.3.7 waited for a later notification. Do not read it as a started turn.
 - A tool that the user approved in Codex's settings does not run at the safety levels `read_only` and
   `workspace_write`, and a Codex plugin that approves its own tools is turned off there.
@@ -136,7 +143,8 @@ Codex:
 Claude Code:
 
 - **A run is protected now.** Its commands run in Claude Code's sandbox, and it may write in the working
-  folder, the extra folders and the temporary folder only. Until now every run had
+  folder, the extra folders and the temporary folder. Folders that the user's own settings open count too, except at
+  `read_only`, and in a linked worktree the main repository's `.git` can be written. Until now every run had
   `--permission-mode bypassPermissions`, unless `non_interactive` was `false`.
   On Linux this needs `bwrap` and `socat`, and a `TMPDIR` of at most 74 bytes.
   On Windows Claude Code has no sandbox, so a run needs one of the options above. See the
@@ -146,6 +154,9 @@ Claude Code:
 - **The variable `CLAUDE_HOME` is no longer read.** A program that relied on it now silently uses the account's own
   `~/.claude`. Set `claude_home`, or `CLAUDE_CONFIG_DIR` in the environment, to the settings folder itself.
 - Text comes once. 0.3.7 gave it in pieces and then again as a whole.
+- **A run needs the `result` line that Claude Code ends with.** Without one it is an `Err`,
+  `claude_code ended without a result`, also at exit code 0. `final_text` is the answer in that line; it used to be the
+  last message. A launcher that filters the output must let the line through.
 - Tool events have the kinds they have for Codex, such as `command_execution` for `Bash`, in place of `tool_use` and
   `tool_result`. A call comes once, when it is complete. The words of a sub-agent are `Status` events without text.
 - Runs that resume or fork the `last` session fail with `no session found` when the working directory has none. Claude
@@ -254,10 +265,10 @@ Claude Code:
 
 #### All crates
 
-- A run that is cancelled, dropped or out of time asks the agent to end (`SIGINT`) and kills it after five
-  seconds, on Linux and macOS. It used to be killed at once, and Claude Code's commands went on without it. So
-  stopping can take that long, and the exit status can show another signal than 9. On
-  Linux, what an agent leaves behind when it crashes is ended too.
+- A run of the shared API and a streaming run that is cancelled, dropped or out of time asks the agent to end (`SIGINT`)
+  and kills it after five seconds, on Linux and macOS. It used to be killed at once, and Claude Code's commands went on
+  without it. So stopping can take that long, and the exit status can show another signal than 9. Other calls, such as
+  `CodexClient::send_prompt`, still kill at once. On Linux, what an agent leaves behind when it crashes is ended too.
 - The `tokio` requirement rose from `1.38` to `1.51.6` wherever `tokio` is
   enabled. Re-resolve older lockfiles and check exact pins.
 - Codex support metadata moved from `0.125.0` to `0.156.1` for all four
@@ -280,8 +291,9 @@ Claude Code:
   ([contract](docs/specs/codex-custom-settings-contract.md)) and `backend.claude_code.config.v1`
   ([contract](docs/specs/claude-code-custom-settings-contract.md)).
 - Token counts in `AgentWrapperCompletion.usage`, for runs of which the agent tells them.
-- `settlement()`, `process_settlement()` and `disposal_requested()` on the cancel handle tell when the processes
-  of a run are gone, and how they ended.
+- On the cancel handle, `settlement()` tells when the processes of a run are gone, and `process_settlement()` how they
+  ended. `disposal_requested()` only tells that the run
+  is over or was asked to end; its processes can still be there.
 - Claude Code: support for 2.1.352 on Linux and 2.1.274 on macOS and Windows, in the data that
   `resolve_runtime_support` reads. Its MCP commands `get`, `add` and `remove` work on Linux and macOS too, a server
   can take its token from a variable, and an `add` with environment values no longer fails.

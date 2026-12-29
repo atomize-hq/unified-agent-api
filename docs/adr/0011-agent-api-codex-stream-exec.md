@@ -65,7 +65,7 @@ which the [app-server contract](../specs/codex-app-server-jsonrpc-contract.md) g
 
 ## Executive Summary (Operator)
 
-ADR_BODY_SHA256: c0233797a8e548a355b4eb7e4cec5c0da2161fbd2909054a9836329eb29a16fa
+ADR_BODY_SHA256: 59197d0d7d10b69e37dd7c3a8162183cfe249d15ca6182872e85c1c08487b131
 
 ### Changes (operator-facing)
 - Codex backend streaming parity in `agent_api`
@@ -248,8 +248,8 @@ For 0.4.0, the facade keeps its concrete run types and the Codex backend's
 unwind safety. Private observations use separate handles. Every run uses
 `codex exec`: new, resumed and forked. `agent_api.exec.non_interactive=false`
 is refused before anything starts, because such a run cannot ask for approval.
-A failed run is an error with a reason, also when Codex exits with a code
-other than 0. See the [migration notes](../../CHANGELOG.md) for caller choices.
+A run that Codex ends with an exit code other than 0 is an error with a
+reason. See the [migration notes](../../CHANGELOG.md) for caller choices.
 
 ## Decision Summary
 - On the exec route, the universal Codex backend MUST consume the Codex
