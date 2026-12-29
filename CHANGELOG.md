@@ -269,6 +269,8 @@ Claude Code:
   and kills it after five seconds, on Linux and macOS. It used to be killed at once, and Claude Code's commands went on
   without it. So stopping can take that long, and the exit status can show another signal than 9. Other calls, such as
   `CodexClient::send_prompt`, still kill at once. On Linux, what an agent leaves behind when it crashes is ended too.
+- The numbers behind the variants of `AgentWrapperEventKind`, `ItemStatus` and `ClaudeStreamJsonErrorCode` moved. A
+  program that stores them with `as` reads old values wrongly. Store names of your own.
 - The `tokio` requirement rose from `1.38` to `1.51.6` wherever `tokio` is
   enabled. Re-resolve older lockfiles and check exact pins.
 - Codex support metadata moved from `0.125.0` to `0.156.1` for all four
@@ -292,8 +294,7 @@ Claude Code:
   ([contract](docs/specs/claude-code-custom-settings-contract.md)).
 - Token counts in `AgentWrapperCompletion.usage`, for runs of which the agent tells them.
 - On the cancel handle, `settlement()` tells when the processes of a run are gone, and `process_settlement()` how they
-  ended. `disposal_requested()` only tells that the run
-  is over or was asked to end; its processes can still be there.
+  ended. `disposal_requested()` only tells that the run is over or was asked to end; its processes can still be there.
 - Claude Code: support for 2.1.352 on Linux and 2.1.274 on macOS and Windows, in the data that
   `resolve_runtime_support` reads. Its MCP commands `get`, `add` and `remove` work on Linux and macOS too, a server
   can take its token from a variable, and an `add` with environment values no longer fails.

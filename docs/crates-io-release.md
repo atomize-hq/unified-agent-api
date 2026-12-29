@@ -32,8 +32,8 @@ reviews against the published archives, both on Linux x86-64:
 - On 2026-12-28, `staging` at `12a1c493`, for everything since, #407 and #408
   included. It compared the public API of the four remaining packages, compiled
   consumer programs against both versions, and ran the same programs with fake
-  CLIs against both. `cargo-semver-checks` has not run for this one yet; it has
-  to before the promotion.
+  CLIs against both. `cargo-semver-checks` 0.52.0 ran on the finished 0.4.0
+  packages. Everything it found is listed in the changelog.
 
 The published crates were built from commit `416c0949`. `main` also reports
 `0.3.7` but is hundreds of commits ahead of it, so compare against the
@@ -79,8 +79,8 @@ Before bumping `VERSION` to `0.4.0`:
      against the published baseline, for example
      `cargo semver-checks check-release --workspace --baseline-version 0.3.7 --release-type patch`,
      and resolve or record every finding. Patch mode reports every
-     incompatibility the checker can detect while the manifests still say
-     `0.3.7`. It does not cover behavior or every type-inference change (the
+     incompatibility the checker can detect, whatever version the manifests
+     say. It does not cover behavior or every type-inference change (the
      `E0282` break needed a consumer probe).
    - Review behavior that API tooling does not see: parsing semantics, error
      text, serialization formats, event ordering and defaults.
