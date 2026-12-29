@@ -177,7 +177,27 @@ pub struct AgentWrapperRunResult {
     pub completion: AgentWrapperCompletion,
 }
 
+/// Why something could not be done. New cases can be added, so keep a fallback arm and treat an error
+/// that you do not know as a failure. Report it with a fixed text.
+///
+/// ```
+/// use agent_api::{AgentWrapperError, AgentWrapperErrorReason};
+///
+/// fn public_message(error: &AgentWrapperError) -> &'static str {
+///     match error {
+///         AgentWrapperError::UnknownBackend { .. } => "no such agent",
+///         _ => "the agent failed",
+///     }
+/// }
+/// // A backend of your own still builds its errors like this.
+/// let error = AgentWrapperError::Backend {
+///     message: "it did not start".into(),
+///     reason: AgentWrapperErrorReason::NotStarted,
+/// };
+/// assert_eq!(public_message(&error), "the agent failed");
+/// ```
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum AgentWrapperError {
     #[error("unknown backend: {agent_kind}")]
     UnknownBackend { agent_kind: String },

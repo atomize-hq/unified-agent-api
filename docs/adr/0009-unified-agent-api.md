@@ -46,7 +46,7 @@ govern current behavior. The rollout section below covers the 0.4.0 transition.
 
 ## Executive Summary (Operator)
 
-ADR_BODY_SHA256: a67a12d36a33b05bb1ed726972bdfd0c64e066a80068bb138e6081db8e31517f
+ADR_BODY_SHA256: 96476bc8b5a9696181fd5671ce30232705e90e76f0c1a95391b4946ddb5b091b
 
 ### Changes (operator-facing)
 
@@ -227,8 +227,11 @@ the applicable contracts and document the migration in the
 [changelog](../../CHANGELOG.md). The [release policy](../crates-io-release.md#pre-10-reading-of-adr-0005)
 sets the required version step.
 
-For 0.4.0, direct Codex callers must update error matches, handle the new
-advisory thread event and supply defaults for new override fields. The
+For 0.4.0, callers of the facade must update matches and struct literals, expect
+failed runs as errors, and choose time limits, project settings and sandbox
+behavior where the new defaults don't fit. The changelog lists them. Direct Codex
+callers must update matches on errors, events and items, handle the new
+advisory thread event and unknown events, and supply defaults for new override fields. The
 [parser contract](../specs/codex-thread-event-jsonl-parser-contract.md) still
 governs record handling. Direct Claude Code callers can continue reading the
 stream after dropping completion. Cancellation on pending completion drop

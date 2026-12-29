@@ -65,7 +65,7 @@ which the [app-server contract](../specs/codex-app-server-jsonrpc-contract.md) g
 
 ## Executive Summary (Operator)
 
-ADR_BODY_SHA256: ac07806bd4ee9f44c5dbea0540067250fcd0ef0c48ea5f60c834422ee5363416
+ADR_BODY_SHA256: 59197d0d7d10b69e37dd7c3a8162183cfe249d15ca6182872e85c1c08487b131
 
 ### Changes (operator-facing)
 - Codex backend streaming parity in `agent_api`
@@ -245,13 +245,11 @@ Rust signatures. The additive requirement for per-process environment
 overrides remains in force.
 
 For 0.4.0, the facade keeps its concrete run types and the Codex backend's
-unwind safety. Private observations use separate handles. On Codex 0.156.1,
-ordinary initial and resumed runs use exec when `agent_api.exec.non_interactive`
-is absent or true. With false, they use the native app-server and inherit its
-approval defaults when no policy is supplied. Fork uses the app-server.
-External sandbox routing retains its own rules. A failed native operation
-cannot fall back to exec. A non-retrying error for the active turn now fails
-the run. See the [migration notes](../../CHANGELOG.md) for caller choices.
+unwind safety. Private observations use separate handles. Every run uses
+`codex exec`: new, resumed and forked. `agent_api.exec.non_interactive=false`
+is refused before anything starts, because such a run cannot ask for approval.
+A run that Codex ends with an exit code other than 0 is an error with a
+reason. See the [migration notes](../../CHANGELOG.md) for caller choices.
 
 ## Decision Summary
 - On the exec route, the universal Codex backend MUST consume the Codex

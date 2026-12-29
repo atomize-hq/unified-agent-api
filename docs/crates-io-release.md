@@ -14,30 +14,33 @@ the [release preparation requirements](#release-preparation-requirements) and
 bump `VERSION` to `0.4.0` on `staging` before opening that promotion. A
 promotion without the bump publishes nothing and leaves `main` with
 unpublished breaking changes. A manual publication follows the same
-requirements. Root `VERSION` stays at `0.3.7` until preparation bumps it.
+requirements. Root `VERSION` is `0.4.0` since the preparation on 2026-12-28.
 
-`staging` already contains breaking public API changes relative to the
+`staging` contains breaking public API changes relative to the
 published `0.3.7` crates. They are listed under **Breaking** in the
-`[Unreleased]` section of [CHANGELOG.md](../CHANGELOG.md). Publishing any
+`[0.4.0]` section of [CHANGELOG.md](../CHANGELOG.md). Publishing any
 `0.3.x` version from `staging` would deliver them as a compatible update to
 every consumer on `^0.3`. Do not publish `0.3.x` from `staging`.
 
 ### Changes to account for
 
 The breaking changes confirmed against the published `0.3.7` crates are listed
-under **Breaking** in the CHANGELOG, with migration notes. The initial
-compatibility review on 2026-12-18 compared all seven published archives with
-`staging` at `bd15d45c`, after #378. It ran `cargo-semver-checks` 0.52.0,
-compiled consumer probes against both versions, and ran behavioral probes on
-Linux x86-64.
+under **Breaking** in the CHANGELOG, with migration notes. There were two
+reviews against the published archives, both on Linux x86-64:
+
+- On 2026-12-18, `staging` at `bd15d45c`, after #378.
+- On 2026-12-28, `staging` at `12a1c493`, for everything since, #407 and #408
+  included. It compared the public API of the four remaining packages, compiled
+  consumer programs against both versions, and ran the same programs with fake
+  CLIs against both. `cargo-semver-checks` 0.52.0 ran on the finished 0.4.0
+  packages. Everything it found is listed in the changelog.
 
 The published crates were built from commit `416c0949`. `main` also reports
 `0.3.7` but is hundreds of commits ahead of it, so compare against the
 published archives (`--baseline-version 0.3.7`), never against `main`.
 
-Every change that lands on `staging` after `bd15d45c` is in scope too. The
-initial review predates both the facade fixes and the new `CodexError`
-fallback requirement. Recheck the final `staging` commit before the bump.
+Every change that lands on `staging` after `12a1c493` and before the promotion
+needs the same review.
 
 The [compatibility notes](../CHANGELOG.md#compatibility-with-037) record the
 decisions on backend unwind safety, concrete run types and direct Claude
@@ -52,11 +55,17 @@ and the [streaming](../crates/claude_code/tests/stream_json_streaming.rs) and
   matches. Allow only recognized commands. The Codex wrapper still enforces
   its [bounded list of paths](specs/codex-wrapper-coverage-scenarios-v1.md).
 - Mark `CodexError` non-exhaustive in this incompatible release. This change
-  itself breaks exhaustive matches, even those updated for the three new
+  itself breaks exhaustive matches, even those updated for the new
   variants. Keep unknown errors on the failure path with a redacted diagnostic.
-- Keep `ThreadEvent` exhaustive. New variants require an explicit review of
-  event handling and settlement. A wildcard cannot establish success, authority
-  or completion, and it cannot teach Serde to read unknown tags.
+- Mark `ClaudeCodeError` and `AgentWrapperError` non-exhaustive too, for the
+  same reason and with the same rule for unknown errors. Only the enums are
+  marked, not their variants, so a backend outside this repository can still
+  build `AgentWrapperError::Backend`.
+- Mark `ThreadEvent`, `ItemPayload`, `ItemDeltaPayload` and `ItemStatus`
+  non-exhaustive. This replaces the decision of 2026-12-18 to keep
+  `ThreadEvent` exhaustive: the parser now keeps events it does not know, and
+  Codex adds new ones often. A fallback arm cannot establish success, authority
+  or completion.
 - Keep `CliOverrides` and `CliOverridesPatch` constructible with
   `..Default::default()`. Marking either struct non-exhaustive would prevent
   that migration. Future field additions still need compatibility review.
@@ -74,8 +83,8 @@ Before bumping `VERSION` to `0.4.0`:
      against the published baseline, for example
      `cargo semver-checks check-release --workspace --baseline-version 0.3.7 --release-type patch`,
      and resolve or record every finding. Patch mode reports every
-     incompatibility the checker can detect while the manifests still say
-     `0.3.7`. It does not cover behavior or every type-inference change (the
+     incompatibility the checker can detect, whatever version the manifests
+     say. It does not cover behavior or every type-inference change (the
      `E0282` break needed a consumer probe).
    - Review behavior that API tooling does not see: parsing semantics, error
      text, serialization formats, event ordering and defaults.
@@ -124,6 +133,15 @@ This updates:
 - exact inter-crate publish pins such as `version = "=X.Y.Z"`
 
 The command fails closed if the resulting manifests are not in sync.
+
+Two things have to follow in the same pull request:
+
+- `cargo update --workspace`, which puts the new version into `Cargo.lock`. The
+  release publishes with `--locked` and fails without it.
+- The coverage files under `cli_manifests/` record the version of the wrapper.
+  Set `SOURCE_DATE_EPOCH`, then run `codex-wrapper-coverage`,
+  `claude-wrapper-coverage` and, for the newest version of each agent,
+  `manifest-report`. Reports of older versions stay as they are.
 
 ## Published crates
 

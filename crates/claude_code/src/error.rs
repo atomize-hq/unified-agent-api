@@ -2,7 +2,24 @@ use std::{path::PathBuf, process::ExitStatus, time::Duration};
 
 use thiserror::Error;
 
+/// Errors that may occur while running Claude Code.
+///
+/// New cases can be added, so keep a fallback arm and treat an error that you do not know as a failure.
+/// The details can hold private data. Report an unfamiliar error with a fixed text.
+///
+/// ```
+/// use claude_code::ClaudeCodeError;
+///
+/// fn public_message(error: &ClaudeCodeError) -> &'static str {
+///     match error {
+///         ClaudeCodeError::Timeout { .. } => "Claude Code timed out",
+///         _ => "Claude Code failed",
+///     }
+/// }
+/// assert_eq!(public_message(&ClaudeCodeError::MissingBinary), "Claude Code failed");
+/// ```
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum ClaudeCodeError {
     #[error("claude binary not found")]
     MissingBinary,
