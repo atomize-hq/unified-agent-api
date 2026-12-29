@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-17T15:32:57Z",
-  "wrapper_version": "0.3.7",
+  "generated_at": "2026-12-29T00:22:40Z",
+  "wrapper_version": "0.4.0",
   "coverage": [
     {
       "path": [],

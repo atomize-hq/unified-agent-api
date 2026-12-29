@@ -6,6 +6,8 @@ This changelog tracks the root `VERSION` file and uses bare semantic versions (`
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-29
+
 ### Breaking
 
 This release breaks existing callers on purpose, and there is no compatibility layer. Everything here is relative to

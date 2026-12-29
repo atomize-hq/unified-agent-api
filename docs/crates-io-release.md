@@ -14,11 +14,11 @@ the [release preparation requirements](#release-preparation-requirements) and
 bump `VERSION` to `0.4.0` on `staging` before opening that promotion. A
 promotion without the bump publishes nothing and leaves `main` with
 unpublished breaking changes. A manual publication follows the same
-requirements. Root `VERSION` stays at `0.3.7` until preparation bumps it.
+requirements. Root `VERSION` is `0.4.0` since the preparation on 2026-12-28.
 
-`staging` already contains breaking public API changes relative to the
+`staging` contains breaking public API changes relative to the
 published `0.3.7` crates. They are listed under **Breaking** in the
-`[Unreleased]` section of [CHANGELOG.md](../CHANGELOG.md). Publishing any
+`[0.4.0]` section of [CHANGELOG.md](../CHANGELOG.md). Publishing any
 `0.3.x` version from `staging` would deliver them as a compatible update to
 every consumer on `^0.3`. Do not publish `0.3.x` from `staging`.
 
@@ -129,6 +129,15 @@ This updates:
 - exact inter-crate publish pins such as `version = "=X.Y.Z"`
 
 The command fails closed if the resulting manifests are not in sync.
+
+Two things have to follow in the same pull request:
+
+- `cargo update --workspace`, which puts the new version into `Cargo.lock`. The
+  release publishes with `--locked` and fails without it.
+- The coverage files under `cli_manifests/` record the version of the wrapper.
+  Set `SOURCE_DATE_EPOCH`, then run `codex-wrapper-coverage`,
+  `claude-wrapper-coverage` and, for the newest version of each agent,
+  `manifest-report`. Reports of older versions stay as they are.
 
 ## Published crates
 

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-09-25T20:07:11.844727Z",
+  "generated_at": "2026-12-29T00:22:40Z",
   "inputs": {
     "upstream": {
       "semantic_version": "0.156.1",
@@ -14,7 +14,7 @@
     },
     "wrapper": {
       "schema_version": 1,
-      "wrapper_version": "0.3.7"
+      "wrapper_version": "0.4.0"
     },
     "rules": {
       "rules_schema_version": 1
