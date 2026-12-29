@@ -25,19 +25,22 @@ every consumer on `^0.3`. Do not publish `0.3.x` from `staging`.
 ### Changes to account for
 
 The breaking changes confirmed against the published `0.3.7` crates are listed
-under **Breaking** in the CHANGELOG, with migration notes. The initial
-compatibility review on 2026-12-18 compared all seven published archives with
-`staging` at `bd15d45c`, after #378. It ran `cargo-semver-checks` 0.52.0,
-compiled consumer probes against both versions, and ran behavioral probes on
-Linux x86-64.
+under **Breaking** in the CHANGELOG, with migration notes. There were two
+reviews against the published archives, both on Linux x86-64:
+
+- On 2026-12-18, `staging` at `bd15d45c`, after #378.
+- On 2026-12-28, `staging` at `12a1c493`, for everything since, #407 and #408
+  included. It compared the public API of the four remaining packages, compiled
+  consumer programs against both versions, and ran the same programs with fake
+  CLIs against both. `cargo-semver-checks` has not run for this one yet; it has
+  to before the promotion.
 
 The published crates were built from commit `416c0949`. `main` also reports
 `0.3.7` but is hundreds of commits ahead of it, so compare against the
 published archives (`--baseline-version 0.3.7`), never against `main`.
 
-Every change that lands on `staging` after `bd15d45c` is in scope too. The
-initial review predates both the facade fixes and the new `CodexError`
-fallback requirement. Recheck the final `staging` commit before the bump.
+Every change that lands on `staging` after `12a1c493` and before the promotion
+needs the same review.
 
 The [compatibility notes](../CHANGELOG.md#compatibility-with-037) record the
 decisions on backend unwind safety, concrete run types and direct Claude
@@ -52,11 +55,13 @@ and the [streaming](../crates/claude_code/tests/stream_json_streaming.rs) and
   matches. Allow only recognized commands. The Codex wrapper still enforces
   its [bounded list of paths](specs/codex-wrapper-coverage-scenarios-v1.md).
 - Mark `CodexError` non-exhaustive in this incompatible release. This change
-  itself breaks exhaustive matches, even those updated for the three new
+  itself breaks exhaustive matches, even those updated for the new
   variants. Keep unknown errors on the failure path with a redacted diagnostic.
-- Keep `ThreadEvent` exhaustive. New variants require an explicit review of
-  event handling and settlement. A wildcard cannot establish success, authority
-  or completion, and it cannot teach Serde to read unknown tags.
+- Mark `ThreadEvent`, `ItemPayload`, `ItemDeltaPayload` and `ItemStatus`
+  non-exhaustive. This replaces the decision of 2026-12-18 to keep
+  `ThreadEvent` exhaustive: the parser now keeps events it does not know, and
+  Codex adds new ones often. A fallback arm cannot establish success, authority
+  or completion.
 - Keep `CliOverrides` and `CliOverridesPatch` constructible with
   `..Default::default()`. Marking either struct non-exhaustive would prevent
   that migration. Future field additions still need compatibility review.
